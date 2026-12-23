@@ -8,6 +8,38 @@ rust-version.workspace = true
 
 [dependencies]
 diagram-core.workspace = true
+dioxus = { version = "0.7", features = ["desktop"] }
+dioxus-shadcn = { version = "0.9", features = [
+  "badge",
+  "button",
+  "command",
+  "context-menu",
+  "dialog",
+  "input",
+  "kbd",
+  "label",
+  "menubar",
+  "native-select",
+  "number-input",
+  "popover",
+  "resizable",
+  "scroll-area",
+  "separator",
+  "slider",
+  "sonner",
+  "switch",
+  "tabs",
+  "theme-controller",
+  "tooltip",
+  "tree",
+] }
+notify = "8"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+dioxus-ssr = "0.7"
+tempfile = "3"
 
 [lints]
 workspace = true

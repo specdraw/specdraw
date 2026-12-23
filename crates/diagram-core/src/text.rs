@@ -28,6 +28,17 @@ const NOTO_SANS_SC_REGULAR: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-R
 #[cfg(feature = "bundled-fonts")]
 const NOTO_SANS_SC_BOLD: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-Bold.otf");
 
+/// Metadata + raw bytes for a single bundled SIL OFL 1.1 font face.
+#[cfg(feature = "bundled-fonts")]
+#[derive(Debug, Clone, Copy)]
+pub struct BundledFontAsset {
+  pub family: &'static str,
+  pub weight: u16,
+  pub format: &'static str,
+  pub mime: &'static str,
+  pub bytes: &'static [u8],
+}
+
 /// Collection of raw OpenType/TrueType font faces shared between `cosmic-text`
 /// and `usvg` (`resvg` / `svg2pdf`).
 ///
@@ -46,18 +57,59 @@ impl FontBundle {
     Self { faces: Vec::new() }
   }
 
+  /// Returns structured descriptors for all 5 bundled SIL OFL 1.1 font faces
+  /// (useful for generating matching `@font-face` rules in `WKWebView` / browsers).
+  #[cfg(feature = "bundled-fonts")]
+  #[must_use]
+  pub const fn bundled_assets() -> &'static [BundledFontAsset] {
+    &[
+      BundledFontAsset {
+        family: FONT_SANS_LATIN,
+        weight: 400,
+        format: "truetype",
+        mime: "font/ttf",
+        bytes: INTER_REGULAR,
+      },
+      BundledFontAsset {
+        family: FONT_SANS_LATIN,
+        weight: 700,
+        format: "truetype",
+        mime: "font/ttf",
+        bytes: INTER_BOLD,
+      },
+      BundledFontAsset {
+        family: FONT_MONO,
+        weight: 400,
+        format: "truetype",
+        mime: "font/ttf",
+        bytes: JETBRAINS_MONO_REGULAR,
+      },
+      BundledFontAsset {
+        family: FONT_SANS_CJK,
+        weight: 400,
+        format: "opentype",
+        mime: "font/otf",
+        bytes: NOTO_SANS_SC_REGULAR,
+      },
+      BundledFontAsset {
+        family: FONT_SANS_CJK,
+        weight: 700,
+        format: "opentype",
+        mime: "font/otf",
+        bytes: NOTO_SANS_SC_BOLD,
+      },
+    ]
+  }
+
   /// Creates the default bundled SIL OFL 1.1 Latin + CJK + Mono font set.
   #[cfg(feature = "bundled-fonts")]
   #[must_use]
   pub fn bundled() -> Self {
     Self {
-      faces: vec![
-        Cow::Borrowed(INTER_REGULAR),
-        Cow::Borrowed(INTER_BOLD),
-        Cow::Borrowed(JETBRAINS_MONO_REGULAR),
-        Cow::Borrowed(NOTO_SANS_SC_REGULAR),
-        Cow::Borrowed(NOTO_SANS_SC_BOLD),
-      ],
+      faces: Self::bundled_assets()
+        .iter()
+        .map(|a| Cow::Borrowed(a.bytes))
+        .collect(),
     }
   }
 

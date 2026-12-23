@@ -12,7 +12,7 @@ use thiserror::Error;
 use crate::diagnostics::ValidationReport;
 use crate::ir::{Diagram, Document, validate_document};
 use crate::layout;
-use crate::lint::lint_scene;
+use crate::lint::{LintScene, lint_scene};
 use crate::text::{FontBundle, TextEngine};
 use crate::theme::ResolvedTheme;
 
@@ -36,6 +36,9 @@ pub struct RenderedDiagram {
   pub svg_usvg: String,
   pub width: u32,
   pub height: u32,
+  /// Laid-out entity geometry (nodes, edges, labels, groups) used for deterministic linting
+  /// and Desktop Studio hit-testing / focus-panning.
+  pub scene: LintScene,
   /// Full IR validation + 8-gate geometric lint report.
   pub report: ValidationReport,
 }
@@ -122,6 +125,7 @@ impl Engine {
       svg_usvg,
       width,
       height,
+      scene,
       report,
     })
   }
@@ -151,5 +155,43 @@ impl Engine {
     let png = export::tree_to_png(&tree, scale)?;
     let pdf = export::tree_to_pdf(&tree)?;
     Ok((png, pdf))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn rendered_diagram_exposes_scene_geometry_for_all_golden_fixtures() {
+    let fixtures = [
+      include_str!("../../../../fixtures/arch-engine.darch.yaml"),
+      include_str!("../../../../fixtures/mindmap-roadmap.darch.yaml"),
+      include_str!("../../../../fixtures/sequence-self-heal.darch.yaml"),
+      include_str!("../../../../fixtures/flowchart-ecommerce.darch.yaml"),
+    ];
+    let mut engine = Engine::bundled();
+    for raw in fixtures {
+      let doc = Document::parse(raw).expect("parse fixture");
+      let rendered = engine.render(&doc).expect("render fixture");
+      assert_eq!(rendered.scene.canvas_width, rendered.width);
+      assert_eq!(rendered.scene.canvas_height, rendered.height);
+      assert!(!rendered.scene.nodes.is_empty());
+      assert!(rendered.report.ok);
+    }
+  }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn bundled_font_assets_match_font_bundle_faces() {
+    let assets = FontBundle::bundled_assets();
+    let bundle = FontBundle::bundled();
+    assert_eq!(assets.len(), 5);
+    assert_eq!(bundle.faces().len(), 5);
+    for asset in assets {
+      assert!(asset.bytes.len() > 10_000);
+      assert!(asset.weight == 400 || asset.weight == 700);
+    }
   }
 }
