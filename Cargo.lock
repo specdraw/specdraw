@@ -175,6 +175,8 @@ name = "diagram-cli"
 version = "0.1.0"
 dependencies = [
  "diagram-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
