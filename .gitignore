@@ -1,4 +1,5 @@
 /target
+/playground/dist
 **/*.rs.bk
 .DS_Store
 /out/

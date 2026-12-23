@@ -11,6 +11,7 @@ default = ["bundled-fonts", "export-raster", "export-pdf"]
 bundled-fonts = []
 export-raster = ["dep:resvg"]
 export-pdf = ["dep:resvg", "dep:svg2pdf"]
+wasm = []
 
 [dependencies]
 cosmic-text.workspace = true

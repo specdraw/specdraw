@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>diagram-arch — Pure-Rust WASM Playground</title>
+  <style>
+    @font-face { font-family: 'Inter'; font-weight: 400; src: url('./dist/fonts/Inter-Regular.ttf') format('truetype'); }
+    @font-face { font-family: 'Inter'; font-weight: 700; src: url('./dist/fonts/Inter-Bold.ttf') format('truetype'); }
+    @font-face { font-family: 'JetBrains Mono'; font-weight: 400; src: url('./dist/fonts/JetBrainsMono-Regular.ttf') format('truetype'); }
+    @font-face { font-family: 'Noto Sans SC'; font-weight: 400; src: url('./dist/fonts/NotoSansSC-Regular.otf') format('opentype'); }
+    @font-face { font-family: 'Noto Sans SC'; font-weight: 700; src: url('./dist/fonts/NotoSansSC-Bold.otf') format('opentype'); }
+
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --accent: #ea580c;
+      --ok: #059669;
+      --err: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', 'Noto Sans SC', -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+    .brand span { font-size: 12px; color: var(--muted); }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    select, button {
+      font: inherit;
+      font-size: 13px;
+      padding: 6px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    main {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(340px, 44%) 1fr;
+    }
+    .pane-editor {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      min-height: 0;
+    }
+    .pane-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+    textarea {
+      flex: 1;
+      width: 100%;
+      border: 0;
+      resize: none;
+      padding: 14px;
+      font-family: 'JetBrains Mono', 'Noto Sans SC', monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--ink);
+      background: var(--surface);
+      outline: none;
+    }
+    .diagnostics {
+      max-height: 140px;
+      overflow: auto;
+      padding: 8px 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      background: #f8fafc;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 11.5px;
+    }
+    .badge.ok { background: #ecfdf5; color: var(--ok); }
+    .badge.err { background: #fef2f2; color: var(--err); }
+    .pane-preview {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: #eef2f6;
+    }
+    .canvas-scroll {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 20px;
+    }
+    #svg-host svg {
+      max-width: 100%;
+      height: auto;
+      border-radius: 10px;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+    }
+    @media (max-width: 860px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 45% 55%; }
+      .pane-editor { border-right: 0; border-bottom: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>diagram-arch</h1>
+      <span>Zero-Backend Pure-Rust WASM Playground (IR v0.1)</span>
+    </div>
+    <div class="controls">
+      <select id="preset-select" aria-label="Example diagram">
+        <option value="arch-engine.darch.yaml">Architecture (arch)</option>
+        <option value="mindmap-roadmap.darch.yaml">Mindmap (mindmap)</option>
+        <option value="sequence-self-heal.darch.yaml">UML Sequence (sequence)</option>
+        <option value="flowchart-ecommerce.darch.yaml">Flowchart (flowchart)</option>
+      </select>
+      <select id="theme-select" aria-label="Theme">
+        <option value="1">Editorial Light</option>
+        <option value="2">Editorial Dark</option>
+      </select>
+      <button id="download-btn" class="primary" type="button">Download SVG</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="pane-editor">
+      <div class="pane-bar">
+        <span>Declarative IR (`.darch.yaml` / `.darch.json`)</span>
+        <span id="status-badge" class="badge ok">Loading WASM...</span>
+      </div>
+      <textarea id="ir-input" spellcheck="false"></textarea>
+      <div id="diag-box" class="diagnostics">Initializing Pure-Rust WASM core...</div>
+    </section>
+
+    <section class="pane-preview">
+      <div class="pane-bar">
+        <span id="metrics-label">Pure SVG Preview (Zero &lt;foreignObject&gt;)</span>
+        <span id="latency-label">—</span>
+      </div>
+      <div class="canvas-scroll">
+        <div id="svg-host"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    const FONT_FILES = [
+      './dist/fonts/Inter-Regular.ttf',
+      './dist/fonts/Inter-Bold.ttf',
+      './dist/fonts/JetBrainsMono-Regular.ttf',
+      './dist/fonts/NotoSansSC-Regular.otf',
+      './dist/fonts/NotoSansSC-Bold.otf',
+    ];
+
+    const editor = document.getElementById('ir-input');
+    const presetSelect = document.getElementById('preset-select');
+    const themeSelect = document.getElementById('theme-select');
+    const svgHost = document.getElementById('svg-host');
+    const statusBadge = document.getElementById('status-badge');
+    const diagBox = document.getElementById('diag-box');
+    const metricsLabel = document.getElementById('metrics-label');
+    const latencyLabel = document.getElementById('latency-label');
+    const downloadBtn = document.getElementById('download-btn');
+
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+    let wasm = null;
+    let lastSvg = '';
+    let renderTimer = null;
+
+    function writeBytes(bytes) {
+      const ptr = wasm.wasm_alloc(bytes.length);
+      new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+      return ptr;
+    }
+
+    function renderNow() {
+      if (!wasm) return;
+      const srcBytes = enc.encode(editor.value);
+      const ptr = writeBytes(srcBytes);
+      const themeMode = Number(themeSelect.value);
+      const t0 = performance.now();
+      wasm.wasm_render(ptr, srcBytes.length, themeMode);
+      const elapsed = performance.now() - t0;
+      wasm.wasm_dealloc(ptr, srcBytes.length);
+
+      const outPtr = wasm.wasm_result_ptr();
+      const outLen = wasm.wasm_result_len();
+      const jsonStr = dec.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen));
+      const payload = JSON.parse(jsonStr);
+
+      latencyLabel.textContent = `WASM render: ${elapsed.toFixed(1)} ms`;
+      if (payload.svg) {
+        lastSvg = payload.svg;
+        svgHost.innerHTML = payload.svg;
+      }
+
+      const rep = payload.report;
+      if (rep.ok) {
+        statusBadge.className = 'badge ok';
+        statusBadge.textContent = `PASS · 0 errors (${rep.warning_count} warn)`;
+      } else {
+        statusBadge.className = 'badge err';
+        statusBadge.textContent = `${rep.error_count} errors · ${rep.warning_count} warn`;
+      }
+
+      const m = rep.metrics || {};
+      metricsLabel.textContent =
+        `${payload.width || 0}×${payload.height || 0} · nodes=${m.node_count ?? 0} · edges=${m.edge_count ?? 0} · crossings=${m.crossings ?? 0}`;
+
+      if (!rep.diagnostics || rep.diagnostics.length === 0) {
+        diagBox.textContent = 'All 8 deterministic geometric lint gates passed.';
+      } else {
+        diagBox.innerHTML = rep.diagnostics
+          .map((d) => `<div><strong>[${d.code}]</strong> ${d.message} — <em>${d.suggestion}</em></div>`)
+          .join('');
+      }
+    }
+
+    async function loadPreset(filename) {
+      const res = await fetch(`./dist/examples/${filename}`);
+      editor.value = await res.text();
+      renderNow();
+    }
+
+    async function boot() {
+      const wasmRes = await fetch('./dist/diagram_core.wasm');
+      const { instance } = await WebAssembly.instantiate(await wasmRes.arrayBuffer(), {});
+      wasm = instance.exports;
+
+      const fontBuffers = await Promise.all(
+        FONT_FILES.map((url) => fetch(url).then((r) => r.arrayBuffer()))
+      );
+      for (const buf of fontBuffers) {
+        const bytes = new Uint8Array(buf);
+        const ptr = writeBytes(bytes);
+        wasm.wasm_load_font(ptr, bytes.length);
+        wasm.wasm_dealloc(ptr, bytes.length);
+      }
+      wasm.wasm_init_engine();
+      await loadPreset(presetSelect.value);
+    }
+
+    editor.addEventListener('input', () => {
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(renderNow, 120);
+    });
+    presetSelect.addEventListener('change', () => loadPreset(presetSelect.value));
+    themeSelect.addEventListener('change', renderNow);
+    downloadBtn.addEventListener('click', () => {
+      if (!lastSvg) return;
+      const blob = new Blob([lastSvg], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = presetSelect.value.replace(/\.darch\.yaml$/, '.svg');
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    boot().catch((err) => {
+      statusBadge.className = 'badge err';
+      statusBadge.textContent = 'Boot error';
+      diagBox.textContent = String(err);
+    });
+  </script>
+</body>
+</html>

@@ -12,6 +12,8 @@ pub mod render;
 pub mod routing;
 pub mod text;
 pub mod theme;
+#[cfg(feature = "wasm")]
+pub mod wasm;
 
 /// Canonical IR specification version supported by this crate.
 pub const IR_VERSION: &str = "0.1";
