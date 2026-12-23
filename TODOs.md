@@ -30,7 +30,7 @@
 
 ## Stage 2: Dioxus 0.7 + dioxus-ui 桌面 Studio (v0.2)
 
-- [ ] **S2.1**: 搭建 `diagram-desktop` 三栏工作台框架与实时文件监听 — 基于 `dioxus-shadcn` (`Menubar`/`Resizable`/`Tree`/`Tabs`/`ThemeController`/`Sonner`) 与 `notify` 实现 `.darch.yaml`/`.darch.json` 保存即热刷新
+- [x] **S2.1** *(DONE)*: 搭建 `diagram-desktop` 三栏工作台框架与实时文件监听 — 基于 `dioxus-shadcn` (`Menubar`/`Resizable`/`Tree`/`Tabs`/`ThemeController`/`Sonner`) 与 `notify` 实现 `.darch.yaml`/`.darch.json` 保存即热刷新（已内嵌全部 5 个 SIL OFL 1.1 `@font-face` 字体、父目录原子写热重载、自写抑制与 `overrides` 保留；12 项桌面端含 `dioxus-ssr` 与文件监听集成测试 + 全仓 49 项测试与 `wasm32` 全绿）
 - [ ] **S2.2**: 实现薄 WebView JS 视口控制器与节点拖拽微调 — `setPointerCapture` + `rAF` + CSS `transform: matrix(...)` 保证 500 节点平移缩放流畅，仅在 `pointerup` 提交坐标增量至 `overrides` 并支持 Undo/Redo
 - [ ] **S2.3**: 实现大纲树、主题/属性检查器、质检告警定位与导出工作流 — 悬浮 `Popover`/`ContextMenu` 挂载于 Transform 容器外部；点击质检条目高亮定位对应图元；一键导出双主题 SVG / PNG / PDF
 - [ ] **S2.4**: 整理 `docs/DIOXUS_UI_FEEDBACK.md` 实测阻塞项并向上游 `dioxus-ui` 提交 RFC/PR — 在 `/Users/hal/github/dioxuspress.dev/dioxus-ui` 完成通用组件修复/增强并通过 `npm run verify`，本仓切回正式上游版本
