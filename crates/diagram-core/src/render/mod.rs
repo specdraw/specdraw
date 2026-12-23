@@ -107,7 +107,9 @@ impl Engine {
       Diagram::Mindmap(mindmap) => {
         layout::mindmap::render_mindmap(doc, mindmap, &theme, &overrides, &mut self.text)
       }
-      Diagram::Sequence(_) => return Err(RenderError::UnsupportedKind("sequence")),
+      Diagram::Sequence(seq) => {
+        layout::sequence::render_sequence(doc, seq, &theme, &overrides, &mut self.text)
+      }
       Diagram::Flowchart(_) => return Err(RenderError::UnsupportedKind("flowchart")),
     };
 
