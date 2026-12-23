@@ -1,0 +1,43 @@
+# TODOs: diagram-arch
+
+> 标准化任务清单（供 `agy`、iTerm2 Status Bar 与 `agy-iterm-watch` 自动解析进度）。
+> 规划背景见 [docs/vision-and-roadmap.md](docs/vision-and-roadmap.md) 与 [docs/architecture-and-phases.md](docs/architecture-and-phases.md)。
+
+## Stage 0: 技术选型验证与规格锁定
+
+- [x] **S0.0** *(DONE)*: 初始化项目规划文档、架构路线、反哺台账与开发规范 — `docs/vision-and-roadmap.md`, `docs/architecture-and-phases.md`, `docs/DIOXUS_UI_FEEDBACK.md`, `AGENTS.md`, `TODOs.md`
+- [x] **S0.1** *(DONE)*: 完成字体排版与渲染一致性 Spike — 用 `cosmic-text` + `fontdb` + `resvg` + `svg2pdf` 验证中英文混排 SVG 与 `WKWebView` 偏差 `< 4px` 且 0 裁切，沉淀实测报告至 `docs/spikes/01-text-and-svg-parity.md`（实测 `usvg` 0.00px、`WKWebView` 1.06px、三格式全管线 23.14ms）
+  - 选定开源可分发的中英文轻量字体组合（验证体积与字符覆盖）
+  - 验证纯 SVG（禁用 `<foreignObject>`）在 `resvg` PNG、`svg2pdf` PDF 与 macOS `WKWebView` 下一致
+- [x] **S0.2** *(DONE)*: 完成流程图拓扑布局 Spike — 用 15 节点含嵌套子图与中文标签样例实测 `dagre` crate vs 精简自研分层布局，输出选型结论至 `docs/spikes/02-flowchart-layout-eval.md`（锁定 `dagre 0.1.2` 拓扑排布 + 自研 8px 网格 A* 正交路由；实测 0 交叉/0 闯入/0 重叠，10.68ms，wasm32 绿灯）
+  - 量化对比交叉边数、子图边界整洁度、API 可控性与端口接入友好度
+- [x] **S0.3** *(DONE)*: 撰写统一声明式 IR v0.1 规格与样例集 — 明确 `meta`/`theme`/`diagram` (`arch`/`mindmap`/`sequence`/`flowchart`)/`overrides` 契约与 YAML/JSON 双编码规则，写入 `docs/ir-spec-v0.1.md`（含 14 项标准诊断码与 4 类图黄金样例）
+- [ ] **S0.4**: 初始化 Git 仓库与 Rust 三 Crate Workspace 脚手架 — 建立 `crates/diagram-core`、`crates/diagram-cli`、`crates/diagram-desktop`、`.editorconfig`、`rustfmt.toml`、`LICENSE` 并跑通 `cargo test --workspace` 与 `diagram-core` wasm32 编译检查
+
+## Stage 1: Pure-Rust 核心引擎 + CLI / MCP + AI Skill (v0.1)
+
+- [ ] **S1.1**: 实现 `diagram-core::ir` 强类型模型、YAML/JSON 无损编解码与 `schemars` Schema 导出 — 含 `overrides` 合并、孤立覆盖项警告与单元测试
+- [ ] **S1.2**: 实现 `diagram-core::text` 与主题设计系统 — 接入内置字体、多行精确测量/折行，落地默认 Light / Dark 双主题与语义色板 Token
+- [ ] **S1.3**: 实现 8px 网格 A* 正交避障路由器与确定性几何质检器 (`routing` + `lint`) — 端口分散、圆角折线、跨线桥、避让胶囊标签/步骤徽章，以及输出结构化修复建议的 8 项质检门禁
+  - 必须为每项质检门禁编写反向验证测试（造违规输入确认报红，修正后报绿）
+- [ ] **S1.4**: 实现图种 1 — 架构分层图 (`arch`) 布局与 SVG/PNG/PDF 渲染管线 — 支持 12 列泳道、`card`/`queue`/`macro`/`kernel`/`container` 语义形状与主链路高亮，通过 `resvg` 与 `svg2pdf` 导出测试
+- [ ] **S1.5**: 实现图种 2 — 思维导图 (`mindmap`) 布局与渲染 — 双向平衡 Tidy Tree、渐细有机贝塞尔连线、分支色系自动继承与多行节点卡片
+- [ ] **S1.6**: 实现图种 3 — UML 时序图 (`sequence`) 布局与渲染 — 生命线、同步/异步/返回消息、激活条、`alt`/`loop`/`opt` 组合片段、自调用与注释块
+- [ ] **S1.7**: 实现图种 4 — 流程图 (`flowchart`) 布局与渲染 — 落地 S0.2 选定的分层拓扑 + 嵌套子图容器 + 接入 S1.3 正交避障路由
+- [ ] **S1.8**: 实现 `diagram-cli` 命令行工具与 stdio MCP Server — 提供 `init`/`validate`/`render`/`schema`/`mcp` 子命令，验证单图渲染耗时 `< 50ms` 且零外部进程依赖
+- [ ] **S1.9**: 编写开源 AI Agent Skill (`skills/diagram-arch/`) 并完成端到端闭环实测 — 提供精炼语法规范、反模式清单与 4 类图样例，实测 AI Agent 经 `validate` 自检 1–2 轮内生成 0 告警高审美图表
+- [ ] **S1.10**: 验证 `diagram-core` WASM 构建并输出最小浏览器 Playground Demo — 验证同一份 Rust 渲染核可在网页零后端实时渲染，作为开源传播展示入口
+
+## Stage 2: Dioxus 0.7 + dioxus-ui 桌面 Studio (v0.2)
+
+- [ ] **S2.1**: 搭建 `diagram-desktop` 三栏工作台框架与实时文件监听 — 基于 `dioxus-shadcn` (`Menubar`/`Resizable`/`Tree`/`Tabs`/`ThemeController`/`Sonner`) 与 `notify` 实现 `.darch.yaml`/`.darch.json` 保存即热刷新
+- [ ] **S2.2**: 实现薄 WebView JS 视口控制器与节点拖拽微调 — `setPointerCapture` + `rAF` + CSS `transform: matrix(...)` 保证 500 节点平移缩放流畅，仅在 `pointerup` 提交坐标增量至 `overrides` 并支持 Undo/Redo
+- [ ] **S2.3**: 实现大纲树、主题/属性检查器、质检告警定位与导出工作流 — 悬浮 `Popover`/`ContextMenu` 挂载于 Transform 容器外部；点击质检条目高亮定位对应图元；一键导出双主题 SVG / PNG / PDF
+- [ ] **S2.4**: 整理 `docs/DIOXUS_UI_FEEDBACK.md` 实测阻塞项并向上游 `dioxus-ui` 提交 RFC/PR — 在 `/Users/hal/github/dioxuspress.dev/dioxus-ui` 完成通用组件修复/增强并通过 `npm run verify`，本仓切回正式上游版本
+
+## Stage 3: 生态增长入口与 Open-Core 准备 (v0.3+)
+
+- [ ] **S3.1**: 实现 `import --from mermaid` 单向转换器 — 支持主流 Mermaid 流程图与时序图一键转译为高审美 `.darch.yaml` 并自动运行几何质检
+- [ ] **S3.2**: 扩展 UML 类图、ER 关系图与状态图 — 复用流程图分层布局核与正交路由器，新增 UML 分栏卡片、基数标注与状态转换视觉原语
+- [ ] **S3.3**: 扩展高阶视觉风格主题包 — 落地蓝图风 (Blueprint)、学术论文风 (Academic) 与手绘风 (Sketch) 主题，验证主题扩展架构稳定性
+- [ ] **S3.4**: 完成开源首发材料与 Open-Core 演进评估 — 产出 Mermaid vs `diagram-arch` 对比展示案例、安装发布流水线，以及基于真实反馈评估是否引入可选 DSL 语法糖与 Pro 商业化规划
