@@ -1,0 +1,151 @@
+//! High-level rendering engine unifying layout, routing, linting, dual-mode SVG
+//! generation, and headless PNG / PDF export.
+
+pub mod export;
+pub mod svg;
+
+#[cfg(any(feature = "export-raster", feature = "export-pdf"))]
+use std::sync::Arc;
+
+use thiserror::Error;
+
+use crate::diagnostics::ValidationReport;
+use crate::ir::{Diagram, Document, validate_document};
+use crate::layout;
+use crate::lint::lint_scene;
+use crate::text::{FontBundle, TextEngine};
+use crate::theme::ResolvedTheme;
+
+/// Errors returned while rendering or exporting a diagram.
+#[derive(Debug, Error)]
+pub enum RenderError {
+  #[error("diagram kind '{0}' layout engine is not yet implemented")]
+  UnsupportedKind(&'static str),
+  #[error("SVG parse error during export: {0}")]
+  SvgParse(String),
+  #[error("PNG rasterization error: {0}")]
+  Raster(String),
+  #[error("PDF export error: {0}")]
+  Pdf(String),
+}
+
+/// Complete rendered output for a declarative diagram document.
+#[derive(Debug, Clone)]
+pub struct RenderedDiagram {
+  /// Public standard SVG (`BrowserClean` mode — ideal for docs, browsers, Desktop Studio).
+  pub svg: String,
+  /// Internal exact-coordinate SVG (`UsvgExact` mode — fed to `resvg`/`svg2pdf` for 0.00px parity).
+  pub svg_usvg: String,
+  pub width: u32,
+  pub height: u32,
+  /// Full IR validation + 8-gate geometric lint report.
+  pub report: ValidationReport,
+}
+
+/// Reusable pure-Rust diagram validation and rendering engine.
+///
+/// Constructing an [`Engine`] once and reusing it across multiple diagrams avoids
+/// reloading font databases on every render call.
+pub struct Engine {
+  bundle: FontBundle,
+  text: TextEngine,
+  #[cfg(any(feature = "export-raster", feature = "export-pdf"))]
+  usvg_fontdb: Arc<resvg::usvg::fontdb::Database>,
+}
+
+impl Engine {
+  /// Builds an engine preloaded with the bundled SIL OFL 1.1 fonts.
+  #[cfg(feature = "bundled-fonts")]
+  #[must_use]
+  pub fn bundled() -> Self {
+    Self::from_bundle(FontBundle::bundled())
+  }
+
+  /// Builds an engine from a caller-supplied [`FontBundle`] (e.g. on `wasm32`).
+  #[must_use]
+  pub fn from_bundle(bundle: FontBundle) -> Self {
+    let text = TextEngine::from_bundle(&bundle);
+    #[cfg(any(feature = "export-raster", feature = "export-pdf"))]
+    let usvg_fontdb = export::build_usvg_fontdb(&bundle);
+    Self {
+      bundle,
+      text,
+      #[cfg(any(feature = "export-raster", feature = "export-pdf"))]
+      usvg_fontdb,
+    }
+  }
+
+  /// Returns the underlying [`FontBundle`].
+  #[must_use]
+  pub fn font_bundle(&self) -> &FontBundle {
+    &self.bundle
+  }
+
+  /// Runs IR structural validation + diagram layout + orthogonal routing + all 8 geometric lint gates.
+  #[must_use]
+  pub fn validate(&mut self, doc: &Document) -> ValidationReport {
+    let ir_report = validate_document(doc);
+    if !ir_report.ok {
+      return ir_report;
+    }
+
+    match self.render(doc) {
+      Ok(rendered) => rendered.report,
+      Err(_) => ir_report,
+    }
+  }
+
+  /// Layouts, routes, lints, and renders a [`Document`] into dual-mode pure SVG.
+  pub fn render(&mut self, doc: &Document) -> Result<RenderedDiagram, RenderError> {
+    let theme = ResolvedTheme::resolve(&doc.theme);
+    let overrides = doc.resolve_overrides();
+
+    let (svg, svg_usvg, scene) = match &doc.diagram {
+      Diagram::Arch(arch) => {
+        layout::arch::render_arch(doc, arch, &theme, &overrides, &mut self.text)
+      }
+      Diagram::Mindmap(_) => return Err(RenderError::UnsupportedKind("mindmap")),
+      Diagram::Sequence(_) => return Err(RenderError::UnsupportedKind("sequence")),
+      Diagram::Flowchart(_) => return Err(RenderError::UnsupportedKind("flowchart")),
+    };
+
+    let width = scene.canvas_width;
+    let height = scene.canvas_height;
+    let report = lint_scene(doc, &scene);
+
+    Ok(RenderedDiagram {
+      svg,
+      svg_usvg,
+      width,
+      height,
+      report,
+    })
+  }
+
+  /// Exports a rendered diagram to an RGBA PNG at `scale` (e.g. `2.0` for Retina).
+  #[cfg(feature = "export-raster")]
+  pub fn export_png(&self, rendered: &RenderedDiagram, scale: f32) -> Result<Vec<u8>, RenderError> {
+    let tree = export::parse_usvg_tree(&rendered.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
+    export::tree_to_png(&tree, scale)
+  }
+
+  /// Exports a rendered diagram to a crisp vector PDF with auto-subsetted embedded fonts.
+  #[cfg(feature = "export-pdf")]
+  pub fn export_pdf(&self, rendered: &RenderedDiagram) -> Result<Vec<u8>, RenderError> {
+    let tree = export::parse_usvg_tree(&rendered.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
+    export::tree_to_pdf(&tree)
+  }
+
+  /// Exports both PNG and PDF while parsing the `usvg::Tree` only once.
+  #[cfg(all(feature = "export-raster", feature = "export-pdf"))]
+  pub fn export_png_and_pdf(
+    &self,
+    rendered: &RenderedDiagram,
+    scale: f32,
+  ) -> Result<(Vec<u8>, Vec<u8>), RenderError> {
+    let tree = export::parse_usvg_tree(&rendered.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
+    let png = export::tree_to_png(&tree, scale)?;
+    let pdf = export::tree_to_pdf(&tree)?;
+    Ok((png, pdf))
+  }
+}

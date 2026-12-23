@@ -329,6 +329,8 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         pts,
         lw,
         lh,
+        input.canvas_width,
+        input.canvas_height,
         &input.obstacles,
         &placed_labels,
         &routed_points,
@@ -346,6 +348,8 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         pts,
         20.0,
         20.0,
+        input.canvas_width,
+        input.canvas_height,
         &input.obstacles,
         &placed_labels,
         &routed_points,
@@ -1025,10 +1029,13 @@ fn build_svg_orthogonal_path(points: &[Point], jumps: &[SegmentJump]) -> String 
   d
 }
 
+#[allow(clippy::too_many_arguments)]
 fn place_pill_label(
   points: &[Point],
   lw: f64,
   lh: f64,
+  canvas_w: f64,
+  canvas_h: f64,
   obstacles: &[Obstacle],
   placed_labels: &[Rect],
   all_polylines: &[Vec<Point>],
@@ -1045,13 +1052,16 @@ fn place_pill_label(
   let mut cum_len = 0.0;
   for (seg_idx, seg) in points.windows(2).enumerate() {
     let len = seg_lens[seg_idx];
-    if len < 8.0 {
+    if len < 4.0 {
       cum_len += len;
       continue;
     }
     let is_horiz = (seg[0].y - seg[1].y).abs() < 0.5;
     let t_samples = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85];
-    let offsets = [0.0, -14.0, 14.0, -26.0, 26.0];
+    let perp_offsets: [f64; 11] = [
+      0.0, -14.0, 14.0, -26.0, 26.0, -40.0, 40.0, -52.0, 52.0, -64.0, 64.0,
+    ];
+    let tangent_offsets: [f64; 3] = [0.0, -28.0, 28.0];
 
     for &t in &t_samples {
       let anchor = Point::new(
@@ -1061,52 +1071,66 @@ fn place_pill_label(
       let path_frac = (cum_len + len * t) / total_len;
       let center_bias = (path_frac - 0.5).abs() * 20.0;
 
-      for &off in &offsets {
-        let (cx, cy) = if is_horiz {
-          (anchor.x, anchor.y + off)
-        } else {
-          (anchor.x + off, anchor.y)
-        };
-        let cand = Rect::new(cx - lw * 0.5, cy - lh * 0.5, lw, lh);
-        let mut score = center_bias + off.abs() * 0.6;
-
-        // Strong preference for segments long enough to comfortably host the pill.
-        if is_horiz && len < lw * 0.75 {
-          score += 18.0;
-        }
-
-        // Heavy penalty for overlapping any non-container node obstacle.
-        for obs in obstacles {
-          if obs.is_container {
+      for &off in &perp_offsets {
+        for &toff in &tangent_offsets {
+          if toff != 0.0 && off.abs() < 26.0 {
             continue;
           }
-          if cand.intersects_with_gap(&obs.rect, 4.0) {
-            score += 10_000.0;
-          }
-        }
+          let (cx, cy) = if is_horiz {
+            (anchor.x + toff, anchor.y + off)
+          } else {
+            (anchor.x + off, anchor.y + toff)
+          };
+          let cand = Rect::new(cx - lw * 0.5, cy - lh * 0.5, lw, lh);
+          let mut score = center_bias + off.abs() * 0.8 + toff.abs() * 0.5;
 
-        // Heavy penalty for overlapping any already-placed pill label.
-        for other in placed_labels {
-          if cand.intersects_with_gap(other, 4.0) {
-            score += 8_000.0;
+          // Keep pills cleanly inside the visible canvas margin.
+          if cand.x < 4.0
+            || cand.y < 4.0
+            || cand.right() > canvas_w - 4.0
+            || cand.bottom() > canvas_h - 4.0
+          {
+            score += 6_000.0;
           }
-        }
 
-        // Soft penalty for overlapping other edges' segments.
-        for (ei, poly) in all_polylines.iter().enumerate() {
-          if ei == own_edge_idx {
-            continue;
+          // Strong preference for segments long enough to comfortably host the pill.
+          if is_horiz && len < lw * 0.75 {
+            score += 18.0;
           }
-          for oseg in poly.windows(2) {
-            if segment_intersects_rect_interior(oseg[0], oseg[1], cand, 0.5) {
-              score += 120.0;
+
+          // Heavy penalty for overlapping any non-container node obstacle.
+          for obs in obstacles {
+            if obs.is_container {
+              continue;
+            }
+            if cand.intersects_with_gap(&obs.rect, 4.0) {
+              score += 10_000.0;
             }
           }
-        }
 
-        if score < best_score {
-          best_score = score;
-          best_rect = cand;
+          // Heavy penalty for overlapping any already-placed pill label.
+          for other in placed_labels {
+            if cand.intersects_with_gap(other, 4.0) {
+              score += 8_000.0;
+            }
+          }
+
+          // Soft penalty for overlapping other edges' segments.
+          for (ei, poly) in all_polylines.iter().enumerate() {
+            if ei == own_edge_idx {
+              continue;
+            }
+            for oseg in poly.windows(2) {
+              if segment_intersects_rect_interior(oseg[0], oseg[1], cand, 0.5) {
+                score += 120.0;
+              }
+            }
+          }
+
+          if score < best_score {
+            best_score = score;
+            best_rect = cand;
+          }
         }
       }
     }

@@ -6,7 +6,9 @@
 pub mod diagnostics;
 pub mod geometry;
 pub mod ir;
+pub mod layout;
 pub mod lint;
+pub mod render;
 pub mod routing;
 pub mod text;
 pub mod theme;
