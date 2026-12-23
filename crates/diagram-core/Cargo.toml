@@ -14,6 +14,7 @@ export-pdf = ["dep:resvg", "dep:svg2pdf"]
 
 [dependencies]
 cosmic-text.workspace = true
+dagre.workspace = true
 resvg = { workspace = true, optional = true }
 schemars.workspace = true
 serde.workspace = true

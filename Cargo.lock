@@ -154,6 +154,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dagre"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a166e8da25772821025c6c965c8a43825ccdce2b60ab0386fa876ae884f0806"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -171,6 +182,7 @@ name = "diagram-core"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
+ "dagre",
  "resvg",
  "schemars",
  "serde",

@@ -19,8 +19,6 @@ use crate::theme::ResolvedTheme;
 /// Errors returned while rendering or exporting a diagram.
 #[derive(Debug, Error)]
 pub enum RenderError {
-  #[error("diagram kind '{0}' layout engine is not yet implemented")]
-  UnsupportedKind(&'static str),
   #[error("SVG parse error during export: {0}")]
   SvgParse(String),
   #[error("PNG rasterization error: {0}")]
@@ -110,7 +108,9 @@ impl Engine {
       Diagram::Sequence(seq) => {
         layout::sequence::render_sequence(doc, seq, &theme, &overrides, &mut self.text)
       }
-      Diagram::Flowchart(_) => return Err(RenderError::UnsupportedKind("flowchart")),
+      Diagram::Flowchart(flow) => {
+        layout::flowchart::render_flowchart(doc, flow, &theme, &overrides, &mut self.text)
+      }
     };
 
     let width = scene.canvas_width;
