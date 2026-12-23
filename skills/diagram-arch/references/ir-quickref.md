@@ -16,7 +16,7 @@ meta:
   alt: null                 # optional explicit SVG <desc>
   forbidden: []             # optional banned substrings
 theme:
-  preset: "editorial-light" # "editorial-light" | "editorial-dark"
+  preset: "editorial-light" # "editorial-light" | "editorial-dark" | "blueprint" | "academic" | "sketch"
   palette: "default"        # optional
   tokens: {}                # optional whitelist: bg, surface, border, ink, muted, accent
 canvas:

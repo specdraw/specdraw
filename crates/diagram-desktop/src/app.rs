@@ -401,13 +401,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     match res {
       Ok(()) => {
         ui_theme.set(theme_from_preset(preset));
-        let name = match preset {
-          ThemePreset::EditorialLight => "Editorial Light",
-          ThemePreset::EditorialDark => "Editorial Dark",
-        };
         push_notice(
           "Theme Updated",
-          format!("Applied {name}."),
+          format!("Applied {}.", preset.label()),
           NoticeLevel::Info,
         );
       }
@@ -596,6 +592,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "cmd:fit" => apply_fit(),
       "cmd:theme-light" => toggle_doc_theme(ThemePreset::EditorialLight),
       "cmd:theme-dark" => toggle_doc_theme(ThemePreset::EditorialDark),
+      "cmd:theme-blueprint" => toggle_doc_theme(ThemePreset::Blueprint),
+      "cmd:theme-academic" => toggle_doc_theme(ThemePreset::Academic),
+      "cmd:theme-sketch" => toggle_doc_theme(ThemePreset::Sketch),
       "cmd:undo" => do_undo(),
       "cmd:redo" => do_redo(),
       "cmd:prune-orphans" => do_prune_orphans(),
@@ -802,13 +801,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               value: "theme".to_owned(),
               MenubarTrigger { "Theme" }
               MenubarContent {
-                MenubarItem {
-                  onclick: move |_| toggle_doc_theme(ThemePreset::EditorialLight),
-                  "Editorial Light"
-                }
-                MenubarItem {
-                  onclick: move |_| toggle_doc_theme(ThemePreset::EditorialDark),
-                  "Editorial Dark"
+                for preset in ThemePreset::ALL {
+                  MenubarItem {
+                    key: "{preset.as_str()}",
+                    onclick: move |_| toggle_doc_theme(preset),
+                    "{preset.label()}"
+                  }
                 }
               }
             }
@@ -843,16 +841,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             variant: ButtonVariant::Outline,
             size: ButtonSize::Xs,
             onclick: move |_| {
-              let next = match doc_preset {
-                ThemePreset::EditorialLight => ThemePreset::EditorialDark,
-                ThemePreset::EditorialDark => ThemePreset::EditorialLight,
+              let next = if doc_preset.is_dark() {
+                ThemePreset::EditorialLight
+              } else {
+                ThemePreset::EditorialDark
               };
               toggle_doc_theme(next);
             },
-            match doc_preset {
-              ThemePreset::EditorialLight => "Dark",
-              ThemePreset::EditorialDark => "Light",
-            }
+            if doc_preset.is_dark() { "Light" } else { "Dark" }
           }
         }
       }
@@ -1449,25 +1445,18 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     div { class: "studio-section-title", "Preset" }
                     div {
                       class: "studio-field-grid",
-                      Button {
-                        variant: if doc_preset == ThemePreset::EditorialLight {
-                          ButtonVariant::Primary
-                        } else {
-                          ButtonVariant::Outline
-                        },
-                        size: ButtonSize::Sm,
-                        onclick: move |_| toggle_doc_theme(ThemePreset::EditorialLight),
-                        "Editorial Light"
-                      }
-                      Button {
-                        variant: if doc_preset == ThemePreset::EditorialDark {
-                          ButtonVariant::Primary
-                        } else {
-                          ButtonVariant::Outline
-                        },
-                        size: ButtonSize::Sm,
-                        onclick: move |_| toggle_doc_theme(ThemePreset::EditorialDark),
-                        "Editorial Dark"
+                      for preset in ThemePreset::ALL {
+                        Button {
+                          key: "{preset.as_str()}",
+                          variant: if doc_preset == preset {
+                            ButtonVariant::Primary
+                          } else {
+                            ButtonVariant::Outline
+                          },
+                          size: ButtonSize::Sm,
+                          onclick: move |_| toggle_doc_theme(preset),
+                          "{preset.label()}"
+                        }
                       }
                     }
                   }
@@ -1966,9 +1955,10 @@ fn init_workspace(config: &StudioLaunchConfig) -> StudioWorkspace {
 }
 
 const fn theme_from_preset(preset: ThemePreset) -> Theme {
-  match preset {
-    ThemePreset::EditorialLight => Theme::Light,
-    ThemePreset::EditorialDark => Theme::Dark,
+  if preset.is_dark() {
+    Theme::Dark
+  } else {
+    Theme::Light
   }
 }
 

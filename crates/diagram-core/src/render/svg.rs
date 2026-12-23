@@ -8,7 +8,7 @@ use crate::geometry::Rect;
 use crate::ir::{EdgeKind, LegendItem, Meta};
 use crate::routing::RoutedEdge;
 use crate::text::{FontWeight, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape};
-use crate::theme::ResolvedTheme;
+use crate::theme::{CanvasStyle, ResolvedTheme};
 
 /// Metadata associated with a routed edge for SVG rendering.
 #[derive(Debug, Clone)]
@@ -51,15 +51,57 @@ impl SvgCanvas {
     buf.push_str(&format!("  <title>{}</title>\n", xml_escape(title)));
     buf.push_str(&format!("  <desc>{}</desc>\n", xml_escape(desc)));
 
-    // Defs: subtle card shadow + crisp arrowhead markers for all 4 EdgeKinds.
+    // Defs: theme-appropriate card shadow, optional backdrop patterns, and directional markers.
     buf.push_str("  <defs>\n");
-    buf.push_str(&format!(
-      r#"    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
+    match theme.canvas_style {
+      CanvasStyle::SketchPaper => {
+        // Crisp notebook offset shadow (zero blur for sharp vector ink look).
+        buf.push_str(&format!(
+          r#"    <filter id="card-shadow" x="-6%" y="-6%" width="118%" height="122%">
+      <feDropShadow dx="3" dy="3" stdDeviation="0" flood-color="{}" flood-opacity="{:.2}"/>
+    </filter>
+    <pattern id="sketch-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.0" fill="{}" opacity="0.75"/>
+    </pattern>
+"#,
+          theme.shadow_color, theme.shadow_opacity, theme.border_subtle
+        ));
+      }
+      CanvasStyle::BlueprintGrid => {
+        buf.push_str(&format!(
+          r#"    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="{}" flood-opacity="{:.2}"/>
+    </filter>
+    <pattern id="bp-minor" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="{}" stroke-width="0.6" opacity="0.45"/>
+    </pattern>
+    <pattern id="bp-major" width="120" height="120" patternUnits="userSpaceOnUse">
+      <rect width="120" height="120" fill="url(#bp-minor)"/>
+      <path d="M 120 0 L 0 0 0 120" fill="none" stroke="{}" stroke-width="1.0" opacity="0.30"/>
+    </pattern>
+"#,
+          theme.shadow_color, theme.shadow_opacity, theme.border_subtle, theme.border
+        ));
+      }
+      CanvasStyle::AcademicPaper => {
+        // Zero-opacity shadow filter keeps `filter="url(#card-shadow)"` valid while staying razor-sharp for print.
+        buf.push_str(
+          r##"    <filter id="card-shadow" x="0%" y="0%" width="100%" height="100%">
+      <feDropShadow dx="0" dy="0" stdDeviation="0" flood-color="#000000" flood-opacity="0"/>
+    </filter>
+"##,
+        );
+      }
+      CanvasStyle::Editorial => {
+        buf.push_str(&format!(
+          r#"    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
       <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="{}" flood-opacity="{:.2}"/>
     </filter>
 "#,
-      theme.shadow_color, theme.shadow_opacity
-    ));
+          theme.shadow_color, theme.shadow_opacity
+        ));
+      }
+    }
 
     for (id, kind) in [
       ("main", EdgeKind::Main),
@@ -113,12 +155,47 @@ impl SvgCanvas {
     ));
     buf.push_str("  </defs>\n");
 
-    // Canvas backdrop.
+    // Canvas backdrop (+ optional theme drafting pattern / technical frame).
     buf.push_str(&format!(
       r#"  <rect x="0" y="0" width="{width}" height="{height}" fill="{}"/>"#,
       theme.bg
     ));
     buf.push('\n');
+    match theme.canvas_style {
+      CanvasStyle::BlueprintGrid => {
+        buf.push_str(&format!(
+          r#"  <rect x="0" y="0" width="{width}" height="{height}" fill="url(#bp-major)"/>
+  <rect x="10" y="10" width="{w1}" height="{h1}" fill="none" stroke="{bd}" stroke-width="1.4" opacity="0.7"/>
+  <rect x="14" y="14" width="{w2}" height="{h2}" fill="none" stroke="{bd}" stroke-width="0.6" opacity="0.45"/>
+"#,
+          w1 = width.saturating_sub(20),
+          h1 = height.saturating_sub(20),
+          w2 = width.saturating_sub(28),
+          h2 = height.saturating_sub(28),
+          bd = theme.border
+        ));
+      }
+      CanvasStyle::SketchPaper => {
+        buf.push_str(&format!(
+          r#"  <rect x="0" y="0" width="{width}" height="{height}" fill="url(#sketch-dots)"/>
+  <rect x="12" y="12" width="{w1}" height="{h1}" rx="12" fill="none" stroke="{bd}" stroke-width="1.2" stroke-dasharray="10 4 3 4" opacity="0.35"/>
+"#,
+          w1 = width.saturating_sub(24),
+          h1 = height.saturating_sub(24),
+          bd = theme.border
+        ));
+      }
+      CanvasStyle::AcademicPaper => {
+        buf.push_str(&format!(
+          r#"  <rect x="8" y="8" width="{w1}" height="{h1}" fill="none" stroke="{bd}" stroke-width="0.9"/>
+"#,
+          w1 = width.saturating_sub(16),
+          h1 = height.saturating_sub(16),
+          bd = theme.border_subtle
+        ));
+      }
+      CanvasStyle::Editorial => {}
+    }
 
     Self { buf, width, height }
   }

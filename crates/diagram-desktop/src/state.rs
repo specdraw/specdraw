@@ -892,10 +892,10 @@ impl StudioWorkspace {
       ],
       ExportThemeMode::Light => vec![(ThemePreset::EditorialLight, "light")],
       ExportThemeMode::Dark => vec![(ThemePreset::EditorialDark, "dark")],
-      ExportThemeMode::Current => match self.doc.theme.preset {
-        ThemePreset::EditorialLight => vec![(ThemePreset::EditorialLight, "light")],
-        ThemePreset::EditorialDark => vec![(ThemePreset::EditorialDark, "dark")],
-      },
+      ExportThemeMode::Current => {
+        let p = self.doc.theme.preset;
+        vec![(p, p.file_suffix())]
+      }
     };
 
     let slug = sanitize_file_slug(&self.doc.meta.slug);
@@ -1013,6 +1013,24 @@ impl StudioWorkspace {
         id: "cmd:theme-dark".to_owned(),
         group: "Actions",
         label: "Switch Theme: Editorial Dark".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:theme-blueprint".to_owned(),
+        group: "Actions",
+        label: "Switch Theme: Blueprint".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:theme-academic".to_owned(),
+        group: "Actions",
+        label: "Switch Theme: Academic".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:theme-sketch".to_owned(),
+        group: "Actions",
+        label: "Switch Theme: Sketch".to_owned(),
         shortcut: None,
       },
       CommandAction {

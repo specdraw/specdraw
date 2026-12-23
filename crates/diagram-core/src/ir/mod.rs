@@ -333,6 +333,78 @@ pub enum ThemePreset {
   EditorialLight,
   #[serde(rename = "editorial-dark")]
   EditorialDark,
+  #[serde(rename = "blueprint")]
+  Blueprint,
+  #[serde(rename = "academic")]
+  Academic,
+  #[serde(rename = "sketch")]
+  Sketch,
+}
+
+impl ThemePreset {
+  /// All built-in visual theme presets in display order.
+  pub const ALL: [Self; 5] = [
+    Self::EditorialLight,
+    Self::EditorialDark,
+    Self::Blueprint,
+    Self::Academic,
+    Self::Sketch,
+  ];
+
+  /// Canonical kebab-case identifier used in IR YAML/JSON and filenames.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::EditorialLight => "editorial-light",
+      Self::EditorialDark => "editorial-dark",
+      Self::Blueprint => "blueprint",
+      Self::Academic => "academic",
+      Self::Sketch => "sketch",
+    }
+  }
+
+  /// Human-readable display label for CLI / Desktop UI.
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::EditorialLight => "Editorial Light",
+      Self::EditorialDark => "Editorial Dark",
+      Self::Blueprint => "Blueprint",
+      Self::Academic => "Academic",
+      Self::Sketch => "Sketch",
+    }
+  }
+
+  /// Short suffix used for multi-theme exported filenames.
+  #[must_use]
+  pub const fn file_suffix(self) -> &'static str {
+    match self {
+      Self::EditorialLight => "light",
+      Self::EditorialDark => "dark",
+      Self::Blueprint => "blueprint",
+      Self::Academic => "academic",
+      Self::Sketch => "sketch",
+    }
+  }
+
+  /// Whether this theme uses a dark background surface.
+  #[must_use]
+  pub const fn is_dark(self) -> bool {
+    matches!(self, Self::EditorialDark | Self::Blueprint)
+  }
+
+  /// Parses a preset name or common shorthand (`light`, `dark`, `blueprint`, `academic`, `sketch`).
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "light" | "editorial-light" => Some(Self::EditorialLight),
+      "dark" | "editorial-dark" => Some(Self::EditorialDark),
+      "blueprint" => Some(Self::Blueprint),
+      "academic" => Some(Self::Academic),
+      "sketch" => Some(Self::Sketch),
+      _ => None,
+    }
+  }
 }
 
 /// Whitelisted visual token overrides (`ir-spec-v0.1` section 2).

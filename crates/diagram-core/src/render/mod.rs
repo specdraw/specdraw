@@ -194,6 +194,66 @@ mod tests {
 
   #[cfg(feature = "bundled-fonts")]
   #[test]
+  fn all_five_theme_presets_render_zero_errors_and_distinct_backdrops_across_all_seven_kinds() {
+    use crate::ir::ThemePreset;
+
+    let fixtures = [
+      include_str!("../../../../fixtures/arch-engine.darch.yaml"),
+      include_str!("../../../../fixtures/mindmap-roadmap.darch.yaml"),
+      include_str!("../../../../fixtures/sequence-self-heal.darch.yaml"),
+      include_str!("../../../../fixtures/flowchart-ecommerce.darch.yaml"),
+      include_str!("../../../../fixtures/class-order-domain.darch.yaml"),
+      include_str!("../../../../fixtures/er-saas-billing.darch.yaml"),
+      include_str!("../../../../fixtures/state-order-lifecycle.darch.yaml"),
+    ];
+    let mut engine = Engine::bundled();
+
+    for raw in fixtures {
+      let mut doc = Document::parse(raw).expect("parse fixture");
+      for preset in ThemePreset::ALL {
+        doc.theme.preset = preset;
+        let rendered = engine.render(&doc).expect("render themed diagram");
+        assert!(
+          rendered.report.ok,
+          "{:?} under {:?} failed lint: {:?}",
+          doc.kind(),
+          preset,
+          rendered.report.diagnostics
+        );
+        assert!(!rendered.svg.contains("<foreignObject"));
+        match preset {
+          ThemePreset::Blueprint => assert!(rendered.svg.contains("url(#bp-major)")),
+          ThemePreset::Sketch => assert!(rendered.svg.contains("url(#sketch-dots)")),
+          ThemePreset::Academic => assert!(rendered.svg.contains("#FFFFFF")),
+          ThemePreset::EditorialLight => assert!(rendered.svg.contains("#FAFBFD")),
+          ThemePreset::EditorialDark => assert!(rendered.svg.contains("#0B1120")),
+        }
+      }
+    }
+
+    // Also verify PNG + PDF export succeeds for Blueprint, Academic, and Sketch.
+    #[cfg(all(feature = "export-raster", feature = "export-pdf"))]
+    {
+      let mut doc =
+        Document::parse(include_str!("../../../../fixtures/arch-engine.darch.yaml")).expect("arch");
+      for preset in [
+        ThemePreset::Blueprint,
+        ThemePreset::Academic,
+        ThemePreset::Sketch,
+      ] {
+        doc.theme.preset = preset;
+        let rendered = engine.render(&doc).expect("render arch");
+        let (png, pdf) = engine
+          .export_png_and_pdf(&rendered, 1.5)
+          .expect("export png+pdf");
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(pdf.starts_with(b"%PDF-"));
+      }
+    }
+  }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
   fn bundled_font_assets_match_font_bundle_faces() {
     let assets = FontBundle::bundled_assets();
     let bundle = FontBundle::bundled();

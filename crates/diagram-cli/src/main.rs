@@ -213,14 +213,12 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
       }
       "--theme" | "-t" => {
         i += 1;
-        let val = args.get(i).ok_or("--theme requires light or dark")?;
-        theme = match val.to_ascii_lowercase().as_str() {
-          "light" | "editorial-light" => ThemePreset::EditorialLight,
-          "dark" | "editorial-dark" => ThemePreset::EditorialDark,
-          other => {
-            return Err(format!("invalid --theme '{other}'; expected light or dark"));
-          }
-        };
+        let val = args
+          .get(i)
+          .ok_or("--theme requires light|dark|blueprint|academic|sketch")?;
+        theme = ThemePreset::parse(val).ok_or_else(|| {
+          format!("invalid --theme '{val}'; expected light, dark, blueprint, academic, or sketch")
+        })?;
       }
       "--strict" => strict = true,
       "--json" => json_report = true,
@@ -349,7 +347,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: diagram-cli render <INPUT|-> [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf] [--themes doc|light|dark|both] [--scale 2.0]"
+          "Usage: diagram-cli render <INPUT|-> [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 2.0]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -369,7 +367,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
         themes_arg = args
           .get(i)
-          .ok_or("--themes requires doc|light|dark|both")?
+          .ok_or("--themes requires doc|light|dark|both|blueprint|academic|sketch|all")?
           .clone();
       }
       "--scale" => {
@@ -429,17 +427,22 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
 
   let variants: Vec<(Option<&str>, ThemePreset)> = match themes_arg.to_ascii_lowercase().as_str() {
     "doc" => vec![(None, doc.theme.preset)],
-    "light" => vec![(Some("light"), ThemePreset::EditorialLight)],
-    "dark" => vec![(Some("dark"), ThemePreset::EditorialDark)],
     "both" => vec![
       (Some("light"), ThemePreset::EditorialLight),
       (Some("dark"), ThemePreset::EditorialDark),
     ],
-    other => {
-      return Err(format!(
-        "invalid --themes '{other}'; expected doc, light, dark, or both"
-      ));
-    }
+    "all" => ThemePreset::ALL
+      .iter()
+      .map(|&p| (Some(p.file_suffix()), p))
+      .collect(),
+    other => match ThemePreset::parse(other) {
+      Some(preset) => vec![(Some(preset.file_suffix()), preset)],
+      None => {
+        return Err(format!(
+          "invalid --themes '{other}'; expected doc, light, dark, both, blueprint, academic, sketch, or all"
+        ));
+      }
+    },
   };
 
   fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
@@ -497,10 +500,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     let export_ms = (t_exp.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
 
     outputs.push(json!({
-      "theme": match preset {
-        ThemePreset::EditorialLight => "editorial-light",
-        ThemePreset::EditorialDark => "editorial-dark",
-      },
+      "theme": preset.as_str(),
       "width": rendered.width,
       "height": rendered.height,
       "svg_ms": svg_ms,

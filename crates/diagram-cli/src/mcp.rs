@@ -227,7 +227,7 @@ fn tool_definitions() -> Value {
           },
           "themes": {
             "type": "string",
-            "enum": ["doc", "light", "dark", "both"],
+            "enum": ["doc", "light", "dark", "both", "blueprint", "academic", "sketch", "all"],
             "default": "doc"
           },
           "scale": {
@@ -439,13 +439,19 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
 
   let themes_mode = args.get("themes").and_then(Value::as_str).unwrap_or("doc");
   let variants: Vec<(Option<&str>, ThemePreset)> = match themes_mode {
-    "light" => vec![(Some("light"), ThemePreset::EditorialLight)],
-    "dark" => vec![(Some("dark"), ThemePreset::EditorialDark)],
     "both" => vec![
       (Some("light"), ThemePreset::EditorialLight),
       (Some("dark"), ThemePreset::EditorialDark),
     ],
-    _ => vec![(None, doc.theme.preset)],
+    "all" => ThemePreset::ALL
+      .iter()
+      .map(|&p| (Some(p.file_suffix()), p))
+      .collect(),
+    "doc" => vec![(None, doc.theme.preset)],
+    other => match ThemePreset::parse(other) {
+      Some(p) => vec![(Some(p.file_suffix()), p)],
+      None => vec![(None, doc.theme.preset)],
+    },
   };
 
   let mut outputs = Vec::new();
@@ -516,10 +522,7 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     }
 
     let mut entry = json!({
-      "theme": match preset {
-        ThemePreset::EditorialLight => "editorial-light",
-        ThemePreset::EditorialDark => "editorial-dark",
-      },
+      "theme": preset.as_str(),
       "width": rendered.width,
       "height": rendered.height,
       "render_ms": render_ms,

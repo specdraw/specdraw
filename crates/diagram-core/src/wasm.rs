@@ -114,7 +114,8 @@ pub extern "C" fn wasm_init_engine() -> usize {
 
 /// Renders a UTF-8 `.darch.yaml` / `.darch.json` input into a JSON response buffer.
 ///
-/// `theme_mode`: `0` = keep document preset, `1` = force `editorial-light`, `2` = force `editorial-dark`.
+/// `theme_mode`: `0` = keep document preset, `1` = `editorial-light`,
+/// `2` = `editorial-dark`, `3` = `blueprint`, `4` = `academic`, `5` = `sketch`.
 /// Returns `1` on valid diagram (`ok == true`), `0` if syntax or lint errors occurred.
 /// Read the UTF-8 JSON output via [`wasm_result_ptr`] and [`wasm_result_len`].
 ///
@@ -254,6 +255,9 @@ pub fn render_json_payload(engine: &mut Engine, input: &str, theme_mode: u32) ->
   match theme_mode {
     1 => doc.theme.preset = ThemePreset::EditorialLight,
     2 => doc.theme.preset = ThemePreset::EditorialDark,
+    3 => doc.theme.preset = ThemePreset::Blueprint,
+    4 => doc.theme.preset = ThemePreset::Academic,
+    5 => doc.theme.preset = ThemePreset::Sketch,
     _ => {}
   }
 

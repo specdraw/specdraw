@@ -1,9 +1,9 @@
 //! Design-system visual theme tokens for `diagram-core`.
 //!
-//! Provides two built-in publication-grade themes (`editorial-light` and
-//! `editorial-dark`) with WCAG-AA verified text contrast across all 8 semantic
-//! `Tone` palettes, 4 `EdgeKind` styles, and whitelisted `ThemeConfig::tokens`
-//! overrides.
+//! Provides five built-in publication-grade themes (`editorial-light`,
+//! `editorial-dark`, `blueprint`, `academic`, and `sketch`) with WCAG-AA
+//! verified text contrast across all 8 semantic `Tone` palettes, 4 `EdgeKind`
+//! styles, and whitelisted `ThemeConfig::tokens` overrides.
 
 use crate::ir::{EdgeKind, ThemeConfig, ThemePreset, Tone};
 
@@ -96,10 +96,21 @@ impl Default for TypographyScale {
   }
 }
 
+/// Theme-specific canvas backdrop & shadow treatment rendered by `SvgCanvas`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CanvasStyle {
+  #[default]
+  Editorial,
+  BlueprintGrid,
+  AcademicPaper,
+  SketchPaper,
+}
+
 /// Complete resolved theme consumed by layout and SVG renderers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedTheme {
   pub preset: ThemePreset,
+  pub canvas_style: CanvasStyle,
   pub is_dark: bool,
   pub bg: String,
   pub surface: String,
@@ -125,6 +136,9 @@ impl ResolvedTheme {
     let mut theme = match config.preset {
       ThemePreset::EditorialLight => Self::editorial_light(),
       ThemePreset::EditorialDark => Self::editorial_dark(),
+      ThemePreset::Blueprint => Self::blueprint(),
+      ThemePreset::Academic => Self::academic(),
+      ThemePreset::Sketch => Self::sketch(),
     };
 
     if let Some(bg) = &config.tokens.bg {
@@ -296,6 +310,7 @@ impl ResolvedTheme {
 
     Self {
       preset: ThemePreset::EditorialLight,
+      canvas_style: CanvasStyle::Editorial,
       is_dark: false,
       bg: "#FAFBFD".into(),
       surface: "#FFFFFF".into(),
@@ -458,6 +473,7 @@ impl ResolvedTheme {
 
     Self {
       preset: ThemePreset::EditorialDark,
+      canvas_style: CanvasStyle::Editorial,
       is_dark: true,
       bg: "#0B1120".into(),
       surface: "#111827".into(),
@@ -471,6 +487,495 @@ impl ResolvedTheme {
       accent: "#FB923C".into(),
       shadow_color: "#000000".into(),
       shadow_opacity: 0.36,
+      typography: TypographyScale::default(),
+      tones,
+      edges,
+    }
+  }
+
+  /// Technical architectural cyanotype blueprint theme (dark drafting grid + crisp white/cyan lines).
+  #[must_use]
+  pub fn blueprint() -> Self {
+    let tones = [
+      // Blue
+      TonePalette {
+        fill: "#0E2F5A".into(),
+        lane_bg: "#0A2548".into(),
+        header_bg: "#133E74".into(),
+        border: "#38BDF8".into(),
+        accent: "#7DD3FC".into(),
+        ink: "#F0F9FF".into(),
+        badge_bg: "#7DD3FC".into(),
+        badge_ink: "#08203E".into(),
+      },
+      // Green
+      TonePalette {
+        fill: "#0B3B49".into(),
+        lane_bg: "#082C38".into(),
+        header_bg: "#115161".into(),
+        border: "#34D399".into(),
+        accent: "#6EE7B7".into(),
+        ink: "#ECFDF5".into(),
+        badge_bg: "#6EE7B7".into(),
+        badge_ink: "#042F2E".into(),
+      },
+      // Purple
+      TonePalette {
+        fill: "#1E2A63".into(),
+        lane_bg: "#151F4C".into(),
+        header_bg: "#2B3B84".into(),
+        border: "#A5B4FC".into(),
+        accent: "#C7D2FE".into(),
+        ink: "#EEF2FF".into(),
+        badge_bg: "#C7D2FE".into(),
+        badge_ink: "#1E1B4B".into(),
+      },
+      // Amber
+      TonePalette {
+        fill: "#2A2F4F".into(),
+        lane_bg: "#1A2240".into(),
+        header_bg: "#3B3C5C".into(),
+        border: "#FBBF24".into(),
+        accent: "#FCD34D".into(),
+        ink: "#FEF9C3".into(),
+        badge_bg: "#FDE047".into(),
+        badge_ink: "#1E293B".into(),
+      },
+      // Red
+      TonePalette {
+        fill: "#3B1F3A".into(),
+        lane_bg: "#26162C".into(),
+        header_bg: "#562544".into(),
+        border: "#FB7185".into(),
+        accent: "#FDA4AF".into(),
+        ink: "#FFF1F2".into(),
+        badge_bg: "#FDA4AF".into(),
+        badge_ink: "#3B0A1E".into(),
+      },
+      // Teal
+      TonePalette {
+        fill: "#0B3850".into(),
+        lane_bg: "#082B3E".into(),
+        header_bg: "#0E4C6B".into(),
+        border: "#22D3EE".into(),
+        accent: "#67E8F9".into(),
+        ink: "#ECFEFF".into(),
+        badge_bg: "#67E8F9".into(),
+        badge_ink: "#083344".into(),
+      },
+      // Slate
+      TonePalette {
+        fill: "#102C52".into(),
+        lane_bg: "#0B2242".into(),
+        header_bg: "#173D6E".into(),
+        border: "#60A5FA".into(),
+        accent: "#93C5FD".into(),
+        ink: "#E0F2FE".into(),
+        badge_bg: "#BAE6FD".into(),
+        badge_ink: "#08203E".into(),
+      },
+      // Neutral
+      TonePalette {
+        fill: "#0E294D".into(),
+        lane_bg: "#0A203E".into(),
+        header_bg: "#153A69".into(),
+        border: "#7DD3FC".into(),
+        accent: "#BAE6FD".into(),
+        ink: "#F8FAFC".into(),
+        badge_bg: "#E0F2FE".into(),
+        badge_ink: "#08203E".into(),
+      },
+    ];
+
+    let edges = [
+      // Main (high-visibility drafting gold)
+      EdgeStyle {
+        stroke: "#FACC15".into(),
+        stroke_width: 2.4,
+        dash_array: None,
+        pill_bg: "#1B2E4E".into(),
+        pill_border: "#FACC15".into(),
+        pill_ink: "#FEF08A".into(),
+        badge_bg: "#FDE047".into(),
+        badge_ink: "#08203E".into(),
+      },
+      // Normal (drafting white-cyan)
+      EdgeStyle {
+        stroke: "#BAE6FD".into(),
+        stroke_width: 1.6,
+        dash_array: None,
+        pill_bg: "#0E2D54".into(),
+        pill_border: "#38BDF8".into(),
+        pill_ink: "#F0F9FF".into(),
+        badge_bg: "#BAE6FD".into(),
+        badge_ink: "#08203E".into(),
+      },
+      // Dashed
+      EdgeStyle {
+        stroke: "#7DD3FC".into(),
+        stroke_width: 1.5,
+        dash_array: Some("6 4"),
+        pill_bg: "#0C274A".into(),
+        pill_border: "#38BDF8".into(),
+        pill_ink: "#E0F2FE".into(),
+        badge_bg: "#7DD3FC".into(),
+        badge_ink: "#08203E".into(),
+      },
+      // Error (drafting coral)
+      EdgeStyle {
+        stroke: "#FDA4AF".into(),
+        stroke_width: 1.9,
+        dash_array: Some("5 3"),
+        pill_bg: "#3B1F3A".into(),
+        pill_border: "#FB7185".into(),
+        pill_ink: "#FFE4E6".into(),
+        badge_bg: "#FDA4AF".into(),
+        badge_ink: "#3B0A1E".into(),
+      },
+    ];
+
+    Self {
+      preset: ThemePreset::Blueprint,
+      canvas_style: CanvasStyle::BlueprintGrid,
+      is_dark: true,
+      bg: "#08203E".into(),
+      surface: "#0D2B52".into(),
+      surface_subtle: "#10325E".into(),
+      surface_elevated: "#133B6E".into(),
+      border: "#38BDF8".into(),
+      border_subtle: "#1E4E86".into(),
+      ink: "#F0F9FF".into(),
+      ink_secondary: "#BAE6FD".into(),
+      muted: "#93C5FD".into(),
+      accent: "#FACC15".into(),
+      shadow_color: "#020B18".into(),
+      shadow_opacity: 0.30,
+      typography: TypographyScale::default(),
+      tones,
+      edges,
+    }
+  }
+
+  /// Publication-grade IEEE / ACM / LaTeX academic paper theme (print-friendly muted ink & crisp lines).
+  #[must_use]
+  pub fn academic() -> Self {
+    let tones = [
+      // Blue (deep navy tint)
+      TonePalette {
+        fill: "#F4F7FA".into(),
+        lane_bg: "#FAFBFD".into(),
+        header_bg: "#E6EEF6".into(),
+        border: "#475569".into(),
+        accent: "#1E3A5F".into(),
+        ink: "#0F172A".into(),
+        badge_bg: "#1E3A5F".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Green (restrained sage)
+      TonePalette {
+        fill: "#F4F8F5".into(),
+        lane_bg: "#FAFDFB".into(),
+        header_bg: "#E4EFE7".into(),
+        border: "#4B6356".into(),
+        accent: "#1F4D36".into(),
+        ink: "#11241A".into(),
+        badge_bg: "#1F4D36".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Purple (muted plum-slate)
+      TonePalette {
+        fill: "#F7F5FA".into(),
+        lane_bg: "#FCFBFD".into(),
+        header_bg: "#ECE7F3".into(),
+        border: "#5E5372".into(),
+        accent: "#3F2E56".into(),
+        ink: "#1E162B".into(),
+        badge_bg: "#3F2E56".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Amber (warm parchment-ochre)
+      TonePalette {
+        fill: "#FAF8F2".into(),
+        lane_bg: "#FDFCF9".into(),
+        header_bg: "#F2EBDC".into(),
+        border: "#786544".into(),
+        accent: "#5C4318".into(),
+        ink: "#291E0B".into(),
+        badge_bg: "#5C4318".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Red (classic burgundy)
+      TonePalette {
+        fill: "#FAF4F4".into(),
+        lane_bg: "#FDF9F9".into(),
+        header_bg: "#F3E4E4".into(),
+        border: "#7A4545".into(),
+        accent: "#6B1D1D".into(),
+        ink: "#2B0D0D".into(),
+        badge_bg: "#6B1D1D".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Teal (muted steel-teal)
+      TonePalette {
+        fill: "#F3F8F8".into(),
+        lane_bg: "#FAFCFC".into(),
+        header_bg: "#E2EFEF".into(),
+        border: "#446266".into(),
+        accent: "#1B4B52".into(),
+        ink: "#0D2427".into(),
+        badge_bg: "#1B4B52".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Slate (monochrome print gray)
+      TonePalette {
+        fill: "#F5F5F5".into(),
+        lane_bg: "#FAFAFA".into(),
+        header_bg: "#E5E5E5".into(),
+        border: "#525252".into(),
+        accent: "#262626".into(),
+        ink: "#171717".into(),
+        badge_bg: "#262626".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Neutral
+      TonePalette {
+        fill: "#FFFFFF".into(),
+        lane_bg: "#FAFAFA".into(),
+        header_bg: "#EFEFEF".into(),
+        border: "#404040".into(),
+        accent: "#171717".into(),
+        ink: "#111111".into(),
+        badge_bg: "#262626".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+    ];
+
+    let edges = [
+      // Main (bold charcoal-ink primary path)
+      EdgeStyle {
+        stroke: "#111827".into(),
+        stroke_width: 2.3,
+        dash_array: None,
+        pill_bg: "#FFFFFF".into(),
+        pill_border: "#111827".into(),
+        pill_ink: "#111827".into(),
+        badge_bg: "#111827".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Normal
+      EdgeStyle {
+        stroke: "#4B5563".into(),
+        stroke_width: 1.5,
+        dash_array: None,
+        pill_bg: "#FFFFFF".into(),
+        pill_border: "#9CA3AF".into(),
+        pill_ink: "#1F2937".into(),
+        badge_bg: "#374151".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Dashed
+      EdgeStyle {
+        stroke: "#6B7280".into(),
+        stroke_width: 1.4,
+        dash_array: Some("5 4"),
+        pill_bg: "#F9FAFB".into(),
+        pill_border: "#9CA3AF".into(),
+        pill_ink: "#374151".into(),
+        badge_bg: "#4B5563".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Error (academic crimson)
+      EdgeStyle {
+        stroke: "#881337".into(),
+        stroke_width: 1.8,
+        dash_array: Some("4 3"),
+        pill_bg: "#FFF5F7".into(),
+        pill_border: "#9F1239".into(),
+        pill_ink: "#881337".into(),
+        badge_bg: "#881337".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+    ];
+
+    Self {
+      preset: ThemePreset::Academic,
+      canvas_style: CanvasStyle::AcademicPaper,
+      is_dark: false,
+      bg: "#FFFFFF".into(),
+      surface: "#FFFFFF".into(),
+      surface_subtle: "#F7F8FA".into(),
+      surface_elevated: "#FFFFFF".into(),
+      border: "#374151".into(),
+      border_subtle: "#D1D5DB".into(),
+      ink: "#111827".into(),
+      ink_secondary: "#374151".into(),
+      muted: "#4B5563".into(),
+      accent: "#1E3A5F".into(),
+      shadow_color: "#000000".into(),
+      shadow_opacity: 0.0,
+      typography: TypographyScale::default(),
+      tones,
+      edges,
+    }
+  }
+
+  /// Warm architect's-notebook sketch theme (cream dot-grid paper, marker hues & ink offset shadows).
+  #[must_use]
+  pub fn sketch() -> Self {
+    let tones = [
+      // Blue (sky marker)
+      TonePalette {
+        fill: "#EBF5FF".into(),
+        lane_bg: "#F6FAFF".into(),
+        header_bg: "#D4E9FF".into(),
+        border: "#2D4A6E".into(),
+        accent: "#2563EB".into(),
+        ink: "#172A45".into(),
+        badge_bg: "#1D4ED8".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Green (sage marker)
+      TonePalette {
+        fill: "#EAF7EE".into(),
+        lane_bg: "#F5FCF7".into(),
+        header_bg: "#D1EEDB".into(),
+        border: "#2A5741".into(),
+        accent: "#15803D".into(),
+        ink: "#143324".into(),
+        badge_bg: "#166534".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Purple (lavender marker)
+      TonePalette {
+        fill: "#F3EEFF".into(),
+        lane_bg: "#FAF7FF".into(),
+        header_bg: "#E4D9FF".into(),
+        border: "#4C347A".into(),
+        accent: "#6D28D9".into(),
+        ink: "#2B184F".into(),
+        badge_bg: "#5B21B6".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Amber (marigold highlighter)
+      TonePalette {
+        fill: "#FEF5DB".into(),
+        lane_bg: "#FFFBF0".into(),
+        header_bg: "#FDE7B0".into(),
+        border: "#7A4B12".into(),
+        accent: "#C2590A".into(),
+        ink: "#452305".into(),
+        badge_bg: "#9A3412".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Red (terracotta marker)
+      TonePalette {
+        fill: "#FDECEC".into(),
+        lane_bg: "#FFF7F7".into(),
+        header_bg: "#FAD4D4".into(),
+        border: "#7F2727".into(),
+        accent: "#C82829".into(),
+        ink: "#4A1212".into(),
+        badge_bg: "#991B1B".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Teal (mint ink)
+      TonePalette {
+        fill: "#E8F8F5".into(),
+        lane_bg: "#F4FCFB".into(),
+        header_bg: "#CBEFE8".into(),
+        border: "#225B56".into(),
+        accent: "#0F766E".into(),
+        ink: "#103734".into(),
+        badge_bg: "#115E59".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Slate (warm graphite)
+      TonePalette {
+        fill: "#F3EFE6".into(),
+        lane_bg: "#FBF8F1".into(),
+        header_bg: "#E6DFD1".into(),
+        border: "#4A443B".into(),
+        accent: "#44403C".into(),
+        ink: "#1C1917".into(),
+        badge_bg: "#292524".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Neutral (warm vellum)
+      TonePalette {
+        fill: "#FFFDF7".into(),
+        lane_bg: "#FDF9EF".into(),
+        header_bg: "#EFE8D8".into(),
+        border: "#3D3831".into(),
+        accent: "#44403C".into(),
+        ink: "#1C1917".into(),
+        badge_bg: "#292524".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+    ];
+
+    let edges = [
+      // Main (warm burnt-orange marker)
+      EdgeStyle {
+        stroke: "#C2410C".into(),
+        stroke_width: 2.5,
+        dash_array: None,
+        pill_bg: "#FFF7E8".into(),
+        pill_border: "#C2410C".into(),
+        pill_ink: "#7C2D12".into(),
+        badge_bg: "#C2410C".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Normal (fountain-pen sepia charcoal)
+      EdgeStyle {
+        stroke: "#44403C".into(),
+        stroke_width: 1.8,
+        dash_array: None,
+        pill_bg: "#FFFDF7".into(),
+        pill_border: "#78716C".into(),
+        pill_ink: "#292524".into(),
+        badge_bg: "#44403C".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Dashed (pencil sketch dashes)
+      EdgeStyle {
+        stroke: "#57534E".into(),
+        stroke_width: 1.6,
+        dash_array: Some("7 4"),
+        pill_bg: "#FAF5E8".into(),
+        pill_border: "#78716C".into(),
+        pill_ink: "#292524".into(),
+        badge_bg: "#44403C".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+      // Error (red ink annotation)
+      EdgeStyle {
+        stroke: "#B91C1C".into(),
+        stroke_width: 2.0,
+        dash_array: Some("5 3"),
+        pill_bg: "#FEF2F2".into(),
+        pill_border: "#B91C1C".into(),
+        pill_ink: "#7F1D1D".into(),
+        badge_bg: "#B91C1C".into(),
+        badge_ink: "#FFFFFF".into(),
+      },
+    ];
+
+    Self {
+      preset: ThemePreset::Sketch,
+      canvas_style: CanvasStyle::SketchPaper,
+      is_dark: false,
+      bg: "#FDF8EE".into(),
+      surface: "#FFFDF7".into(),
+      surface_subtle: "#F7F0E0".into(),
+      surface_elevated: "#FFFFFF".into(),
+      border: "#3D3831".into(),
+      border_subtle: "#DFD5C0".into(),
+      ink: "#1C1917".into(),
+      ink_secondary: "#44403C".into(),
+      muted: "#57534E".into(),
+      accent: "#C2410C".into(),
+      shadow_color: "#292524".into(),
+      shadow_opacity: 0.14,
       typography: TypographyScale::default(),
       tones,
       edges,
@@ -573,6 +1078,9 @@ mod tests {
     for theme in [
       ResolvedTheme::editorial_light(),
       ResolvedTheme::editorial_dark(),
+      ResolvedTheme::blueprint(),
+      ResolvedTheme::academic(),
+      ResolvedTheme::sketch(),
     ] {
       assert!(
         wcag_contrast(&theme.ink, &theme.bg) >= 7.0,
