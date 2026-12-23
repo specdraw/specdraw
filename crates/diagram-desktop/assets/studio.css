@@ -458,6 +458,11 @@ body,
 .pl-8 { padding-left: 2rem; }
 .mt-0\.5 { margin-top: 0.125rem; }
 .mt-2 { margin-top: 0.5rem; }
+.mb-2 { margin-bottom: 0.5rem; }
+.p-0 { padding: 0; }
+.p-2 { padding: 0.5rem; }
+.w-56 { width: 14rem; }
+.h-4 { height: 1rem; }
 .my-1 { margin-top: 0.25rem; margin-bottom: 0.25rem; }
 .-mx-1 { margin-left: -0.25rem; margin-right: -0.25rem; }
 .ml-auto { margin-left: auto; }

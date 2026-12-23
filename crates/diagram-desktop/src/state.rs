@@ -12,7 +12,7 @@ use diagram_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationReport};
 use diagram_core::geometry::{Point, Rect};
 use diagram_core::ir::{
   Diagram, DiagramKind, Document, EdgeOverride, FlowEdge, MindmapNode, NodeOverride, Overrides,
-  SeqEvent, ThemePreset, ViewportState, deterministic_edge_key,
+  SeqEvent, ThemePreset, ThemeTokens, ViewportState, deterministic_edge_key,
 };
 use diagram_core::render::{Engine, RenderedDiagram};
 
@@ -281,6 +281,91 @@ impl HistoryStack {
     self.undo_stack.clear();
     self.redo_stack.clear();
   }
+}
+
+/// Theme scope for one-click Desktop Studio export.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ExportThemeMode {
+  #[default]
+  Both,
+  Light,
+  Dark,
+  Current,
+}
+
+impl ExportThemeMode {
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Both => "both",
+      Self::Light => "light",
+      Self::Dark => "dark",
+      Self::Current => "current",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Self {
+    match raw {
+      "light" => Self::Light,
+      "dark" => Self::Dark,
+      "current" => Self::Current,
+      _ => Self::Both,
+    }
+  }
+}
+
+/// Configuration for exporting SVG / PNG / PDF artifacts from Desktop Studio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportOptions {
+  pub output_dir: PathBuf,
+  pub svg: bool,
+  pub png: bool,
+  pub pdf: bool,
+  pub png_scale: f32,
+  pub themes: ExportThemeMode,
+}
+
+impl Default for ExportOptions {
+  fn default() -> Self {
+    Self {
+      output_dir: PathBuf::from("exports"),
+      svg: true,
+      png: true,
+      pdf: true,
+      png_scale: 2.0,
+      themes: ExportThemeMode::Both,
+    }
+  }
+}
+
+/// Record of a single exported file written to disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportArtifact {
+  pub path: PathBuf,
+  pub theme: &'static str,
+  pub format: &'static str,
+  pub bytes: usize,
+}
+
+/// Whitelisted theme token slots exposed in the Studio Theme Inspector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeTokenField {
+  Bg,
+  Surface,
+  Border,
+  Ink,
+  Muted,
+  Accent,
+}
+
+/// Searchable action rendered inside the Studio Command Palette (`⌘K`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandAction {
+  pub id: String,
+  pub group: &'static str,
+  pub label: String,
+  pub shortcut: Option<&'static str>,
 }
 
 /// Core workspace state owned by Desktop Studio.
@@ -682,6 +767,265 @@ impl StudioWorkspace {
     self.doc = next;
     self.rerender_from_doc(true)?;
     Ok(Some(label))
+  }
+
+  /// Updates a single whitelisted theme token (`bg`/`surface`/`border`/`ink`/`muted`/`accent`)
+  /// and records an Undo snapshot.
+  pub fn set_theme_token(&mut self, field: ThemeTokenField, raw_value: &str) -> Result<(), String> {
+    let trimmed = raw_value.trim();
+    let next_val = if trimmed.is_empty() {
+      None
+    } else {
+      Some(trimmed.to_owned())
+    };
+    let before = self.doc.clone();
+    let slot = match field {
+      ThemeTokenField::Bg => &mut self.doc.theme.tokens.bg,
+      ThemeTokenField::Surface => &mut self.doc.theme.tokens.surface,
+      ThemeTokenField::Border => &mut self.doc.theme.tokens.border,
+      ThemeTokenField::Ink => &mut self.doc.theme.tokens.ink,
+      ThemeTokenField::Muted => &mut self.doc.theme.tokens.muted,
+      ThemeTokenField::Accent => &mut self.doc.theme.tokens.accent,
+    };
+    if *slot == next_val {
+      return Ok(());
+    }
+    *slot = next_val;
+    self.rerender_from_doc(true)?;
+    self
+      .history
+      .push(before, format!("Theme token {:?}", field));
+    Ok(())
+  }
+
+  /// Clears all custom theme token overrides back to preset defaults.
+  pub fn reset_theme_tokens(&mut self) -> Result<bool, String> {
+    if self.doc.theme.tokens.is_empty() {
+      return Ok(false);
+    }
+    let before = self.doc.clone();
+    self.doc.theme.tokens = ThemeTokens::default();
+    self.rerender_from_doc(true)?;
+    self.history.push(before, "Reset theme tokens");
+    Ok(true)
+  }
+
+  /// Selects `target_id` and centers the viewport camera on its laid-out bounding box.
+  pub fn focus_entity(
+    &mut self,
+    target_id: &str,
+    viewport_w: f64,
+    viewport_h: f64,
+  ) -> Option<ViewportCamera> {
+    let rect = self.entity_bounds(target_id)?;
+    let kind = find_outline_entity(&self.outline, target_id)
+      .map(|s| s.kind)
+      .unwrap_or_else(|| self.infer_entity_kind(target_id));
+    self.selected = Some(EntitySelection {
+      id: target_id.to_owned(),
+      kind,
+    });
+    let next_cam = self.camera.focus_rect(rect, viewport_w, viewport_h);
+    self.camera = next_cam;
+    Some(next_cam)
+  }
+
+  fn infer_entity_kind(&self, target_id: &str) -> EntityKind {
+    let scene = &self.rendered.scene;
+    if scene.edges.iter().any(|e| e.key == target_id) {
+      EntityKind::Edge
+    } else if scene.groups.iter().any(|g| g.id == target_id) {
+      EntityKind::Group
+    } else if scene.labels.iter().any(|l| l.target_id == target_id) {
+      EntityKind::Label
+    } else {
+      EntityKind::Node
+    }
+  }
+
+  /// Exports Light / Dark SVG, PNG, and/or vector PDF artifacts into `opts.output_dir`.
+  pub fn export_bundle(&mut self, opts: &ExportOptions) -> Result<Vec<ExportArtifact>, String> {
+    if !opts.svg && !opts.png && !opts.pdf {
+      return Err("Select at least one output format (SVG, PNG, or PDF).".to_owned());
+    }
+    if opts.png && (!opts.png_scale.is_finite() || opts.png_scale <= 0.0 || opts.png_scale > 8.0) {
+      return Err(format!("Invalid PNG scale: {}", opts.png_scale));
+    }
+
+    fs::create_dir_all(&opts.output_dir).map_err(|e| {
+      format!(
+        "failed to create export directory {}: {e}",
+        opts.output_dir.display()
+      )
+    })?;
+
+    let presets: Vec<(ThemePreset, &'static str)> = match opts.themes {
+      ExportThemeMode::Both => vec![
+        (ThemePreset::EditorialLight, "light"),
+        (ThemePreset::EditorialDark, "dark"),
+      ],
+      ExportThemeMode::Light => vec![(ThemePreset::EditorialLight, "light")],
+      ExportThemeMode::Dark => vec![(ThemePreset::EditorialDark, "dark")],
+      ExportThemeMode::Current => match self.doc.theme.preset {
+        ThemePreset::EditorialLight => vec![(ThemePreset::EditorialLight, "light")],
+        ThemePreset::EditorialDark => vec![(ThemePreset::EditorialDark, "dark")],
+      },
+    };
+
+    let slug = sanitize_file_slug(&self.doc.meta.slug);
+    let mut artifacts = Vec::new();
+
+    for (preset, suffix) in presets {
+      let mut themed_doc = self.doc.clone();
+      themed_doc.theme.preset = preset;
+      let rendered = self
+        .engine
+        .render(&themed_doc)
+        .map_err(|e| format!("render failed for {suffix} theme: {e}"))?;
+
+      if opts.svg {
+        let path = opts.output_dir.join(format!("{slug}.{suffix}.svg"));
+        fs::write(&path, rendered.svg.as_bytes())
+          .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        artifacts.push(ExportArtifact {
+          path,
+          theme: suffix,
+          format: "svg",
+          bytes: rendered.svg.len(),
+        });
+      }
+
+      if opts.png && opts.pdf {
+        let (png_bytes, pdf_bytes) = self
+          .engine
+          .export_png_and_pdf(&rendered, opts.png_scale)
+          .map_err(|e| format!("PNG/PDF export failed for {suffix} theme: {e}"))?;
+        let png_path = opts.output_dir.join(format!("{slug}.{suffix}.png"));
+        fs::write(&png_path, &png_bytes)
+          .map_err(|e| format!("failed to write {}: {e}", png_path.display()))?;
+        artifacts.push(ExportArtifact {
+          path: png_path,
+          theme: suffix,
+          format: "png",
+          bytes: png_bytes.len(),
+        });
+        let pdf_path = opts.output_dir.join(format!("{slug}.{suffix}.pdf"));
+        fs::write(&pdf_path, &pdf_bytes)
+          .map_err(|e| format!("failed to write {}: {e}", pdf_path.display()))?;
+        artifacts.push(ExportArtifact {
+          path: pdf_path,
+          theme: suffix,
+          format: "pdf",
+          bytes: pdf_bytes.len(),
+        });
+      } else if opts.png {
+        let png_bytes = self
+          .engine
+          .export_png(&rendered, opts.png_scale)
+          .map_err(|e| format!("PNG export failed for {suffix} theme: {e}"))?;
+        let png_path = opts.output_dir.join(format!("{slug}.{suffix}.png"));
+        fs::write(&png_path, &png_bytes)
+          .map_err(|e| format!("failed to write {}: {e}", png_path.display()))?;
+        artifacts.push(ExportArtifact {
+          path: png_path,
+          theme: suffix,
+          format: "png",
+          bytes: png_bytes.len(),
+        });
+      } else if opts.pdf {
+        let pdf_bytes = self
+          .engine
+          .export_pdf(&rendered)
+          .map_err(|e| format!("PDF export failed for {suffix} theme: {e}"))?;
+        let pdf_path = opts.output_dir.join(format!("{slug}.{suffix}.pdf"));
+        fs::write(&pdf_path, &pdf_bytes)
+          .map_err(|e| format!("failed to write {}: {e}", pdf_path.display()))?;
+        artifacts.push(ExportArtifact {
+          path: pdf_path,
+          theme: suffix,
+          format: "pdf",
+          bytes: pdf_bytes.len(),
+        });
+      }
+    }
+
+    Ok(artifacts)
+  }
+
+  /// Suggests a sensible default export directory next to the open file or `./exports`.
+  #[must_use]
+  pub fn default_export_dir(&self) -> PathBuf {
+    if let Some(parent) = self.file_path.as_deref().and_then(Path::parent) {
+      return parent.join("exports");
+    }
+    PathBuf::from("exports")
+  }
+
+  /// Builds the searchable command palette action catalog for the active document.
+  #[must_use]
+  pub fn build_command_actions(&self) -> Vec<CommandAction> {
+    let mut actions = vec![
+      CommandAction {
+        id: "cmd:export-dual".to_owned(),
+        group: "Actions",
+        label: "Export Dual-Theme SVG + PNG + PDF".to_owned(),
+        shortcut: Some("⇧⌘E"),
+      },
+      CommandAction {
+        id: "cmd:fit".to_owned(),
+        group: "Actions",
+        label: "Fit Canvas to Viewport".to_owned(),
+        shortcut: Some("⌘0"),
+      },
+      CommandAction {
+        id: "cmd:theme-light".to_owned(),
+        group: "Actions",
+        label: "Switch Theme: Editorial Light".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:theme-dark".to_owned(),
+        group: "Actions",
+        label: "Switch Theme: Editorial Dark".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:undo".to_owned(),
+        group: "Actions",
+        label: "Undo Last Edit".to_owned(),
+        shortcut: Some("⌘Z"),
+      },
+      CommandAction {
+        id: "cmd:redo".to_owned(),
+        group: "Actions",
+        label: "Redo Last Edit".to_owned(),
+        shortcut: Some("⇧⌘Z"),
+      },
+      CommandAction {
+        id: "cmd:prune-orphans".to_owned(),
+        group: "Actions",
+        label: "Prune Orphan Overrides".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:reset-overrides".to_owned(),
+        group: "Actions",
+        label: "Reset All Visual Overrides".to_owned(),
+        shortcut: None,
+      },
+    ];
+
+    for sample in BuiltInSample::ALL {
+      actions.push(CommandAction {
+        id: format!("sample:{}", sample.id()),
+        group: "Samples",
+        label: format!("Open Sample: {}", sample.label()),
+        shortcut: None,
+      });
+    }
+
+    collect_outline_actions(&self.outline, &mut actions);
+    actions
   }
 
   /// Returns all solid laid-out node rectangles for `viewport.js` magnetic snap guides.
@@ -1147,6 +1491,68 @@ pub fn find_outline_entity(entries: &[OutlineEntry], target_id: &str) -> Option<
   None
 }
 
+/// Filters an outline tree recursively by case-insensitive substring match on label/id/detail.
+#[must_use]
+pub fn filter_outline(entries: &[OutlineEntry], query: &str) -> Vec<OutlineEntry> {
+  let q = query.trim().to_lowercase();
+  if q.is_empty() {
+    return entries.to_vec();
+  }
+  let mut out = Vec::new();
+  for entry in entries {
+    let filtered_children = filter_outline(&entry.children, &q);
+    let self_matches = entry.label.to_lowercase().contains(&q)
+      || entry.id.to_lowercase().contains(&q)
+      || entry
+        .detail
+        .as_deref()
+        .is_some_and(|d| d.to_lowercase().contains(&q));
+    if self_matches || !filtered_children.is_empty() {
+      let mut copy = entry.clone();
+      copy.children = if self_matches && filtered_children.is_empty() {
+        entry.children.clone()
+      } else {
+        filtered_children
+      };
+      out.push(copy);
+    }
+  }
+  out
+}
+
+fn collect_outline_actions(entries: &[OutlineEntry], out: &mut Vec<CommandAction>) {
+  for entry in entries {
+    if !entry.id.starts_with("__") {
+      out.push(CommandAction {
+        id: format!("focus:{}", entry.id),
+        group: "Entities",
+        label: format!("Focus {} ({})", entry.label, entry.id),
+        shortcut: None,
+      });
+    }
+    collect_outline_actions(&entry.children, out);
+  }
+}
+
+fn sanitize_file_slug(raw: &str) -> String {
+  let clean: String = raw
+    .chars()
+    .map(|c| {
+      if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+        c
+      } else {
+        '-'
+      }
+    })
+    .collect();
+  let trimmed = clean.trim_matches('-');
+  if trimmed.is_empty() {
+    "diagram".to_owned()
+  } else {
+    trimmed.to_owned()
+  }
+}
+
 fn camera_from_doc(doc: &Document) -> ViewportCamera {
   doc
     .overrides
@@ -1539,5 +1945,134 @@ mod tests {
     assert!((after.x - before.x - 16.0).abs() <= 8.0);
     assert!(ws.undo().expect("undo 500-node drag").is_some());
     assert!(!ws.doc.overrides.nodes.contains_key("n_0250"));
+  }
+
+  #[test]
+  fn export_bundle_writes_valid_dual_theme_svg_png_and_pdf_for_all_four_samples() {
+    for sample in BuiltInSample::ALL {
+      let dir = tempfile::tempdir().expect("tempdir");
+      let mut ws = StudioWorkspace::from_sample(sample).expect("load sample");
+      let opts = ExportOptions {
+        output_dir: dir.path().to_path_buf(),
+        svg: true,
+        png: true,
+        pdf: true,
+        png_scale: 2.0,
+        themes: ExportThemeMode::Both,
+      };
+      let artifacts = ws.export_bundle(&opts).expect("export bundle");
+      assert_eq!(
+        artifacts.len(),
+        6,
+        "expected 6 dual-theme files for {sample:?}"
+      );
+
+      let mut light_svg = String::new();
+      let mut dark_svg = String::new();
+      for art in &artifacts {
+        assert!(art.path.exists(), "missing exported file: {:?}", art.path);
+        assert!(art.bytes > 100);
+        let data = fs::read(&art.path).expect("read artifact");
+        assert_eq!(data.len(), art.bytes);
+        match art.format {
+          "svg" => {
+            let text = String::from_utf8(data).expect("valid utf8 svg");
+            assert!(text.starts_with("<svg "));
+            assert!(!text.contains("<foreignObject"));
+            if art.theme == "light" {
+              light_svg = text;
+            } else {
+              dark_svg = text;
+            }
+          }
+          "png" => {
+            assert_eq!(&data[..8], b"\x89PNG\r\n\x1a\n", "invalid PNG magic header");
+          }
+          "pdf" => {
+            assert_eq!(&data[..5], b"%PDF-", "invalid PDF magic header");
+          }
+          other => panic!("unexpected format {other}"),
+        }
+      }
+      assert_ne!(
+        light_svg, dark_svg,
+        "light and dark SVG must differ for {sample:?}"
+      );
+    }
+
+    // Error gate when zero formats selected.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    let empty_opts = ExportOptions {
+      output_dir: dir.path().to_path_buf(),
+      svg: false,
+      png: false,
+      pdf: false,
+      png_scale: 2.0,
+      themes: ExportThemeMode::Current,
+    };
+    assert!(ws.export_bundle(&empty_opts).is_err());
+  }
+
+  #[test]
+  fn focus_entity_centers_camera_on_node_edge_group_and_diagnostic_targets() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Flowchart).expect("load flowchart");
+    let cam_node = ws
+      .focus_entity("pay_cb", 900.0, 680.0)
+      .expect("focus flowchart node");
+    let rect = ws.entity_bounds("pay_cb").expect("node rect");
+    let (sx, sy) = cam_node.svg_to_screen(rect.center_x(), rect.center_y());
+    assert!((sx - 450.0).abs() < 1e-6);
+    assert!((sy - 340.0).abs() < 1e-6);
+    assert_eq!(
+      ws.selected.as_ref().map(|s| (&s.id, s.kind)),
+      Some((&"pay_cb".to_owned(), EntityKind::Node))
+    );
+
+    assert!(ws.focus_entity("sg_pay", 900.0, 680.0).is_some());
+    assert_eq!(
+      ws.selected.as_ref().map(|s| s.kind),
+      Some(EntityKind::Group)
+    );
+    assert!(ws.focus_entity("nonexistent_id", 900.0, 680.0).is_none());
+
+    // Induce real NODE_OVERLAP diagnostic by dragging `auth` onto `parse`, then focus diagnostic target.
+    let parse_rect = ws.entity_bounds("parse").expect("parse");
+    let auth_rect = ws.entity_bounds("auth").expect("auth");
+    ws.commit_node_drag(
+      "auth",
+      parse_rect.x - auth_rect.x,
+      parse_rect.y - auth_rect.y,
+    )
+    .expect("force overlap");
+    let report = ws.effective_report();
+    let overlap = report
+      .diagnostics
+      .iter()
+      .find(|d| d.code == DiagnosticCode::NodeOverlap)
+      .expect("expected NODE_OVERLAP diagnostic");
+    let target_id = overlap.target_id.as_deref().expect("overlap target_id");
+    assert!(ws.focus_entity(target_id, 900.0, 680.0).is_some());
+  }
+
+  #[test]
+  fn theme_token_override_and_outline_filter_and_command_catalog_work() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    ws.set_theme_token(ThemeTokenField::Accent, "#DC2626")
+      .expect("set accent token");
+    assert!(ws.rendered.svg.contains("#DC2626"));
+    assert!(ws.history.can_undo());
+
+    ws.undo().expect("undo accent token");
+    assert!(ws.doc.theme.tokens.accent.is_none());
+
+    let filtered = filter_outline(&ws.outline, "ir_codec");
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].children.len(), 1);
+    assert_eq!(filtered[0].children[0].id, "ir_codec");
+
+    let actions = ws.build_command_actions();
+    assert!(actions.iter().any(|a| a.id == "cmd:export-dual"));
+    assert!(actions.iter().any(|a| a.id == "focus:ir_codec"));
   }
 }

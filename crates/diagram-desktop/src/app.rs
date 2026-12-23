@@ -3,33 +3,41 @@
 //! Architectural invariants enforced here:
 //! - Pure standard SVG preview (zero `<foreignObject>`) with bundled SIL OFL 1.1
 //!   `@font-face` rules so `WKWebView` matches CLI `resvg`/`svg2pdf` to `<= 1.06 px`.
+//! - Thin WebView JS viewport controller (`assets/viewport.js`) running pan,
+//!   wheel-zoom, and node-drag preview with `setPointerCapture` + `rAF` + CSS
+//!   `transform: matrix(...)` and **zero per-frame Rust IPC**.
 //! - Live `.darch.yaml`/`.darch.json` hot-reload via `notify` parent-dir watcher
-//!   with self-write suppression and override preservation.
-//! - Overlays (`SonnerViewport`, and in S2.3 `ContextMenu`/`Popover`/`Dialog`)
-//!   are strictly mounted **outside** `ResizablePanelGroup` (`overflow-hidden`)
-//!   and outside the canvas CSS Transform container.
+//!   with self-write suppression and `overrides` preservation.
+//! - All floating overlays (`Popover`, `Dialog`/`Command`, `SonnerViewport`) are
+//!   strictly mounted **outside** `ResizablePanelGroup` (`overflow-hidden`) and
+//!   outside the canvas CSS Transform container.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use diagram_core::diagnostics::Severity;
-use diagram_core::ir::ThemePreset;
+use diagram_core::diagnostics::{DiagnosticCode, Severity};
+use diagram_core::ir::{Corridor, DiagramKind, Side, ThemePreset};
 use dioxus::document::Eval;
 use dioxus::prelude::*;
 use dioxus_shadcn::{
-  Badge, BadgeSize, BadgeStyle, BadgeVariant, Button, ButtonSize, ButtonVariant, LayoutOrientation,
-  Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut,
-  MenubarTrigger, ResizableHandle, ResizablePanel, ResizablePanelGroup, ResizablePanelState,
-  Separator, SonnerClose, SonnerContent, SonnerDescription, SonnerIcon, SonnerPlacement,
-  SonnerTitle, SonnerToast, SonnerVariant, SonnerViewport, Tabs, TabsContent, TabsList,
-  TabsTrigger, TabsVariant, Theme, ThemeController, Tree, TreeItem, resizable_resize_pair,
+  Badge, BadgeSize, BadgeStyle, BadgeVariant, Button, ButtonSize, ButtonVariant, Command,
+  CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandLabel, CommandList,
+  CommandShortcut, Dialog, DialogContent, DialogDescription, DialogOverlay, DialogTitle, Input,
+  InputSize, Kbd, KbdSize, LayoutOrientation, Menubar, MenubarContent, MenubarItem, MenubarMenu,
+  MenubarSeparator, MenubarShortcut, MenubarTrigger, NativeSelect, NativeSelectOption,
+  NativeSelectSize, NumberInput, Popover, PopoverContent, PopoverDescription, PopoverHeader,
+  PopoverTitle, ResizableHandle, ResizablePanel, ResizablePanelGroup, ResizablePanelState,
+  Separator, SeparatorOrientation, SonnerClose, SonnerContent, SonnerDescription, SonnerIcon,
+  SonnerPlacement, SonnerTitle, SonnerToast, SonnerVariant, SonnerViewport, Switch, SwitchSize,
+  Tabs, TabsContent, TabsList, TabsTrigger, TabsVariant, Theme, ThemeController, Tree, TreeItem,
+  command_matches, resizable_resize_pair,
 };
 
 use crate::fonts::bundled_font_face_css;
 use crate::state::{
-  BuiltInSample, EntityKind, EntitySelection, NoticeLevel, OutlineEntry, ReloadOutcome,
-  StudioNotice, StudioWorkspace, default_expanded_outline_ids, find_outline_entity,
-  kind_badge_label,
+  BuiltInSample, EntityKind, EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode,
+  NoticeLevel, OutlineEntry, ReloadOutcome, StudioNotice, StudioWorkspace, ThemeTokenField,
+  default_expanded_outline_ids, filter_outline, find_outline_entity, kind_badge_label,
 };
 use crate::viewport::{
   ALIGN_SNAP_TOL, GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent, viewport_eval_script,
@@ -37,13 +45,27 @@ use crate::viewport::{
 use crate::watcher::{FileWatcher, WatchEvent};
 
 const STUDIO_CSS: &str = include_str!("../assets/studio.css");
+const DEFAULT_VIEWPORT_W: f64 = 840.0;
+const DEFAULT_VIEWPORT_H: f64 = 680.0;
+
+/// Viewport-anchored canvas context menu state positioned outside the Transform container.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CanvasContextMenuState {
+  pub client_x: f64,
+  pub client_y: f64,
+  pub entity: Option<EntitySelection>,
+}
 
 /// Launch parameters for [`StudioApp`], supporting both CLI file startup and
-/// deterministic `dioxus-ssr` component tests.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// deterministic `dioxus-ssr` component tests across every workbench state.
+#[derive(Debug, Clone, PartialEq)]
 pub struct StudioLaunchConfig {
   pub initial_file: Option<PathBuf>,
   pub initial_sample: BuiltInSample,
+  pub initial_selected: Option<EntitySelection>,
+  pub initial_right_tab: Option<String>,
+  pub initial_context_menu: Option<CanvasContextMenuState>,
+  pub initial_command_open: bool,
 }
 
 impl Default for StudioLaunchConfig {
@@ -51,6 +73,10 @@ impl Default for StudioLaunchConfig {
     Self {
       initial_file: None,
       initial_sample: BuiltInSample::Arch,
+      initial_selected: None,
+      initial_right_tab: None,
+      initial_context_menu: None,
+      initial_command_open: false,
     }
   }
 }
@@ -64,15 +90,42 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
   // 3-pane widths (left outline | center canvas | right inspector) summing to 100%.
   let mut left_size = use_signal(|| 22.0_f64);
-  let mut center_size = use_signal(|| 54.0_f64);
-  let mut right_size = use_signal(|| 24.0_f64);
+  let mut center_size = use_signal(|| 52.0_f64);
+  let mut right_size = use_signal(|| 26.0_f64);
 
   let mut left_tab = use_signal(|| "outline".to_owned());
-  let mut right_tab = use_signal(|| "inspector".to_owned());
+  let initial_rtab = config
+    .initial_right_tab
+    .clone()
+    .unwrap_or_else(|| "inspector".to_owned());
+  let mut right_tab = use_signal(move || initial_rtab);
   let mut show_grid = use_signal(|| true);
+  let mut outline_query = use_signal(String::new);
 
   let mut expanded_outline =
     use_signal(move || default_expanded_outline_ids(&workspace.read().outline));
+
+  // Outside-Transform floating overlay states.
+  let initial_ctx = config.initial_context_menu.clone();
+  let mut context_menu = use_signal(move || initial_ctx);
+  let initial_cmd_open = config.initial_command_open;
+  let mut command_open = use_signal(move || initial_cmd_open);
+  let mut command_query = use_signal(String::new);
+
+  // Export panel configuration & last exported artifact summary.
+  let mut export_dir = use_signal(move || {
+    workspace
+      .read()
+      .default_export_dir()
+      .to_string_lossy()
+      .into_owned()
+  });
+  let mut export_svg = use_signal(|| true);
+  let mut export_png = use_signal(|| true);
+  let mut export_pdf = use_signal(|| true);
+  let mut export_scale = use_signal(|| 2.0_f32);
+  let mut export_themes = use_signal(|| ExportThemeMode::Both);
+  let mut last_exports = use_signal(Vec::<ExportArtifact>::new);
 
   let mut notice_seq = use_signal(|| 1_u64);
   let mut notices = use_signal(Vec::<StudioNotice>::new);
@@ -93,7 +146,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
 
   // Thin WebView JS viewport controller channel (zero per-frame Rust IPC!).
-  // Stored in a Dioxus `Signal` so every handler closure stays `Copy`.
   let stage_id = use_hook(|| "studio-stage-main".to_owned());
   let mut viewport_channel: Signal<Option<Eval>> = use_signal(|| None);
   let sync_camera_to_js = move |cam: ViewportCamera| {
@@ -136,12 +188,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               entity_id,
               entity_kind,
             } => {
+              context_menu.set(None);
               workspace.write().selected = entity_id.map(|id| EntitySelection {
                 id,
                 kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
               });
             }
             ViewportEvent::NodeDragCommit { node_id, dx, dy } => {
+              context_menu.set(None);
               let res = workspace.write().commit_node_drag(&node_id, dx, dy);
               match res {
                 Ok(true) => {
@@ -157,16 +211,23 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               }
             }
             ViewportEvent::ContextMenuRequest {
+              client_x,
+              client_y,
               entity_id,
               entity_kind,
-              ..
             } => {
-              if let Some(id) = entity_id {
-                workspace.write().selected = Some(EntitySelection {
-                  id,
-                  kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
-                });
+              let entity = entity_id.map(|id| EntitySelection {
+                id,
+                kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
+              });
+              if let Some(ref sel) = entity {
+                workspace.write().selected = Some(sel.clone());
               }
+              context_menu.set(Some(CanvasContextMenuState {
+                client_x,
+                client_y,
+                entity,
+              }));
             }
           }
         }
@@ -174,8 +235,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     });
   }
 
-  // Live filesystem watcher polling loop: whenever `file_path` is attached,
-  // monitors its parent directory and hot-reloads external edits automatically.
+  // Live filesystem watcher polling loop.
   let active_file = workspace.read().file_path.clone();
   use_effect(use_reactive((&active_file,), move |(watched_file,)| {
     let Some(path) = watched_file else {
@@ -235,8 +295,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let ws_read = workspace.read();
   let display_name = ws_read.display_name();
   let doc_title = ws_read.doc.meta.title.clone();
-  let doc_kind = kind_badge_label(ws_read.doc.kind());
+  let doc_kind_enum = ws_read.doc.kind();
+  let doc_kind = kind_badge_label(doc_kind_enum);
   let doc_preset = ws_read.doc.theme.preset;
+  let theme_tokens = ws_read.doc.theme.tokens.clone();
   let canvas_w = ws_read.rendered.width;
   let canvas_h = ws_read.rendered.height;
   let svg_markup = ws_read.rendered.svg.clone();
@@ -246,14 +308,42 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let has_file = ws_read.file_path.is_some();
   let parse_error = ws_read.parse_error.clone();
   let active_sample = ws_read.active_sample;
-  let outline_entries = ws_read.outline.clone();
+  let filtered_outline = filter_outline(&ws_read.outline, &outline_query());
   let selected_entity = ws_read.selected.clone();
   let selected_bounds = selected_entity
     .as_ref()
     .and_then(|sel| ws_read.entity_bounds(&sel.id));
+  let selected_node_ov = selected_entity
+    .as_ref()
+    .filter(|s| s.kind == EntityKind::Node)
+    .map(|s| {
+      ws_read
+        .doc
+        .overrides
+        .nodes
+        .get(&s.id)
+        .cloned()
+        .unwrap_or_default()
+    });
+  let selected_edge_ov = selected_entity
+    .as_ref()
+    .filter(|s| s.kind == EntityKind::Edge)
+    .map(|s| {
+      ws_read
+        .doc
+        .overrides
+        .edges
+        .get(&s.id)
+        .cloned()
+        .unwrap_or_default()
+    });
   let report = ws_read.effective_report();
   let error_count = report.error_count;
   let warning_count = report.warning_count;
+  let has_orphan_warnings = report
+    .diagnostics
+    .iter()
+    .any(|d| d.code == DiagnosticCode::OrphanOverride);
   let crossings = report.metrics.crossings.unwrap_or(0);
   let node_count = report.metrics.node_count;
   let edge_count = report.metrics.edge_count;
@@ -267,12 +357,24 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let undo_label = ws_read.history.undo_label().map(str::to_owned);
   let redo_label = ws_read.history.redo_label().map(str::to_owned);
   let reload_count = ws_read.reload_count;
+  let all_commands = ws_read.build_command_actions();
   drop(ws_read);
 
   let selected_id_for_tree = selected_entity
     .as_ref()
     .map(|s| s.id.clone())
     .unwrap_or_default();
+
+  // Shared Studio actions (all Copy via Dioxus Signals!).
+  let mut focus_and_sync = move |target_id: &str| {
+    let maybe_cam =
+      workspace
+        .write()
+        .focus_entity(target_id, DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H);
+    if let Some(cam) = maybe_cam {
+      sync_camera_to_js(cam);
+    }
+  };
 
   let mut switch_sample = move |sample: BuiltInSample| {
     let res = workspace.write().load_sample(sample);
@@ -313,7 +415,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
-  let on_save = move |_| {
+  let mut do_save = move || {
     let res = workspace.write().save_to_disk();
     match res {
       Ok(path) => push_notice(
@@ -334,6 +436,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       } => {
         let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
         expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
         let msg = format!(
           "Reloaded from disk (overrides preserved: {preserved_overrides}, orphan warnings: {orphan_warnings})."
         );
@@ -357,20 +460,24 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
-  let on_prune_orphans = move |_| match workspace.write().prune_orphan_overrides() {
-    Ok(removed) if !removed.is_empty() => {
-      push_notice(
-        "Pruned Orphans",
-        format!("Removed {} stale override(s).", removed.len()),
-        NoticeLevel::Success,
-      );
+  let mut do_prune_orphans = move || {
+    let res = workspace.write().prune_orphan_overrides();
+    match res {
+      Ok(removed) if !removed.is_empty() => {
+        sync_peers_to_js(&workspace.read());
+        push_notice(
+          "Pruned Orphans",
+          format!("Removed {} stale override(s).", removed.len()),
+          NoticeLevel::Success,
+        );
+      }
+      Ok(_) => push_notice(
+        "Clean",
+        "No orphan overrides found.".to_owned(),
+        NoticeLevel::Info,
+      ),
+      Err(err) => push_notice("Prune Failed", err, NoticeLevel::Error),
     }
-    Ok(_) => push_notice(
-      "Clean",
-      "No orphan overrides found.".to_owned(),
-      NoticeLevel::Info,
-    ),
-    Err(err) => push_notice("Prune Failed", err, NoticeLevel::Error),
   };
 
   let mut do_undo = move || {
@@ -408,7 +515,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       let ws = workspace.read();
       (f64::from(ws.rendered.width), f64::from(ws.rendered.height))
     };
-    let next = ViewportCamera::fit_canvas(cw, ch, 840.0, 680.0, 28.0);
+    let next = ViewportCamera::fit_canvas(cw, ch, DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H, 28.0);
     workspace.write().camera = next;
     sync_camera_to_js(next);
   };
@@ -419,7 +526,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     sync_camera_to_js(next);
   };
 
-  let on_reset_overrides = move |_| {
+  let mut do_reset_overrides = move || {
     let res = workspace.write().reset_all_overrides();
     match res {
       Ok(true) => {
@@ -439,12 +546,84 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let mut do_export_bundle = move || {
+    let opts = ExportOptions {
+      output_dir: PathBuf::from(export_dir()),
+      svg: export_svg(),
+      png: export_png(),
+      pdf: export_pdf(),
+      png_scale: export_scale(),
+      themes: export_themes(),
+    };
+    let res = workspace.write().export_bundle(&opts);
+    match res {
+      Ok(artifacts) => {
+        let total_kb: usize = artifacts.iter().map(|a| a.bytes).sum::<usize>() / 1024;
+        let count = artifacts.len();
+        last_exports.set(artifacts);
+        push_notice(
+          "Export Complete",
+          format!(
+            "Wrote {count} file(s) ({total_kb} KB) to {}.",
+            opts.output_dir.display()
+          ),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => push_notice("Export Failed", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut execute_command = move |action_id: String| {
+    command_open.set(false);
+    command_query.set(String::new());
+    if let Some(sample_id) = action_id.strip_prefix("sample:")
+      && let Some(sample) = BuiltInSample::from_id(sample_id)
+    {
+      switch_sample(sample);
+      return;
+    }
+    if let Some(target_id) = action_id.strip_prefix("focus:") {
+      focus_and_sync(target_id);
+      right_tab.set("inspector".to_owned());
+      return;
+    }
+    match action_id.as_str() {
+      "cmd:export-dual" => {
+        right_tab.set("export".to_owned());
+        do_export_bundle();
+      }
+      "cmd:fit" => apply_fit(),
+      "cmd:theme-light" => toggle_doc_theme(ThemePreset::EditorialLight),
+      "cmd:theme-dark" => toggle_doc_theme(ThemePreset::EditorialDark),
+      "cmd:undo" => do_undo(),
+      "cmd:redo" => do_redo(),
+      "cmd:prune-orphans" => do_prune_orphans(),
+      "cmd:reset-overrides" => do_reset_overrides(),
+      _ => {}
+    }
+  };
+
+  let cmd_query_now = command_query();
+  let matching_commands: Vec<_> = all_commands
+    .into_iter()
+    .filter(|a| command_matches(&a.label, &cmd_query_now))
+    .take(24)
+    .collect();
+
   let font_css = bundled_font_face_css();
   let stage_class = if show_grid() {
     "studio-canvas-stage has-grid"
   } else {
     "studio-canvas-stage"
   };
+
+  // Context menu popover coordinates & target snapshot (mounted OUTSIDE workbench & transform!).
+  let ctx_snapshot = context_menu();
+  let ctx_open = ctx_snapshot.is_some();
+  let ctx_anchor_rect = ctx_snapshot
+    .as_ref()
+    .map(|c| (c.client_x, c.client_y, 1.0, 1.0));
 
   rsx! {
     style { dangerous_inner_html: "{STUDIO_CSS}" }
@@ -467,6 +646,18 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           return;
         }
         match event.key() {
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("k") => {
+            event.prevent_default();
+            command_open.set(!command_open());
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") => {
+            event.prevent_default();
+            do_save();
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("e") && mods.shift() => {
+            event.prevent_default();
+            do_export_bundle();
+          }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") && mods.shift() => {
             event.prevent_default();
             do_redo();
@@ -495,7 +686,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         }
       },
 
-      // Top application bar with dioxus-shadcn Menubar + live document badges.
+      // Top application bar with dioxus-shadcn Menubar + live telemetry badges.
       header {
         class: "studio-topbar",
         div {
@@ -511,7 +702,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               MenubarContent {
                 MenubarItem {
                   disabled: !has_file,
-                  onclick: on_save,
+                  onclick: move |_| do_save(),
                   "Save"
                   MenubarShortcut { "⌘S" }
                 }
@@ -520,6 +711,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   onclick: on_reload,
                   "Reload from Disk"
                   MenubarShortcut { "⌘R" }
+                }
+                MenubarSeparator {}
+                MenubarItem {
+                  onclick: move |_| {
+                    right_tab.set("export".to_owned());
+                    do_export_bundle();
+                  },
+                  "Export Dual-Theme Bundle"
+                  MenubarShortcut { "⇧⌘E" }
                 }
                 MenubarSeparator {}
                 for sample in BuiltInSample::ALL {
@@ -557,12 +757,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 }
                 MenubarSeparator {}
                 MenubarItem {
-                  onclick: on_prune_orphans,
+                  onclick: move |_| do_prune_orphans(),
                   "Prune Orphan Overrides"
                 }
                 MenubarItem {
                   destructive: true,
-                  onclick: on_reset_overrides,
+                  onclick: move |_| do_reset_overrides(),
                   "Reset All Overrides"
                 }
               }
@@ -580,6 +780,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 MenubarItem {
                   onclick: move |_| apply_zoom_100(),
                   "Reset Zoom (100%)"
+                }
+                MenubarItem {
+                  onclick: move |_| command_open.set(true),
+                  "Command Palette"
+                  MenubarShortcut { "⌘K" }
                 }
                 MenubarSeparator {}
                 MenubarItem {
@@ -618,6 +823,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
         div {
           class: "studio-topbar-right",
+          Button {
+            variant: ButtonVariant::Outline,
+            size: ButtonSize::Xs,
+            onclick: move |_| command_open.set(true),
+            "Search "
+            Kbd { size: KbdSize::Sm, "⌘K" }
+          }
           Badge { variant: BadgeVariant::Secondary, style: BadgeStyle::Soft, size: BadgeSize::Sm, "{doc_kind}" }
           Badge { variant: BadgeVariant::Outline, size: BadgeSize::Sm, "{canvas_w}×{canvas_h}" }
           if error_count > 0 {
@@ -652,7 +864,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           orientation: LayoutOrientation::Horizontal,
           "data-studio-workbench": "true",
 
-          // Left Pane: Built-in sample switcher + Outline Tree / Source preview.
+          // Left Pane: Built-in samples + searchable Outline Tree / Source preview.
           ResizablePanel {
             size: left_size(),
             min_size: 14.0,
@@ -690,17 +902,29 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 TabsContent {
                   value: "outline".to_owned(),
                   class: "studio-pane-body mt-0",
+                  div {
+                    class: "mb-2",
+                    Input {
+                      value: outline_query(),
+                      placeholder: "Filter outline...".to_owned(),
+                      size: InputSize::Sm,
+                      on_value_change: move |q| outline_query.set(q),
+                      "aria-label": "Filter outline",
+                    }
+                  }
                   Tree {
                     expanded: Some(expanded_outline()),
                     on_expanded_change: move |next| expanded_outline.set(next),
                     selected: Some(selected_id_for_tree.clone()),
                     on_selected_change: move |id: String| {
                       let found = find_outline_entity(&workspace.read().outline, &id);
-                      workspace.write().selected = found;
+                      if let Some(sel) = found {
+                        focus_and_sync(&sel.id);
+                      }
                     },
                     toggle_on_select: false,
                     "aria-label": "Diagram outline",
-                    for entry in &outline_entries {
+                    for entry in &filtered_outline {
                       OutlineTreeBranch { entry: entry.clone() }
                     }
                   }
@@ -789,7 +1013,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     onclick: move |_| do_redo(),
                     "Redo"
                   }
-                  Separator { orientation: dioxus_shadcn::SeparatorOrientation::Vertical, class: "h-4" }
+                  Separator { orientation: SeparatorOrientation::Vertical, class: "h-4" }
                   Button {
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Xs,
@@ -835,7 +1059,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             },
           }
 
-          // Right Pane: Inspector / Lint Diagnostics / Theme summary.
+          // Right Pane: Inspector / Lint Diagnostics / Theme / Export.
           ResizablePanel {
             size: right_size(),
             min_size: 16.0,
@@ -849,15 +1073,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 class: "flex flex-1 min-h-0 flex-col",
 
                 TabsList {
-                  class: "px-3 pt-1",
+                  class: "px-2 pt-1",
                   TabsTrigger { value: "inspector".to_owned(), "Inspector" }
                   TabsTrigger {
                     value: "lint".to_owned(),
                     "Lint ({error_count + warning_count})"
                   }
                   TabsTrigger { value: "theme".to_owned(), "Theme" }
+                  TabsTrigger { value: "export".to_owned(), "Export" }
                 }
 
+                // Tab 1: Property & Override Inspector.
                 TabsContent {
                   value: "inspector".to_owned(),
                   class: "studio-pane-body mt-0",
@@ -894,40 +1120,283 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     class: "studio-section",
                     div { class: "studio-section-title", "Selection" }
                     if let Some(sel) = &selected_entity {
-                      div {
-                        class: "studio-field-row",
-                        span { class: "font-medium", "{sel.id}" }
-                        Badge { variant: BadgeVariant::Secondary, size: BadgeSize::Xs, "{sel.kind.label()}" }
-                      }
-                      if let Some(rect) = selected_bounds {
-                        div {
-                          class: "studio-field-grid",
+                      {
+                        let sel_id = sel.id.clone();
+                        let sel_id_focus = sel_id.clone();
+                        rsx! {
                           div {
-                            class: "studio-kv",
-                            span { class: "studio-kv-label", "Position" }
-                            span { class: "studio-kv-val", "{rect.x:.0}, {rect.y:.0}" }
+                            class: "studio-field-row",
+                            span { class: "font-medium", "{sel.id}" }
+                            Badge { variant: BadgeVariant::Secondary, size: BadgeSize::Xs, "{sel.kind.label()}" }
                           }
-                          div {
-                            class: "studio-kv",
-                            span { class: "studio-kv-label", "Size" }
-                            span { class: "studio-kv-val", "{rect.w:.0} × {rect.h:.0}" }
+                          if let Some(rect) = selected_bounds {
+                            div {
+                              class: "studio-field-grid",
+                              div {
+                                class: "studio-kv",
+                                span { class: "studio-kv-label", "Position" }
+                                span { class: "studio-kv-val", "{rect.x:.0}, {rect.y:.0}" }
+                              }
+                              div {
+                                class: "studio-kv",
+                                span { class: "studio-kv-label", "Size" }
+                                span { class: "studio-kv-val", "{rect.w:.0} × {rect.h:.0}" }
+                              }
+                            }
+                          }
+
+                          if let Some(node_ov) = &selected_node_ov {
+                            {
+                              let id_dx = sel_id.clone();
+                              let id_dy = sel_id.clone();
+                              let id_w = sel_id.clone();
+                              let id_col = sel_id.clone();
+                              let id_rst = sel_id.clone();
+                              let ov_dx = node_ov.clone();
+                              let ov_dy = node_ov.clone();
+                              let ov_w = node_ov.clone();
+                              let cur_w = node_ov.width.unwrap_or_else(|| {
+                                selected_bounds.map_or(160.0, |r| r.w)
+                              });
+                              let is_collapsed = node_ov.collapsed.unwrap_or(false);
+                              rsx! {
+                                div {
+                                  class: "studio-field-grid",
+                                  div {
+                                    label { class: "studio-kv-label", "Offset X (px)" }
+                                    NumberInput {
+                                      value: node_ov.dx,
+                                      step: 8.0,
+                                      class: "h-8 text-xs",
+                                      "aria-label": "Node offset X",
+                                      on_value_change: move |next_dx| {
+                                        let mut updated = ov_dx.clone();
+                                        updated.dx = next_dx;
+                                        if workspace.write().set_node_override(&id_dx, updated, true).is_ok() {
+                                          sync_peers_to_js(&workspace.read());
+                                        }
+                                      },
+                                    }
+                                  }
+                                  div {
+                                    label { class: "studio-kv-label", "Offset Y (px)" }
+                                    NumberInput {
+                                      value: node_ov.dy,
+                                      step: 8.0,
+                                      class: "h-8 text-xs",
+                                      "aria-label": "Node offset Y",
+                                      on_value_change: move |next_dy| {
+                                        let mut updated = ov_dy.clone();
+                                        updated.dy = next_dy;
+                                        if workspace.write().set_node_override(&id_dy, updated, true).is_ok() {
+                                          sync_peers_to_js(&workspace.read());
+                                        }
+                                      },
+                                    }
+                                  }
+                                }
+                                div {
+                                  label { class: "studio-kv-label", "Override Width (px)" }
+                                  NumberInput {
+                                    value: cur_w,
+                                    min: Some(88.0),
+                                    max: Some(640.0),
+                                    step: 8.0,
+                                    class: "h-8 text-xs",
+                                    "aria-label": "Node width override",
+                                    on_value_change: move |next_w| {
+                                      let mut updated = ov_w.clone();
+                                      updated.width = Some(next_w);
+                                      if workspace.write().set_node_override(&id_w, updated, true).is_ok() {
+                                        sync_peers_to_js(&workspace.read());
+                                      }
+                                    },
+                                  }
+                                }
+                                if doc_kind_enum == DiagramKind::Mindmap {
+                                  div {
+                                    class: "studio-field-row",
+                                    span { class: "text-xs", "Collapse Subtree" }
+                                    Switch {
+                                      checked: is_collapsed,
+                                      size: SwitchSize::Sm,
+                                      "aria-label": "Collapse mindmap subtree",
+                                      on_checked_change: move |_| {
+                                        if workspace.write().toggle_node_collapsed(&id_col).is_ok() {
+                                          sync_peers_to_js(&workspace.read());
+                                        }
+                                      },
+                                    }
+                                  }
+                                }
+                                div {
+                                  class: "studio-field-grid",
+                                  Button {
+                                    variant: ButtonVariant::Outline,
+                                    size: ButtonSize::Xs,
+                                    onclick: move |_| focus_and_sync(&sel_id_focus),
+                                    "Focus"
+                                  }
+                                  Button {
+                                    variant: ButtonVariant::Ghost,
+                                    size: ButtonSize::Xs,
+                                    onclick: move |_| {
+                                      if workspace.write().reset_node_override(&id_rst).unwrap_or(false) {
+                                        sync_peers_to_js(&workspace.read());
+                                        push_notice("Node Reset", format!("Cleared override for {id_rst}."), NoticeLevel::Info);
+                                      }
+                                    },
+                                    "Reset Node"
+                                  }
+                                }
+                              }
+                            }
+                          } else if let Some(edge_ov) = &selected_edge_ov {
+                            {
+                              let id_from = sel_id.clone();
+                              let id_to = sel_id.clone();
+                              let id_cor = sel_id.clone();
+                              let id_ldx = sel_id.clone();
+                              let id_ldy = sel_id.clone();
+                              let id_rst = sel_id.clone();
+                              let ov_from = edge_ov.clone();
+                              let ov_to = edge_ov.clone();
+                              let ov_cor = edge_ov.clone();
+                              let ov_ldx = edge_ov.clone();
+                              let ov_ldy = edge_ov.clone();
+                              rsx! {
+                                div {
+                                  class: "studio-field-grid",
+                                  div {
+                                    label { class: "studio-kv-label", "From Side" }
+                                    NativeSelect {
+                                      size: NativeSelectSize::Sm,
+                                      "aria-label": "Edge source port side",
+                                      on_value_change: move |v: String| {
+                                        let mut updated = ov_from.clone();
+                                        updated.from_side = parse_side_opt(&v);
+                                        let _ = workspace.write().set_edge_override(&id_from, updated, true);
+                                      },
+                                      NativeSelectOption { value: "auto".to_owned(), selected: edge_ov.from_side.is_none(), "Auto" }
+                                      NativeSelectOption { value: "top".to_owned(), selected: edge_ov.from_side == Some(Side::Top), "Top" }
+                                      NativeSelectOption { value: "bottom".to_owned(), selected: edge_ov.from_side == Some(Side::Bottom), "Bottom" }
+                                      NativeSelectOption { value: "left".to_owned(), selected: edge_ov.from_side == Some(Side::Left), "Left" }
+                                      NativeSelectOption { value: "right".to_owned(), selected: edge_ov.from_side == Some(Side::Right), "Right" }
+                                    }
+                                  }
+                                  div {
+                                    label { class: "studio-kv-label", "To Side" }
+                                    NativeSelect {
+                                      size: NativeSelectSize::Sm,
+                                      "aria-label": "Edge target port side",
+                                      on_value_change: move |v: String| {
+                                        let mut updated = ov_to.clone();
+                                        updated.to_side = parse_side_opt(&v);
+                                        let _ = workspace.write().set_edge_override(&id_to, updated, true);
+                                      },
+                                      NativeSelectOption { value: "auto".to_owned(), selected: edge_ov.to_side.is_none(), "Auto" }
+                                      NativeSelectOption { value: "top".to_owned(), selected: edge_ov.to_side == Some(Side::Top), "Top" }
+                                      NativeSelectOption { value: "bottom".to_owned(), selected: edge_ov.to_side == Some(Side::Bottom), "Bottom" }
+                                      NativeSelectOption { value: "left".to_owned(), selected: edge_ov.to_side == Some(Side::Left), "Left" }
+                                      NativeSelectOption { value: "right".to_owned(), selected: edge_ov.to_side == Some(Side::Right), "Right" }
+                                    }
+                                  }
+                                }
+                                div {
+                                  label { class: "studio-kv-label", "Outer Corridor" }
+                                  NativeSelect {
+                                    size: NativeSelectSize::Sm,
+                                    "aria-label": "Edge outer routing corridor",
+                                    on_value_change: move |v: String| {
+                                      let mut updated = ov_cor.clone();
+                                      updated.corridor = parse_corridor_opt(&v);
+                                      let _ = workspace.write().set_edge_override(&id_cor, updated, true);
+                                    },
+                                    NativeSelectOption { value: "auto".to_owned(), selected: edge_ov.corridor.is_none(), "Auto" }
+                                    NativeSelectOption { value: "left".to_owned(), selected: edge_ov.corridor == Some(Corridor::Left), "Left" }
+                                    NativeSelectOption { value: "right".to_owned(), selected: edge_ov.corridor == Some(Corridor::Right), "Right" }
+                                    NativeSelectOption { value: "top".to_owned(), selected: edge_ov.corridor == Some(Corridor::Top), "Top" }
+                                    NativeSelectOption { value: "bottom".to_owned(), selected: edge_ov.corridor == Some(Corridor::Bottom), "Bottom" }
+                                  }
+                                }
+                                div {
+                                  class: "studio-field-grid",
+                                  div {
+                                    label { class: "studio-kv-label", "Label dX" }
+                                    NumberInput {
+                                      value: edge_ov.label_dx,
+                                      step: 4.0,
+                                      class: "h-8 text-xs",
+                                      "aria-label": "Edge label offset X",
+                                      on_value_change: move |v| {
+                                        let mut updated = ov_ldx.clone();
+                                        updated.label_dx = v;
+                                        let _ = workspace.write().set_edge_override(&id_ldx, updated, true);
+                                      },
+                                    }
+                                  }
+                                  div {
+                                    label { class: "studio-kv-label", "Label dY" }
+                                    NumberInput {
+                                      value: edge_ov.label_dy,
+                                      step: 4.0,
+                                      class: "h-8 text-xs",
+                                      "aria-label": "Edge label offset Y",
+                                      on_value_change: move |v| {
+                                        let mut updated = ov_ldy.clone();
+                                        updated.label_dy = v;
+                                        let _ = workspace.write().set_edge_override(&id_ldy, updated, true);
+                                      },
+                                    }
+                                  }
+                                }
+                                div {
+                                  class: "studio-field-grid",
+                                  Button {
+                                    variant: ButtonVariant::Outline,
+                                    size: ButtonSize::Xs,
+                                    onclick: move |_| focus_and_sync(&sel_id_focus),
+                                    "Focus"
+                                  }
+                                  Button {
+                                    variant: ButtonVariant::Ghost,
+                                    size: ButtonSize::Xs,
+                                    onclick: move |_| {
+                                      if workspace.write().reset_edge_override(&id_rst).unwrap_or(false) {
+                                        push_notice("Edge Reset", format!("Cleared routing override for {id_rst}."), NoticeLevel::Info);
+                                      }
+                                    },
+                                    "Reset Edge"
+                                  }
+                                }
+                              }
+                            }
                           }
                         }
                       }
                     } else {
                       p {
                         class: "text-xs text-muted-foreground",
-                        "Select any node, edge, or group in the outline to inspect its laid-out geometry."
+                        "Select any node, edge, or group in the outline or canvas to inspect and tweak its overrides."
                       }
                     }
                   }
                 }
 
+                // Tab 2: Deterministic 8-Gate Lint Diagnostics with click-to-focus.
                 TabsContent {
                   value: "lint".to_owned(),
                   class: "studio-pane-body mt-0",
                   div {
                     class: "flex flex-col gap-2",
+                    if has_orphan_warnings {
+                      Button {
+                        variant: ButtonVariant::Outline,
+                        size: ButtonSize::Xs,
+                        onclick: move |_| do_prune_orphans(),
+                        "Prune Orphan Overrides"
+                      }
+                    }
                     if report.diagnostics.is_empty() {
                       div {
                         class: "studio-kv",
@@ -951,17 +1420,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               class: "studio-lint-card",
                               onclick: move |_| {
                                 if let Some(target_id) = target_opt.clone() {
-                                  workspace.write().selected = Some(crate::state::EntitySelection {
-                                    id: target_id,
-                                    kind: EntityKind::Node,
-                                  });
+                                  focus_and_sync(&target_id);
                                 }
                               },
                               div {
                                 class: "studio-field-row",
                                 Badge { variant: badge_variant, size: BadgeSize::Xs, "{code_str}" }
                                 if let Some(target) = &diag.target_id {
-                                  span { class: "studio-kv-label", "{target}" }
+                                  span { class: "studio-kv-label", "Focus → {target}" }
                                 }
                               }
                               div { class: "text-xs", "{msg}" }
@@ -974,6 +1440,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   }
                 }
 
+                // Tab 3: Theme Preset & Whitelisted Token Inspector.
                 TabsContent {
                   value: "theme".to_owned(),
                   class: "studio-pane-body mt-0",
@@ -1004,13 +1471,188 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       }
                     }
                   }
-                  Separator {}
+
+                  div {
+                    class: "studio-section",
+                    div {
+                      class: "studio-field-row",
+                      span { class: "studio-section-title", "Token Overrides" }
+                      Button {
+                        variant: ButtonVariant::Ghost,
+                        size: ButtonSize::Xs,
+                        onclick: move |_| {
+                          if workspace.write().reset_theme_tokens().unwrap_or(false) {
+                            push_notice("Tokens Reset", "Restored preset palette defaults.".to_owned(), NoticeLevel::Info);
+                          }
+                        },
+                        "Reset"
+                      }
+                    }
+                    div {
+                      class: "studio-field-grid",
+                      div {
+                        label { class: "studio-kv-label", "Accent" }
+                        Input {
+                          value: theme_tokens.accent.clone().unwrap_or_default(),
+                          placeholder: "#2563EB".to_owned(),
+                          size: InputSize::Sm,
+                          "aria-label": "Theme accent token",
+                          on_value_change: move |v: String| {
+                            let _ = workspace.write().set_theme_token(ThemeTokenField::Accent, &v);
+                          },
+                        }
+                      }
+                      div {
+                        label { class: "studio-kv-label", "Background" }
+                        Input {
+                          value: theme_tokens.bg.clone().unwrap_or_default(),
+                          placeholder: "#F8FAFC".to_owned(),
+                          size: InputSize::Sm,
+                          "aria-label": "Theme background token",
+                          on_value_change: move |v: String| {
+                            let _ = workspace.write().set_theme_token(ThemeTokenField::Bg, &v);
+                          },
+                        }
+                      }
+                      div {
+                        label { class: "studio-kv-label", "Surface" }
+                        Input {
+                          value: theme_tokens.surface.clone().unwrap_or_default(),
+                          placeholder: "#FFFFFF".to_owned(),
+                          size: InputSize::Sm,
+                          "aria-label": "Theme surface token",
+                          on_value_change: move |v: String| {
+                            let _ = workspace.write().set_theme_token(ThemeTokenField::Surface, &v);
+                          },
+                        }
+                      }
+                      div {
+                        label { class: "studio-kv-label", "Border" }
+                        Input {
+                          value: theme_tokens.border.clone().unwrap_or_default(),
+                          placeholder: "#CBD5E1".to_owned(),
+                          size: InputSize::Sm,
+                          "aria-label": "Theme border token",
+                          on_value_change: move |v: String| {
+                            let _ = workspace.write().set_theme_token(ThemeTokenField::Border, &v);
+                          },
+                        }
+                      }
+                    }
+                  }
+
                   div {
                     class: "studio-section",
                     div { class: "studio-section-title", "Font Parity" }
                     p {
                       class: "text-xs text-muted-foreground",
                       "5 SIL OFL 1.1 bundled font faces embedded via @font-face (Inter, JetBrains Mono, Noto Sans SC)."
+                    }
+                  }
+                }
+
+                // Tab 4: One-Click Dual-Theme SVG / PNG / PDF Export.
+                TabsContent {
+                  value: "export".to_owned(),
+                  class: "studio-pane-body mt-0",
+                  div {
+                    class: "studio-section",
+                    div { class: "studio-section-title", "Target Directory" }
+                    Input {
+                      value: export_dir(),
+                      placeholder: "exports".to_owned(),
+                      size: InputSize::Sm,
+                      "aria-label": "Export output directory",
+                      on_value_change: move |v| export_dir.set(v),
+                    }
+                  }
+
+                  div {
+                    class: "studio-section",
+                    div { class: "studio-section-title", "Themes & Formats" }
+                    div {
+                      label { class: "studio-kv-label", "Theme Bundle" }
+                      NativeSelect {
+                        size: NativeSelectSize::Sm,
+                        "aria-label": "Export theme mode",
+                        on_value_change: move |v: String| export_themes.set(ExportThemeMode::parse(&v)),
+                        NativeSelectOption { value: "both".to_owned(), selected: export_themes() == ExportThemeMode::Both, "Both (Light + Dark)" }
+                        NativeSelectOption { value: "light".to_owned(), selected: export_themes() == ExportThemeMode::Light, "Editorial Light only" }
+                        NativeSelectOption { value: "dark".to_owned(), selected: export_themes() == ExportThemeMode::Dark, "Editorial Dark only" }
+                        NativeSelectOption { value: "current".to_owned(), selected: export_themes() == ExportThemeMode::Current, "Active Theme only" }
+                      }
+                    }
+                    div {
+                      class: "studio-field-row",
+                      span { class: "text-xs", "Standard SVG (zero foreignObject)" }
+                      Switch {
+                        checked: export_svg(),
+                        size: SwitchSize::Sm,
+                        "aria-label": "Export SVG",
+                        on_checked_change: move |v| export_svg.set(v),
+                      }
+                    }
+                    div {
+                      class: "studio-field-row",
+                      span { class: "text-xs", "Raster PNG (resvg)" }
+                      Switch {
+                        checked: export_png(),
+                        size: SwitchSize::Sm,
+                        "aria-label": "Export PNG",
+                        on_checked_change: move |v| export_png.set(v),
+                      }
+                    }
+                    div {
+                      class: "studio-field-row",
+                      span { class: "text-xs", "Vector PDF (svg2pdf)" }
+                      Switch {
+                        checked: export_pdf(),
+                        size: SwitchSize::Sm,
+                        "aria-label": "Export PDF",
+                        on_checked_change: move |v| export_pdf.set(v),
+                      }
+                    }
+                    div {
+                      label { class: "studio-kv-label", "PNG Scale" }
+                      NativeSelect {
+                        size: NativeSelectSize::Sm,
+                        "aria-label": "Export PNG scale",
+                        on_value_change: move |v: String| {
+                          if let Ok(parsed) = v.parse::<f32>() {
+                            export_scale.set(parsed);
+                          }
+                        },
+                        NativeSelectOption { value: "1".to_owned(), selected: (export_scale() - 1.0).abs() < 0.01, "1x (Standard)" }
+                        NativeSelectOption { value: "2".to_owned(), selected: (export_scale() - 2.0).abs() < 0.01, "2x (Retina)" }
+                        NativeSelectOption { value: "3".to_owned(), selected: (export_scale() - 3.0).abs() < 0.01, "3x (Print)" }
+                      }
+                    }
+                    Button {
+                      variant: ButtonVariant::Primary,
+                      size: ButtonSize::Sm,
+                      class: "w-full",
+                      onclick: move |_| do_export_bundle(),
+                      "Export Dual-Theme Bundle"
+                    }
+                  }
+
+                  if !last_exports().is_empty() {
+                    div {
+                      class: "studio-section",
+                      div { class: "studio-section-title", "Last Exported" }
+                      for art in last_exports() {
+                        {
+                          let path_str = art.path.display().to_string();
+                          let kb = (art.bytes / 1024).max(1);
+                          rsx! {
+                            div {
+                              class: "studio-kv",
+                              span { class: "studio-kv-val", "{art.format.to_uppercase()} · {art.theme}" }
+                              span { class: "studio-kv-label", "{path_str} ({kb} KB)" }
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -1041,7 +1683,188 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       }
     }
 
-    // Overlays strictly mounted OUTSIDE ResizablePanelGroup (`overflow-hidden`) and Transform container.
+    // =========================================================================
+    // Overlays strictly mounted OUTSIDE ResizablePanelGroup (`overflow-hidden`)
+    // and OUTSIDE the CSS Transform canvas container!
+    // =========================================================================
+
+    // 1. Viewport-anchored canvas context Popover (uses RFC 0084 virtual `anchor_rect`).
+    Popover {
+      open: Some(ctx_open),
+      on_open_change: move |next: bool| {
+        if !next {
+          context_menu.set(None);
+        }
+      },
+      PopoverContent {
+        anchor_rect: ctx_anchor_rect,
+        class: "w-56 p-2",
+        "data-studio-context-popover": "true",
+        PopoverHeader {
+          PopoverTitle {
+            class: "text-xs",
+            if let Some(sel) = ctx_snapshot.as_ref().and_then(|c| c.entity.as_ref()) {
+              "{sel.kind.label()}: {sel.id}"
+            } else {
+              "Canvas Actions"
+            }
+          }
+          PopoverDescription {
+            class: "text-xs",
+            "Quick overrides & viewport actions"
+          }
+        }
+        div {
+          class: "mt-2 flex flex-col gap-1",
+          if let Some(sel) = ctx_snapshot.as_ref().and_then(|c| c.entity.clone()) {
+            {
+              let sel_focus = sel.id.clone();
+              let sel_reset = sel.id.clone();
+              let sel_kind = sel.kind;
+              let sel_col = sel.id.clone();
+              let sel_cor_r = sel.id.clone();
+              let sel_cor_l = sel.id.clone();
+              rsx! {
+                Button {
+                  variant: ButtonVariant::Ghost,
+                  size: ButtonSize::Xs,
+                  class: "justify-start",
+                  onclick: move |_| {
+                    context_menu.set(None);
+                    focus_and_sync(&sel_focus);
+                  },
+                  "Focus & Center"
+                }
+                if sel_kind == EntityKind::Node && doc_kind_enum == DiagramKind::Mindmap {
+                  Button {
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::Xs,
+                    class: "justify-start",
+                    onclick: move |_| {
+                      context_menu.set(None);
+                      if workspace.write().toggle_node_collapsed(&sel_col).is_ok() {
+                        sync_peers_to_js(&workspace.read());
+                      }
+                    },
+                    "Toggle Subtree Collapse"
+                  }
+                }
+                if sel_kind == EntityKind::Edge {
+                  Button {
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::Xs,
+                    class: "justify-start",
+                    onclick: move |_| {
+                      context_menu.set(None);
+                      let mut ov = workspace.read().doc.overrides.edges.get(&sel_cor_r).cloned().unwrap_or_default();
+                      ov.corridor = Some(Corridor::Right);
+                      let _ = workspace.write().set_edge_override(&sel_cor_r, ov, true);
+                    },
+                    "Route via Right Corridor"
+                  }
+                  Button {
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::Xs,
+                    class: "justify-start",
+                    onclick: move |_| {
+                      context_menu.set(None);
+                      let mut ov = workspace.read().doc.overrides.edges.get(&sel_cor_l).cloned().unwrap_or_default();
+                      ov.corridor = Some(Corridor::Left);
+                      let _ = workspace.write().set_edge_override(&sel_cor_l, ov, true);
+                    },
+                    "Route via Left Corridor"
+                  }
+                }
+                Button {
+                  variant: ButtonVariant::Ghost,
+                  size: ButtonSize::Xs,
+                  class: "justify-start",
+                  onclick: move |_| {
+                    context_menu.set(None);
+                    match sel_kind {
+                      EntityKind::Node => {
+                        if workspace.write().reset_node_override(&sel_reset).unwrap_or(false) {
+                          sync_peers_to_js(&workspace.read());
+                        }
+                      }
+                      EntityKind::Edge => {
+                        let _ = workspace.write().reset_edge_override(&sel_reset);
+                      }
+                      _ => {}
+                    }
+                  },
+                  "Reset Override"
+                }
+              }
+            }
+          }
+          Separator {}
+          Button {
+            variant: ButtonVariant::Ghost,
+            size: ButtonSize::Xs,
+            class: "justify-start",
+            onclick: move |_| {
+              context_menu.set(None);
+              apply_fit();
+            },
+            "Fit Canvas"
+          }
+          Button {
+            variant: ButtonVariant::Ghost,
+            size: ButtonSize::Xs,
+            class: "justify-start",
+            onclick: move |_| {
+              context_menu.set(None);
+              right_tab.set("export".to_owned());
+              do_export_bundle();
+            },
+            "Export Dual-Theme Bundle"
+          }
+        }
+      }
+    }
+
+    // 2. Command Palette Dialog (mounted outside workbench & Transform container).
+    Dialog {
+      open: Some(command_open()),
+      on_open_change: move |next| command_open.set(next),
+      DialogOverlay {}
+      DialogContent {
+        class: "p-0 overflow-hidden",
+        "data-studio-command-dialog": "true",
+        DialogTitle { class: "sr-only", "Studio Command Palette" }
+        DialogDescription { class: "sr-only", "Search entities, themes, and export actions" }
+        Command {
+          on_select: move |action_id: String| execute_command(action_id),
+          CommandInput {
+            value: command_query(),
+            placeholder: "Search nodes, themes, export actions...".to_owned(),
+            oninput: move |e: FormEvent| command_query.set(e.value()),
+          }
+          CommandList {
+            if matching_commands.is_empty() {
+              CommandEmpty { "No matching commands or entities." }
+            } else {
+              CommandGroup {
+                CommandLabel { "Commands & Entities" }
+                for action in &matching_commands {
+                  CommandItem {
+                    id: format!("cmd-item-{}", action.id.replace(':', "-")),
+                    value: Some(action.id.clone()),
+                    span { "{action.label}" }
+                    if let Some(sc) = action.shortcut {
+                      CommandShortcut { "{sc}" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Toast notification viewport (mounted outside workbench & Transform container).
     SonnerViewport {
       placement: SonnerPlacement::BottomRight,
       "data-studio-overlays": "true",
@@ -1102,25 +1925,44 @@ fn OutlineTreeBranch(entry: OutlineEntry) -> Element {
   }
 }
 
+fn parse_side_opt(raw: &str) -> Option<Side> {
+  match raw {
+    "top" => Some(Side::Top),
+    "bottom" => Some(Side::Bottom),
+    "left" => Some(Side::Left),
+    "right" => Some(Side::Right),
+    _ => None,
+  }
+}
+
+fn parse_corridor_opt(raw: &str) -> Option<Corridor> {
+  match raw {
+    "left" => Some(Corridor::Left),
+    "right" => Some(Corridor::Right),
+    "top" => Some(Corridor::Top),
+    "bottom" => Some(Corridor::Bottom),
+    _ => None,
+  }
+}
+
 fn init_workspace(config: &StudioLaunchConfig) -> StudioWorkspace {
-  if let Some(path) = &config.initial_file
-    && let Ok(ws) = StudioWorkspace::from_file(path)
+  let mut ws = if let Some(path) = &config.initial_file
+    && let Ok(loaded) = StudioWorkspace::from_file(path)
   {
-    return ws;
-  }
-  match StudioWorkspace::from_sample(config.initial_sample) {
-    Ok(ws) => ws,
-    Err(_) => {
-      // Fallback: minimal valid empty-safe architecture document.
-      let fallback = BuiltInSample::Arch.source();
-      match StudioWorkspace::from_source_str(fallback, None) {
+    loaded
+  } else {
+    match StudioWorkspace::from_sample(config.initial_sample) {
+      Ok(ws) => ws,
+      Err(_) => match StudioWorkspace::from_source_str(BuiltInSample::Arch.source(), None) {
         Ok(ws) => ws,
-        Err(err) => {
-          unreachable!("built-in golden Arch fixture failed to parse: {err}")
-        }
-      }
+        Err(err) => unreachable!("built-in golden Arch fixture failed to parse: {err}"),
+      },
     }
+  };
+  if let Some(sel) = &config.initial_selected {
+    ws.selected = Some(sel.clone());
   }
+  ws
 }
 
 const fn theme_from_preset(preset: ThemePreset) -> Theme {
@@ -1203,11 +2045,10 @@ mod tests {
   fn ssr_renders_three_pane_workbench_across_all_four_samples() {
     for sample in BuiltInSample::ALL {
       let html = render_with_config(StudioLaunchConfig {
-        initial_file: None,
         initial_sample: sample,
+        ..StudioLaunchConfig::default()
       });
 
-      // Menubar + 2 Resizable handles (3 panes) + Outline Tree + Pure SVG + Embedded @font-face.
       assert!(
         html.contains(r#"role="menubar""#),
         "missing menubar for {sample:?}"
@@ -1229,33 +2070,87 @@ mod tests {
         !html.contains("<foreignObject"),
         "forbidden <foreignObject> detected in {sample:?}"
       );
-      assert!(
-        html.contains("@font-face"),
-        "missing bundled @font-face rules for WKWebView font parity ({sample:?})"
-      );
+      assert!(html.contains("@font-face"));
       assert!(html.contains("font-family: 'Inter'"));
       assert!(html.contains("font-family: 'Noto Sans SC'"));
-      assert!(
-        html.contains("0 issues"),
-        "expected 0 issues badge for {sample:?}"
-      );
+      assert!(html.contains("0 issues"));
 
-      // Overlay isolation invariant: SonnerViewport must appear AFTER the studio-shell
-      // (strictly outside ResizablePanelGroup's overflow-hidden and Transform container).
+      // Overlay isolation invariant: Context Popover, Command Dialog, and SonnerViewport
+      // MUST ALL be mounted AFTER ResizablePanelGroup & Transform container.
       let workbench_pos = html
         .find(r#"data-studio-workbench="true""#)
         .expect("workbench marker");
       let transform_pos = html
         .find(r#"data-studio-transform="true""#)
         .expect("transform marker");
+      let ctx_pos = html
+        .find(r#"data-studio-context-popover="true""#)
+        .expect("context popover marker");
+      let cmd_pos = html
+        .find(r#"data-studio-command-dialog="true""#)
+        .expect("command dialog marker");
       let overlays_pos = html
         .find(r#"data-studio-overlays="true""#)
         .expect("overlays marker");
       assert!(
-        workbench_pos < transform_pos && transform_pos < overlays_pos,
-        "overlays must be mounted outside workbench and transform container"
+        workbench_pos < transform_pos
+          && transform_pos < ctx_pos
+          && ctx_pos < cmd_pos
+          && cmd_pos < overlays_pos,
+        "all floating overlays must be mounted outside workbench and transform container"
       );
     }
+  }
+
+  #[test]
+  fn ssr_renders_node_and_edge_inspectors_export_panel_and_open_overlays() {
+    // 1. Selected Mindmap node renders NumberInputs, highlight ring, and Collapse Switch.
+    let node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Mindmap,
+      initial_selected: Some(EntitySelection {
+        id: "b_ir".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 320.0,
+        client_y: 240.0,
+        entity: Some(EntitySelection {
+          id: "b_ir".to_owned(),
+          kind: EntityKind::Node,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(node_html.contains(r#"data-studio-highlight="true""#));
+    assert!(node_html.contains(r#"role="spinbutton""#));
+    assert!(node_html.contains(r#"aria-label="Collapse mindmap subtree""#));
+    assert!(node_html.contains("Toggle Subtree Collapse"));
+
+    // 2. Selected Arch edge renders port side & corridor NativeSelects.
+    let edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Arch,
+      initial_selected: Some(EntitySelection {
+        id: "e1".to_owned(),
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(edge_html.contains(r#"aria-label="Edge source port side""#));
+    assert!(edge_html.contains(r#"aria-label="Edge outer routing corridor""#));
+
+    // 3. Export tab + open Command Palette Dialog render cleanly.
+    let export_cmd_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_right_tab: Some("export".to_owned()),
+      initial_command_open: true,
+      ..StudioLaunchConfig::default()
+    });
+    assert!(export_cmd_html.contains("Export Dual-Theme Bundle"));
+    assert!(export_cmd_html.contains(r#"aria-label="Export SVG""#));
+    assert!(export_cmd_html.contains(r#"aria-label="Export PNG""#));
+    assert!(export_cmd_html.contains(r#"aria-label="Export PDF""#));
+    assert!(export_cmd_html.contains(r#"role="combobox""#));
+    assert!(export_cmd_html.contains(r#"role="listbox""#));
   }
 
   #[test]
@@ -1266,7 +2161,7 @@ mod tests {
 
     let html = render_with_config(StudioLaunchConfig {
       initial_file: Some(path),
-      initial_sample: BuiltInSample::Arch,
+      ..StudioLaunchConfig::default()
     });
 
     assert!(html.contains("custom.darch.yaml"));

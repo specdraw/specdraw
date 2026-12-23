@@ -44,6 +44,7 @@ fn parse_launch_config(args: impl Iterator<Item = String>) -> StudioLaunchConfig
   StudioLaunchConfig {
     initial_file,
     initial_sample,
+    ..StudioLaunchConfig::default()
   }
 }
 
