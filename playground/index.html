@@ -152,11 +152,18 @@
         <option value="mindmap-roadmap.darch.yaml">Mindmap (mindmap)</option>
         <option value="sequence-self-heal.darch.yaml">UML Sequence (sequence)</option>
         <option value="flowchart-ecommerce.darch.yaml">Flowchart (flowchart)</option>
+        <option value="class-order-domain.darch.yaml">UML Class (class)</option>
+        <option value="er-saas-billing.darch.yaml">ER Schema (er)</option>
+        <option value="state-order-lifecycle.darch.yaml">State Machine (state)</option>
       </select>
       <select id="theme-select" aria-label="Theme">
         <option value="1">Editorial Light</option>
         <option value="2">Editorial Dark</option>
+        <option value="3">Blueprint</option>
+        <option value="4">Academic</option>
+        <option value="5">Sketch</option>
       </select>
+      <button id="import-mmd-btn" type="button">Import Mermaid</button>
       <button id="download-btn" class="primary" type="button">Download SVG</button>
     </div>
   </header>
@@ -199,6 +206,7 @@
     const diagBox = document.getElementById('diag-box');
     const metricsLabel = document.getElementById('metrics-label');
     const latencyLabel = document.getElementById('latency-label');
+    const importMmdBtn = document.getElementById('import-mmd-btn');
     const downloadBtn = document.getElementById('download-btn');
 
     const enc = new TextEncoder();
@@ -286,6 +294,25 @@
     });
     presetSelect.addEventListener('change', () => loadPreset(presetSelect.value));
     themeSelect.addEventListener('change', renderNow);
+    importMmdBtn.addEventListener('click', () => {
+      if (!wasm || !wasm.wasm_import_mermaid) return;
+      const sample = editor.value.trim().startsWith('version:')
+        ? 'flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| pay{Risk Check}\n  pay -->|Low| db[(Orders DB)]\n  pay -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> finish([Complete])'
+        : editor.value;
+      const srcBytes = enc.encode(sample);
+      const ptr = writeBytes(srcBytes);
+      wasm.wasm_import_mermaid(ptr, srcBytes.length);
+      wasm.wasm_dealloc(ptr, srcBytes.length);
+      const outPtr = wasm.wasm_result_ptr();
+      const outLen = wasm.wasm_result_len();
+      const payload = JSON.parse(dec.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen)));
+      if (payload.ok && payload.yaml) {
+        editor.value = payload.yaml;
+        renderNow();
+      } else {
+        diagBox.textContent = `Mermaid import error: ${payload.error || 'unknown'}`;
+      }
+    });
     downloadBtn.addEventListener('click', () => {
       if (!lastSvg) return;
       const blob = new Blob([lastSvg], { type: 'image/svg+xml;charset=utf-8' });

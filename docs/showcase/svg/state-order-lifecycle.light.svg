@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="905" height="1228" viewBox="0 0 905 1228" role="img" aria-label="订单履约有限状态机 (UML State)">
+  <title>订单履约有限状态机 (UML State)</title>
+  <desc>订单履约有限状态机 (UML State): 覆盖初始化、支付复合状态、超时重试自转移与最终态收敛</desc>
+  <defs>
+    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrow-main" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#EA580C"/>
+    </marker>
+    <marker id="arrow-normal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-dashed" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrow-error" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#DC2626"/>
+    </marker>
+    <marker id="uml-hollow-triangle" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 11 6 L 1 10.5 Z" fill="#FAFBFD" stroke="#64748B" stroke-width="1.4" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-filled-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="#EA580C" stroke="#EA580C" stroke-width="1.2" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-hollow-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="#FAFBFD" stroke="#64748B" stroke-width="1.3" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-open-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1.5 1.8 L 8.8 5 L 1.5 8.2" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="er-one" viewBox="0 0 14 12" refX="12" refY="6" markerWidth="12" markerHeight="10" orient="auto-start-reverse">
+      <line x1="6" y1="1.5" x2="6" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="10" y1="1.5" x2="10" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-zero-one" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="5" cy="6" r="3.1" fill="#FAFBFD" stroke="#64748B" stroke-width="1.5"/>
+      <line x1="11.5" y1="1.5" x2="11.5" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-one-more" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <line x1="4" y1="1.5" x2="4" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M 14 1.5 L 5.5 6 L 14 10.5 M 5.5 6 L 14 6" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="er-zero-more" viewBox="0 0 18 12" refX="16" refY="6" markerWidth="15" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="4.5" cy="6" r="3.0" fill="#FAFBFD" stroke="#64748B" stroke-width="1.5"/>
+      <path d="M 16 1.5 L 8 6 L 16 10.5 M 8 6 L 16 6" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="905" height="1228" fill="#FAFBFD"/>
+  <g class="doc-header">
+<text x="36.00" y="56.59" font-size="22.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">订单履约有限状态机</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (UML State)</tspan></text>
+<text x="36.00" y="79.17" font-size="13.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">覆盖初始化、支付复合状态、超时重试自转移与最终态收敛</tspan></text>
+    <line x1="36.0" y1="93.0" x2="869.0" y2="93.0" stroke="#E2E8F0" stroke-width="1"/>
+    <rect x="36.0" y="91.5" width="56" height="3" rx="1.5" fill="#EA580C"/>
+  </g>
+  <g class="state-regions">
+    <g data-group="reg_payment">
+      <rect x="353.0" y="398.0" width="391.1" height="508.0" rx="16" fill="#F8FBFF" stroke="#93C5FD" stroke-width="1.4"/>
+      <path d="M 353.0 426.0 L 353.0 414.0 Q 353.0 398.0 369.0 398.0 L 728.1 398.0 Q 744.1 398.0 744.1 414.0 L 744.1 426.0 Z" fill="#DBEAFE"/>
+      <line x1="353.0" y1="426.0" x2="744.1" y2="426.0" stroke="#93C5FD" stroke-width="1"/>
+<text x="367.00" y="417.23" font-size="12.0" font-weight="700" fill="#1E3A8A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">支付处理复合状态</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (Payment Phase)</tspan></text>
+    </g>
+  </g>
+  <g class="states">
+    <g data-node="init">
+      <circle cx="372.0" cy="148.0" r="16" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.2"/>
+      <circle cx="372.0" cy="148.0" r="9.5" fill="#059669"/>
+    </g>
+    <g data-node="created" filter="url(#card-shadow)">
+      <rect x="272.0" y="248.0" width="200.0" height="64.0" rx="14" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+      <path d="M 272.0 286.0 L 272.0 262.0 Q 272.0 248.0 286.0 248.0 L 458.0 248.0 Q 472.0 248.0 472.0 262.0 L 472.0 286.0 Z" fill="#E2E8F0"/>
+      <line x1="272.0" y1="286.0" x2="472.0" y2="286.0" stroke="#94A3B8" stroke-width="1"/>
+<text x="320.65" y="272.67" font-size="13.0" font-weight="700" fill="#1E293B" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">已创建</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (Created)</tspan></text>
+<text x="288.00" y="304.71" font-size="11.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">entry / lockInventory(sku)</tspan></text>
+    </g>
+    <g data-node="authorizing" filter="url(#card-shadow)">
+      <rect x="424.0" y="456.0" width="192.0" height="88.0" rx="14" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+      <path d="M 424.0 494.0 L 424.0 470.0 Q 424.0 456.0 438.0 456.0 L 602.0 456.0 Q 616.0 456.0 616.0 470.0 L 616.0 494.0 Z" fill="#DBEAFE"/>
+      <line x1="424.0" y1="494.0" x2="616.0" y2="494.0" stroke="#93C5FD" stroke-width="1"/>
+<text x="443.66" y="480.67" font-size="13.0" font-weight="700" fill="#1E3A8A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">待支付授权</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (Authorizing)</tspan></text>
+<text x="440.00" y="512.71" font-size="11.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">entry / openPaySession()</tspan></text>
+<text x="440.00" y="532.21" font-size="11.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">exit / closePaySession()</tspan></text>
+    </g>
+    <g data-node="pay_check" filter="url(#card-shadow)">
+      <polygon points="516.0,648.0 584.0,676.0 516.0,704.0 448.0,676.0" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="483.50" y="681.67" font-size="13.0" font-weight="700" fill="#78350F" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">风控与回执</tspan></text>
+    </g>
+    <g data-node="paid" filter="url(#card-shadow)">
+      <rect x="504.0" y="800.0" width="184.0" height="64.0" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.5"/>
+      <path d="M 504.0 838.0 L 504.0 814.0 Q 504.0 800.0 518.0 800.0 L 674.0 800.0 Q 688.0 800.0 688.0 814.0 L 688.0 838.0 Z" fill="#D1FAE5"/>
+      <line x1="504.0" y1="838.0" x2="688.0" y2="838.0" stroke="#6EE7B7" stroke-width="1"/>
+<text x="556.30" y="824.67" font-size="13.0" font-weight="700" fill="#065F46" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">已支付</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (Paid)</tspan></text>
+<text x="520.00" y="856.71" font-size="11.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">entry / emitOrderPaid()</tspan></text>
+    </g>
+    <g data-node="fulfilled" filter="url(#card-shadow)">
+      <rect x="504.0" y="1008.0" width="184.0" height="64.0" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.5"/>
+      <path d="M 504.0 1046.0 L 504.0 1022.0 Q 504.0 1008.0 518.0 1008.0 L 674.0 1008.0 Q 688.0 1008.0 688.0 1022.0 L 688.0 1046.0 Z" fill="#D1FAE5"/>
+      <line x1="504.0" y1="1046.0" x2="688.0" y2="1046.0" stroke="#6EE7B7" stroke-width="1"/>
+<text x="531.64" y="1032.67" font-size="13.0" font-weight="700" fill="#065F46" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">已履约发货</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (Fulfilled)</tspan></text>
+<text x="520.00" y="1064.71" font-size="11.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">entry / notifyCarrier()</tspan></text>
+    </g>
+    <g data-node="cancelled" filter="url(#card-shadow)">
+      <rect x="104.0" y="800.0" width="200.0" height="64.0" rx="14" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1.5"/>
+      <path d="M 104.0 838.0 L 104.0 814.0 Q 104.0 800.0 118.0 800.0 L 290.0 800.0 Q 304.0 800.0 304.0 814.0 L 304.0 838.0 Z" fill="#FEE2E2"/>
+      <line x1="104.0" y1="838.0" x2="304.0" y2="838.0" stroke="#FCA5A5" stroke-width="1"/>
+<text x="146.13" y="824.67" font-size="13.0" font-weight="700" fill="#7F1D1D" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">已取消</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (Cancelled)</tspan></text>
+<text x="120.00" y="856.71" font-size="11.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">entry / releaseInventory()</tspan></text>
+    </g>
+    <g data-node="done">
+      <circle cx="372.0" cy="1172.0" r="16" fill="#FFFFFF" stroke="#0F172A" stroke-width="2.2"/>
+      <circle cx="372.0" cy="1172.0" r="9" fill="#0F172A"/>
+    </g>
+  </g>
+  <g class="edges">
+    <path data-edge="authorizing-&gt;authorizing" d="M 616.0 480.0 L 642.0 480.0 Q 648.0 480.0 648.0 486.0 L 648.0 514.0 Q 648.0 520.0 642.0 520.0 L 616.0 520.0" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrow-dashed)"/>
+    <path data-edge="cancelled-&gt;done" d="M 204.00 864.00 L 204.00 1000.00 Q 204.00 1008.00 212.00 1008.00 L 351.20 1008.00 Q 359.20 1008.00 359.20 1016.00 L 359.20 1152.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path data-edge="created-&gt;cancelled" d="M 272.00 280.00 L 96.00 280.00 Q 88.00 280.00 88.00 288.00 L 88.00 825.60 Q 88.00 832.00 94.40 832.00 L 104.00 832.00" fill="none" stroke="#DC2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 3" marker-end="url(#arrow-error)"/>
+    <path data-edge="pay_check-&gt;cancelled" d="M 472.48 704.00 L 472.48 744.00 Q 472.48 752.00 464.48 752.00 L 212.00 752.00 Q 204.00 752.00 204.00 760.00 L 204.00 800.00" fill="none" stroke="#DC2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 3" marker-end="url(#arrow-error)"/>
+    <path d="M 372.00 168.00 L 372.00 248.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="init-&gt;created" d="M 372.00 168.00 L 372.00 248.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 372.00 312.00 L 372.00 321.60 Q 372.00 328.00 365.60 328.00 L 352.00 328.00 Q 344.00 328.00 344.00 336.00 L 344.00 432.00 Q 344.00 440.00 352.00 440.00 L 513.60 440.00 Q 520.00 440.00 520.00 446.40 L 520.00 456.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="created-&gt;authorizing" d="M 372.00 312.00 L 372.00 321.60 Q 372.00 328.00 365.60 328.00 L 352.00 328.00 Q 344.00 328.00 344.00 336.00 L 344.00 432.00 Q 344.00 440.00 352.00 440.00 L 513.60 440.00 Q 520.00 440.00 520.00 446.40 L 520.00 456.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 520.00 544.00 L 520.00 594.40 Q 520.00 596.00 518.40 596.00 L 517.60 596.00 Q 516.00 596.00 516.00 597.60 L 516.00 648.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="authorizing-&gt;pay_check" d="M 520.00 544.00 L 520.00 594.40 Q 520.00 596.00 518.40 596.00 L 517.60 596.00 Q 516.00 596.00 516.00 597.60 L 516.00 648.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 559.52 704.00 L 559.52 744.00 Q 559.52 752.00 567.52 752.00 L 588.00 752.00 Q 596.00 752.00 596.00 760.00 L 596.00 800.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="pay_check-&gt;paid" d="M 559.52 704.00 L 559.52 744.00 Q 559.52 752.00 567.52 752.00 L 588.00 752.00 Q 596.00 752.00 596.00 760.00 L 596.00 800.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 596.00 864.00 L 596.00 1008.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="paid-&gt;fulfilled" d="M 596.00 864.00 L 596.00 1008.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 596.00 1072.00 L 596.00 1104.00 Q 596.00 1112.00 588.00 1112.00 L 392.80 1112.00 Q 384.80 1112.00 384.80 1120.00 L 384.80 1152.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="fulfilled-&gt;done" d="M 596.00 1072.00 L 596.00 1104.00 Q 596.00 1112.00 588.00 1112.00 L 392.80 1112.00 Q 384.80 1112.00 384.80 1120.00 L 384.80 1152.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+  </g>
+  <g class="edge-labels">
+    <rect x="656.00" y="489.00" width="211.91" height="22.00" rx="11.0" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+<text x="664.00" y="504.00" font-size="11.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">retry [attempts &lt; 3] / switchChannel()</tspan></text>
+    <rect x="48.84" y="462.20" width="78.31" height="22.00" rx="11.0" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
+<text x="56.84" y="477.20" font-size="11.0" font-weight="400" fill="#991B1B" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">user_cancel</tspan></text>
+    <rect x="278.78" y="741.00" width="118.91" height="22.00" rx="11.0" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
+<text x="286.78" y="756.00" font-size="11.0" font-weight="400" fill="#991B1B" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">[timeout || rejected]</tspan></text>
+    <rect x="332.71" y="429.00" width="75.37" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="340.71" y="444.00" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">submit_pay</tspan></text>
+    <rect x="470.15" y="592.80" width="91.69" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="478.15" y="607.80" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">webhook_recv</tspan></text>
+    <rect x="507.28" y="733.80" width="104.48" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="515.28" y="748.80" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">[verified == true]</tspan></text>
+    <rect x="548.03" y="925.00" width="95.94" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="556.03" y="940.00" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">ship_confirmed</tspan></text>
+  </g>
+</svg>

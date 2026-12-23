@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1392" height="720" viewBox="0 0 1392 720" role="img" aria-label="`diagram-arch` 开源架构全景图">
+  <title>`diagram-arch` 开源架构全景图</title>
+  <desc>`diagram-arch` 开源架构全景图: 统一 IR、纯 Rust 渲染核、AI Skill 闭环与 Dioxus Studio 演进脉络</desc>
+  <defs>
+    <filter id="card-shadow" x="-6%" y="-6%" width="118%" height="122%">
+      <feDropShadow dx="3" dy="3" stdDeviation="0" flood-color="#292524" flood-opacity="0.14"/>
+    </filter>
+    <pattern id="sketch-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.0" fill="#DFD5C0" opacity="0.75"/>
+    </pattern>
+    <marker id="arrow-main" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#C2410C"/>
+    </marker>
+    <marker id="arrow-normal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#44403C"/>
+    </marker>
+    <marker id="arrow-dashed" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#57534E"/>
+    </marker>
+    <marker id="arrow-error" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#B91C1C"/>
+    </marker>
+    <marker id="uml-hollow-triangle" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 11 6 L 1 10.5 Z" fill="#FDF8EE" stroke="#44403C" stroke-width="1.4" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-filled-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="#C2410C" stroke="#C2410C" stroke-width="1.2" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-hollow-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="#FDF8EE" stroke="#44403C" stroke-width="1.3" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-open-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1.5 1.8 L 8.8 5 L 1.5 8.2" fill="none" stroke="#44403C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="er-one" viewBox="0 0 14 12" refX="12" refY="6" markerWidth="12" markerHeight="10" orient="auto-start-reverse">
+      <line x1="6" y1="1.5" x2="6" y2="10.5" stroke="#44403C" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="10" y1="1.5" x2="10" y2="10.5" stroke="#44403C" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-zero-one" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="5" cy="6" r="3.1" fill="#FDF8EE" stroke="#44403C" stroke-width="1.5"/>
+      <line x1="11.5" y1="1.5" x2="11.5" y2="10.5" stroke="#44403C" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-one-more" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <line x1="4" y1="1.5" x2="4" y2="10.5" stroke="#44403C" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M 14 1.5 L 5.5 6 L 14 10.5 M 5.5 6 L 14 6" fill="none" stroke="#44403C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="er-zero-more" viewBox="0 0 18 12" refX="16" refY="6" markerWidth="15" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="4.5" cy="6" r="3.0" fill="#FDF8EE" stroke="#44403C" stroke-width="1.5"/>
+      <path d="M 16 1.5 L 8 6 L 16 10.5 M 8 6 L 16 6" fill="none" stroke="#44403C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1392" height="720" fill="#FDF8EE"/>
+  <rect x="0" y="0" width="1392" height="720" fill="url(#sketch-dots)"/>
+  <rect x="12" y="12" width="1368" height="696" rx="12" fill="none" stroke="#3D3831" stroke-width="1.2" stroke-dasharray="10 4 3 4" opacity="0.35"/>
+  <g class="doc-header">
+<text x="36.00" y="56.46" font-size="22.0" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">diagram-arch</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">开源架构全景图</tspan></text>
+<text x="36.00" y="79.17" font-size="13.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">统一</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> IR</tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">、纯</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Rust </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">渲染核、</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">AI Skill </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">闭环与</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Dioxus Studio </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">演进脉络</tspan></text>
+    <line x1="36.0" y1="93.0" x2="1356.0" y2="93.0" stroke="#DFD5C0" stroke-width="1"/>
+    <rect x="36.0" y="91.5" width="56" height="3" rx="1.5" fill="#C2410C"/>
+  </g>
+  <g class="mindmap-branches">
+    <path d="M 761.1 365.3 C 791.8 365.3, 796.9 261.8, 825.1 261.8 L 825.1 264.2 C 796.9 264.2, 791.8 371.7, 761.1 371.7 Z" fill="#6D28D9" opacity="0.9"/>
+    <path d="M 980.6 263.0 C 1001.7 263.0, 1005.2 146.5, 1024.6 146.5" fill="none" stroke="#6D28D9" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 980.6 263.0 C 1001.7 263.0, 1005.2 211.5, 1024.6 211.5" fill="none" stroke="#6D28D9" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 980.6 263.0 C 1001.7 263.0, 1005.2 328.0, 1024.6 328.0" fill="none" stroke="#6D28D9" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 266.5, 1161.6 266.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+    <path d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 307.5, 1161.6 307.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+    <path d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 348.5, 1161.6 348.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+    <path d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 389.5, 1161.6 389.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+    <path d="M 761.1 365.3 C 791.8 365.3, 796.9 524.3, 825.1 524.3 L 825.1 526.7 C 796.9 526.7, 791.8 371.7, 761.1 371.7 Z" fill="#2563EB" opacity="0.9"/>
+    <path d="M 980.7 525.5 C 1001.8 525.5, 1005.4 460.5, 1024.7 460.5" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 980.7 525.5 C 1001.8 525.5, 1005.4 525.5, 1024.7 525.5" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 980.7 525.5 C 1001.8 525.5, 1005.4 590.5, 1024.7 590.5" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 573.3 365.3 C 542.5 365.3, 537.4 261.8, 509.3 261.8 L 509.3 264.2 C 537.4 264.2, 542.5 371.7, 573.3 371.7 Z" fill="#15803D" opacity="0.9"/>
+    <path d="M 390.3 263.0 C 369.2 263.0, 365.7 207.8, 346.3 207.8" fill="none" stroke="#15803D" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 390.3 263.0 C 369.2 263.0, 365.7 263.0, 346.3 263.0" fill="none" stroke="#15803D" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 390.3 263.0 C 369.2 263.0, 365.7 318.2, 346.3 318.2" fill="none" stroke="#15803D" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 573.3 365.3 C 542.5 365.3, 537.4 463.1, 509.3 463.1 L 509.3 465.4 C 537.4 465.4, 542.5 371.7, 573.3 371.7 Z" fill="#C2590A" opacity="0.9"/>
+    <path d="M 319.1 464.2 C 298.0 464.2, 294.5 399.2, 275.1 399.2" fill="none" stroke="#C2590A" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 319.1 464.2 C 298.0 464.2, 294.5 464.2, 275.1 464.2" fill="none" stroke="#C2590A" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 319.1 464.2 C 298.0 464.2, 294.5 529.2, 275.1 529.2" fill="none" stroke="#C2590A" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+  </g>
+  <g class="mindmap-nodes">
+    <g data-node="root">
+      <rect x="573.3" y="333.2" width="187.8" height="70.5" rx="16" fill="#0F172A" stroke="#C2410C" stroke-width="2.2" filter="url(#card-shadow)"/>
+<text x="610.71" y="364.93" font-size="17.0" font-weight="700" fill="#F8FAFC" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">diagram-arch</tspan></text>
+<text x="597.27" y="386.80" font-size="11.0" font-weight="400" fill="#CBD5E1" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">AI-Native </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">声明式工程图引擎</tspan></text>
+    </g>
+    <g data-node="b_ir">
+      <rect x="825.1" y="242.0" width="155.5" height="42.0" rx="12" fill="#F3EEFF" stroke="#6D28D9" stroke-width="1.8" filter="url(#card-shadow)"/>
+      <rect x="826.6" y="250.0" width="3.5" height="26.0" rx="1.75" fill="#6D28D9"/>
+<text x="841.07" y="268.89" font-size="13.5" font-weight="700" fill="#2B184F" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">统一声明式</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> IR</tspan></text>
+      <rect x="932.4" y="254.0" width="32.2" height="18.0" rx="9" fill="#5B21B6"/>
+<text x="938.43" y="266.82" font-size="10.5" font-weight="700" fill="#FFFFFF" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">v0.1</tspan></text>
+    </g>
+    <g data-node="ir_dual">
+      <rect x="1024.6" y="120.0" width="181.3" height="53.0" rx="9" fill="#FFFDF7" stroke="#4C347A" stroke-width="1.2"/>
+      <rect x="1025.6" y="126.0" width="3" height="41.0" rx="1.5" fill="#6D28D9"/>
+<text x="1037.58" y="142.20" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">YAML / JSON </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">无损双编码</tspan></text>
+<text x="1037.58" y="162.05" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">人机可读</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> + schemars </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">严格校验</tspan></text>
+    </g>
+    <g data-node="ir_override">
+      <rect x="1024.6" y="185.0" width="152.6" height="53.0" rx="9" fill="#FFFDF7" stroke="#4C347A" stroke-width="1.2"/>
+      <rect x="1025.6" y="191.0" width="3" height="41.0" rx="1.5" fill="#6D28D9"/>
+<text x="1037.58" y="207.20" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">语义与</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> overrides </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">解耦</tspan></text>
+<text x="1037.58" y="227.05" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">AI </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">更新结构不丢人工精修</tspan></text>
+    </g>
+    <g data-node="ir_kinds">
+      <rect x="1024.6" y="311.2" width="101.0" height="33.5" rx="9" fill="#FFFDF7" stroke="#4C347A" stroke-width="1.2"/>
+      <rect x="1025.6" y="317.2" width="3" height="21.5" rx="1.5" fill="#6D28D9"/>
+<text x="1037.58" y="333.45" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">四大首发图种</tspan></text>
+    </g>
+    <g data-node="k_arch">
+      <rect x="1161.6" y="250.0" width="123.1" height="33.0" rx="7" fill="#FAF7FF" stroke="#4C347A" stroke-width="1"/>
+<text x="1174.58" y="271.73" font-size="12.0" font-weight="400" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">架构分层图</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (arch)</tspan></text>
+    </g>
+    <g data-node="k_mind">
+      <rect x="1161.6" y="291.0" width="138.4" height="33.0" rx="7" fill="#FAF7FF" stroke="#4C347A" stroke-width="1"/>
+<text x="1174.58" y="312.73" font-size="12.0" font-weight="400" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">思维导图</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (mindmap)</tspan></text>
+    </g>
+    <g data-node="k_seq">
+      <rect x="1161.6" y="332.0" width="159.6" height="33.0" rx="7" fill="#FAF7FF" stroke="#4C347A" stroke-width="1"/>
+<text x="1174.58" y="353.73" font-size="12.0" font-weight="400" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">UML </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">时序图</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (sequence)</tspan></text>
+    </g>
+    <g data-node="k_flow">
+      <rect x="1161.6" y="373.0" width="127.4" height="33.0" rx="7" fill="#FAF7FF" stroke="#4C347A" stroke-width="1"/>
+<text x="1174.58" y="394.73" font-size="12.0" font-weight="400" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">流程图</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (flowchart)</tspan></text>
+    </g>
+    <g data-node="b_core">
+      <rect x="825.1" y="504.5" width="155.6" height="42.0" rx="12" fill="#EBF5FF" stroke="#2563EB" stroke-width="1.8" filter="url(#card-shadow)"/>
+      <rect x="826.6" y="512.5" width="3.5" height="26.0" rx="1.75" fill="#2563EB"/>
+<text x="841.07" y="531.39" font-size="13.5" font-weight="700" fill="#172A45" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Pure-Rust </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">审美引擎</tspan></text>
+    </g>
+    <g data-node="c_text">
+      <rect x="1024.7" y="434.0" width="189.3" height="53.0" rx="9" fill="#FFFDF7" stroke="#2D4A6E" stroke-width="1.2"/>
+      <rect x="1025.7" y="440.0" width="3" height="41.0" rx="1.5" fill="#2563EB"/>
+<text x="1037.72" y="456.20" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">cosmic-text </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">精确排版</tspan></text>
+<text x="1037.72" y="476.05" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">零</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> foreignObject · </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">误差</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> ≤ 1.06px</tspan></text>
+    </g>
+    <g data-node="c_route">
+      <rect x="1024.7" y="499.0" width="187.7" height="53.0" rx="9" fill="#FFFDF7" stroke="#2D4A6E" stroke-width="1.2"/>
+      <rect x="1025.7" y="505.0" width="3" height="41.0" rx="1.5" fill="#2563EB"/>
+<text x="1037.72" y="521.20" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">8px A* </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">正交路由</tspan></text>
+<text x="1037.72" y="541.05" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">端口分散</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> · </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">跨线桥</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> · </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">无碰胶囊标签</tspan></text>
+    </g>
+    <g data-node="c_export">
+      <rect x="1024.7" y="564.0" width="211.5" height="53.0" rx="9" fill="#FFFDF7" stroke="#2D4A6E" stroke-width="1.2"/>
+      <rect x="1025.7" y="570.0" width="3" height="41.0" rx="1.5" fill="#2563EB"/>
+<text x="1037.72" y="586.20" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">三格式毫秒导出</tspan></text>
+<text x="1037.72" y="606.05" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">SVG + 2x PNG + </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">矢量</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> PDF (&lt; 25ms)</tspan></text>
+    </g>
+    <g data-node="b_ai">
+      <rect x="390.3" y="242.0" width="119.0" height="42.0" rx="12" fill="#EAF7EE" stroke="#15803D" stroke-width="1.8" filter="url(#card-shadow)"/>
+      <rect x="504.3" y="250.0" width="3.5" height="26.0" rx="1.75" fill="#15803D"/>
+<text x="406.32" y="268.89" font-size="13.5" font-weight="700" fill="#143324" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">AI Agent </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">闭环</tspan></text>
+    </g>
+    <g data-node="ai_skill">
+      <rect x="138.8" y="181.2" width="207.6" height="53.0" rx="9" fill="#FFFDF7" stroke="#2A5741" stroke-width="1.2"/>
+      <rect x="342.3" y="187.2" width="3" height="41.0" rx="1.5" fill="#15803D"/>
+<text x="151.76" y="203.45" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">开源</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> SKILL.md </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">规范</tspan></text>
+<text x="151.76" y="223.30" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">适配</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Claude Code / Cursor / Codex</tspan></text>
+    </g>
+    <g data-node="ai_mcp">
+      <rect x="170.8" y="246.2" width="175.5" height="33.5" rx="9" fill="#FFFDF7" stroke="#2A5741" stroke-width="1.2"/>
+      <rect x="342.3" y="252.2" width="3" height="21.5" rx="1.5" fill="#15803D"/>
+<text x="183.79" y="268.45" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">单二进制</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> CLI + stdio MCP</tspan></text>
+    </g>
+    <g data-node="ai_lint">
+      <rect x="165.4" y="291.8" width="180.9" height="53.0" rx="9" fill="#FFFDF7" stroke="#2A5741" stroke-width="1.2"/>
+      <rect x="342.3" y="297.8" width="3" height="41.0" rx="1.5" fill="#15803D"/>
+<text x="178.45" y="313.95" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">8 </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">项确定性几何质检</tspan></text>
+<text x="178.45" y="333.80" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">结构化修复建议驱动</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> 1–2 </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">轮自愈</tspan></text>
+    </g>
+    <g data-node="b_studio">
+      <rect x="319.1" y="443.2" width="190.2" height="42.0" rx="12" fill="#FEF5DB" stroke="#C2590A" stroke-width="1.8" filter="url(#card-shadow)"/>
+      <rect x="504.3" y="451.2" width="3.5" height="26.0" rx="1.75" fill="#C2590A"/>
+<text x="335.11" y="469.16" font-size="13.5" font-weight="700" fill="#452305" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Dioxus 0.7 Studio</tspan></text>
+      <rect x="458.1" y="455.2" width="35.2" height="18.0" rx="9" fill="#9A3412"/>
+<text x="464.08" y="468.07" font-size="10.5" font-weight="700" fill="#FFFFFF" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">v0.2</tspan></text>
+    </g>
+    <g data-node="st_ui">
+      <rect x="92.6" y="372.8" width="182.5" height="53.0" rx="9" fill="#FFFDF7" stroke="#7A4B12" stroke-width="1.2"/>
+      <rect x="271.1" y="378.8" width="3" height="41.0" rx="1.5" fill="#C2590A"/>
+<text x="105.65" y="394.95" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">dioxus-shadcn </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">工作台</tspan></text>
+<text x="105.65" y="414.80" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">三栏布局</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> + </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">反向反哺上游组件库</tspan></text>
+    </g>
+    <g data-node="st_vp">
+      <rect x="70.8" y="437.8" width="204.3" height="53.0" rx="9" fill="#FFFDF7" stroke="#7A4B12" stroke-width="1.2"/>
+      <rect x="271.1" y="443.8" width="3" height="41.0" rx="1.5" fill="#C2590A"/>
+<text x="83.79" y="459.95" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">薄</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> JS </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">视口控制器</tspan></text>
+<text x="83.79" y="479.80" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">rAF + CSS matrix</tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">，</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">500 </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">节点零卡顿</tspan></text>
+    </g>
+    <g data-node="st_watch">
+      <rect x="116.3" y="502.8" width="158.8" height="53.0" rx="9" fill="#FFFDF7" stroke="#7A4B12" stroke-width="1.2"/>
+      <rect x="271.1" y="508.8" width="3" height="41.0" rx="1.5" fill="#C2590A"/>
+<text x="129.32" y="524.95" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">文件监听热重载</tspan></text>
+<text x="129.32" y="544.80" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">保存</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> .darch.yaml </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">即刻预览</tspan></text>
+    </g>
+  </g>
+  <g class="mindmap-relations">
+  <g class="edges">
+    <path data-edge="ai_lint-&gt;c_route" d="M 165.45 318.25 L 152.70 318.25 Q 152.00 318.25 152.00 318.95 L 152.00 319.30 Q 152.00 320.00 151.30 320.00 L 64.00 320.00 Q 56.00 320.00 56.00 328.00 L 56.00 656.00 Q 56.00 664.00 64.00 664.00 L 1248.00 664.00 Q 1256.00 664.00 1256.00 656.00 L 1256.00 536.00 Q 1256.00 528.00 1248.00 528.00 L 1233.00 528.00 Q 1232.00 528.00 1232.00 527.00 L 1232.00 526.50 Q 1232.00 525.50 1231.00 525.50 L 1212.43 525.50" fill="none" stroke="#57534E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 4" marker-end="url(#arrow-dashed)"/>
+  </g>
+  <g class="edge-labels">
+    <rect x="418.50" y="653.00" width="115.00" height="22.00" rx="11.0" fill="#FAF5E8" stroke="#78716C" stroke-width="1"/>
+<text x="426.50" y="668.80" font-size="11.0" font-weight="400" fill="#292524" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">共享几何包围盒真值</tspan></text>
+  </g>
+  </g>
+</svg>

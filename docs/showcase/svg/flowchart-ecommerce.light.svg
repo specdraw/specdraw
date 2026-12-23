@@ -1,0 +1,219 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1408" height="1960" viewBox="0 0 1408 1960" role="img" aria-label="电商订单履行与聚合支付流程图">
+  <title>电商订单履行与聚合支付流程图</title>
+  <desc>电商订单履行与聚合支付流程图: 涵盖风控复核、多渠道支付重试环路与异步履约分发</desc>
+  <defs>
+    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrow-main" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#EA580C"/>
+    </marker>
+    <marker id="arrow-normal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-dashed" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrow-error" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#DC2626"/>
+    </marker>
+    <marker id="uml-hollow-triangle" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 11 6 L 1 10.5 Z" fill="#FAFBFD" stroke="#64748B" stroke-width="1.4" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-filled-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="#EA580C" stroke="#EA580C" stroke-width="1.2" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-hollow-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="#FAFBFD" stroke="#64748B" stroke-width="1.3" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-open-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1.5 1.8 L 8.8 5 L 1.5 8.2" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="er-one" viewBox="0 0 14 12" refX="12" refY="6" markerWidth="12" markerHeight="10" orient="auto-start-reverse">
+      <line x1="6" y1="1.5" x2="6" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="10" y1="1.5" x2="10" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-zero-one" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="5" cy="6" r="3.1" fill="#FAFBFD" stroke="#64748B" stroke-width="1.5"/>
+      <line x1="11.5" y1="1.5" x2="11.5" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-one-more" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <line x1="4" y1="1.5" x2="4" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M 14 1.5 L 5.5 6 L 14 10.5 M 5.5 6 L 14 6" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="er-zero-more" viewBox="0 0 18 12" refX="16" refY="6" markerWidth="15" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="4.5" cy="6" r="3.0" fill="#FAFBFD" stroke="#64748B" stroke-width="1.5"/>
+      <path d="M 16 1.5 L 8 6 L 16 10.5 M 8 6 L 16 6" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1408" height="1960" fill="#FAFBFD"/>
+  <g class="doc-header">
+<text x="36.00" y="56.59" font-size="22.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">电商订单履行与聚合支付流程图</tspan></text>
+<text x="36.00" y="79.17" font-size="13.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">涵盖风控复核、多渠道支付重试环路与异步履约分发</tspan></text>
+    <line x1="36.0" y1="93.0" x2="1372.0" y2="93.0" stroke="#E2E8F0" stroke-width="1"/>
+    <rect x="36.0" y="91.5" width="56" height="3" rx="1.5" fill="#EA580C"/>
+  </g>
+  <g class="flow-groups">
+    <g data-group="sg_order">
+      <rect x="80.0" y="518.0" width="1137.1" height="916.0" rx="12" fill="#F8FBFF" fill-opacity="0.65" stroke="#93C5FD" stroke-width="1.4" stroke-dasharray="7 4"/>
+      <rect x="90.0" y="524.0" width="202.8" height="22" rx="7" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1"/>
+      <circle cx="101.0" cy="535.0" r="3.5" fill="#2563EB"/>
+<text x="109.00" y="540.23" font-size="12.0" font-weight="700" fill="#1E3A8A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">订单履行核心域</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (Order Domain)</tspan></text>
+    </g>
+    <g data-group="sg_async">
+      <rect x="853.1" y="1526.0" width="474.0" height="264.0" rx="12" fill="#F6FEF9" fill-opacity="0.65" stroke="#6EE7B7" stroke-width="1.4" stroke-dasharray="7 4"/>
+      <rect x="863.1" y="1532.0" width="158.0" height="22" rx="7" fill="#D1FAE5" stroke="#6EE7B7" stroke-width="1"/>
+      <circle cx="874.1" cy="1543.0" r="3.5" fill="#059669"/>
+<text x="882.14" y="1548.23" font-size="12.0" font-weight="700" fill="#065F46" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">异步履约与消息通知集群</tspan></text>
+    </g>
+    <g data-group="sg_pay">
+      <rect x="344.0" y="694.0" width="621.1" height="704.0" rx="12" fill="#FFFDF5" fill-opacity="0.80" stroke="#FCD34D" stroke-width="1.4" stroke-dasharray="7 4"/>
+      <rect x="354.0" y="700.0" width="146.0" height="22" rx="7" fill="#FEF3C7" stroke="#FCD34D" stroke-width="1"/>
+      <circle cx="365.0" cy="711.0" r="3.5" fill="#D97706"/>
+<text x="373.00" y="716.23" font-size="12.0" font-weight="700" fill="#78350F" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">风控与聚合支付子系统</tspan></text>
+    </g>
+  </g>
+  <g class="flow-nodes">
+    <g data-node="start">
+      <rect x="256.0" y="120.0" width="152.0" height="48.0" rx="24.0" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" filter="url(#card-shadow)"/>
+<text x="273.50" y="149.67" font-size="13.0" font-weight="700" fill="#065F46" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">开始：用户提交订单</tspan></text>
+    </g>
+    <g data-node="auth">
+      <rect x="256.0" y="264.0" width="152.0" height="48.0" rx="10" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4" filter="url(#card-shadow)"/>
+      <rect x="257.2" y="272.0" width="3.5" height="32.0" rx="1.75" fill="#2563EB"/>
+<text x="273.50" y="293.67" font-size="13.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">网关鉴权与限流校验</tspan></text>
+    </g>
+    <g data-node="parse">
+      <rect x="360.0" y="408.0" width="184.0" height="48.0" rx="10" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4" filter="url(#card-shadow)"/>
+      <rect x="361.2" y="416.0" width="3.5" height="32.0" rx="1.75" fill="#2563EB"/>
+<text x="376.73" y="437.67" font-size="13.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">解析商品</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> SKU </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">与收货地址</tspan></text>
+    </g>
+    <g data-node="stock_chk">
+      <polygon points="372.0,560.0 524.0,560.0 544.0,584.0 524.0,608.0 372.0,608.0 352.0,584.0" fill="#FFFBEB" stroke="#D97706" stroke-width="1.7" filter="url(#card-shadow)"/>
+<text x="389.50" y="589.67" font-size="13.0" font-weight="700" fill="#78350F" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">库存预检与分仓锁定</tspan></text>
+    </g>
+    <g data-node="out_of_stock">
+      <rect x="128.0" y="1312.0" width="176.0" height="48.0" rx="10" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4" filter="url(#card-shadow)"/>
+      <rect x="129.2" y="1320.0" width="3.5" height="32.0" rx="1.75" fill="#2563EB"/>
+<text x="144.50" y="1341.67" font-size="13.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">触发缺货补偿与推荐替换</tspan></text>
+    </g>
+    <g data-node="risk">
+      <polygon points="508.0,736.0 668.0,736.0 688.0,760.0 668.0,784.0 508.0,784.0 488.0,760.0" fill="#FFFBEB" stroke="#D97706" stroke-width="1.7" filter="url(#card-shadow)"/>
+<text x="523.00" y="765.67" font-size="13.0" font-weight="700" fill="#78350F" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">实时反欺诈与风控评分</tspan></text>
+    </g>
+    <g data-node="manual_rev">
+      <rect x="400.0" y="880.0" width="136.0" height="48.0" rx="10" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.4" filter="url(#card-shadow)"/>
+      <rect x="401.2" y="888.0" width="3.5" height="32.0" rx="1.75" fill="#D97706"/>
+<text x="416.00" y="909.67" font-size="13.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">人工风控复核工单</tspan></text>
+    </g>
+    <g data-node="pay_req">
+      <rect x="600.0" y="1024.0" width="160.0" height="48.0" rx="10" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.4" filter="url(#card-shadow)"/>
+      <rect x="601.2" y="1032.0" width="3.5" height="32.0" rx="1.75" fill="#D97706"/>
+<text x="615.00" y="1053.67" font-size="13.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">创建多渠道聚合支付单</tspan></text>
+    </g>
+    <g data-node="pay_cb">
+      <polygon points="716.0,1168.0 876.0,1168.0 896.0,1192.0 876.0,1216.0 716.0,1216.0 696.0,1192.0" fill="#FFFBEB" stroke="#D97706" stroke-width="1.7" filter="url(#card-shadow)"/>
+<text x="731.00" y="1197.67" font-size="13.0" font-weight="700" fill="#78350F" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">等待三方支付结果回调</tspan></text>
+    </g>
+    <g data-node="pay_retry">
+      <rect x="552.0" y="1312.0" width="152.0" height="48.0" rx="10" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.4" filter="url(#card-shadow)"/>
+      <rect x="553.2" y="1320.0" width="3.5" height="32.0" rx="1.75" fill="#D97706"/>
+<text x="566.98" y="1341.67" font-size="13.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">幂等重试</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">/</tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">切备用渠道</tspan></text>
+    </g>
+    <g data-node="order_db">
+      <path d="M 1008.0 1311.5 A 84.0 7.5 0 0 1 1176.0 1311.5 L 1176.0 1352.5 A 84.0 7.5 0 0 1 1008.0 1352.5 Z" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.6" filter="url(#card-shadow)"/>
+      <ellipse cx="1092.0" cy="1311.5" rx="84.0" ry="7.5" fill="#EDE9FE" stroke="#7C3AED" stroke-width="1.6"/>
+<text x="1024.47" y="1342.67" font-size="13.0" font-weight="700" fill="#4C1D95" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">写入订单事务主库</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (PG)</tspan></text>
+    </g>
+    <g data-node="mq">
+      <rect x="1000.0" y="1568.0" width="176.0" height="48.0" rx="10" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.5" filter="url(#card-shadow)"/>
+      <line x1="1170.0" y1="1576.0" x2="1170.0" y2="1608.0" stroke="#0D9488" stroke-width="1.2" opacity="0.6"/>
+      <line x1="1164.0" y1="1576.0" x2="1164.0" y2="1608.0" stroke="#0D9488" stroke-width="1.2" opacity="0.6"/>
+      <line x1="1158.0" y1="1576.0" x2="1158.0" y2="1608.0" stroke="#0D9488" stroke-width="1.2" opacity="0.6"/>
+<text x="1017.95" y="1597.67" font-size="13.0" font-weight="700" fill="#134E4A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">发布</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> OrderPaid </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">事件</tspan></text>
+    </g>
+    <g data-node="warehouse">
+      <rect x="1120.0" y="1704.0" width="160.0" height="48.0" rx="10" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.4" filter="url(#card-shadow)"/>
+      <rect x="1121.2" y="1712.0" width="3.5" height="32.0" rx="1.75" fill="#059669"/>
+<text x="1135.00" y="1733.67" font-size="13.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">通知智能仓储拣货打包</tspan></text>
+    </g>
+    <g data-node="notify">
+      <rect x="896.0" y="1704.0" width="168.0" height="48.0" rx="10" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.4" filter="url(#card-shadow)"/>
+      <rect x="897.2" y="1712.0" width="3.5" height="32.0" rx="1.75" fill="#059669"/>
+<text x="912.48" y="1733.67" font-size="13.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">推送微信</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">/</tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">短信履约通知</tspan></text>
+    </g>
+    <g data-node="end">
+      <rect x="352.0" y="1864.0" width="176.0" height="48.0" rx="24.0" fill="#F1F5F9" stroke="#475569" stroke-width="2.0" filter="url(#card-shadow)"/>
+      <rect x="355.5" y="1867.5" width="169.0" height="41.0" rx="20.5" fill="none" stroke="#94A3B8" stroke-width="1.0" opacity="0.6"/>
+<text x="368.50" y="1893.67" font-size="13.0" font-weight="700" fill="#1E293B" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">结束：返回订单确认回执</tspan></text>
+    </g>
+  </g>
+  <g class="edges">
+    <path data-edge="stock_chk-&gt;out_of_stock" d="M 386.56 608.00 L 386.56 617.60 Q 386.56 624.00 380.16 624.00 L 224.00 624.00 Q 216.00 624.00 216.00 632.00 L 216.00 1312.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path data-edge="out_of_stock-&gt;end" d="M 216.00 1360.00 L 216.00 1604.00 Q 216.00 1612.00 224.00 1612.00 L 375.68 1612.00 Q 383.68 1612.00 383.68 1620.00 L 383.68 1864.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path data-edge="risk-&gt;manual_rev" d="M 524.00 784.00 L 524.00 824.00 Q 524.00 832.00 516.00 832.00 L 476.00 832.00 Q 468.00 832.00 468.00 840.00 L 468.00 880.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path data-edge="manual_rev-&gt;pay_req" d="M 511.52 928.00 L 511.52 968.00 Q 511.52 976.00 519.52 976.00 L 620.80 976.00 Q 628.80 976.00 628.80 984.00 L 628.80 1024.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path data-edge="mq-&gt;notify" d="M 1031.68 1616.00 L 1031.68 1652.00 Q 1031.68 1660.00 1023.68 1660.00 L 988.00 1660.00 Q 980.00 1660.00 980.00 1668.00 L 980.00 1704.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path data-edge="notify-&gt;end" d="M 980.00 1752.00 L 980.00 1800.00 Q 980.00 1808.00 972.00 1808.00 L 466.77 1808.00 Q 458.77 1808.00 458.77 1816.00 L 458.77 1864.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path data-edge="auth-&gt;end" d="M 256.00 288.00 L 64.00 288.00 Q 56.00 288.00 56.00 296.00 L 56.00 1880.00 Q 56.00 1888.00 64.00 1888.00 L 352.00 1888.00" fill="none" stroke="#DC2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 3" marker-end="url(#arrow-error)"/>
+    <path data-edge="manual_rev-&gt;end" d="M 424.48 928.00 L 424.48 1394.70 Q 424.48 1396.00 423.18 1396.00 L 422.53 1396.00 Q 421.23 1396.00 421.23 1397.30 L 421.23 1864.00" fill="none" stroke="#DC2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 3" marker-end="url(#arrow-error)"/>
+    <path data-edge="pay_cb-&gt;pay_retry" d="M 732.00 1216.00 L 732.00 1256.00 Q 732.00 1264.00 724.00 1264.00 L 684.64 1264.00 Q 676.64 1264.00 676.64 1272.00 L 676.64 1312.00" fill="none" stroke="#DC2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 3" marker-end="url(#arrow-error)"/>
+    <path data-edge="e_pay_retry" d="M 579.36 1312.00 L 579.36 1200.00 Q 579.36 1192.00 587.36 1192.00 L 620.80 1192.00 Q 628.80 1192.00 628.80 1184.00 L 628.80 1072.00" fill="none" stroke="#DC2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 3" marker-end="url(#arrow-error)"/>
+    <path d="M 332.00 168.00 L 332.00 264.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="start-&gt;auth" d="M 332.00 168.00 L 332.00 264.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 332.00 312.00 L 332.00 352.00 Q 332.00 360.00 340.00 360.00 L 444.00 360.00 Q 452.00 360.00 452.00 368.00 L 452.00 408.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="auth-&gt;parse" d="M 332.00 312.00 L 332.00 352.00 Q 332.00 360.00 340.00 360.00 L 444.00 360.00 Q 452.00 360.00 452.00 368.00 L 452.00 408.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 452.00 456.00 L 452.00 506.40 Q 452.00 508.00 450.40 508.00 L 449.60 508.00 Q 448.00 508.00 448.00 509.60 L 448.00 560.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="parse-&gt;stock_chk" d="M 452.00 456.00 L 452.00 506.40 Q 452.00 508.00 450.40 508.00 L 449.60 508.00 Q 448.00 508.00 448.00 509.60 L 448.00 560.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 509.44 608.00 L 509.44 664.00 Q 509.44 672.00 517.44 672.00 L 580.00 672.00 Q 588.00 672.00 588.00 680.00 L 588.00 736.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="stock_chk-&gt;risk" d="M 509.44 608.00 L 509.44 664.00 Q 509.44 672.00 517.44 672.00 L 580.00 672.00 Q 588.00 672.00 588.00 680.00 L 588.00 736.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 652.00 784.00 L 652.00 896.00 Q 652.00 904.00 660.00 904.00 L 723.20 904.00 Q 731.20 904.00 731.20 912.00 L 731.20 1024.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="risk-&gt;pay_req" d="M 652.00 784.00 L 652.00 896.00 Q 652.00 904.00 660.00 904.00 L 723.20 904.00 Q 731.20 904.00 731.20 912.00 L 731.20 1024.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 731.20 1072.00 L 731.20 1112.00 Q 731.20 1120.00 739.20 1120.00 L 788.00 1120.00 Q 796.00 1120.00 796.00 1128.00 L 796.00 1168.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="pay_req-&gt;pay_cb" d="M 731.20 1072.00 L 731.20 1112.00 Q 731.20 1120.00 739.20 1120.00 L 788.00 1120.00 Q 796.00 1120.00 796.00 1128.00 L 796.00 1168.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 860.00 1216.00 L 860.00 1252.00 Q 860.00 1260.00 868.00 1260.00 L 1084.00 1260.00 Q 1092.00 1260.00 1092.00 1268.00 L 1092.00 1304.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="pay_cb-&gt;order_db" d="M 860.00 1216.00 L 860.00 1252.00 Q 860.00 1260.00 868.00 1260.00 L 1084.00 1260.00 Q 1092.00 1260.00 1092.00 1268.00 L 1092.00 1304.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 1092.00 1360.00 L 1092.00 1462.40 Q 1092.00 1464.00 1090.40 1464.00 L 1089.60 1464.00 Q 1088.00 1464.00 1088.00 1465.60 L 1088.00 1568.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="order_db-&gt;mq" d="M 1092.00 1360.00 L 1092.00 1462.40 Q 1092.00 1464.00 1090.40 1464.00 L 1089.60 1464.00 Q 1088.00 1464.00 1088.00 1465.60 L 1088.00 1568.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 1144.32 1616.00 L 1144.32 1652.00 Q 1144.32 1660.00 1152.32 1660.00 L 1192.00 1660.00 Q 1200.00 1660.00 1200.00 1668.00 L 1200.00 1704.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="mq-&gt;warehouse" d="M 1144.32 1616.00 L 1144.32 1652.00 Q 1144.32 1660.00 1152.32 1660.00 L 1192.00 1660.00 Q 1200.00 1660.00 1200.00 1668.00 L 1200.00 1704.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path d="M 1200.00 1752.00 L 1200.00 1800.00 Q 1200.00 1808.00 1192.00 1808.00 L 504.32 1808.00 Q 496.32 1808.00 496.32 1816.00 L 496.32 1864.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path data-edge="warehouse-&gt;end" d="M 1200.00 1752.00 L 1200.00 1800.00 Q 1200.00 1808.00 1192.00 1808.00 L 504.32 1808.00 Q 496.32 1808.00 496.32 1816.00 L 496.32 1864.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+  </g>
+  <g class="edge-labels">
+    <rect x="197.00" y="853.80" width="38.00" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+<text x="205.00" y="869.60" font-size="11.0" font-weight="400" fill="#334155" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">缺货</tspan></text>
+    <rect x="269.84" y="1601.00" width="60.00" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+<text x="277.84" y="1616.80" font-size="11.0" font-weight="400" fill="#334155" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">取消订单</tspan></text>
+    <rect x="471.50" y="821.00" width="49.00" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+<text x="479.50" y="836.80" font-size="11.0" font-weight="400" fill="#334155" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">高风险</tspan></text>
+    <rect x="540.16" y="965.00" width="60.00" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+<text x="548.16" y="980.80" font-size="11.0" font-weight="400" fill="#334155" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">复核放行</tspan></text>
+    <rect x="975.84" y="1649.00" width="60.00" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+<text x="983.84" y="1664.80" font-size="11.0" font-weight="400" fill="#334155" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">通知消费</tspan></text>
+    <rect x="26.00" y="1077.00" width="60.00" height="22.00" rx="11.0" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
+<text x="34.00" y="1092.80" font-size="11.0" font-weight="400" fill="#991B1B" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">鉴权拒绝</tspan></text>
+    <rect x="394.48" y="1314.80" width="60.00" height="22.00" rx="11.0" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
+<text x="402.48" y="1330.60" font-size="11.0" font-weight="400" fill="#991B1B" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">风控拦截</tspan></text>
+    <rect x="672.34" y="1253.00" width="63.96" height="22.00" rx="11.0" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
+<text x="680.34" y="1268.80" font-size="11.0" font-weight="400" fill="#991B1B" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">超时</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">/</tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">失败</tspan></text>
+    <rect x="592.62" y="1163.00" width="72.35" height="22.00" rx="11.0" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
+<text x="600.62" y="1178.80" font-size="11.0" font-weight="400" fill="#991B1B" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">重试</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> ≤ 3 </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">次</tspan></text>
+    <rect x="305.77" y="205.00" width="52.46" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="313.77" y="220.00" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">HTTPS</tspan></text>
+    <rect x="373.00" y="349.00" width="38.00" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="381.00" y="364.80" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">通过</tspan></text>
+    <rect x="518.72" y="661.00" width="60.00" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="526.72" y="676.80" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">库存充足</tspan></text>
+    <rect x="667.10" y="893.00" width="49.00" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="675.10" y="908.80" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">低风险</tspan></text>
+    <rect x="733.60" y="1109.00" width="60.00" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="741.60" y="1124.80" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">支付请求</tspan></text>
+    <rect x="946.00" y="1249.00" width="60.00" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="954.00" y="1264.80" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">支付成功</tspan></text>
+    <rect x="1058.00" y="1468.60" width="60.00" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="1066.00" y="1484.40" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">事务提交</tspan></text>
+    <rect x="1142.16" y="1649.00" width="60.00" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="1150.16" y="1664.80" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">履约消费</tspan></text>
+  </g>
+</svg>
