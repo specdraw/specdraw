@@ -12,7 +12,7 @@
 - [x] **S0.2** *(DONE)*: 完成流程图拓扑布局 Spike — 用 15 节点含嵌套子图与中文标签样例实测 `dagre` crate vs 精简自研分层布局，输出选型结论至 `docs/spikes/02-flowchart-layout-eval.md`（锁定 `dagre 0.1.2` 拓扑排布 + 自研 8px 网格 A* 正交路由；实测 0 交叉/0 闯入/0 重叠，10.68ms，wasm32 绿灯）
   - 量化对比交叉边数、子图边界整洁度、API 可控性与端口接入友好度
 - [x] **S0.3** *(DONE)*: 撰写统一声明式 IR v0.1 规格与样例集 — 明确 `meta`/`theme`/`diagram` (`arch`/`mindmap`/`sequence`/`flowchart`)/`overrides` 契约与 YAML/JSON 双编码规则，写入 `docs/ir-spec-v0.1.md`（含 14 项标准诊断码与 4 类图黄金样例）
-- [ ] **S0.4**: 初始化 Git 仓库与 Rust 三 Crate Workspace 脚手架 — 建立 `crates/diagram-core`、`crates/diagram-cli`、`crates/diagram-desktop`、`.editorconfig`、`rustfmt.toml`、`LICENSE` 并跑通 `cargo test --workspace` 与 `diagram-core` wasm32 编译检查
+- [x] **S0.4** *(DONE)*: 初始化 Git 仓库与 Rust 三 Crate Workspace 脚手架 — 建立 `crates/diagram-core`、`crates/diagram-cli`、`crates/diagram-desktop`、`.editorconfig`、`rustfmt.toml`、`clippy.toml`、`LICENSE` 并全绿通过 `fmt`/`clippy`/`test` 与 `diagram-core` wasm32 编译检查（分支 `feat/workspace-scaffold`）
 
 ## Stage 1: Pure-Rust 核心引擎 + CLI / MCP + AI Skill (v0.1)
 
