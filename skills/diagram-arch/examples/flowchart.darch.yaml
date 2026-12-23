@@ -1,0 +1,60 @@
+version: "0.1"
+meta:
+  slug: "ecommerce-order-flow"
+  title: "电商订单履行与聚合支付流程图"
+  subtitle: "涵盖风控复核、多渠道支付重试环路与异步履约分发"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  groups:
+    - id: "sg_order"
+      title: "订单履行核心域 (Order Domain)"
+      tone: "blue"
+    - id: "sg_pay"
+      title: "风控与聚合支付子系统"
+      parent: "sg_order"
+      tone: "amber"
+    - id: "sg_async"
+      title: "异步履约与消息通知集群"
+      tone: "green"
+  nodes:
+    - { id: "start", label: "开始：用户提交订单", shape: "start" }
+    - { id: "auth", label: "网关鉴权与限流校验", shape: "process" }
+    - { id: "parse", label: "解析商品 SKU 与收货地址", shape: "process" }
+    - { id: "stock_chk", label: "库存预检与分仓锁定", shape: "decision", group: "sg_order" }
+    - { id: "out_of_stock", label: "触发缺货补偿与推荐替换", shape: "process", group: "sg_order" }
+    - { id: "risk", label: "实时反欺诈与风控评分", shape: "decision", group: "sg_pay" }
+    - { id: "manual_rev", label: "人工风控复核工单", shape: "process", group: "sg_pay" }
+    - { id: "pay_req", label: "创建多渠道聚合支付单", shape: "process", group: "sg_pay" }
+    - { id: "pay_cb", label: "等待三方支付结果回调", shape: "decision", group: "sg_pay" }
+    - { id: "pay_retry", label: "幂等重试/切备用渠道", shape: "process", group: "sg_pay" }
+    - { id: "order_db", label: "写入订单事务主库 (PG)", shape: "database", group: "sg_order" }
+    - { id: "mq", label: "发布 OrderPaid 事件", shape: "queue", group: "sg_async" }
+    - { id: "warehouse", label: "通知智能仓储拣货打包", shape: "process", group: "sg_async" }
+    - { id: "notify", label: "推送微信/短信履约通知", shape: "process", group: "sg_async" }
+    - { id: "end", label: "结束：返回订单确认回执", shape: "end" }
+  edges:
+    - { from: "start", to: "auth", label: "HTTPS", kind: "main" }
+    - { from: "auth", to: "parse", label: "通过", kind: "main" }
+    - { from: "auth", to: "end", label: "鉴权拒绝", kind: "error", corridor: "left" }
+    - { from: "parse", to: "stock_chk", kind: "main" }
+    - { from: "stock_chk", to: "risk", label: "库存充足", kind: "main" }
+    - { from: "stock_chk", to: "out_of_stock", label: "缺货" }
+    - { from: "out_of_stock", to: "end", label: "取消订单" }
+    - { from: "risk", to: "pay_req", label: "低风险", kind: "main" }
+    - { from: "risk", to: "manual_rev", label: "高风险" }
+    - { from: "manual_rev", to: "pay_req", label: "复核放行" }
+    - { from: "manual_rev", to: "end", label: "风控拦截", kind: "error" }
+    - { from: "pay_req", to: "pay_cb", label: "支付请求", kind: "main" }
+    - { from: "pay_cb", to: "order_db", label: "支付成功", kind: "main" }
+    - { from: "pay_cb", to: "pay_retry", label: "超时/失败", kind: "error" }
+    - { id: "e_pay_retry", from: "pay_retry", to: "pay_req", label: "重试 ≤ 3 次", kind: "error" }
+    - { from: "order_db", to: "mq", label: "事务提交", kind: "main" }
+    - { from: "mq", to: "warehouse", label: "履约消费", kind: "main" }
+    - { from: "mq", to: "notify", label: "通知消费" }
+    - { from: "warehouse", to: "end", kind: "main" }
+    - { from: "notify", to: "end" }

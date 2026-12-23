@@ -1,0 +1,85 @@
+# `diagram-arch` IR v0.1 Concise Field & Diagnostics Reference
+
+All documents share the same top-level envelope in `.darch.yaml` or `.darch.json` (lossless dual encoding, `deny_unknown_fields` enforced).
+
+## 1. Envelope & Shared Enums
+
+```yaml
+version: "0.1"              # required, exact "0.1"
+meta:
+  slug: "my-diagram"        # optional, default "diagram"
+  title: "`svc` 架构图"     # required (inline `backticks` -> JetBrains Mono)
+  subtitle: "一句话副标题"   # optional
+  domain: "订单系统"         # optional
+  stack: "Rust"             # optional
+  caption: null             # optional explicit caption
+  alt: null                 # optional explicit SVG <desc>
+  forbidden: []             # optional banned substrings
+theme:
+  preset: "editorial-light" # "editorial-light" | "editorial-dark"
+  palette: "default"        # optional
+  tokens: {}                # optional whitelist: bg, surface, border, ink, muted, accent
+canvas:
+  width: null               # optional u32 (arch defaults to 1440; others auto)
+  height: null              # optional u32 (auto)
+  padding: 36               # optional u32 (default 36)
+diagram:
+  kind: "arch"              # "arch" | "mindmap" | "sequence" | "flowchart"
+overrides: {}               # optional desktop interactive tweaks (nodes / edges / viewport)
+```
+
+- **`Tone`**: `blue | green | purple | amber | red | teal | slate | neutral`
+- **`EdgeKind`**: `main | normal | dashed | error` (default `normal`)
+- **`Side`**: `top | bottom | left | right`
+- **`Corridor`**: `left | right | top | bottom`
+
+---
+
+## 2. Diagram Kind Payloads
+
+### `kind: "arch"` (12-Column Layered Swimlanes)
+- `layers[]`: `{ id, name, tone, height_weight?: 1.0, nodes[] }`
+  - `nodes[]`: `{ id, title, subtitle?, shape?: auto|card|queue|macro|kernel|database|container, row?: 0, col?: 0..12, span?: 1.2..12, featured?: false, dashed?: false, enclose?: [] }`
+- `edges[]`: `{ id?, from, to, label?, kind?, step?: 1..20, bidirectional?: false, via?, from_side?, to_side?, corridor? }` (`from`/`to` accept node ID or `"layer:<layer_id>"`)
+- `legend[]`: `{ kind, label }`
+
+### `kind: "mindmap"` (Balanced Bi-Directional Tidy Tree)
+- `layout`: `balanced` (default) | `right` | `left`
+- `root`: recursive `MindmapNode` `{ id, title, note?, badge?, tone?, side?: left|right, collapsed?: false, children?: [] }`
+- `relations[]`: `{ id?, from, to, label? }` (cross-branch A* obstacle-avoiding dashed links)
+
+### `kind: "sequence"` (UML Lifelines & Combined Fragments)
+- `autonumber`: `bool` (default `false`)
+- `participants[]`: `{ id, label, subtitle?, kind?: actor|client|service|database|queue|external, tone? }`
+- `events[]` (discriminated by `type`):
+  - `type: "message"`: `{ id?, from, to, label, kind?: sync|async|return|error, activate?: false, deactivate?: false }`
+  - `type: "group"`: `{ id?, kind: alt|opt|loop|par|critical|break, label, events[], else_branches?: [{ label, events[] }] }`
+  - `type: "note"`: `{ over: [participant_id...], position?: over|left|right, text }`
+  - `type: "divider"`: `{ label }`
+
+### `kind: "flowchart"` (Nested Subgraphs + Cycles + 8px A* Routing)
+- `direction`: `tb` (default) | `lr` | `bt` | `rl`
+- `groups[]`: `{ id, title, parent?, tone? }` (must form an acyclic forest; IDs must not collide with node IDs)
+- `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine, group?, tone? }`
+- `edges[]`: `{ id?, from, to, label?, kind?, from_side?, to_side?, corridor? }`
+
+---
+
+## 3. DiagnosticCode → Self-Heal Action Table
+
+| Code | Severity | Exact Fix |
+| :--- | :--- | :--- |
+| `IR_SYNTAX_ERROR` | error | Fix YAML/JSON syntax, set `version: "0.1"`, remove unknown fields (verify via `diagram-cli schema`). |
+| `DUPLICATE_ID` | error | Rename colliding node, layer, group, participant, or explicit edge IDs. |
+| `UNKNOWN_REF` | error | Ensure `from`/`to`/`group`/`parent`/`over`/`via`/`enclose` reference existing IDs. |
+| `GROUP_CYCLE` | error | Break cyclic `parent` chain in `groups` (or `enclose` cycle in `arch`). |
+| `EMPTY_DIAGRAM` | error | Add at least one layer/node/participant/event. |
+| `TEXT_OVERFLOW` | error | Widen `span` (`arch`), shorten title/label, or insert `\n`. |
+| `NODE_OVERLAP` | error | Adjust `col`/`span`, move node to `row: 1`, or clear conflicting `overrides.nodes`. |
+| `EDGE_THROUGH_NODE` | error | Set `from_side`/`to_side` or assign an outer `corridor: "left"|"right"`. |
+| `LABEL_COLLISION` | error | Shorten edge `label` (`<= 22` chars) or raise `height_weight`. |
+| `SUBGRAPH_BOUNDARY_VIOLATION` | error | Clear conflicting `overrides.nodes` or flip flowchart `direction`. |
+| `FORBIDDEN_TOKEN` | error | Remove or rephrase matched banned substring from `meta.forbidden`. |
+| `ASPECT_RATIO_OUT_OF_RANGE` | warning | Flip `direction` (`tb` ↔ `lr`), rebalance mindmap branches, or set `canvas.width: 1080` for compact 2–3 layer `arch` diagrams. |
+| `ROUTING_FALLBACK` | error | Add `corridor: "left"|"right"` or increase lane spacing (`height_weight`). |
+| `ORPHAN_OVERRIDE` | warning | Safe to ignore while editing; remove stale ID from `overrides` when finalizing. |
