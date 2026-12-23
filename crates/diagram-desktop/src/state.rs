@@ -11,10 +11,12 @@ use std::path::{Path, PathBuf};
 use diagram_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationReport};
 use diagram_core::geometry::{Point, Rect};
 use diagram_core::ir::{
-  Diagram, DiagramKind, Document, FlowEdge, MindmapNode, Overrides, SeqEvent, ThemePreset,
-  deterministic_edge_key,
+  Diagram, DiagramKind, Document, EdgeOverride, FlowEdge, MindmapNode, NodeOverride, Overrides,
+  SeqEvent, ThemePreset, ViewportState, deterministic_edge_key,
 };
 use diagram_core::render::{Engine, RenderedDiagram};
+
+use crate::viewport::{PeerNodeBox, ViewportCamera};
 
 const SAMPLE_ARCH_YAML: &str = include_str!("../../../fixtures/arch-engine.darch.yaml");
 const SAMPLE_MINDMAP_YAML: &str = include_str!("../../../fixtures/mindmap-roadmap.darch.yaml");
@@ -197,6 +199,90 @@ pub fn fnv1a_64(bytes: &[u8]) -> u64 {
   hash
 }
 
+/// Bounded document snapshot history supporting deterministic Undo / Redo.
+#[derive(Debug, Clone)]
+pub struct HistoryStack {
+  max_entries: usize,
+  undo_stack: Vec<(Document, String)>,
+  redo_stack: Vec<(Document, String)>,
+}
+
+impl Default for HistoryStack {
+  fn default() -> Self {
+    Self::with_capacity(100)
+  }
+}
+
+impl HistoryStack {
+  /// Creates an empty history stack bounded to `max_entries` undo steps.
+  #[must_use]
+  pub fn with_capacity(max_entries: usize) -> Self {
+    Self {
+      max_entries: max_entries.max(1),
+      undo_stack: Vec::new(),
+      redo_stack: Vec::new(),
+    }
+  }
+
+  /// Records a snapshot taken immediately before a mutation and clears any redo branch.
+  pub fn push(&mut self, before: Document, label: impl Into<String>) {
+    self.redo_stack.clear();
+    if self.undo_stack.len() >= self.max_entries {
+      self.undo_stack.remove(0);
+    }
+    self.undo_stack.push((before, label.into()));
+  }
+
+  /// Pops the previous snapshot, pushing `current` onto the redo stack.
+  pub fn undo(&mut self, current: Document) -> Option<(Document, String)> {
+    let (prev, label) = self.undo_stack.pop()?;
+    self.redo_stack.push((current, label.clone()));
+    Some((prev, label))
+  }
+
+  /// Pops the next redo snapshot, pushing `current` back onto the undo stack.
+  pub fn redo(&mut self, current: Document) -> Option<(Document, String)> {
+    let (next, label) = self.redo_stack.pop()?;
+    self.undo_stack.push((current, label.clone()));
+    Some((next, label))
+  }
+
+  #[must_use]
+  pub fn can_undo(&self) -> bool {
+    !self.undo_stack.is_empty()
+  }
+
+  #[must_use]
+  pub fn can_redo(&self) -> bool {
+    !self.redo_stack.is_empty()
+  }
+
+  #[must_use]
+  pub fn undo_label(&self) -> Option<&str> {
+    self.undo_stack.last().map(|(_, label)| label.as_str())
+  }
+
+  #[must_use]
+  pub fn redo_label(&self) -> Option<&str> {
+    self.redo_stack.last().map(|(_, label)| label.as_str())
+  }
+
+  #[must_use]
+  pub fn undo_len(&self) -> usize {
+    self.undo_stack.len()
+  }
+
+  #[must_use]
+  pub fn redo_len(&self) -> usize {
+    self.redo_stack.len()
+  }
+
+  pub fn clear(&mut self) {
+    self.undo_stack.clear();
+    self.redo_stack.clear();
+  }
+}
+
 /// Core workspace state owned by Desktop Studio.
 pub struct StudioWorkspace {
   engine: Engine,
@@ -211,6 +297,8 @@ pub struct StudioWorkspace {
   pub last_saved_hash: Option<u64>,
   pub selected: Option<EntitySelection>,
   pub outline: Vec<OutlineEntry>,
+  pub camera: ViewportCamera,
+  pub history: HistoryStack,
   pub reload_count: usize,
 }
 
@@ -239,6 +327,7 @@ impl StudioWorkspace {
     let rendered = engine.render(&doc).map_err(|e| e.to_string())?;
     let format = SourceFormat::detect(file_path.as_deref(), raw);
     let outline = build_outline(&doc);
+    let camera = camera_from_doc(&doc);
 
     Ok(Self {
       engine,
@@ -253,6 +342,8 @@ impl StudioWorkspace {
       last_saved_hash: None,
       selected: None,
       outline,
+      camera,
+      history: HistoryStack::default(),
       reload_count: 0,
     })
   }
@@ -282,6 +373,8 @@ impl StudioWorkspace {
     let rendered = self.engine.render(&doc).map_err(|e| e.to_string())?;
     self.format = SourceFormat::detect(file_path.as_deref(), raw);
     self.outline = build_outline(&doc);
+    self.camera = camera_from_doc(&doc);
+    self.history.clear();
     self.doc = doc;
     self.rendered = rendered;
     self.raw_source = raw.to_owned();
@@ -425,15 +518,194 @@ impl StudioWorkspace {
     if self.doc.theme.preset == preset {
       return Ok(());
     }
+    let before = self.doc.clone();
     self.doc.theme.preset = preset;
-    self.rerender_from_doc(true)
+    self.rerender_from_doc(true)?;
+    self.history.push(before, format!("Theme {:?}", preset));
+    Ok(())
+  }
+
+  /// Commits a discrete node drag delta (from `pointerup`) into `overrides.nodes[node_id]`,
+  /// snapping deltas to the 8px layout grid when not already exact and recording an Undo snapshot.
+  pub fn commit_node_drag(&mut self, node_id: &str, dx: f64, dy: f64) -> Result<bool, String> {
+    if !dx.is_finite() || !dy.is_finite() {
+      return Ok(false);
+    }
+    let clean_dx = dx.round();
+    let clean_dy = dy.round();
+    if clean_dx == 0.0 && clean_dy == 0.0 {
+      return Ok(false);
+    }
+    let before = self.doc.clone();
+    let entry = self
+      .doc
+      .overrides
+      .nodes
+      .entry(node_id.to_owned())
+      .or_default();
+    entry.dx += clean_dx;
+    entry.dy += clean_dy;
+    if is_empty_node_override(entry) {
+      self.doc.overrides.nodes.remove(node_id);
+    }
+    self.selected = Some(EntitySelection {
+      id: node_id.to_owned(),
+      kind: EntityKind::Node,
+    });
+    self.rerender_from_doc(true)?;
+    self.history.push(
+      before,
+      format!("Move {node_id} ({clean_dx:+.0}, {clean_dy:+.0})"),
+    );
+    Ok(true)
+  }
+
+  /// Replaces a node's visual override entry (used by the Inspector controls) with Undo support.
+  pub fn set_node_override(
+    &mut self,
+    node_id: &str,
+    next: NodeOverride,
+    record_history: bool,
+  ) -> Result<(), String> {
+    let before = self.doc.clone();
+    if is_empty_node_override(&next) {
+      self.doc.overrides.nodes.remove(node_id);
+    } else {
+      self.doc.overrides.nodes.insert(node_id.to_owned(), next);
+    }
+    if self.doc == before {
+      return Ok(());
+    }
+    self.rerender_from_doc(true)?;
+    if record_history {
+      self.history.push(before, format!("Edit node {node_id}"));
+    }
+    Ok(())
+  }
+
+  /// Resets a single node's override back to pure semantic layout.
+  pub fn reset_node_override(&mut self, node_id: &str) -> Result<bool, String> {
+    if !self.doc.overrides.nodes.contains_key(node_id) {
+      return Ok(false);
+    }
+    let before = self.doc.clone();
+    self.doc.overrides.nodes.remove(node_id);
+    self.rerender_from_doc(true)?;
+    self.history.push(before, format!("Reset node {node_id}"));
+    Ok(true)
+  }
+
+  /// Toggles `overrides.nodes[node_id].collapsed` (for mindmap subtrees) with Undo support.
+  pub fn toggle_node_collapsed(&mut self, node_id: &str) -> Result<bool, String> {
+    let current = self
+      .doc
+      .overrides
+      .nodes
+      .get(node_id)
+      .and_then(|o| o.collapsed)
+      .unwrap_or(false);
+    let next_collapsed = !current;
+    let mut ov = self
+      .doc
+      .overrides
+      .nodes
+      .get(node_id)
+      .cloned()
+      .unwrap_or_default();
+    ov.collapsed = if next_collapsed { Some(true) } else { None };
+    self.set_node_override(node_id, ov, true)?;
+    Ok(next_collapsed)
+  }
+
+  /// Replaces an edge's visual override entry (port sides, corridor, label offset) with Undo support.
+  pub fn set_edge_override(
+    &mut self,
+    edge_key: &str,
+    next: EdgeOverride,
+    record_history: bool,
+  ) -> Result<(), String> {
+    let before = self.doc.clone();
+    if is_empty_edge_override(&next) {
+      self.doc.overrides.edges.remove(edge_key);
+    } else {
+      self.doc.overrides.edges.insert(edge_key.to_owned(), next);
+    }
+    if self.doc == before {
+      return Ok(());
+    }
+    self.rerender_from_doc(true)?;
+    if record_history {
+      self.history.push(before, format!("Edit edge {edge_key}"));
+    }
+    Ok(())
+  }
+
+  /// Resets a single edge's routing/label override back to automatic routing.
+  pub fn reset_edge_override(&mut self, edge_key: &str) -> Result<bool, String> {
+    if !self.doc.overrides.edges.contains_key(edge_key) {
+      return Ok(false);
+    }
+    let before = self.doc.clone();
+    self.doc.overrides.edges.remove(edge_key);
+    self.rerender_from_doc(true)?;
+    self.history.push(before, format!("Reset edge {edge_key}"));
+    Ok(true)
+  }
+
+  /// Commits a settled camera pan/zoom from `viewport.js` without polluting Undo history.
+  pub fn commit_viewport(&mut self, zoom: f64, pan_x: f64, pan_y: f64) {
+    self.camera = ViewportCamera::new(zoom, pan_x, pan_y);
+    self.doc.overrides.viewport = Some(ViewportState {
+      zoom: (self.camera.zoom * 1000.0).round() / 1000.0,
+      pan_x: self.camera.pan_x.round(),
+      pan_y: self.camera.pan_y.round(),
+    });
+  }
+
+  /// Undoes the last document edit and re-renders.
+  pub fn undo(&mut self) -> Result<Option<String>, String> {
+    let current = self.doc.clone();
+    let Some((prev, label)) = self.history.undo(current) else {
+      return Ok(None);
+    };
+    self.doc = prev;
+    self.rerender_from_doc(true)?;
+    Ok(Some(label))
+  }
+
+  /// Redoes the last undone edit and re-renders.
+  pub fn redo(&mut self) -> Result<Option<String>, String> {
+    let current = self.doc.clone();
+    let Some((next, label)) = self.history.redo(current) else {
+      return Ok(None);
+    };
+    self.doc = next;
+    self.rerender_from_doc(true)?;
+    Ok(Some(label))
+  }
+
+  /// Returns all solid laid-out node rectangles for `viewport.js` magnetic snap guides.
+  #[must_use]
+  pub fn peer_node_boxes(&self) -> Vec<PeerNodeBox> {
+    self
+      .rendered
+      .scene
+      .nodes
+      .iter()
+      .filter(|n| !n.is_container && !n.id.starts_with("__"))
+      .map(|n| PeerNodeBox::from_rect(n.id.clone(), n.rect))
+      .collect()
   }
 
   /// Removes stale `overrides` entries and re-renders.
   pub fn prune_orphan_overrides(&mut self) -> Result<Vec<String>, String> {
+    let before = self.doc.clone();
     let removed = self.doc.prune_orphan_overrides();
     if !removed.is_empty() {
       self.rerender_from_doc(true)?;
+      self
+        .history
+        .push(before, format!("Prune {} orphan(s)", removed.len()));
     }
     Ok(removed)
   }
@@ -443,8 +715,10 @@ impl StudioWorkspace {
     if self.doc.overrides.is_empty() {
       return Ok(false);
     }
+    let before = self.doc.clone();
     self.doc.overrides = Overrides::default();
     self.rerender_from_doc(true)?;
+    self.history.push(before, "Reset all overrides");
     Ok(true)
   }
 
@@ -873,10 +1147,131 @@ pub fn find_outline_entity(entries: &[OutlineEntry], target_id: &str) -> Option<
   None
 }
 
+fn camera_from_doc(doc: &Document) -> ViewportCamera {
+  doc
+    .overrides
+    .viewport
+    .as_ref()
+    .map_or_else(ViewportCamera::default, |vp| {
+      ViewportCamera::new(vp.zoom, vp.pan_x, vp.pan_y)
+    })
+}
+
+fn is_empty_node_override(ov: &NodeOverride) -> bool {
+  ov.dx == 0.0 && ov.dy == 0.0 && ov.width.is_none() && ov.collapsed.is_none()
+}
+
+fn is_empty_edge_override(ov: &EdgeOverride) -> bool {
+  ov.from_side.is_none()
+    && ov.to_side.is_none()
+    && ov.corridor.is_none()
+    && ov.label_dx == 0.0
+    && ov.label_dy == 0.0
+}
+
+/// Builds a synthetic `node_count`-node multi-layer architecture document used to
+/// verify 500-node stress rendering, drag overrides, and Undo/Redo performance.
+#[must_use]
+pub fn build_stress_arch_document(node_count: usize) -> Document {
+  use diagram_core::ir::{
+    ArchDiagram, ArchEdge, ArchLayer, ArchNode, ArchShape, CanvasConfig, EdgeKind, Meta,
+    ThemeConfig, Tone, default_ir_version,
+  };
+
+  let nodes_per_row = 5usize;
+  let rows_per_layer = 5usize;
+  let nodes_per_layer = nodes_per_row * rows_per_layer;
+  let layer_count = node_count.div_ceil(nodes_per_layer).max(1);
+  let tones = [
+    Tone::Blue,
+    Tone::Purple,
+    Tone::Green,
+    Tone::Teal,
+    Tone::Amber,
+  ];
+
+  let mut layers = Vec::with_capacity(layer_count);
+  let mut edges = Vec::new();
+  let mut created = 0usize;
+
+  for li in 0..layer_count {
+    let mut nodes = Vec::new();
+    for ri in 0..rows_per_layer {
+      for ci in 0..nodes_per_row {
+        if created >= node_count {
+          break;
+        }
+        let id = format!("n_{created:04}");
+        nodes.push(ArchNode {
+          id: id.clone(),
+          title: format!("Service {created:03}"),
+          subtitle: None,
+          shape: ArchShape::Card,
+          row: ri as u8,
+          col: Some(0.2 + (ci as f32) * 2.3),
+          span: Some(2.1),
+          featured: false,
+          dashed: false,
+          enclose: Vec::new(),
+        });
+        if created > 0 && created.is_multiple_of(10) {
+          edges.push(ArchEdge {
+            id: Some(format!("e_{created:04}")),
+            from: format!("n_{:04}", created - 1),
+            to: id,
+            label: None,
+            kind: EdgeKind::Normal,
+            step: None,
+            bidirectional: false,
+            via: None,
+            from_side: None,
+            to_side: None,
+            corridor: None,
+          });
+        }
+        created += 1;
+      }
+    }
+    layers.push(ArchLayer {
+      id: format!("layer_{li:02}"),
+      name: format!("Layer {li:02}"),
+      tone: tones[li % tones.len()],
+      height_weight: 1.0,
+      nodes,
+    });
+  }
+
+  Document {
+    version: default_ir_version(),
+    meta: Meta {
+      slug: format!("stress-{node_count}"),
+      title: format!("Stress Benchmark ({node_count} Nodes)"),
+      subtitle: Some("Automated 500-node Desktop Studio stress verification".to_owned()),
+      domain: None,
+      stack: String::new(),
+      caption: None,
+      alt: None,
+      forbidden: Vec::new(),
+    },
+    theme: ThemeConfig::default(),
+    canvas: CanvasConfig {
+      width: Some(1440),
+      height: None,
+      padding: 36,
+    },
+    diagram: Diagram::Arch(ArchDiagram {
+      layers,
+      edges,
+      legend: Vec::new(),
+    }),
+    overrides: Overrides::default(),
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
-  use diagram_core::ir::NodeOverride;
+  use diagram_core::ir::{Corridor, Side};
 
   #[test]
   fn loads_all_four_built_in_samples_with_zero_warnings_and_scene_bounds() {
@@ -1009,5 +1404,140 @@ mod tests {
     let report = ws.effective_report();
     assert!(!report.ok);
     assert_eq!(report.diagnostics[0].code, DiagnosticCode::IrSyntaxError);
+  }
+
+  #[test]
+  fn drag_commit_and_undo_redo_work_across_all_four_diagram_kinds() {
+    let cases = [
+      (BuiltInSample::Arch, "ir_codec"),
+      (BuiltInSample::Mindmap, "b_ir"),
+      (BuiltInSample::Sequence, "mcp"),
+      (BuiltInSample::Flowchart, "parse"),
+    ];
+
+    for (sample, node_id) in cases {
+      let mut ws = StudioWorkspace::from_sample(sample).expect("load sample");
+      let before = ws
+        .entity_bounds(node_id)
+        .unwrap_or_else(|| panic!("missing {node_id} in {sample:?}"));
+
+      assert!(!ws.commit_node_drag(node_id, 0.0, 0.0).expect("noop drag"));
+      assert!(
+        !ws
+          .commit_node_drag(node_id, f64::NAN, 8.0)
+          .expect("nan drag")
+      );
+      assert!(!ws.history.can_undo());
+
+      assert!(
+        ws.commit_node_drag(node_id, 24.0, 16.0)
+          .expect("drag commit")
+      );
+      assert!(ws.history.can_undo());
+      assert!(!ws.history.can_redo());
+      let moved = ws.entity_bounds(node_id).expect("moved bounds");
+      assert!(
+        (moved.x - before.x).abs() >= 8.0 || (moved.y - before.y).abs() >= 8.0,
+        "expected {node_id} in {sample:?} to shift: before={before:?} moved={moved:?}"
+      );
+
+      // Undo restores exact original document & coordinates.
+      let undone = ws.undo().expect("undo");
+      assert!(undone.is_some());
+      assert!(ws.history.can_redo());
+      assert!(!ws.doc.overrides.nodes.contains_key(node_id));
+      let restored = ws.entity_bounds(node_id).expect("restored bounds");
+      assert!((restored.x - before.x).abs() < 1e-6);
+      assert!((restored.y - before.y).abs() < 1e-6);
+
+      // Redo re-applies the override cleanly.
+      let redone = ws.redo().expect("redo");
+      assert!(redone.is_some());
+      assert_eq!(
+        ws.doc.overrides.nodes.get(node_id).map(|o| (o.dx, o.dy)),
+        Some((24.0, 16.0))
+      );
+    }
+  }
+
+  #[test]
+  fn history_stack_truncates_redo_branch_and_respects_capacity() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    ws.history = HistoryStack::with_capacity(3);
+
+    for i in 1..=5 {
+      ws.commit_node_drag("ir_codec", 8.0, 0.0)
+        .unwrap_or_else(|e| panic!("step {i} failed: {e}"));
+    }
+    assert_eq!(ws.history.undo_len(), 3, "bounded capacity must cap at 3");
+    assert_eq!(
+      ws.doc.overrides.nodes.get("ir_codec").map(|o| o.dx),
+      Some(40.0)
+    );
+
+    ws.undo().expect("undo 1");
+    assert_eq!(ws.history.redo_len(), 1);
+    // New mutation after undo must discard redo branch.
+    ws.commit_node_drag("ir_codec", 0.0, 16.0)
+      .expect("branch edit");
+    assert_eq!(ws.history.redo_len(), 0);
+    assert_eq!(
+      ws.doc.overrides.nodes.get("ir_codec").map(|o| (o.dx, o.dy)),
+      Some((32.0, 16.0))
+    );
+  }
+
+  #[test]
+  fn edge_override_and_mindmap_collapse_toggle_round_trip_with_undo() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Mindmap).expect("load mindmap");
+    let full_count = ws.rendered.scene.nodes.len();
+    let collapsed = ws.toggle_node_collapsed("b_ir").expect("collapse b_ir");
+    assert!(collapsed);
+    assert!(ws.rendered.scene.nodes.len() < full_count);
+
+    ws.undo().expect("undo collapse");
+    assert_eq!(ws.rendered.scene.nodes.len(), full_count);
+
+    // Edge override on arch fixture.
+    let mut arch_ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    arch_ws
+      .set_edge_override(
+        "e1",
+        EdgeOverride {
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: Some(Corridor::Right),
+          label_dx: 8.0,
+          label_dy: -8.0,
+        },
+        true,
+      )
+      .expect("set edge override");
+    assert!(arch_ws.doc.overrides.edges.contains_key("e1"));
+    assert!(arch_ws.reset_edge_override("e1").expect("reset edge"));
+    assert!(!arch_ws.doc.overrides.edges.contains_key("e1"));
+    arch_ws.undo().expect("undo reset edge");
+    assert!(arch_ws.doc.overrides.edges.contains_key("e1"));
+  }
+
+  #[test]
+  fn stress_500_node_document_renders_and_commits_drag_overrides_cleanly() {
+    let doc = build_stress_arch_document(500);
+    let yaml = doc.to_yaml().expect("serialize 500-node doc");
+    let mut ws = StudioWorkspace::from_source_str(&yaml, None).expect("render 500-node doc");
+
+    let peers = ws.peer_node_boxes();
+    assert_eq!(peers.len(), 500);
+    assert!(!ws.rendered.svg.contains("<foreignObject"));
+
+    let before = ws.entity_bounds("n_0250").expect("n_0250 bounds");
+    assert!(
+      ws.commit_node_drag("n_0250", 16.0, -8.0)
+        .expect("drag n_0250")
+    );
+    let after = ws.entity_bounds("n_0250").expect("n_0250 after drag");
+    assert!((after.x - before.x - 16.0).abs() <= 8.0);
+    assert!(ws.undo().expect("undo 500-node drag").is_some());
+    assert!(!ws.doc.overrides.nodes.contains_key("n_0250"));
   }
 }

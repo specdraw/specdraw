@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use diagram_core::diagnostics::Severity;
 use diagram_core::ir::ThemePreset;
+use dioxus::document::Eval;
 use dioxus::prelude::*;
 use dioxus_shadcn::{
   Badge, BadgeSize, BadgeStyle, BadgeVariant, Button, ButtonSize, ButtonVariant, LayoutOrientation,
@@ -26,8 +27,12 @@ use dioxus_shadcn::{
 
 use crate::fonts::bundled_font_face_css;
 use crate::state::{
-  BuiltInSample, EntityKind, NoticeLevel, OutlineEntry, ReloadOutcome, StudioNotice,
-  StudioWorkspace, default_expanded_outline_ids, find_outline_entity, kind_badge_label,
+  BuiltInSample, EntityKind, EntitySelection, NoticeLevel, OutlineEntry, ReloadOutcome,
+  StudioNotice, StudioWorkspace, default_expanded_outline_ids, find_outline_entity,
+  kind_badge_label,
+};
+use crate::viewport::{
+  ALIGN_SNAP_TOL, GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent, viewport_eval_script,
 };
 use crate::watcher::{FileWatcher, WatchEvent};
 
@@ -87,6 +92,88 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     });
   };
 
+  // Thin WebView JS viewport controller channel (zero per-frame Rust IPC!).
+  // Stored in a Dioxus `Signal` so every handler closure stays `Copy`.
+  let stage_id = use_hook(|| "studio-stage-main".to_owned());
+  let mut viewport_channel: Signal<Option<Eval>> = use_signal(|| None);
+  let sync_camera_to_js = move |cam: ViewportCamera| {
+    if let Some(eval) = viewport_channel.peek().as_ref() {
+      let _ = eval.send(ViewportCommand::SetCamera { camera: cam });
+    }
+  };
+  let sync_peers_to_js = move |ws: &StudioWorkspace| {
+    if let Some(eval) = viewport_channel.peek().as_ref() {
+      let _ = eval.send(ViewportCommand::UpdatePeers {
+        peers: ws.peer_node_boxes(),
+      });
+    }
+  };
+
+  {
+    let sid = stage_id.clone();
+    use_effect(move || {
+      let mut eval = dioxus::document::eval(&viewport_eval_script());
+      let init_cmd = {
+        let ws = workspace.read();
+        ViewportCommand::Init {
+          stage_id: sid.clone(),
+          camera: ws.camera,
+          grid_step: GRID_STEP,
+          snap_tol: ALIGN_SNAP_TOL,
+          peers: ws.peer_node_boxes(),
+        }
+      };
+      let _ = eval.send(init_cmd);
+      viewport_channel.set(Some(eval));
+
+      spawn(async move {
+        while let Ok(ev) = eval.recv::<ViewportEvent>().await {
+          match ev {
+            ViewportEvent::ViewportCommit { zoom, pan_x, pan_y } => {
+              workspace.write().commit_viewport(zoom, pan_x, pan_y);
+            }
+            ViewportEvent::SelectEntity {
+              entity_id,
+              entity_kind,
+            } => {
+              workspace.write().selected = entity_id.map(|id| EntitySelection {
+                id,
+                kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
+              });
+            }
+            ViewportEvent::NodeDragCommit { node_id, dx, dy } => {
+              let res = workspace.write().commit_node_drag(&node_id, dx, dy);
+              match res {
+                Ok(true) => {
+                  sync_peers_to_js(&workspace.read());
+                  push_notice(
+                    "Node Moved",
+                    format!("{node_id} offset committed ({dx:+.0}, {dy:+.0}) to overrides."),
+                    NoticeLevel::Info,
+                  );
+                }
+                Ok(false) => {}
+                Err(err) => push_notice("Drag Commit Failed", err, NoticeLevel::Error),
+              }
+            }
+            ViewportEvent::ContextMenuRequest {
+              entity_id,
+              entity_kind,
+              ..
+            } => {
+              if let Some(id) = entity_id {
+                workspace.write().selected = Some(EntitySelection {
+                  id,
+                  kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
+                });
+              }
+            }
+          }
+        }
+      });
+    });
+  }
+
   // Live filesystem watcher polling loop: whenever `file_path` is attached,
   // monitors its parent directory and hot-reloads external edits automatically.
   let active_file = workspace.read().file_path.clone();
@@ -111,6 +198,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 } => {
                   let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
                   expanded_outline.set(next_expanded);
+                  sync_peers_to_js(&workspace.read());
                   let mut desc = String::from("Reloaded updated IR from disk.");
                   if preserved_overrides {
                     desc.push_str(" Preserved active visual overrides.");
@@ -171,6 +259,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let edge_count = report.metrics.edge_count;
   let override_node_count = ws_read.doc.overrides.nodes.len();
   let override_edge_count = ws_read.doc.overrides.edges.len();
+  let camera = ws_read.camera;
+  let camera_matrix = camera.to_css_matrix();
+  let zoom_pct = camera.zoom_percent();
+  let can_undo = ws_read.history.can_undo();
+  let can_redo = ws_read.history.can_redo();
+  let undo_label = ws_read.history.undo_label().map(str::to_owned);
+  let redo_label = ws_read.history.redo_label().map(str::to_owned);
   let reload_count = ws_read.reload_count;
   drop(ws_read);
 
@@ -185,6 +280,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       Ok(()) => {
         let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
         expanded_outline.set(next_expanded);
+        let next_cam = workspace.read().camera;
+        sync_camera_to_js(next_cam);
+        sync_peers_to_js(&workspace.read());
         ui_theme.set(theme_from_preset(workspace.read().doc.theme.preset));
         push_notice(
           "Sample Loaded",
@@ -275,18 +373,70 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     Err(err) => push_notice("Prune Failed", err, NoticeLevel::Error),
   };
 
-  let on_reset_overrides = move |_| match workspace.write().reset_all_overrides() {
-    Ok(true) => push_notice(
-      "Overrides Cleared",
-      "Reset all node/edge visual overrides.".to_owned(),
-      NoticeLevel::Info,
-    ),
-    Ok(false) => push_notice(
-      "No Overrides",
-      "Document already uses pure semantic layout.".to_owned(),
-      NoticeLevel::Info,
-    ),
-    Err(err) => push_notice("Reset Failed", err, NoticeLevel::Error),
+  let mut do_undo = move || {
+    let res = workspace.write().undo();
+    match res {
+      Ok(Some(label)) => {
+        sync_peers_to_js(&workspace.read());
+        push_notice("Undone", label, NoticeLevel::Info);
+      }
+      Ok(None) => {}
+      Err(err) => push_notice("Undo Failed", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut do_redo = move || {
+    let res = workspace.write().redo();
+    match res {
+      Ok(Some(label)) => {
+        sync_peers_to_js(&workspace.read());
+        push_notice("Redone", label, NoticeLevel::Info);
+      }
+      Ok(None) => {}
+      Err(err) => push_notice("Redo Failed", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut apply_zoom_factor = move |factor: f64| {
+    let next = workspace.read().camera.zoom_around(420.0, 320.0, factor);
+    workspace.write().camera = next;
+    sync_camera_to_js(next);
+  };
+
+  let mut apply_fit = move || {
+    let (cw, ch) = {
+      let ws = workspace.read();
+      (f64::from(ws.rendered.width), f64::from(ws.rendered.height))
+    };
+    let next = ViewportCamera::fit_canvas(cw, ch, 840.0, 680.0, 28.0);
+    workspace.write().camera = next;
+    sync_camera_to_js(next);
+  };
+
+  let mut apply_zoom_100 = move || {
+    let next = ViewportCamera::default();
+    workspace.write().camera = next;
+    sync_camera_to_js(next);
+  };
+
+  let on_reset_overrides = move |_| {
+    let res = workspace.write().reset_all_overrides();
+    match res {
+      Ok(true) => {
+        sync_peers_to_js(&workspace.read());
+        push_notice(
+          "Overrides Cleared",
+          "Reset all node/edge visual overrides.".to_owned(),
+          NoticeLevel::Info,
+        );
+      }
+      Ok(false) => push_notice(
+        "No Overrides",
+        "Document already uses pure semantic layout.".to_owned(),
+        NoticeLevel::Info,
+      ),
+      Err(err) => push_notice("Reset Failed", err, NoticeLevel::Error),
+    }
   };
 
   let font_css = bundled_font_face_css();
@@ -308,7 +458,42 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
     div {
       class: "studio-shell",
+      tabindex: "0",
       "data-studio-root": "true",
+      onkeydown: move |event: KeyboardEvent| {
+        let mods = event.modifiers();
+        let accel = mods.meta() || mods.ctrl();
+        if !accel {
+          return;
+        }
+        match event.key() {
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") && mods.shift() => {
+            event.prevent_default();
+            do_redo();
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") => {
+            event.prevent_default();
+            do_undo();
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("y") => {
+            event.prevent_default();
+            do_redo();
+          }
+          Key::Character(ref ch) if ch == "0" => {
+            event.prevent_default();
+            apply_fit();
+          }
+          Key::Character(ref ch) if ch == "=" || ch == "+" => {
+            event.prevent_default();
+            apply_zoom_factor(1.2);
+          }
+          Key::Character(ref ch) if ch == "-" => {
+            event.prevent_default();
+            apply_zoom_factor(1.0 / 1.2);
+          }
+          _ => {}
+        }
+      },
 
       // Top application bar with dioxus-shadcn Menubar + live document badges.
       header {
@@ -351,6 +536,27 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               MenubarTrigger { "Edit" }
               MenubarContent {
                 MenubarItem {
+                  disabled: !can_undo,
+                  onclick: move |_| do_undo(),
+                  if let Some(lbl) = &undo_label {
+                    "Undo: {lbl}"
+                  } else {
+                    "Undo"
+                  }
+                  MenubarShortcut { "⌘Z" }
+                }
+                MenubarItem {
+                  disabled: !can_redo,
+                  onclick: move |_| do_redo(),
+                  if let Some(lbl) = &redo_label {
+                    "Redo: {lbl}"
+                  } else {
+                    "Redo"
+                  }
+                  MenubarShortcut { "⇧⌘Z" }
+                }
+                MenubarSeparator {}
+                MenubarItem {
                   onclick: on_prune_orphans,
                   "Prune Orphan Overrides"
                 }
@@ -366,6 +572,16 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               value: "view".to_owned(),
               MenubarTrigger { "View" }
               MenubarContent {
+                MenubarItem {
+                  onclick: move |_| apply_fit(),
+                  "Fit Canvas"
+                  MenubarShortcut { "⌘0" }
+                }
+                MenubarItem {
+                  onclick: move |_| apply_zoom_100(),
+                  "Reset Zoom (100%)"
+                }
+                MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| show_grid.set(!show_grid()),
                   if show_grid() { "Hide Dot Grid" } else { "Show Dot Grid" }
@@ -537,10 +753,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
               div {
                 class: "studio-canvas-viewport",
+                "data-studio-stage": "{stage_id}",
                 div {
                   class: "studio-canvas-transform",
                   "data-studio-transform": "true",
-                  style: "transform: matrix(1, 0, 0, 1, 24, 24);",
+                  style: "transform: {camera_matrix};",
                   div {
                     class: "studio-canvas-svg-host",
                     dangerous_inner_html: "{svg_markup}",
@@ -551,6 +768,51 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       "data-studio-highlight": "true",
                       style: "left: {rect.x - 4.0:.1}px; top: {rect.y - 4.0:.1}px; width: {rect.w + 8.0:.1}px; height: {rect.h + 8.0:.1}px;",
                     }
+                  }
+                }
+
+                // Floating viewport control bar (`data-studio-no-pan` prevents canvas pan capture).
+                div {
+                  class: "studio-floating-controls",
+                  "data-studio-no-pan": "true",
+                  Button {
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::Xs,
+                    disabled: !can_undo,
+                    onclick: move |_| do_undo(),
+                    "Undo"
+                  }
+                  Button {
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::Xs,
+                    disabled: !can_redo,
+                    onclick: move |_| do_redo(),
+                    "Redo"
+                  }
+                  Separator { orientation: dioxus_shadcn::SeparatorOrientation::Vertical, class: "h-4" }
+                  Button {
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::Xs,
+                    onclick: move |_| apply_zoom_factor(1.0 / 1.2),
+                    "−"
+                  }
+                  Button {
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::Xs,
+                    onclick: move |_| apply_zoom_100(),
+                    span { class: "studio-zoom-readout", "{zoom_pct}%" }
+                  }
+                  Button {
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::Xs,
+                    onclick: move |_| apply_zoom_factor(1.2),
+                    "+"
+                  }
+                  Button {
+                    variant: ButtonVariant::Outline,
+                    size: ButtonSize::Xs,
+                    onclick: move |_| apply_fit(),
+                    "Fit"
                   }
                 }
               }

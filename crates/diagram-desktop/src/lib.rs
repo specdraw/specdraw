@@ -3,7 +3,9 @@
 pub mod app;
 pub mod fonts;
 pub mod state;
+pub mod viewport;
 pub mod watcher;
 
 pub use app::{StudioApp, StudioLaunchConfig};
-pub use state::{BuiltInSample, StudioWorkspace};
+pub use state::{BuiltInSample, HistoryStack, StudioWorkspace};
+pub use viewport::{ViewportCamera, ViewportCommand, ViewportEvent};
