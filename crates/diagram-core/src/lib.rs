@@ -4,7 +4,10 @@
 //! linting, and SVG rendering pipeline runs in CLI, Desktop Studio, and `wasm32`.
 
 pub mod diagnostics;
+pub mod geometry;
 pub mod ir;
+pub mod lint;
+pub mod routing;
 pub mod text;
 pub mod theme;
 

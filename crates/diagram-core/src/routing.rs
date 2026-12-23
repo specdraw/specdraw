@@ -1,0 +1,1369 @@
+//! 8px-grid A* orthogonal obstacle-avoiding router, port spreading, rounded corners,
+//! line-jump bridges, and collision-free pill label placement.
+
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashMap};
+
+use crate::geometry::{
+  GRID_STEP, Point, Rect, proper_orthogonal_crossing, segment_intersects_rect_interior,
+};
+use crate::ir::{Corridor, EdgeKind, Side};
+
+/// Solid or container box known to the router.
+#[derive(Debug, Clone)]
+pub struct Obstacle {
+  pub id: String,
+  pub rect: Rect,
+  /// Container / subgraph frames do not block edges entering or exiting them.
+  pub is_container: bool,
+}
+
+/// Single edge routing request.
+#[derive(Debug, Clone)]
+pub struct RouteRequest {
+  pub key: String,
+  pub from_id: String,
+  pub to_id: String,
+  pub from_rect: Rect,
+  pub to_rect: Rect,
+  pub kind: EdgeKind,
+  pub from_side: Option<Side>,
+  pub to_side: Option<Side>,
+  pub corridor: Option<Corridor>,
+  pub via_rect: Option<Rect>,
+  pub label_size: Option<(f64, f64)>,
+  pub label_dx: f64,
+  pub label_dy: f64,
+  pub step: Option<u8>,
+}
+
+/// Full input batch to the orthogonal router.
+#[derive(Debug, Clone)]
+pub struct RouteInput {
+  pub canvas_width: f64,
+  pub canvas_height: f64,
+  pub obstacles: Vec<Obstacle>,
+  pub edges: Vec<RouteRequest>,
+}
+
+/// Placed pill label (and/or step badge) rectangle for an edge.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedLabel {
+  pub edge_key: String,
+  pub rect: Rect,
+}
+
+/// Routed orthogonal path, SVG path `d` with rounded corners & jump bridges, and label placement.
+#[derive(Debug, Clone)]
+pub struct RoutedEdge {
+  pub key: String,
+  pub from_id: String,
+  pub to_id: String,
+  pub from_side: Side,
+  pub to_side: Side,
+  pub points: Vec<Point>,
+  pub svg_path: String,
+  pub label_rect: Option<Rect>,
+  pub badge_center: Option<Point>,
+  pub used_fallback: bool,
+}
+
+/// Aggregated routing output for an entire diagram.
+#[derive(Debug, Clone)]
+pub struct RoutingOutput {
+  pub edges: Vec<RoutedEdge>,
+  pub crossings: usize,
+}
+
+const GRID_MARGIN_CELLS: i32 = 4;
+const PORT_STUB_PX: f64 = 16.0;
+const CORNER_RADIUS: f64 = 8.0;
+const JUMP_RADIUS: f64 = 5.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AStarState {
+  f_cost: i32,
+  g_cost: i32,
+  gx: i32,
+  gy: i32,
+  dir: u8, // 0=R, 1=L, 2=D, 3=U, 4=start
+}
+
+impl Ord for AStarState {
+  fn cmp(&self, other: &Self) -> Ordering {
+    // Min-heap by f_cost, tie-break by smaller h_cost (larger g_cost), then coords for determinism.
+    other
+      .f_cost
+      .cmp(&self.f_cost)
+      .then_with(|| self.g_cost.cmp(&other.g_cost))
+      .then_with(|| other.gx.cmp(&self.gx))
+      .then_with(|| other.gy.cmp(&self.gy))
+      .then_with(|| other.dir.cmp(&self.dir))
+  }
+}
+
+impl PartialOrd for AStarState {
+  fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+    Some(self.cmp(other))
+  }
+}
+
+struct Grid {
+  min_x: f64,
+  min_y: f64,
+  cols: i32,
+  rows: i32,
+  /// 0 = free, 1 = soft clearance near node, 2 = hard obstacle interior.
+  base_cells: Vec<u8>,
+  /// Tracks routed segment occupancy per axis to spread parallel edges & discourage crossings.
+  used_h: Vec<u8>,
+  used_v: Vec<u8>,
+}
+
+impl Grid {
+  fn new(canvas_w: f64, canvas_h: f64, obstacles: &[Obstacle]) -> Self {
+    let margin_px = f64::from(GRID_MARGIN_CELLS) * GRID_STEP;
+    let min_x = -margin_px;
+    let min_y = -margin_px;
+    let cols = ((canvas_w + margin_px * 2.0) / GRID_STEP).ceil() as i32 + 1;
+    let rows = ((canvas_h + margin_px * 2.0) / GRID_STEP).ceil() as i32 + 1;
+    let total = (cols * rows).max(1) as usize;
+
+    let mut grid = Self {
+      min_x,
+      min_y,
+      cols,
+      rows,
+      base_cells: vec![0; total],
+      used_h: vec![0; total],
+      used_v: vec![0; total],
+    };
+
+    for obs in obstacles {
+      if obs.is_container {
+        continue;
+      }
+      grid.mark_rect(obs.rect.inflate(10.0), 1);
+      grid.mark_rect(obs.rect.inflate(3.0), 2);
+    }
+
+    grid
+  }
+
+  fn mark_rect(&mut self, rect: Rect, value: u8) {
+    let x0 = self.to_gx(rect.x).max(0);
+    let x1 = self.to_gx(rect.right()).min(self.cols - 1);
+    let y0 = self.to_gy(rect.y).max(0);
+    let y1 = self.to_gy(rect.bottom()).min(self.rows - 1);
+    for gy in y0..=y1 {
+      for gx in x0..=x1 {
+        let idx = self.idx(gx, gy);
+        if self.base_cells[idx] < value {
+          self.base_cells[idx] = value;
+        }
+      }
+    }
+  }
+
+  fn to_gx(&self, x: f64) -> i32 {
+    ((x - self.min_x) / GRID_STEP)
+      .round()
+      .clamp(0.0, f64::from(self.cols - 1)) as i32
+  }
+
+  fn to_gy(&self, y: f64) -> i32 {
+    ((y - self.min_y) / GRID_STEP)
+      .round()
+      .clamp(0.0, f64::from(self.rows - 1)) as i32
+  }
+
+  fn to_point(&self, gx: i32, gy: i32) -> Point {
+    Point::new(
+      self.min_x + f64::from(gx) * GRID_STEP,
+      self.min_y + f64::from(gy) * GRID_STEP,
+    )
+  }
+
+  fn in_bounds(&self, gx: i32, gy: i32) -> bool {
+    gx >= 0 && gx < self.cols && gy >= 0 && gy < self.rows
+  }
+
+  fn idx(&self, gx: i32, gy: i32) -> usize {
+    (gy * self.cols + gx) as usize
+  }
+
+  fn record_path(&mut self, points: &[Point]) {
+    for seg in points.windows(2) {
+      let (a, b) = (seg[0], seg[1]);
+      let gx0 = self.to_gx(a.x);
+      let gy0 = self.to_gy(a.y);
+      let gx1 = self.to_gx(b.x);
+      let gy1 = self.to_gy(b.y);
+      if (a.y - b.y).abs() < 0.5 {
+        let lo = gx0.min(gx1);
+        let hi = gx0.max(gx1);
+        for gx in lo..=hi {
+          let idx = self.idx(gx, gy0);
+          self.used_h[idx] = self.used_h[idx].saturating_add(1);
+        }
+      } else if (a.x - b.x).abs() < 0.5 {
+        let lo = gy0.min(gy1);
+        let hi = gy0.max(gy1);
+        for gy in lo..=hi {
+          let idx = self.idx(gx0, gy);
+          self.used_v[idx] = self.used_v[idx].saturating_add(1);
+        }
+      }
+    }
+  }
+}
+
+/// Routes all edges in `input` with port spreading, 8px A* obstacle avoidance,
+/// rounded corners, line-jump bridges, and collision-free pill labels.
+#[must_use]
+pub fn route_edges(input: &RouteInput) -> RoutingOutput {
+  if input.edges.is_empty() {
+    return RoutingOutput {
+      edges: Vec::new(),
+      crossings: 0,
+    };
+  }
+
+  // 1. Resolve attachment sides for every edge.
+  let sides: Vec<(Side, Side)> = input.edges.iter().map(choose_sides).collect();
+
+  // 2. Spread ports cleanly across each (node_id, side) slot sorted by opposite coordinate.
+  let (from_ports, to_ports) = allocate_ports(&input.edges, &sides);
+
+  // 3. Determine deterministic routing order: main hot-path edges first, then shorter edges.
+  let mut order: Vec<usize> = (0..input.edges.len()).collect();
+  order.sort_by(|&a, &b| {
+    let ea = &input.edges[a];
+    let eb = &input.edges[b];
+    let rank_a = edge_priority(ea.kind);
+    let rank_b = edge_priority(eb.kind);
+    let dist_a = from_ports[a].manhattan(to_ports[a]);
+    let dist_b = from_ports[b].manhattan(to_ports[b]);
+    rank_a
+      .cmp(&rank_b)
+      .then_with(|| dist_a.total_cmp(&dist_b))
+      .then_with(|| a.cmp(&b))
+  });
+
+  // 4. Route each edge on the 8px obstacle grid.
+  let mut grid = Grid::new(input.canvas_width, input.canvas_height, &input.obstacles);
+  let mut routed_points: Vec<Vec<Point>> = vec![Vec::new(); input.edges.len()];
+  let mut fallbacks: Vec<bool> = vec![false; input.edges.len()];
+
+  for &idx in &order {
+    let req = &input.edges[idx];
+    let (fs, ts) = sides[idx];
+    let p_start = from_ports[idx];
+    let p_end = to_ports[idx];
+
+    let (pts, used_fb) = if let Some(via_rect) = req.via_rect {
+      let via_in = via_rect.center();
+      let (seg1, fb1) = route_single(
+        &grid,
+        p_start,
+        fs,
+        via_in,
+        opposite_side(fs),
+        req.from_rect,
+        via_rect,
+        req.corridor,
+        &input.obstacles,
+        &req.from_id,
+        &req.to_id,
+      );
+      let (seg2, fb2) = route_single(
+        &grid,
+        via_in,
+        ts,
+        p_end,
+        ts,
+        via_rect,
+        req.to_rect,
+        req.corridor,
+        &input.obstacles,
+        &req.from_id,
+        &req.to_id,
+      );
+      let mut merged = seg1;
+      merged.extend(seg2.into_iter().skip(1));
+      (simplify_polyline(&merged), fb1 || fb2)
+    } else {
+      route_single(
+        &grid,
+        p_start,
+        fs,
+        p_end,
+        ts,
+        req.from_rect,
+        req.to_rect,
+        req.corridor,
+        &input.obstacles,
+        &req.from_id,
+        &req.to_id,
+      )
+    };
+
+    grid.record_path(&pts);
+    routed_points[idx] = pts;
+    fallbacks[idx] = used_fb;
+  }
+
+  // 5. Compute exact orthogonal crossings for line-jump bridges and crossing metrics.
+  let (jumps_per_edge, crossings) = compute_line_jumps(&routed_points);
+
+  // 6. Place collision-free pill labels and step badges.
+  let mut placed_labels: Vec<Rect> = Vec::new();
+  let mut label_rects: Vec<Option<Rect>> = vec![None; input.edges.len()];
+  let mut badge_centers: Vec<Option<Point>> = vec![None; input.edges.len()];
+
+  for &idx in &order {
+    let req = &input.edges[idx];
+    let pts = &routed_points[idx];
+    if let Some((lw, lh)) = req.label_size {
+      let base = place_pill_label(
+        pts,
+        lw,
+        lh,
+        &input.obstacles,
+        &placed_labels,
+        &routed_points,
+        idx,
+      );
+      let shifted = Rect::new(base.x + req.label_dx, base.y + req.label_dy, base.w, base.h);
+      placed_labels.push(shifted);
+      label_rects[idx] = Some(shifted);
+      if req.step.is_some() {
+        // Place step badge integrated cleanly at the left edge of the pill label.
+        badge_centers[idx] = Some(Point::new(shifted.x + 11.0, shifted.center_y()));
+      }
+    } else if req.step.is_some() {
+      let base = place_pill_label(
+        pts,
+        20.0,
+        20.0,
+        &input.obstacles,
+        &placed_labels,
+        &routed_points,
+        idx,
+      );
+      let shifted = Rect::new(base.x + req.label_dx, base.y + req.label_dy, base.w, base.h);
+      placed_labels.push(shifted);
+      badge_centers[idx] = Some(shifted.center());
+    }
+  }
+
+  // 7. Build final SVG paths with rounded corners and line-jump arcs.
+  let mut edges = Vec::with_capacity(input.edges.len());
+  for (idx, req) in input.edges.iter().enumerate() {
+    let pts = &routed_points[idx];
+    let svg_path = build_svg_orthogonal_path(pts, &jumps_per_edge[idx]);
+    edges.push(RoutedEdge {
+      key: req.key.clone(),
+      from_id: req.from_id.clone(),
+      to_id: req.to_id.clone(),
+      from_side: sides[idx].0,
+      to_side: sides[idx].1,
+      points: pts.clone(),
+      svg_path,
+      label_rect: label_rects[idx],
+      badge_center: badge_centers[idx],
+      used_fallback: fallbacks[idx],
+    });
+  }
+
+  RoutingOutput { edges, crossings }
+}
+
+const fn edge_priority(kind: EdgeKind) -> u8 {
+  match kind {
+    EdgeKind::Main => 0,
+    EdgeKind::Normal => 1,
+    EdgeKind::Error => 2,
+    EdgeKind::Dashed => 3,
+  }
+}
+
+const fn opposite_side(side: Side) -> Side {
+  match side {
+    Side::Top => Side::Bottom,
+    Side::Bottom => Side::Top,
+    Side::Left => Side::Right,
+    Side::Right => Side::Left,
+  }
+}
+
+fn choose_sides(req: &RouteRequest) -> (Side, Side) {
+  let (auto_from, auto_to) = if req.from_id == req.to_id {
+    (Side::Right, Side::Top)
+  } else if let Some(corridor) = req.corridor {
+    match corridor {
+      Corridor::Left => (Side::Left, Side::Left),
+      Corridor::Right => (Side::Right, Side::Right),
+      Corridor::Top => (Side::Top, Side::Top),
+      Corridor::Bottom => (Side::Bottom, Side::Bottom),
+    }
+  } else {
+    let fc = req.from_rect.center();
+    let tc = req.to_rect.center();
+    let dx = tc.x - fc.x;
+    let dy = tc.y - fc.y;
+    let vert_threshold = (req.from_rect.h + req.to_rect.h) * 0.45;
+    if dy.abs() >= vert_threshold {
+      if dy > 0.0 {
+        (Side::Bottom, Side::Top)
+      } else {
+        (Side::Top, Side::Bottom)
+      }
+    } else if dx >= 0.0 {
+      (Side::Right, Side::Left)
+    } else {
+      (Side::Left, Side::Right)
+    }
+  };
+
+  (
+    req.from_side.unwrap_or(auto_from),
+    req.to_side.unwrap_or(auto_to),
+  )
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PortAttach {
+  edge_idx: usize,
+  is_from: bool,
+  sort_coord: f64,
+}
+
+fn allocate_ports(edges: &[RouteRequest], sides: &[(Side, Side)]) -> (Vec<Point>, Vec<Point>) {
+  let mut slots: HashMap<(&str, Side), Vec<PortAttach>> = HashMap::new();
+
+  for (idx, req) in edges.iter().enumerate() {
+    let (fs, ts) = sides[idx];
+    let fc = req.from_rect.center();
+    let tc = req.to_rect.center();
+
+    let from_sort = match fs {
+      Side::Top | Side::Bottom => tc.x,
+      Side::Left | Side::Right => tc.y,
+    };
+    let to_sort = match ts {
+      Side::Top | Side::Bottom => fc.x,
+      Side::Left | Side::Right => fc.y,
+    };
+
+    slots
+      .entry((&req.from_id, fs))
+      .or_default()
+      .push(PortAttach {
+        edge_idx: idx,
+        is_from: true,
+        sort_coord: from_sort,
+      });
+    slots.entry((&req.to_id, ts)).or_default().push(PortAttach {
+      edge_idx: idx,
+      is_from: false,
+      sort_coord: to_sort,
+    });
+  }
+
+  let mut from_ports = vec![Point::default(); edges.len()];
+  let mut to_ports = vec![Point::default(); edges.len()];
+
+  for ((_, side), mut attaches) in slots {
+    attaches.sort_by(|a, b| {
+      a.sort_coord
+        .total_cmp(&b.sort_coord)
+        .then_with(|| a.edge_idx.cmp(&b.edge_idx))
+        .then_with(|| a.is_from.cmp(&b.is_from))
+    });
+
+    let count = attaches.len();
+    for (rank, attach) in attaches.iter().enumerate() {
+      let t = if count == 1 {
+        0.5
+      } else {
+        0.18 + (rank as f64) * 0.64 / ((count - 1) as f64)
+      };
+      let req = &edges[attach.edge_idx];
+      let rect = if attach.is_from {
+        req.from_rect
+      } else {
+        req.to_rect
+      };
+      let pt = rect.side_point(side, t);
+      if attach.is_from {
+        from_ports[attach.edge_idx] = pt;
+      } else {
+        to_ports[attach.edge_idx] = pt;
+      }
+    }
+  }
+
+  (from_ports, to_ports)
+}
+
+fn stub_point(port: Point, side: Side, dist: f64) -> Point {
+  match side {
+    Side::Top => Point::new(port.x, port.y - dist),
+    Side::Bottom => Point::new(port.x, port.y + dist),
+    Side::Left => Point::new(port.x - dist, port.y),
+    Side::Right => Point::new(port.x + dist, port.y),
+  }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_single(
+  grid: &Grid,
+  from_port: Point,
+  from_side: Side,
+  to_port: Point,
+  to_side: Side,
+  from_rect: Rect,
+  to_rect: Rect,
+  corridor: Option<Corridor>,
+  obstacles: &[Obstacle],
+  from_id: &str,
+  to_id: &str,
+) -> (Vec<Point>, bool) {
+  let start_stub = stub_point(from_port, from_side, PORT_STUB_PX);
+  let end_stub = stub_point(to_port, to_side, PORT_STUB_PX);
+
+  let sgx = grid.to_gx(start_stub.x);
+  let sgy = grid.to_gy(start_stub.y);
+  let egx = grid.to_gx(end_stub.x);
+  let egy = grid.to_gy(end_stub.y);
+
+  // Check if a clean direct aligned line (1 or 3 segments) has zero obstacle penetration
+  // and zero corridor override — avoids jagged grid alignment offsets on vertically aligned hot paths.
+  if corridor.is_none()
+    && let Some(direct) = try_clean_direct_path(
+      from_port, from_side, to_port, to_side, obstacles, from_id, to_id,
+    )
+  {
+    return (direct, false);
+  }
+
+  // Pass 1: strict obstacle avoidance + clearance margin.
+  // Pass 2: allow soft margin cells if pass 1 couldn't squeeze through a tight channel.
+  for allow_soft_only in [false, true] {
+    if let Some(grid_pts) = astar_search(
+      grid,
+      (sgx, sgy),
+      (egx, egy),
+      from_rect,
+      to_rect,
+      corridor,
+      allow_soft_only,
+    ) {
+      let stitched = stitch_port_path(from_port, from_side, to_port, to_side, &grid_pts);
+      return (stitched, false);
+    }
+  }
+
+  // Deterministic fallback L/Z orthogonal path (flagged so Gate 8 reports ROUTING_FALLBACK).
+  let fb = fallback_orthogonal_path(from_port, from_side, to_port, to_side);
+  (fb, true)
+}
+
+fn try_clean_direct_path(
+  from_port: Point,
+  from_side: Side,
+  to_port: Point,
+  to_side: Side,
+  obstacles: &[Obstacle],
+  from_id: &str,
+  to_id: &str,
+) -> Option<Vec<Point>> {
+  let candidate = match (from_side, to_side) {
+    (Side::Bottom, Side::Top) if to_port.y > from_port.y + 8.0 => {
+      if (from_port.x - to_port.x).abs() < 2.0 {
+        let mid_x = (from_port.x + to_port.x) * 0.5;
+        vec![Point::new(mid_x, from_port.y), Point::new(mid_x, to_port.y)]
+      } else {
+        let mid_y = (from_port.y + to_port.y) * 0.5;
+        vec![
+          from_port,
+          Point::new(from_port.x, mid_y),
+          Point::new(to_port.x, mid_y),
+          to_port,
+        ]
+      }
+    }
+    (Side::Top, Side::Bottom) if from_port.y > to_port.y + 8.0 => {
+      if (from_port.x - to_port.x).abs() < 2.0 {
+        let mid_x = (from_port.x + to_port.x) * 0.5;
+        vec![Point::new(mid_x, from_port.y), Point::new(mid_x, to_port.y)]
+      } else {
+        let mid_y = (from_port.y + to_port.y) * 0.5;
+        vec![
+          from_port,
+          Point::new(from_port.x, mid_y),
+          Point::new(to_port.x, mid_y),
+          to_port,
+        ]
+      }
+    }
+    (Side::Right, Side::Left) if to_port.x > from_port.x + 8.0 => {
+      if (from_port.y - to_port.y).abs() < 2.0 {
+        let mid_y = (from_port.y + to_port.y) * 0.5;
+        vec![Point::new(from_port.x, mid_y), Point::new(to_port.x, mid_y)]
+      } else {
+        let mid_x = (from_port.x + to_port.x) * 0.5;
+        vec![
+          from_port,
+          Point::new(mid_x, from_port.y),
+          Point::new(mid_x, to_port.y),
+          to_port,
+        ]
+      }
+    }
+    (Side::Left, Side::Right) if from_port.x > to_port.x + 8.0 => {
+      if (from_port.y - to_port.y).abs() < 2.0 {
+        let mid_y = (from_port.y + to_port.y) * 0.5;
+        vec![Point::new(from_port.x, mid_y), Point::new(to_port.x, mid_y)]
+      } else {
+        let mid_x = (from_port.x + to_port.x) * 0.5;
+        vec![
+          from_port,
+          Point::new(mid_x, from_port.y),
+          Point::new(mid_x, to_port.y),
+          to_port,
+        ]
+      }
+    }
+    _ => return None,
+  };
+
+  let simplified = simplify_polyline(&candidate);
+  for seg in simplified.windows(2) {
+    for obs in obstacles {
+      if obs.is_container || obs.id == from_id || obs.id == to_id {
+        continue;
+      }
+      if segment_intersects_rect_interior(seg[0], seg[1], obs.rect.inflate(4.0), 0.5) {
+        return None;
+      }
+    }
+  }
+  Some(simplified)
+}
+
+fn astar_search(
+  grid: &Grid,
+  start: (i32, i32),
+  goal: (i32, i32),
+  from_rect: Rect,
+  to_rect: Rect,
+  corridor: Option<Corridor>,
+  relax_margin: bool,
+) -> Option<Vec<Point>> {
+  const DIRS: [(i32, i32, u8); 4] = [(1, 0, 0), (-1, 0, 1), (0, 1, 2), (0, -1, 3)];
+  let total_states = (grid.cols * grid.rows * 5) as usize;
+  let mut best_g = vec![i32::MAX; total_states];
+  let mut came_from = vec![u32::MAX; total_states];
+  let mut heap = BinaryHeap::new();
+
+  let state_id = |gx: i32, gy: i32, dir: u8| -> usize {
+    ((gy * grid.cols + gx) as usize) * 5 + usize::from(dir)
+  };
+
+  let h = |gx: i32, gy: i32| -> i32 { ((gx - goal.0).abs() + (gy - goal.1).abs()) * 10 };
+
+  let start_sid = state_id(start.0, start.1, 4);
+  best_g[start_sid] = 0;
+  heap.push(AStarState {
+    f_cost: h(start.0, start.1),
+    g_cost: 0,
+    gx: start.0,
+    gy: start.1,
+    dir: 4,
+  });
+
+  // Allow start/goal stub cells even if they graze own node's inflated border,
+  // but NEVER allow entering another obstacle's hard interior.
+  let own_from = from_rect.inflate(4.0);
+  let own_to = to_rect.inflate(4.0);
+
+  let mut goal_sid = None;
+  let mut expansions = 0usize;
+  let max_expansions = (grid.cols * grid.rows).clamp(4_000, 160_000) as usize;
+
+  while let Some(cur) = heap.pop() {
+    let cur_sid = state_id(cur.gx, cur.gy, cur.dir);
+    if cur.g_cost > best_g[cur_sid] {
+      continue;
+    }
+    if (cur.gx, cur.gy) == goal {
+      goal_sid = Some(cur_sid);
+      break;
+    }
+    expansions += 1;
+    if expansions > max_expansions {
+      break;
+    }
+
+    for (dx, dy, ndir) in DIRS {
+      let nx = cur.gx + dx;
+      let ny = cur.gy + dy;
+      if !grid.in_bounds(nx, ny) {
+        continue;
+      }
+
+      let cell_idx = grid.idx(nx, ny);
+      let cell = grid.base_cells[cell_idx];
+      if cell >= 2 && (nx, ny) != goal {
+        // Permit exiting own start/goal margin only on immediate neighbor of start/goal.
+        let pt = grid.to_point(nx, ny);
+        let near_start =
+          (nx - start.0).abs() + (ny - start.1).abs() <= 1 && own_from.contains_point(pt);
+        let near_goal = (nx - goal.0).abs() + (ny - goal.1).abs() <= 1 && own_to.contains_point(pt);
+        if !near_start && !near_goal {
+          continue;
+        }
+      }
+
+      let mut step_cost = 10;
+      if cur.dir != 4 && cur.dir != ndir {
+        step_cost += 12; // Bend penalty encourages minimal orthogonal turns.
+      }
+      if cell == 1 && !relax_margin {
+        step_cost += 16; // Clearance preference keeps wires centered in channels.
+      }
+
+      // Parallel overlap & crossing avoidance.
+      let is_horiz = ndir <= 1;
+      if is_horiz {
+        if grid.used_h[cell_idx] > 0 {
+          step_cost += 40;
+        }
+        if grid.used_v[cell_idx] > 0 {
+          step_cost += 16;
+        }
+      } else {
+        if grid.used_v[cell_idx] > 0 {
+          step_cost += 40;
+        }
+        if grid.used_h[cell_idx] > 0 {
+          step_cost += 16;
+        }
+      }
+
+      // Gentle corridor attraction when a corridor side is explicitly requested.
+      if let Some(corr) = corridor {
+        step_cost += corridor_penalty(corr, nx, ny, grid.cols, grid.rows);
+      }
+
+      let ng = cur.g_cost + step_cost;
+      let next_sid = state_id(nx, ny, ndir);
+      if ng < best_g[next_sid] {
+        best_g[next_sid] = ng;
+        came_from[next_sid] = cur_sid as u32;
+        heap.push(AStarState {
+          f_cost: ng + h(nx, ny),
+          g_cost: ng,
+          gx: nx,
+          gy: ny,
+          dir: ndir,
+        });
+      }
+    }
+  }
+
+  let mut sid = goal_sid?;
+  let mut rev_pts = Vec::new();
+  loop {
+    let cell_num = (sid / 5) as i32;
+    let gx = cell_num % grid.cols;
+    let gy = cell_num / grid.cols;
+    rev_pts.push(grid.to_point(gx, gy));
+    let prev = came_from[sid];
+    if prev == u32::MAX {
+      break;
+    }
+    sid = prev as usize;
+  }
+  rev_pts.reverse();
+  Some(rev_pts)
+}
+
+fn corridor_penalty(corridor: Corridor, gx: i32, gy: i32, cols: i32, rows: i32) -> i32 {
+  let dist = match corridor {
+    Corridor::Left => gx,
+    Corridor::Right => (cols - 1 - gx).max(0),
+    Corridor::Top => gy,
+    Corridor::Bottom => (rows - 1 - gy).max(0),
+  };
+  (dist / 6).min(12)
+}
+
+fn stitch_port_path(
+  from_port: Point,
+  from_side: Side,
+  to_port: Point,
+  to_side: Side,
+  grid_pts: &[Point],
+) -> Vec<Point> {
+  let mut pts = Vec::with_capacity(grid_pts.len() + 4);
+  pts.push(from_port);
+
+  if let Some(&first) = grid_pts.first() {
+    match from_side {
+      Side::Top | Side::Bottom => {
+        pts.push(Point::new(from_port.x, first.y));
+      }
+      Side::Left | Side::Right => {
+        pts.push(Point::new(first.x, from_port.y));
+      }
+    }
+  }
+
+  pts.extend_from_slice(grid_pts);
+
+  if let Some(&last) = grid_pts.last() {
+    match to_side {
+      Side::Top | Side::Bottom => {
+        pts.push(Point::new(to_port.x, last.y));
+      }
+      Side::Left | Side::Right => {
+        pts.push(Point::new(last.x, to_port.y));
+      }
+    }
+  }
+
+  pts.push(to_port);
+  simplify_polyline(&pts)
+}
+
+fn fallback_orthogonal_path(
+  from_port: Point,
+  from_side: Side,
+  to_port: Point,
+  to_side: Side,
+) -> Vec<Point> {
+  let s1 = stub_point(from_port, from_side, PORT_STUB_PX);
+  let s2 = stub_point(to_port, to_side, PORT_STUB_PX);
+  let mid = match from_side {
+    Side::Top | Side::Bottom => Point::new(s2.x, s1.y),
+    Side::Left | Side::Right => Point::new(s1.x, s2.y),
+  };
+  simplify_polyline(&[from_port, s1, mid, s2, to_port])
+}
+
+/// Removes duplicate and collinear intermediate points from an orthogonal polyline.
+#[must_use]
+pub fn simplify_polyline(points: &[Point]) -> Vec<Point> {
+  let mut dedup: Vec<Point> = Vec::with_capacity(points.len());
+  for &p in points {
+    if let Some(&last) = dedup.last()
+      && last.distance(p) < 0.25
+    {
+      continue;
+    }
+    dedup.push(p);
+  }
+  if dedup.len() <= 2 {
+    return dedup;
+  }
+
+  let mut out = Vec::with_capacity(dedup.len());
+  out.push(dedup[0]);
+  for i in 1..dedup.len() - 1 {
+    let prev = out[out.len() - 1];
+    let curr = dedup[i];
+    let next = dedup[i + 1];
+    let same_x = (prev.x - curr.x).abs() < 0.5 && (curr.x - next.x).abs() < 0.5;
+    let same_y = (prev.y - curr.y).abs() < 0.5 && (curr.y - next.y).abs() < 0.5;
+    if !(same_x || same_y) {
+      out.push(curr);
+    }
+  }
+  if let Some(&last) = dedup.last() {
+    out.push(last);
+  }
+  out
+}
+
+/// Jump coordinate attached to a specific horizontal segment index of an edge.
+#[derive(Debug, Clone, Copy)]
+struct SegmentJump {
+  seg_idx: usize,
+  x: f64,
+}
+
+fn compute_line_jumps(polylines: &[Vec<Point>]) -> (Vec<Vec<SegmentJump>>, usize) {
+  let mut jumps: Vec<Vec<SegmentJump>> = vec![Vec::new(); polylines.len()];
+  let mut crossings = 0usize;
+
+  for i in 0..polylines.len() {
+    for j in (i + 1)..polylines.len() {
+      let pi = &polylines[i];
+      let pj = &polylines[j];
+      for (si, seg_a) in pi.windows(2).enumerate() {
+        for (sj, seg_b) in pj.windows(2).enumerate() {
+          if let Some(cross) = proper_orthogonal_crossing(seg_a[0], seg_a[1], seg_b[0], seg_b[1]) {
+            crossings += 1;
+            let a_is_horiz = (seg_a[0].y - seg_a[1].y).abs() < 0.5;
+            if a_is_horiz {
+              jumps[i].push(SegmentJump {
+                seg_idx: si,
+                x: cross.x,
+              });
+            } else {
+              jumps[j].push(SegmentJump {
+                seg_idx: sj,
+                x: cross.x,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  (jumps, crossings)
+}
+
+/// Builds a crisp SVG path `d` string with rounded corners (`Q`) and semicircular
+/// jump bridges (`A`) over vertical crossings on horizontal segments.
+fn build_svg_orthogonal_path(points: &[Point], jumps: &[SegmentJump]) -> String {
+  if points.len() < 2 {
+    return String::new();
+  }
+
+  let mut d = format!("M {:.2} {:.2}", points[0].x, points[0].y);
+
+  for seg_idx in 0..(points.len() - 1) {
+    let a = points[seg_idx];
+    let b = points[seg_idx + 1];
+    let seg_len = a.distance(b);
+    if seg_len < 0.5 {
+      continue;
+    }
+
+    let prev_r = if seg_idx > 0 {
+      let prev_len = points[seg_idx - 1].distance(a);
+      CORNER_RADIUS.min(prev_len * 0.4).min(seg_len * 0.4)
+    } else {
+      0.0
+    };
+    let next_r = if seg_idx + 2 < points.len() {
+      let next_len = b.distance(points[seg_idx + 2]);
+      CORNER_RADIUS.min(seg_len * 0.4).min(next_len * 0.4)
+    } else {
+      0.0
+    };
+
+    let ux = (b.x - a.x) / seg_len;
+    let uy = (b.y - a.y) / seg_len;
+
+    let end_x = b.x - ux * next_r;
+    let end_y = b.y - uy * next_r;
+
+    // Emit semicircular upward jump arcs along horizontal segments.
+    let is_horiz = (a.y - b.y).abs() < 0.5;
+    if is_horiz {
+      let mut seg_jumps: Vec<f64> = jumps
+        .iter()
+        .filter(|j| j.seg_idx == seg_idx)
+        .map(|j| j.x)
+        .collect();
+      if !seg_jumps.is_empty() {
+        let dir = if b.x >= a.x { 1.0 } else { -1.0 };
+        seg_jumps.sort_by(|x1, x2| {
+          if dir > 0.0 {
+            x1.total_cmp(x2)
+          } else {
+            x2.total_cmp(x1)
+          }
+        });
+
+        let safe_start = a.x + dir * (prev_r + JUMP_RADIUS + 2.0);
+        let safe_end = b.x - dir * (next_r + JUMP_RADIUS + 2.0);
+        let mut last_arc_end = safe_start - dir * JUMP_RADIUS;
+
+        for jx in seg_jumps {
+          let within = if dir > 0.0 {
+            jx > safe_start && jx < safe_end && jx - JUMP_RADIUS > last_arc_end + 1.0
+          } else {
+            jx < safe_start && jx > safe_end && jx + JUMP_RADIUS < last_arc_end - 1.0
+          };
+          if within {
+            let p1 = jx - dir * JUMP_RADIUS;
+            let p2 = jx + dir * JUMP_RADIUS;
+            let sweep = if dir > 0.0 { 1 } else { 0 };
+            d.push_str(&format!(
+              " L {p1:.2} {:.2} A {JUMP_RADIUS:.1} {JUMP_RADIUS:.1} 0 0 {sweep} {p2:.2} {:.2}",
+              a.y, a.y
+            ));
+            last_arc_end = p2;
+          }
+        }
+      }
+    }
+
+    d.push_str(&format!(" L {end_x:.2} {end_y:.2}"));
+
+    if next_r > 0.5 {
+      let c = points[seg_idx + 2];
+      let next_len = b.distance(c);
+      let nux = (c.x - b.x) / next_len;
+      let nuy = (c.y - b.y) / next_len;
+      let after_x = b.x + nux * next_r;
+      let after_y = b.y + nuy * next_r;
+      d.push_str(&format!(
+        " Q {:.2} {:.2} {after_x:.2} {after_y:.2}",
+        b.x, b.y
+      ));
+    }
+  }
+
+  d
+}
+
+fn place_pill_label(
+  points: &[Point],
+  lw: f64,
+  lh: f64,
+  obstacles: &[Obstacle],
+  placed_labels: &[Rect],
+  all_polylines: &[Vec<Point>],
+  own_edge_idx: usize,
+) -> Rect {
+  let fallback_pt = points.first().copied().unwrap_or_default();
+  let mut best_rect = Rect::new(fallback_pt.x - lw * 0.5, fallback_pt.y - lh * 0.5, lw, lh);
+  let mut best_score = f64::INFINITY;
+
+  // Compute total polyline length and each segment's midpoint fraction for preference.
+  let seg_lens: Vec<f64> = points.windows(2).map(|w| w[0].distance(w[1])).collect();
+  let total_len: f64 = seg_lens.iter().sum::<f64>().max(1.0);
+
+  let mut cum_len = 0.0;
+  for (seg_idx, seg) in points.windows(2).enumerate() {
+    let len = seg_lens[seg_idx];
+    if len < 8.0 {
+      cum_len += len;
+      continue;
+    }
+    let is_horiz = (seg[0].y - seg[1].y).abs() < 0.5;
+    let t_samples = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85];
+    let offsets = [0.0, -14.0, 14.0, -26.0, 26.0];
+
+    for &t in &t_samples {
+      let anchor = Point::new(
+        seg[0].x + (seg[1].x - seg[0].x) * t,
+        seg[0].y + (seg[1].y - seg[0].y) * t,
+      );
+      let path_frac = (cum_len + len * t) / total_len;
+      let center_bias = (path_frac - 0.5).abs() * 20.0;
+
+      for &off in &offsets {
+        let (cx, cy) = if is_horiz {
+          (anchor.x, anchor.y + off)
+        } else {
+          (anchor.x + off, anchor.y)
+        };
+        let cand = Rect::new(cx - lw * 0.5, cy - lh * 0.5, lw, lh);
+        let mut score = center_bias + off.abs() * 0.6;
+
+        // Strong preference for segments long enough to comfortably host the pill.
+        if is_horiz && len < lw * 0.75 {
+          score += 18.0;
+        }
+
+        // Heavy penalty for overlapping any non-container node obstacle.
+        for obs in obstacles {
+          if obs.is_container {
+            continue;
+          }
+          if cand.intersects_with_gap(&obs.rect, 4.0) {
+            score += 10_000.0;
+          }
+        }
+
+        // Heavy penalty for overlapping any already-placed pill label.
+        for other in placed_labels {
+          if cand.intersects_with_gap(other, 4.0) {
+            score += 8_000.0;
+          }
+        }
+
+        // Soft penalty for overlapping other edges' segments.
+        for (ei, poly) in all_polylines.iter().enumerate() {
+          if ei == own_edge_idx {
+            continue;
+          }
+          for oseg in poly.windows(2) {
+            if segment_intersects_rect_interior(oseg[0], oseg[1], cand, 0.5) {
+              score += 120.0;
+            }
+          }
+        }
+
+        if score < best_score {
+          best_score = score;
+          best_rect = cand;
+        }
+      }
+    }
+
+    cum_len += len;
+  }
+
+  best_rect
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn routes_around_blocking_middle_node_without_penetration() {
+    let a = Rect::new(200.0, 40.0, 160.0, 56.0);
+    let blocker = Rect::new(190.0, 160.0, 180.0, 64.0);
+    let b = Rect::new(200.0, 290.0, 160.0, 56.0);
+
+    let input = RouteInput {
+      canvas_width: 600.0,
+      canvas_height: 420.0,
+      obstacles: vec![
+        Obstacle {
+          id: "a".into(),
+          rect: a,
+          is_container: false,
+        },
+        Obstacle {
+          id: "blocker".into(),
+          rect: blocker,
+          is_container: false,
+        },
+        Obstacle {
+          id: "b".into(),
+          rect: b,
+          is_container: false,
+        },
+      ],
+      edges: vec![RouteRequest {
+        key: "a->b".into(),
+        from_id: "a".into(),
+        to_id: "b".into(),
+        from_rect: a,
+        to_rect: b,
+        kind: EdgeKind::Main,
+        from_side: None,
+        to_side: None,
+        corridor: None,
+        via_rect: None,
+        label_size: Some((84.0, 22.0)),
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: Some(1),
+      }],
+    };
+
+    let out = route_edges(&input);
+    assert_eq!(out.edges.len(), 1);
+    let edge = &out.edges[0];
+    assert!(!edge.used_fallback);
+    assert!(edge.svg_path.starts_with("M "));
+
+    // Verify no segment passes through the blocker interior.
+    for seg in edge.points.windows(2) {
+      assert!(
+        !segment_intersects_rect_interior(seg[0], seg[1], blocker, 1.0),
+        "edge segment {:?} -> {:?} penetrated blocker",
+        seg[0],
+        seg[1]
+      );
+    }
+
+    // Verify placed pill label does not intersect any node.
+    let label = edge.label_rect.expect("pill label placed");
+    for rect in [a, blocker, b] {
+      assert!(
+        !label.intersects(&rect),
+        "pill label {label:?} overlapped node {rect:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn spreads_multiple_incoming_ports_and_emits_jump_bridge_on_crossing() {
+    let n1 = Rect::new(40.0, 160.0, 120.0, 48.0);
+    let n2 = Rect::new(420.0, 160.0, 120.0, 48.0);
+    let top = Rect::new(230.0, 40.0, 120.0, 48.0);
+    let bot = Rect::new(230.0, 280.0, 120.0, 48.0);
+
+    // Horizontal edge n1->n2 crosses vertical edge top->bot; also add extra fan-in to bot.
+    let top_l = Rect::new(60.0, 40.0, 100.0, 48.0);
+    let input = RouteInput {
+      canvas_width: 600.0,
+      canvas_height: 380.0,
+      obstacles: vec![
+        Obstacle {
+          id: "n1".into(),
+          rect: n1,
+          is_container: false,
+        },
+        Obstacle {
+          id: "n2".into(),
+          rect: n2,
+          is_container: false,
+        },
+        Obstacle {
+          id: "top".into(),
+          rect: top,
+          is_container: false,
+        },
+        Obstacle {
+          id: "bot".into(),
+          rect: bot,
+          is_container: false,
+        },
+        Obstacle {
+          id: "top_l".into(),
+          rect: top_l,
+          is_container: false,
+        },
+      ],
+      edges: vec![
+        RouteRequest {
+          key: "h".into(),
+          from_id: "n1".into(),
+          to_id: "n2".into(),
+          from_rect: n1,
+          to_rect: n2,
+          kind: EdgeKind::Main,
+          from_side: Some(Side::Right),
+          to_side: Some(Side::Left),
+          corridor: None,
+          via_rect: None,
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "v".into(),
+          from_id: "top".into(),
+          to_id: "bot".into(),
+          from_rect: top,
+          to_rect: bot,
+          kind: EdgeKind::Main,
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: None,
+          via_rect: None,
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "fan".into(),
+          from_id: "top_l".into(),
+          to_id: "bot".into(),
+          from_rect: top_l,
+          to_rect: bot,
+          kind: EdgeKind::Normal,
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: None,
+          via_rect: None,
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+      ],
+    };
+
+    let out = route_edges(&input);
+    // Ports entering `bot`'s Top side must be spread apart.
+    let v_end = *out.edges[1].points.last().expect("v end");
+    let fan_end = *out.edges[2].points.last().expect("fan end");
+    assert!(
+      (v_end.x - fan_end.x).abs() >= 16.0,
+      "incoming ports on bot should be spread: v={v_end:?}, fan={fan_end:?}"
+    );
+
+    // Crossing detected and semicircular bridge arc emitted on horizontal edge `h`.
+    assert!(out.crossings >= 1);
+    assert!(
+      out.edges[0].svg_path.contains(" A 5.0 5.0 "),
+      "expected jump bridge arc in horizontal path: {}",
+      out.edges[0].svg_path
+    );
+  }
+
+  #[test]
+  fn flags_fallback_when_target_is_completely_walled_in() {
+    let a = Rect::new(40.0, 40.0, 80.0, 40.0);
+    let b = Rect::new(260.0, 260.0, 80.0, 40.0);
+    // Surround `b` completely with thick barrier walls.
+    let wall_top = Rect::new(180.0, 180.0, 240.0, 40.0);
+    let wall_bot = Rect::new(180.0, 340.0, 240.0, 40.0);
+    let wall_left = Rect::new(180.0, 180.0, 40.0, 200.0);
+    let wall_right = Rect::new(380.0, 180.0, 40.0, 200.0);
+
+    let input = RouteInput {
+      canvas_width: 480.0,
+      canvas_height: 420.0,
+      obstacles: vec![
+        Obstacle {
+          id: "a".into(),
+          rect: a,
+          is_container: false,
+        },
+        Obstacle {
+          id: "b".into(),
+          rect: b,
+          is_container: false,
+        },
+        Obstacle {
+          id: "wt".into(),
+          rect: wall_top,
+          is_container: false,
+        },
+        Obstacle {
+          id: "wb".into(),
+          rect: wall_bot,
+          is_container: false,
+        },
+        Obstacle {
+          id: "wl".into(),
+          rect: wall_left,
+          is_container: false,
+        },
+        Obstacle {
+          id: "wr".into(),
+          rect: wall_right,
+          is_container: false,
+        },
+      ],
+      edges: vec![RouteRequest {
+        key: "a->b".into(),
+        from_id: "a".into(),
+        to_id: "b".into(),
+        from_rect: a,
+        to_rect: b,
+        kind: EdgeKind::Normal,
+        from_side: None,
+        to_side: None,
+        corridor: None,
+        via_rect: None,
+        label_size: None,
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: None,
+      }],
+    };
+
+    let out = route_edges(&input);
+    assert!(out.edges[0].used_fallback);
+  }
+}
