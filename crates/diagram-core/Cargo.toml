@@ -1,0 +1,16 @@
+[package]
+name = "diagram-core"
+description = "Pure-Rust declarative engineering diagram IR, layout, orthogonal routing, linting, and SVG/PNG/PDF rendering engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["bundled-fonts", "export-raster", "export-pdf"]
+bundled-fonts = []
+export-raster = []
+export-pdf = []
+
+[lints]
+workspace = true
