@@ -33,7 +33,7 @@
 - [x] **S2.1** *(DONE)*: 搭建 `diagram-desktop` 三栏工作台框架与实时文件监听 — 基于 `dioxus-shadcn` (`Menubar`/`Resizable`/`Tree`/`Tabs`/`ThemeController`/`Sonner`) 与 `notify` 实现 `.darch.yaml`/`.darch.json` 保存即热刷新（已内嵌全部 5 个 SIL OFL 1.1 `@font-face` 字体、父目录原子写热重载、自写抑制与 `overrides` 保留；12 项桌面端含 `dioxus-ssr` 与文件监听集成测试 + 全仓 49 项测试与 `wasm32` 全绿）
 - [x] **S2.2** *(DONE)*: 实现薄 WebView JS 视口控制器与节点拖拽微调 — `setPointerCapture` + `rAF` + CSS `transform: matrix(...)` 保证 500 节点平移缩放流畅，仅在 `pointerup` 提交坐标增量至 `overrides` 并支持 Undo/Redo（已落地 `viewport.rs` + `assets/viewport.js` 磁吸对齐参考线与 8px 网格吸附、有界 `HistoryStack`、Node.js 100 帧零 IPC 仿真测试与 500 节点压测，60 项 Rust 测试 + JS 仿真测试全绿）
 - [x] **S2.3** *(DONE)*: 实现大纲树、主题/属性检查器、质检告警定位与导出工作流 — 悬浮 `Popover`/`ContextMenu` 挂载于 Transform 容器外部；点击质检条目高亮定位对应图元；一键导出双主题 SVG / PNG / PDF（已落地可过滤大纲树与诊断点击定位、节点/边全量覆写与主题 Token 检查器、Transform 外挂载视口锚定右键 Popover 与 `⌘K` 命令面板、四类图 24 份双主题 SVG/PNG/PDF 产物魔数实测与 64 项 Rust 测试 + JS 零 IPC 测试全绿；`FB-diagram-001/002/003/005` 升级 `CONFIRMED`）
-- [ ] **S2.4**: 整理 `docs/DIOXUS_UI_FEEDBACK.md` 实测阻塞项并向上游 `dioxus-ui` 提交 RFC/PR — 在 `/Users/hal/github/dioxuspress.dev/dioxus-ui` 完成通用组件修复/增强并通过 `npm run verify`，本仓切回正式上游版本
+- [x] **S2.4** *(DONE)*: 整理 `docs/DIOXUS_UI_FEEDBACK.md` 实测阻塞项并向上游 `dioxus-ui` 提交 RFC/PR — 在 `/Users/hal/github/dioxuspress.dev/dioxus-ui` 完成通用组件修复/增强并通过 `npm run verify`，本仓切回正式上游版本（已在 `dioxus-ui` 独立分支 `feat/canvas-workbench-ergonomics` @ `fb9f2b70` 落地 RFC 0085 覆盖 `FB-diagram-001/002/003/005`，全绿通过 `fmt`/`clippy`/480+单测/`registry`/`template_parity`/`generated-fixture-smoke`/`npm run verify` 及 Tailwind 静态与冲突门禁；本仓保持可移植 crates.io `dioxus-shadcn = "0.9"` 待上游推送发版后升级）
 
 ## Stage 3: 生态增长入口与 Open-Core 准备 (v0.3+)
 
