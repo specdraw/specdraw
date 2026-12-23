@@ -23,7 +23,7 @@
 - [x] **S1.4** *(DONE)*: 实现图种 1 — 架构分层图 (`arch`) 布局与 SVG/PNG/PDF 渲染管线 — 支持 12 列泳道、`card`/`queue`/`macro`/`kernel`/`container` 语义形状与主链路高亮，通过 `resvg` 与 `svg2pdf` 导出测试（架构黄金样例 0 错误/0 告警/0 交叉，Release SVG 3.2ms，Light/Dark 2x PNG 视觉目检通过）
 - [x] **S1.5** *(DONE)*: 实现图种 2 — 思维导图 (`mindmap`) 布局与渲染 — 双向平衡 Tidy Tree、渐细有机贝塞尔连线、分支色系自动继承与多行节点卡片（含 `+N` 折叠徽标与 A* 避障跨分支关联线；黄金样例 0 错误/0 告警/0 交叉，Release SVG 4.2ms，视觉目检通过）
 - [x] **S1.6** *(DONE)*: 实现图种 3 — UML 时序图 (`sequence`) 布局与渲染 — 生命线、同步/异步/返回消息、激活条、`alt`/`loop`/`opt` 组合片段、自调用与注释块（含多角色参与者图标、自动编号徽章与阶段分隔线；黄金样例 0 错误/0 告警，Release SVG 1.8ms，视觉目检通过）
-- [ ] **S1.7**: 实现图种 4 — 流程图 (`flowchart`) 布局与渲染 — 落地 S0.2 选定的分层拓扑 + 嵌套子图容器 + 接入 S1.3 正交避障路由
+- [x] **S1.7** *(DONE)*: 实现图种 4 — 流程图 (`flowchart`) 布局与渲染 — 落地 S0.2 选定的分层拓扑 + 嵌套子图容器 + 接入 S1.3 正交避障路由（`dagre 0.1` 复合图拓扑 + 8px A* 正交路由与 8 类语义形状；15 节点 2 层嵌套含重试环路黄金样例 0 错误/0 告警/0 交叉，Release SVG 15.9ms，视觉目检通过）
 - [ ] **S1.8**: 实现 `diagram-cli` 命令行工具与 stdio MCP Server — 提供 `init`/`validate`/`render`/`schema`/`mcp` 子命令，验证单图渲染耗时 `< 50ms` 且零外部进程依赖
 - [ ] **S1.9**: 编写开源 AI Agent Skill (`skills/diagram-arch/`) 并完成端到端闭环实测 — 提供精炼语法规范、反模式清单与 4 类图样例，实测 AI Agent 经 `validate` 自检 1–2 轮内生成 0 告警高审美图表
 - [ ] **S1.10**: 验证 `diagram-core` WASM 构建并输出最小浏览器 Playground Demo — 验证同一份 Rust 渲染核可在网页零后端实时渲染，作为开源传播展示入口
