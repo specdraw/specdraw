@@ -1,0 +1,33 @@
+sequenceDiagram
+  autonumber
+  title: OAuth2 PKCE 授权与令牌签发时序图
+  actor U as 终端用户
+  participant Client as Web 客户端<br/>SPA + PKCE
+  participant Auth as 统一认证服务
+  participant DB as 身份主库 @{ "type": "database" }
+  participant Audit as 审计队列 @{ "type": "queue" }
+
+  U->>+Client: 点击登录
+  Client->>Auth: GET /authorize (code_challenge)
+  Auth-->>Client: 302 跳转至认证页
+
+  loop 最多 3 次身份核验
+    U->>+Auth: 提交口令与 MFA 验证码
+    Auth->>DB: 查询用户凭证与锁定状态
+    alt 核验通过
+      DB-->>Auth: 返回用户实体
+      Auth->>Auth: 生成一次性 Authorization Code
+      Auth-->>-Client: 302 /callback?code=...
+    else 口令错误
+      DB--xAuth: 记录失败次数
+      Auth--xU: 401 提示重新输入
+    end
+  end
+
+  == 令牌兑换与会话建立 ==
+  Client->>+Auth: POST /oauth/token (code + verifier)
+  Note over Client,Auth: 校验 SHA-256(verifier) == challenge
+  Auth--)Audit: 异步投递 LoginSucceeded 事件
+  Auth-->>-Client: 200 Access Token + Refresh Token
+  deactivate Client
+  Note right of U: 登录成功，进入工作台

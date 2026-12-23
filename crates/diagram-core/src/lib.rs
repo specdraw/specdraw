@@ -5,6 +5,7 @@
 
 pub mod diagnostics;
 pub mod geometry;
+pub mod import;
 pub mod ir;
 pub mod layout;
 pub mod lint;

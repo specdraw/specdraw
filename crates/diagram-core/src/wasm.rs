@@ -16,6 +16,7 @@ use std::sync::{Mutex, OnceLock};
 use serde::Serialize;
 
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
+use crate::import::{ImportWarning, MermaidImportOptions, MermaidKind, import_mermaid};
 use crate::ir::{Document, ThemePreset};
 use crate::render::Engine;
 use crate::text::FontBundle;
@@ -40,6 +41,15 @@ struct WasmRenderResult {
   height: u32,
   svg: String,
   report: ValidationReport,
+}
+
+#[derive(Serialize)]
+struct WasmImportResult {
+  ok: bool,
+  source_kind: Option<MermaidKind>,
+  yaml: String,
+  warnings: Vec<ImportWarning>,
+  error: Option<String>,
 }
 
 /// Allocates `len` bytes in WASM linear memory so JavaScript can copy input buffers in.
@@ -134,6 +144,67 @@ pub unsafe extern "C" fn wasm_render(ptr: *const u8, len: usize, theme_mode: u32
   };
   guard.last_output = payload.into_bytes();
   u32::from(ok)
+}
+
+/// Converts a Mermaid flowchart or sequenceDiagram into canonical `.darch.yaml` JSON result.
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_import_mermaid(ptr: *const u8, len: usize) -> u32 {
+  let input = if ptr.is_null() || len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `ptr..ptr+len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  let (ok, payload) = import_mermaid_json_payload(input);
+  guard.last_output = payload.into_bytes();
+  u32::from(ok)
+}
+
+/// Pure-Rust core behind [`wasm_import_mermaid`].
+#[must_use]
+pub fn import_mermaid_json_payload(input: &str) -> (bool, String) {
+  match import_mermaid(input, &MermaidImportOptions::default()) {
+    Ok(res) => match res.document.to_yaml() {
+      Ok(yaml) => {
+        let payload = WasmImportResult {
+          ok: true,
+          source_kind: Some(res.source_kind),
+          yaml,
+          warnings: res.warnings,
+          error: None,
+        };
+        (true, serde_json::to_string(&payload).unwrap_or_default())
+      }
+      Err(err) => {
+        let payload = WasmImportResult {
+          ok: false,
+          source_kind: Some(res.source_kind),
+          yaml: String::new(),
+          warnings: res.warnings,
+          error: Some(err.to_string()),
+        };
+        (false, serde_json::to_string(&payload).unwrap_or_default())
+      }
+    },
+    Err(err) => {
+      let payload = WasmImportResult {
+        ok: false,
+        source_kind: None,
+        yaml: String::new(),
+        warnings: Vec::new(),
+        error: Some(err.to_string()),
+      };
+      (false, serde_json::to_string(&payload).unwrap_or_default())
+    }
+  }
 }
 
 /// Pointer to the UTF-8 JSON result written by the latest [`wasm_render`] call.
@@ -249,5 +320,17 @@ mod tests {
     let (bad_ok, bad_json) = render_json_payload(&mut engine, "not: valid: [", 0);
     assert!(!bad_ok);
     assert!(bad_json.contains("IR_SYNTAX_ERROR"));
+
+    let (imp_ok, imp_json) = import_mermaid_json_payload("flowchart LR\n  A[Start] --> B[End]");
+    assert!(imp_ok);
+    let imp_val: serde_json::Value = serde_json::from_str(&imp_json).expect("valid import json");
+    assert_eq!(imp_val["ok"], true);
+    assert_eq!(imp_val["source_kind"], "flowchart");
+    assert!(
+      imp_val["yaml"]
+        .as_str()
+        .expect("yaml")
+        .contains("flowchart")
+    );
   }
 }

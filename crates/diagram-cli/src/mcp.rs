@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use diagram_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
+use diagram_core::import::{MermaidImportOptions, import_mermaid};
 use diagram_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema,
 };
@@ -240,6 +241,33 @@ fn tool_definitions() -> Value {
         },
         "additionalProperties": false
       }
+    },
+    {
+      "name": "diagram_import",
+      "description": "Convert a Mermaid flowchart/graph or sequenceDiagram into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "enum": ["mermaid"],
+            "default": "mermaid"
+          },
+          "source": {
+            "type": "string",
+            "description": "Raw Mermaid source text (flowchart/graph or sequenceDiagram)."
+          },
+          "format": {
+            "type": "string",
+            "enum": ["yaml", "json"],
+            "default": "yaml"
+          },
+          "title": { "type": "string" },
+          "slug": { "type": "string" }
+        },
+        "required": ["source"],
+        "additionalProperties": false
+      }
     }
   ])
 }
@@ -298,7 +326,65 @@ fn handle_tool_call(engine: &mut Engine, id: Value, params: &Value) -> JsonRpcRe
       }
     }
     "diagram_render" => handle_render_tool(engine, id, &args),
+    "diagram_import" => handle_import_tool(engine, id, &args),
     _ => err_resp(id, -32602, format!("Unknown tool: {name}")),
+  }
+}
+
+fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResponse {
+  let from = args
+    .get("from")
+    .and_then(Value::as_str)
+    .unwrap_or("mermaid");
+  if !from.eq_ignore_ascii_case("mermaid") {
+    return tool_error(
+      id,
+      format!("Unsupported import source '{from}'; expected 'mermaid'."),
+    );
+  }
+  let Some(source) = args.get("source").and_then(Value::as_str) else {
+    return tool_error(id, "Missing required string field `source`.".into());
+  };
+  let as_json = args
+    .get("format")
+    .and_then(Value::as_str)
+    .is_some_and(|f| f.eq_ignore_ascii_case("json"));
+  let opts = MermaidImportOptions {
+    title: args
+      .get("title")
+      .and_then(Value::as_str)
+      .map(ToOwned::to_owned),
+    slug: args
+      .get("slug")
+      .and_then(Value::as_str)
+      .map(ToOwned::to_owned),
+    theme: ThemePreset::EditorialLight,
+  };
+  let imported = match import_mermaid(source, &opts) {
+    Ok(r) => r,
+    Err(err) => return tool_error(id, err.to_string()),
+  };
+  let report = engine.validate(&imported.document);
+  let output = if as_json {
+    imported.document.to_json_pretty()
+  } else {
+    imported.document.to_yaml()
+  };
+  let serialized = match output {
+    Ok(s) => s,
+    Err(e) => return tool_error(id, e.to_string()),
+  };
+  let payload = json!({
+    "ok": report.ok,
+    "source_kind": imported.source_kind,
+    "format": if as_json { "json" } else { "yaml" },
+    "output": serialized,
+    "warnings": imported.warnings,
+    "report": report,
+  });
+  match serde_json::to_string_pretty(&payload) {
+    Ok(text) => tool_text(id, text, !report.ok),
+    Err(e) => tool_error(id, e.to_string()),
   }
 }
 
@@ -543,6 +629,7 @@ mod tests {
       json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"diagram_init","arguments":{"kind":"mindmap","format":"json","slug":"demo"}}}),
       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"diagram_validate","arguments":{"source":"version: \"0.1\"\nmeta:\n  title: \"Bad\"\n  bogus: 1\ndiagram:\n  kind: \"flowchart\"\n  nodes: [{id: \"a\", label: \"A\"}]\n"}}}),
       json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"diagram_render","arguments":{"source": include_str!("../../../fixtures/arch-engine.darch.yaml"), "formats": ["svg"], "themes": "light"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"diagram_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/oauth-sequence.mmd")}}}),
     ];
 
     let mut input = String::new();
@@ -559,12 +646,12 @@ mod tests {
       .lines()
       .map(|l| serde_json::from_str(l).expect("valid JSON-RPC response"))
       .collect();
-    // 6 requests with IDs (notification produces no response).
-    assert_eq!(lines.len(), 6);
+    // 7 requests with IDs (notification produces no response).
+    assert_eq!(lines.len(), 7);
 
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "diagram-arch");
     let tools = lines[1]["result"]["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 4);
+    assert_eq!(tools.len(), 5);
 
     // Schema response contains properties.
     let schema_text = lines[2]["result"]["content"][0]["text"]
@@ -608,5 +695,18 @@ mod tests {
         .expect("inline svg")
         .starts_with("<svg ")
     );
+
+    // Import converts Mermaid sequenceDiagram into zero-lint YAML.
+    assert_eq!(lines[6]["result"]["isError"], false);
+    let import_payload: Value = serde_json::from_str(
+      lines[6]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("import payload"),
+    )
+    .expect("parse import payload");
+    assert_eq!(import_payload["ok"], true);
+    assert_eq!(import_payload["source_kind"], "sequence");
+    let imported_yaml = import_payload["output"].as_str().expect("imported yaml");
+    assert!(Document::from_yaml(imported_yaml).is_ok());
   }
 }

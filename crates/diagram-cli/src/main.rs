@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
+use diagram_core::import::{MermaidImportOptions, import_mermaid};
 use diagram_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
 };
@@ -57,6 +58,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
       Ok(ExitCode::SUCCESS)
     }
     "init" => cmd_init(&args[1..]),
+    "import" => cmd_import(&args[1..]),
     "validate" => cmd_validate(&args[1..]),
     "render" => cmd_render(&args[1..]),
     "schema" => cmd_schema(&args[1..]),
@@ -81,6 +83,7 @@ USAGE:
 
 SUBCOMMANDS:
   init       Generate a valid starter template (--kind arch|mindmap|sequence|flowchart)
+  import     Convert external syntax (--from mermaid) into canonical IR + auto-lint
   validate   Run IR + layout + A* routing + 8-gate geometric lint (outputs JSON report)
   render     Render SVG / PNG / PDF artifacts (--formats svg,png,pdf --themes doc|light|dark|both)
   schema     Export canonical IR v0.1 JSON Schema (--kind optional)
@@ -158,6 +161,134 @@ fn cmd_init(args: &[String]) -> Result<ExitCode, String> {
   }
 
   Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
+  let mut input: Option<String> = None;
+  let mut from_fmt = String::from("mermaid");
+  let mut as_json = false;
+  let mut out_path: Option<PathBuf> = None;
+  let mut title: Option<String> = None;
+  let mut slug: Option<String> = None;
+  let mut theme = ThemePreset::EditorialLight;
+  let mut strict = false;
+  let mut json_report = false;
+
+  let mut i = 0;
+  while i < args.len() {
+    match args[i].as_str() {
+      "-h" | "--help" => {
+        println!(
+          "Usage: diagram-cli import <INPUT.mmd|-> --from mermaid [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark] [--json] [--strict]"
+        );
+        return Ok(ExitCode::SUCCESS);
+      }
+      "--from" => {
+        i += 1;
+        from_fmt = args
+          .get(i)
+          .ok_or("--from requires a source format (mermaid)")?
+          .to_ascii_lowercase();
+      }
+      "--format" | "-f" => {
+        i += 1;
+        let val = args.get(i).ok_or("--format requires yaml or json")?;
+        as_json = match val.to_ascii_lowercase().as_str() {
+          "yaml" | "yml" => false,
+          "json" => true,
+          other => return Err(format!("invalid --format '{other}'; expected yaml or json")),
+        };
+      }
+      "--out" | "-o" => {
+        i += 1;
+        out_path = Some(PathBuf::from(args.get(i).ok_or("--out requires a path")?));
+      }
+      "--title" => {
+        i += 1;
+        title = Some(args.get(i).ok_or("--title requires a value")?.clone());
+      }
+      "--slug" => {
+        i += 1;
+        slug = Some(args.get(i).ok_or("--slug requires a value")?.clone());
+      }
+      "--theme" | "-t" => {
+        i += 1;
+        let val = args.get(i).ok_or("--theme requires light or dark")?;
+        theme = match val.to_ascii_lowercase().as_str() {
+          "light" | "editorial-light" => ThemePreset::EditorialLight,
+          "dark" | "editorial-dark" => ThemePreset::EditorialDark,
+          other => {
+            return Err(format!("invalid --theme '{other}'; expected light or dark"));
+          }
+        };
+      }
+      "--strict" => strict = true,
+      "--json" => json_report = true,
+      val if val.starts_with('-') && val != "-" => {
+        return Err(format!("unknown option '{val}' in `import`"));
+      }
+      val => input = Some(val.to_owned()),
+    }
+    i += 1;
+  }
+
+  if from_fmt != "mermaid" {
+    return Err(format!(
+      "unsupported --from format '{from_fmt}'; currently supported: mermaid"
+    ));
+  }
+
+  let input_arg = input.ok_or("missing input path (use `-` to read from stdin)")?;
+  let raw = read_input(&input_arg)?;
+  let opts = MermaidImportOptions { title, slug, theme };
+  let imported = import_mermaid(&raw, &opts).map_err(|e| e.to_string())?;
+
+  let mut engine = Engine::bundled();
+  let report = engine.validate(&imported.document);
+
+  let serialized = if as_json {
+    imported
+      .document
+      .to_json_pretty()
+      .map_err(|e| e.to_string())?
+  } else {
+    imported.document.to_yaml().map_err(|e| e.to_string())?
+  };
+
+  if let Some(path) = &out_path {
+    if let Some(parent) = path.parent()
+      && !parent.as_os_str().is_empty()
+    {
+      fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(path, &serialized).map_err(|e| e.to_string())?;
+  }
+
+  if out_path.is_some() || json_report {
+    let manifest = json!({
+      "ok": report.ok,
+      "source_kind": imported.source_kind,
+      "format": if as_json { "json" } else { "yaml" },
+      "path": out_path.as_ref().map(|p| p.display().to_string()),
+      "warnings": imported.warnings,
+      "report": report,
+      "output": if out_path.is_none() { Some(&serialized) } else { None },
+    });
+    println!(
+      "{}",
+      serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?
+    );
+  } else {
+    print!("{serialized}");
+  }
+
+  let passed =
+    report.ok && (!strict || (report.warning_count == 0 && imported.warnings.is_empty()));
+  Ok(if passed {
+    ExitCode::SUCCESS
+  } else {
+    ExitCode::FAILURE
+  })
 }
 
 fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
@@ -478,5 +609,49 @@ mod tests {
       let doc_json = Document::from_json(&json_str).expect("parse starter json");
       assert_eq!(doc, doc_json);
     }
+  }
+
+  #[test]
+  fn cli_import_converts_mermaid_fixtures_and_writes_zero_lint_yaml() {
+    let tmp_dir = env::temp_dir().join(format!("diagram-cli-import-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp_dir);
+    fs::create_dir_all(&tmp_dir).expect("create temp dir");
+
+    let mmd_path = tmp_dir.join("flow.mmd");
+    let out_yaml = tmp_dir.join("flow.darch.yaml");
+    fs::write(
+      &mmd_path,
+      include_str!("../../../fixtures/mermaid/order-flow.mmd"),
+    )
+    .expect("write mmd");
+
+    let args = vec![
+      "import".to_owned(),
+      mmd_path.display().to_string(),
+      "--from".to_owned(),
+      "mermaid".to_owned(),
+      "--out".to_owned(),
+      out_yaml.display().to_string(),
+      "--strict".to_owned(),
+    ];
+    let code = run(&args).expect("cli import succeeds");
+    assert_eq!(code, ExitCode::SUCCESS);
+
+    let saved = fs::read_to_string(&out_yaml).expect("read imported yaml");
+    let doc = Document::from_yaml(&saved).expect("parse imported yaml");
+    let mut engine = Engine::bundled();
+    let rep = engine.validate(&doc);
+    assert!(rep.ok, "imported YAML failed lint: {:?}", rep.diagnostics);
+
+    // Unsupported source format returns an explicit error.
+    let bad = run(&[
+      "import".into(),
+      mmd_path.display().to_string(),
+      "--from".into(),
+      "dot".into(),
+    ]);
+    assert!(bad.is_err());
+
+    let _ = fs::remove_dir_all(&tmp_dir);
   }
 }

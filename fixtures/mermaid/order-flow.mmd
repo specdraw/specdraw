@@ -1,0 +1,25 @@
+---
+title: 订单履行与风控支付流程图
+---
+flowchart TB
+  start([开始：提交订单]) ==> gateway[API 网关鉴权]
+  gateway -->|通过| risk{实时风控评分}
+  gateway --x|鉴权拒绝| finish([结束：返回回执])
+
+  subgraph sg_pay["风控与聚合支付"]
+    risk -->|低风险| pay_exec[[发起聚合支付]]
+    risk -.->|高风险| review[/人工风控复核/]
+    review -->|放行| pay_exec
+    review --x|拦截| finish
+    pay_exec --> pay_cb{支付回调检查}
+    pay_cb -- 超时失败 --> retry[幂等切换渠道]
+    retry -. 重试 <= 3 次 .-> pay_exec
+  end
+
+  subgraph sg_fulfill["事务落库与异步履约"]
+    pay_cb ==>|支付成功| order_db[(订单主库 PG<br/>强一致事务)]
+    order_db --> mq>OrderPaid 事件队列]
+    mq --> warehouse[智能仓储拣货] & notify[微信/短信通知]
+  end
+
+  warehouse & notify --> finish
