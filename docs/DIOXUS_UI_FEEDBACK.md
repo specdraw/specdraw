@@ -21,7 +21,7 @@
 ## 反馈清单
 
 ### FB-diagram-001 — `ContextMenu` 缺少坐标锚定 API 与 `MutationObserver` 过滤守卫
-- **状态**：`UPSTREAM-PR`（上游分支 `feat/canvas-workbench-ergonomics` 提交 `fb9f2b70`，RFC 0085 已通过全部上游门禁，待确认推送建 PR）
+- **状态**：`UPSTREAM-PR`（已提交英文 PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35)，上游分支 `feat/canvas-workbench-ergonomics` @ `fb9f2b70`，RFC 0085 全部上游门禁通过）
 - **上游位置**：`crates/dioxus-shadcn/src/context_menu.rs`（`context_menu_key_script` L55 与 `ContextMenuContent` L208）、`crates/dioxus-shadcn/src/anchored_overlay.rs` 与 `crates/dioxus-shadcn/src/menubar.rs`（`menubar_script` L102）
 - **复现证据**：
   - `diagram-desktop` 画布位于 `ResizablePanel`（`overflow-hidden`）与 CSS `transform: matrix(...)` 容器内，薄 JS 视口控制器 `viewport.js` 拦截 `contextmenu` 后向 Rust 发送视口坐标 `(client_x, client_y)`；由于 `ContextMenuContent` 缺少 `anchor_point: Option<(f64, f64)>` 属性，挂载在 Transform 容器外的 `ContextMenuContent` 无法按视口坐标程序化锚定（S2.3 临时采用 `PopoverContent { anchor_rect }`）。
