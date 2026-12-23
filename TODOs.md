@@ -39,5 +39,5 @@
 
 - [x] **S3.1** *(DONE)*: 实现 `import --from mermaid` 单向转换器 — 支持主流 Mermaid 流程图与时序图一键转译为高审美 `.darch.yaml` 并自动运行几何质检（`diagram-core::import::mermaid` 零依赖解析器 + `diagram-cli import --from mermaid` + MCP `diagram_import` + `wasm_import_mermaid`，`fixtures/mermaid/` 语料均以 0 质检错误通过 8 项几何门禁，72 项全仓测试与 `wasm32` 全绿）
 - [x] **S3.2** *(DONE)*: 扩展 UML 类图、ER 关系图与状态图 — 复用流程图分层布局核与正交路由器，新增 UML 分栏卡片、基数标注与状态转换视觉原语（落地 `layout::{layered,class,er,state}`、UML/乌鸦脚标记与自环路由，3 份新黄金样例 `fixtures/{class,er,state}-*.darch.yaml` 0 错误/0 告警/0 交叉且 2x PNG 视觉目检通过，CLI/MCP/Desktop/Skill 全量同步，76 项全仓测试与 `wasm32` 全绿）
-- [ ] **S3.3**: 扩展高阶视觉风格主题包 — 落地蓝图风 (Blueprint)、学术论文风 (Academic) 与手绘风 (Sketch) 主题，验证主题扩展架构稳定性
+- [x] **S3.3** *(DONE)*: 扩展高阶视觉风格主题包 — 落地蓝图风 (Blueprint)、学术论文风 (Academic) 与手绘风 (Sketch) 主题，验证主题扩展架构稳定性（5 套主题全量通过 WCAG-AA 对比度检验，7 类图种 × 5 套主题共 35 组全量 0 错渲染且 2x PNG 视觉目检通过，CLI/MCP/WASM/Desktop/Skill 全量同步，77 项全仓测试与 `wasm32` 全绿）
 - [ ] **S3.4**: 完成开源首发材料与 Open-Core 演进评估 — 产出 Mermaid vs `diagram-arch` 对比展示案例、安装发布流水线，以及基于真实反馈评估是否引入可选 DSL 语法糖与 Pro 商业化规划
