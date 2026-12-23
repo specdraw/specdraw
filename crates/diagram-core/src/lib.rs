@@ -5,6 +5,8 @@
 
 pub mod diagnostics;
 pub mod ir;
+pub mod text;
+pub mod theme;
 
 /// Canonical IR specification version supported by this crate.
 pub const IR_VERSION: &str = "0.1";

@@ -13,6 +13,7 @@ license = "MIT"
 rust-version = "1.89"
 
 [workspace.dependencies]
+cosmic-text = { version = "0.19", default-features = false, features = ["std"] }
 diagram-core = { path = "crates/diagram-core" }
 schemars = "1.2"
 serde = { version = "1.0", features = ["derive"] }
