@@ -1,6 +1,6 @@
 [package]
 name = "diagram-cli"
-description = "Headless CLI and stdio MCP server for diagram-arch"
+description = "Single-binary headless CLI and stdio MCP server for diagram-arch"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,8 @@ rust-version.workspace = true
 
 [dependencies]
 diagram-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
