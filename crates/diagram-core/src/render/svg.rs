@@ -19,6 +19,18 @@ pub struct EdgeVisual<'a> {
   pub bidirectional: bool,
 }
 
+/// Extended edge visual supporting custom UML / ER start and end SVG marker IDs.
+#[derive(Debug, Clone)]
+pub struct CustomEdgeVisual<'a> {
+  pub kind: EdgeKind,
+  pub label: Option<&'a str>,
+  pub step: Option<u8>,
+  pub start_marker: Option<&'a str>,
+  pub end_marker: Option<&'a str>,
+  pub stroke_override: Option<&'a str>,
+  pub dashed_override: Option<bool>,
+}
+
 /// Shared pure-SVG builder with pre-registered shadow filters and directional markers.
 pub struct SvgCanvas {
   buf: String,
@@ -63,6 +75,42 @@ impl SvgCanvas {
 "#
       ));
     }
+
+    // UML Class & ER Crow's-Foot markers.
+    let uml_stroke = &theme.edge(EdgeKind::Normal).stroke;
+    let uml_fill = &theme.bg;
+    let accent_stroke = &theme.edge(EdgeKind::Main).stroke;
+    buf.push_str(&format!(
+      r#"    <marker id="uml-hollow-triangle" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 11 6 L 1 10.5 Z" fill="{uml_fill}" stroke="{uml_stroke}" stroke-width="1.4" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-filled-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="{accent_stroke}" stroke="{accent_stroke}" stroke-width="1.2" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-hollow-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="{uml_fill}" stroke="{uml_stroke}" stroke-width="1.3" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-open-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1.5 1.8 L 8.8 5 L 1.5 8.2" fill="none" stroke="{uml_stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="er-one" viewBox="0 0 14 12" refX="12" refY="6" markerWidth="12" markerHeight="10" orient="auto-start-reverse">
+      <line x1="6" y1="1.5" x2="6" y2="10.5" stroke="{uml_stroke}" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="10" y1="1.5" x2="10" y2="10.5" stroke="{uml_stroke}" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-zero-one" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="5" cy="6" r="3.1" fill="{uml_fill}" stroke="{uml_stroke}" stroke-width="1.5"/>
+      <line x1="11.5" y1="1.5" x2="11.5" y2="10.5" stroke="{uml_stroke}" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-one-more" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <line x1="4" y1="1.5" x2="4" y2="10.5" stroke="{uml_stroke}" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M 14 1.5 L 5.5 6 L 14 10.5 M 5.5 6 L 14 6" fill="none" stroke="{uml_stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="er-zero-more" viewBox="0 0 18 12" refX="16" refY="6" markerWidth="15" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="4.5" cy="6" r="3.0" fill="{uml_fill}" stroke="{uml_stroke}" stroke-width="1.5"/>
+      <path d="M 16 1.5 L 8 6 L 16 10.5 M 8 6 L 16 6" fill="none" stroke="{uml_stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+"#
+    ));
     buf.push_str("  </defs>\n");
 
     // Canvas backdrop.
@@ -157,6 +205,33 @@ impl SvgCanvas {
     text_engine: &mut TextEngine,
     mode: TextRenderMode,
   ) {
+    let custom: Vec<CustomEdgeVisual<'_>> = visuals
+      .iter()
+      .map(|v| {
+        let marker = edge_marker_id(v.kind);
+        CustomEdgeVisual {
+          kind: v.kind,
+          label: v.label,
+          step: v.step,
+          start_marker: v.bidirectional.then_some(marker),
+          end_marker: Some(marker),
+          stroke_override: None,
+          dashed_override: None,
+        }
+      })
+      .collect();
+    self.render_routed_edges_custom(routed, &custom, theme, text_engine, mode);
+  }
+
+  /// Renders routed orthogonal edges with custom SVG start/end markers (e.g. UML & Crow's-Foot).
+  pub fn render_routed_edges_custom(
+    &mut self,
+    routed: &[RoutedEdge],
+    visuals: &[CustomEdgeVisual<'_>],
+    theme: &ResolvedTheme,
+    text_engine: &mut TextEngine,
+    mode: TextRenderMode,
+  ) {
     // Draw non-main edges first so `main` hot-path wires always sit crisp on top.
     let mut order: Vec<usize> = (0..routed.len()).collect();
     order.sort_by_key(|&i| match visuals.get(i).map(|v| v.kind) {
@@ -172,16 +247,23 @@ impl SvgCanvas {
         continue;
       };
       let style = theme.edge(vis.kind);
-      let marker_name = edge_marker_id(vis.kind);
-      let dash_attr = style
-        .dash_array
+      let stroke = vis.stroke_override.unwrap_or(style.stroke.as_str());
+      let dash_opt = match vis.dashed_override {
+        Some(true) => Some("6 4"),
+        Some(false) => None,
+        None => style.dash_array,
+      };
+      let dash_attr = dash_opt
         .map(|d| format!(r#" stroke-dasharray="{d}""#))
         .unwrap_or_default();
-      let start_marker = if vis.bidirectional {
-        format!(r#" marker-start="url(#arrow-{marker_name})""#)
-      } else {
-        String::new()
-      };
+      let start_marker = vis
+        .start_marker
+        .map(|m| format!(r#" marker-start="url(#{m})""#))
+        .unwrap_or_default();
+      let end_marker = vis
+        .end_marker
+        .map(|m| format!(r#" marker-end="url(#{m})""#))
+        .unwrap_or_default();
 
       // Subtle halo behind main edges so crossings read unmistakably cleanly.
       if vis.kind == EdgeKind::Main {
@@ -195,10 +277,9 @@ impl SvgCanvas {
       }
 
       self.buf.push_str(&format!(
-        r#"    <path data-edge="{}" d="{}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round"{dash_attr}{start_marker} marker-end="url(#arrow-{marker_name})"/>"#,
+        r#"    <path data-edge="{}" d="{}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round"{dash_attr}{start_marker}{end_marker}/>"#,
         xml_escape(&edge.key),
         edge.svg_path,
-        style.stroke,
         style.stroke_width
       ));
       buf_nl(&mut self.buf);
@@ -422,10 +503,10 @@ pub fn measure_header_height(
 
 const fn edge_marker_id(kind: EdgeKind) -> &'static str {
   match kind {
-    EdgeKind::Main => "main",
-    EdgeKind::Normal => "normal",
-    EdgeKind::Dashed => "dashed",
-    EdgeKind::Error => "error",
+    EdgeKind::Main => "arrow-main",
+    EdgeKind::Normal => "arrow-normal",
+    EdgeKind::Dashed => "arrow-dashed",
+    EdgeKind::Error => "arrow-error",
   }
 }
 

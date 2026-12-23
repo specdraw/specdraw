@@ -2,13 +2,15 @@
 name: diagram-arch
 description: >-
   Generate publication-grade engineering diagrams (layered architecture `arch`,
-  balanced mindmaps `mindmap`, UML sequence diagrams `sequence`, and nested
-  flowcharts `flowchart`) from a single declarative IR (`.darch.yaml` /
+  balanced mindmaps `mindmap`, UML sequence diagrams `sequence`, nested
+  flowcharts `flowchart`, UML class diagrams `class`, ER schemas `er`, and
+  finite state machines `state`) from a single declarative IR (`.darch.yaml` /
   `.darch.json`) using the Pure-Rust `diagram-cli` or stdio MCP server, with
-  deterministic 8-gate geometric self-checking and dual-theme Light/Dark
-  SVG, PNG, and vector PDF export. Use whenever the user asks to draw a system
-  architecture diagram, mindmap, UML sequence diagram, flowchart, workflow,
-  dataflow, or engineering illustration.
+  deterministic 8-gate geometric self-checking, Mermaid one-way import, and
+  multi-theme SVG, PNG, and vector PDF export. Use whenever the user asks to
+  draw a system architecture diagram, mindmap, UML sequence/class/state
+  diagram, ER schema, flowchart, workflow, dataflow, or engineering
+  illustration.
 ---
 
 # `diagram-arch` — AI-Native Declarative Engineering Diagramming
@@ -22,7 +24,10 @@ Write **semantic topology only** (`.darch.yaml` or `.darch.json`); never compute
 | System / microservice / layered stack | `arch` | 12-column horizontal swimlanes + 8px A* | Architecture overviews, module pipelines, hot-path traces |
 | Topic breakdown / roadmap / knowledge map | `mindmap` | Balanced bi-directional Tidy Tree + tapered Bezier | Technical roadmaps, RFC breakdowns, mindmaps |
 | API call flow / RPC / protocol handshake | `sequence` | Lifelines + activation bars + nested `alt`/`loop`/`opt` | Request lifecycles, auth flows, distributed protocols |
-| Decision tree / order lifecycle / state workflow | `flowchart` | Compound `dagre` nested subgraphs + 8px A* | Business workflows, retry loops, multi-domain processes |
+| Decision tree / order lifecycle / workflow | `flowchart` | Compound `dagre` nested subgraphs + 8px A* | Business workflows, retry loops, multi-domain processes |
+| Domain model / traits / interfaces / classes | `class` | Compound `dagre` packages + UML markers + 8px A* | DDD models, OOP hierarchies, Rust traits & structs |
+| Relational database tables & foreign keys | `er` | Compound `dagre` domains + Crow's-Foot + 8px A* | SQL schemas, PK/FK/UK columns, cardinality modeling |
+| Finite state machine / lifecycle transitions | `state` | Compound `dagre` composite regions + self-loops + 8px A* | Order lifecycles, protocol states, guard/action rules |
 
 ## 2. Mandatory 3-Step Self-Healing Workflow
 
@@ -69,7 +74,7 @@ Register the single-binary `diagram-cli` as a stdio MCP server (zero Node.js / C
 }
 ```
 
-Exposed MCP tools: `diagram_schema`, `diagram_init`, `diagram_validate`, `diagram_render`.
+Exposed MCP tools: `diagram_schema`, `diagram_init`, `diagram_import`, `diagram_validate`, `diagram_render`.
 
 ## 4. Common Anti-Patterns to Avoid
 

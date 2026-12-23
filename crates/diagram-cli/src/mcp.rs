@@ -143,13 +143,13 @@ fn tool_definitions() -> Value {
   json!([
     {
       "name": "diagram_schema",
-      "description": "Export the canonical IR v0.1 JSON Schema (full Document or specific diagram kind: arch, mindmap, sequence, flowchart).",
+      "description": "Export the canonical IR v0.1 JSON Schema (full Document or specific diagram kind: arch, mindmap, sequence, flowchart, class, er, state).",
       "inputSchema": {
         "type": "object",
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["arch", "mindmap", "sequence", "flowchart"],
+            "enum": ["arch", "mindmap", "sequence", "flowchart", "class", "er", "state"],
             "description": "Optional diagram kind to scope schema; omit for full Document schema."
           }
         },
@@ -158,13 +158,13 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "diagram_init",
-      "description": "Generate a clean, zero-lint starter IR template for arch, mindmap, sequence, or flowchart.",
+      "description": "Generate a clean, zero-lint starter IR template for arch, mindmap, sequence, flowchart, class, er, or state.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["arch", "mindmap", "sequence", "flowchart"]
+            "enum": ["arch", "mindmap", "sequence", "flowchart", "class", "er", "state"]
           },
           "format": {
             "type": "string",
@@ -575,8 +575,11 @@ pub fn parse_kind(raw: &str) -> Result<DiagramKind, String> {
     "mindmap" => Ok(DiagramKind::Mindmap),
     "sequence" => Ok(DiagramKind::Sequence),
     "flowchart" => Ok(DiagramKind::Flowchart),
+    "class" => Ok(DiagramKind::Class),
+    "er" => Ok(DiagramKind::Er),
+    "state" => Ok(DiagramKind::State),
     other => Err(format!(
-      "Unknown diagram kind '{other}'; expected one of: arch, mindmap, sequence, flowchart"
+      "Unknown diagram kind '{other}'; expected one of: arch, mindmap, sequence, flowchart, class, er, state"
     )),
   }
 }

@@ -1,0 +1,79 @@
+version: "0.1"
+meta:
+  slug: "class-order-domain"
+  title: "订单领域模型 UML 类图"
+  subtitle: "展示 DDD 聚合根、实体、策略接口与仓储依赖的清晰分层关系"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "class"
+  direction: "tb"
+  packages:
+    - id: "pkg_domain"
+      title: "domain::order"
+      tone: "blue"
+    - id: "pkg_infra"
+      title: "infra::payment"
+      tone: "purple"
+  classes:
+    - id: "payment_gateway"
+      name: "PaymentGateway"
+      stereotype: "trait"
+      package: "pkg_infra"
+      methods:
+        - { visibility: "public", name: "charge(req: ChargeReq) -> Receipt" }
+        - { visibility: "public", name: "refund(tx_id: &str) -> Result<()>" }
+    - id: "stripe_adapter"
+      name: "StripeAdapter"
+      stereotype: "struct"
+      package: "pkg_infra"
+      attributes:
+        - { visibility: "private", name: "api_key: SecretString" }
+        - { visibility: "private", name: "timeout_ms: u64" }
+      methods:
+        - { visibility: "public", name: "charge(req: ChargeReq) -> Receipt" }
+        - { visibility: "public", name: "refund(tx_id: &str) -> Result<()>" }
+    - id: "order_service"
+      name: "OrderOrchestrator"
+      stereotype: "service"
+      package: "pkg_domain"
+      attributes:
+        - { visibility: "private", name: "gateway: Arc<dyn PaymentGateway>" }
+      methods:
+        - { visibility: "public", name: "place_order(cmd: PlaceOrder) -> OrderId" }
+        - { visibility: "public", name: "cancel(id: OrderId) -> Result<()>" }
+    - id: "order"
+      name: "Order"
+      stereotype: "class"
+      package: "pkg_domain"
+      attributes:
+        - { visibility: "public", name: "id: OrderId" }
+        - { visibility: "private", name: "status: OrderStatus" }
+        - { visibility: "private", name: "total_cents: i64" }
+      methods:
+        - { visibility: "public", name: "add_item(item: OrderItem)" }
+        - { visibility: "public", name: "mark_paid(tx_id: &str)" }
+    - id: "order_item"
+      name: "OrderItem"
+      stereotype: "struct"
+      package: "pkg_domain"
+      attributes:
+        - { visibility: "public", name: "sku: String" }
+        - { visibility: "public", name: "qty: u32" }
+        - { visibility: "public", name: "unit_cents: i64" }
+      methods:
+        - { visibility: "public", name: "subtotal() -> i64" }
+    - id: "order_status"
+      name: "OrderStatus"
+      stereotype: "enum"
+      package: "pkg_domain"
+      attributes:
+        - { visibility: "public", name: "Pending | Paid | Fulfilled | Cancelled" }
+  relations:
+    - { from: "stripe_adapter", to: "payment_gateway", kind: "realization", label: "implements" }
+    - { from: "order_service", to: "payment_gateway", kind: "dependency", label: "invokes" }
+    - { from: "order_service", to: "order", kind: "association", label: "manages", from_cardinality: "1", to_cardinality: "0..*" }
+    - { from: "order", to: "order_item", kind: "composition", label: "owns", from_cardinality: "1", to_cardinality: "1..*" }
+    - { from: "order", to: "order_status", kind: "aggregation", label: "tracks", from_cardinality: "1", to_cardinality: "1" }

@@ -1,0 +1,61 @@
+version: "0.1"
+meta:
+  slug: "state-order-lifecycle"
+  title: "订单履约有限状态机 (UML State)"
+  subtitle: "覆盖初始化、支付复合状态、超时重试自转移与最终态收敛"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "state"
+  direction: "tb"
+  regions:
+    - id: "reg_payment"
+      title: "支付处理复合状态 (Payment Phase)"
+      tone: "blue"
+  states:
+    - id: "init"
+      label: "Start"
+      kind: "initial"
+    - id: "created"
+      label: "已创建 (Created)"
+      entry_action: "lockInventory(sku)"
+      tone: "slate"
+    - id: "authorizing"
+      label: "待支付授权 (Authorizing)"
+      region: "reg_payment"
+      entry_action: "openPaySession()"
+      exit_action: "closePaySession()"
+      tone: "blue"
+    - id: "pay_check"
+      label: "风控与回执"
+      kind: "choice"
+      region: "reg_payment"
+    - id: "paid"
+      label: "已支付 (Paid)"
+      region: "reg_payment"
+      entry_action: "emitOrderPaid()"
+      tone: "green"
+    - id: "fulfilled"
+      label: "已履约发货 (Fulfilled)"
+      entry_action: "notifyCarrier()"
+      tone: "green"
+    - id: "cancelled"
+      label: "已取消 (Cancelled)"
+      entry_action: "releaseInventory()"
+      tone: "red"
+    - id: "done"
+      label: "End"
+      kind: "final"
+  transitions:
+    - { from: "init", to: "created", kind: "main" }
+    - { from: "created", to: "authorizing", event: "submit_pay", kind: "main" }
+    - { from: "created", to: "cancelled", event: "user_cancel", kind: "error", corridor: "left" }
+    - { from: "authorizing", to: "authorizing", event: "retry", guard: "attempts < 3", action: "switchChannel()", kind: "dashed" }
+    - { from: "authorizing", to: "pay_check", event: "webhook_recv", kind: "main" }
+    - { from: "pay_check", to: "paid", guard: "verified == true", kind: "main" }
+    - { from: "pay_check", to: "cancelled", guard: "timeout || rejected", kind: "error" }
+    - { from: "paid", to: "fulfilled", event: "ship_confirmed", kind: "main" }
+    - { from: "fulfilled", to: "done", kind: "main" }
+    - { from: "cancelled", to: "done" }

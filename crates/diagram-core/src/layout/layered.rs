@@ -1,0 +1,664 @@
+//! Shared compound-graph layered layout + 8px A* orthogonal routing kernel.
+//!
+//! Reused across UML Class (`class`), Entity-Relationship (`er`), and State Machine
+//! (`state`) diagrams so all three inherit cycle-safe compound `dagre` placement,
+//! strict nested container enclosure, outer corridor budgeting, self-loop routing,
+//! and complete [`LintScene`] population without duplicating routing mechanics.
+
+use std::collections::{HashMap, HashSet};
+
+use dagre::graph::{Graph, GraphOptions};
+use dagre::{EdgeLabel, LayoutOptions, NodeLabel, RankDir, layout as dagre_layout};
+
+use crate::geometry::{Point, Rect, snap_to_grid};
+use crate::ir::{
+  Corridor, Document, EdgeKind, FlowDirection, ResolvedOverrides, Side, Tone,
+  deterministic_edge_key,
+};
+use crate::lint::{LintEdge, LintGroup, LintLabel, LintNode, LintScene, TextBoxCheck};
+use crate::render::svg::measure_header_height;
+use crate::routing::{Obstacle, RouteInput, RouteRequest, RoutedEdge, route_edges};
+use crate::text::{FontWeight, ShapedText, TextEngine, TextStyle};
+use crate::theme::ResolvedTheme;
+
+/// Input descriptor for a compound container (`package`, `group`, or `region`).
+pub struct LayeredGroupInput {
+  pub id: String,
+  pub title: String,
+  pub parent: Option<String>,
+  pub tone: Tone,
+}
+
+/// Input descriptor for a measured diagram node (`class`, `entity`, or `state`).
+pub struct LayeredNodeInput {
+  pub id: String,
+  pub width: f64,
+  pub height: f64,
+  pub group: Option<String>,
+  pub label: String,
+}
+
+/// Input descriptor for a directed edge / relation / transition.
+pub struct LayeredEdgeInput {
+  pub explicit_id: Option<String>,
+  pub from: String,
+  pub to: String,
+  pub label: Option<String>,
+  pub kind: EdgeKind,
+  pub from_side: Option<Side>,
+  pub to_side: Option<Side>,
+  pub corridor: Option<Corridor>,
+}
+
+/// Placed group frame ready for SVG emission and linting.
+pub struct PlacedLayeredGroup {
+  pub id: String,
+  pub title: String,
+  pub parent: Option<String>,
+  pub tone: Tone,
+  pub depth: usize,
+  pub rect: Rect,
+  pub title_shaped: ShapedText,
+  pub member_ids: Vec<String>,
+}
+
+/// Complete laid-out and A*-routed compound graph scene.
+pub struct LayeredLayout {
+  pub canvas_w: u32,
+  pub canvas_h: u32,
+  pub node_rects: HashMap<String, Rect>,
+  pub groups: Vec<PlacedLayeredGroup>,
+  pub routed_edges: Vec<RoutedEdge>,
+}
+
+/// Spacing constants customizable per diagram family.
+#[derive(Debug, Clone, Copy)]
+pub struct LayeredConfig {
+  pub nodesep: f64,
+  pub ranksep: f64,
+  pub edgesep: f64,
+  pub group_header_h: f64,
+}
+
+impl Default for LayeredConfig {
+  fn default() -> Self {
+    Self {
+      nodesep: 64.0,
+      ranksep: 80.0,
+      edgesep: 30.0,
+      group_header_h: 28.0,
+    }
+  }
+}
+
+/// Runs compound `dagre` placement, bottom-up nested enclosure, canvas normalization,
+/// and 8px-grid A* orthogonal routing (including clean right-side orthogonal self-loops).
+#[allow(clippy::too_many_arguments)]
+pub fn solve_layered_layout(
+  doc: &Document,
+  direction: FlowDirection,
+  groups_in: &[LayeredGroupInput],
+  nodes_in: &[LayeredNodeInput],
+  edges_in: &[LayeredEdgeInput],
+  config: LayeredConfig,
+  theme: &ResolvedTheme,
+  overrides: &ResolvedOverrides,
+  text_engine: &mut TextEngine,
+) -> LayeredLayout {
+  let padding = f64::from(doc.canvas.padding);
+  let group_style = TextStyle::sans(
+    theme.typography.group_title_size,
+    theme.typography.group_title_line_height,
+    FontWeight::Bold,
+  );
+  let edge_label_style = TextStyle::sans(
+    theme.typography.edge_label_size,
+    theme.typography.edge_label_line_height,
+    FontWeight::Regular,
+  );
+
+  let group_map: HashMap<&str, &LayeredGroupInput> =
+    groups_in.iter().map(|g| (g.id.as_str(), g)).collect();
+  let group_depths = compute_group_depths(groups_in, &group_map);
+  let node_ids: HashSet<&str> = nodes_in.iter().map(|n| n.id.as_str()).collect();
+
+  // Compute transitive members per group.
+  let mut group_members: HashMap<&str, Vec<String>> = HashMap::new();
+  for node in nodes_in {
+    let mut cur = node.group.as_deref();
+    let mut guard = 0usize;
+    while let Some(gid) = cur {
+      if !group_map.contains_key(gid) || guard > groups_in.len() {
+        break;
+      }
+      group_members.entry(gid).or_default().push(node.id.clone());
+      cur = group_map.get(gid).and_then(|g| g.parent.as_deref());
+      guard += 1;
+    }
+  }
+
+  let mut active_groups: Vec<&LayeredGroupInput> = groups_in
+    .iter()
+    .filter(|gr| {
+      group_members
+        .get(gr.id.as_str())
+        .is_some_and(|m| !m.is_empty())
+    })
+    .collect();
+  active_groups.sort_by_key(|gr| group_depths.get(gr.id.as_str()).copied().unwrap_or(0));
+  let active_group_set: HashSet<&str> = active_groups.iter().map(|g| g.id.as_str()).collect();
+
+  // 1. Populate compound `dagre::Graph`.
+  let mut g: Graph<NodeLabel, EdgeLabel> = Graph::with_options(GraphOptions {
+    directed: true,
+    multigraph: true,
+    compound: true,
+  });
+
+  for gr in &active_groups {
+    g.set_node(
+      &gr.id,
+      Some(NodeLabel {
+        padding: 32.0,
+        label: Some(gr.title.clone()),
+        ..NodeLabel::default()
+      }),
+    );
+  }
+  for gr in &active_groups {
+    if let Some(pid) = gr.parent.as_deref()
+      && active_group_set.contains(pid)
+      && pid != gr.id
+      && group_depths.get(gr.id.as_str()) > group_depths.get(pid)
+    {
+      g.set_parent(&gr.id, Some(pid));
+    }
+  }
+  for node in nodes_in {
+    g.set_node(
+      &node.id,
+      Some(NodeLabel {
+        width: node.width,
+        height: node.height,
+        label: Some(node.label.clone()),
+        ..NodeLabel::default()
+      }),
+    );
+    if let Some(gid) = node.group.as_deref()
+      && active_group_set.contains(gid)
+    {
+      g.set_parent(&node.id, Some(gid));
+    }
+  }
+
+  let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+  let mut edge_keys = Vec::with_capacity(edges_in.len());
+  let mut edge_label_sizes: Vec<Option<(f64, f64)>> = Vec::with_capacity(edges_in.len());
+
+  for edge in edges_in {
+    let occ = if edge.explicit_id.is_some() {
+      0
+    } else {
+      let entry = pair_counts
+        .entry((edge.from.clone(), edge.to.clone()))
+        .or_insert(0);
+      let c = *entry;
+      *entry += 1;
+      c
+    };
+    let key = deterministic_edge_key(edge.explicit_id.as_deref(), &edge.from, &edge.to, occ);
+    let label_size = edge
+      .label
+      .as_deref()
+      .filter(|s| !s.trim().is_empty())
+      .map(|lbl| {
+        let (tw, th) = text_engine.measure_natural(lbl, edge_label_style);
+        (
+          (f64::from(tw) + 16.0).max(36.0),
+          (f64::from(th) + 7.0).max(20.0),
+        )
+      });
+
+    // Skip self-loops in dagre ranking (handled cleanly by dedicated orthogonal self-loop router).
+    if edge.from != edge.to
+      && node_ids.contains(edge.from.as_str())
+      && node_ids.contains(edge.to.as_str())
+    {
+      let mut el = EdgeLabel::default();
+      if let Some((lw, lh)) = label_size {
+        el.width = lw;
+        el.height = lh;
+      }
+      g.set_edge(&edge.from, &edge.to, Some(el), Some(&key));
+    }
+
+    edge_keys.push(key);
+    edge_label_sizes.push(label_size);
+  }
+
+  let rankdir = match direction {
+    FlowDirection::Tb => RankDir::TB,
+    FlowDirection::Lr => RankDir::LR,
+    FlowDirection::Bt => RankDir::BT,
+    FlowDirection::Rl => RankDir::RL,
+  };
+  dagre_layout(
+    &mut g,
+    Some(LayoutOptions {
+      rankdir,
+      nodesep: config.nodesep,
+      ranksep: config.ranksep,
+      edgesep: config.edgesep,
+      marginx: 24.0,
+      marginy: 24.0,
+      ..LayoutOptions::default()
+    }),
+  );
+
+  // 2. Extract node positions & apply `overrides.nodes`.
+  let mut raw_rects: HashMap<String, Rect> = HashMap::with_capacity(nodes_in.len());
+  for node in nodes_in {
+    let (cx, cy) = g
+      .node(&node.id)
+      .map(|nl| (nl.x.unwrap_or(0.0), nl.y.unwrap_or(0.0)))
+      .unwrap_or((0.0, 0.0));
+    let ov = overrides.nodes.get(&node.id);
+    let rect = Rect::new(
+      snap_to_grid(cx - node.width * 0.5 + ov.map_or(0.0, |o| o.dx)),
+      snap_to_grid(cy - node.height * 0.5 + ov.map_or(0.0, |o| o.dy)),
+      node.width,
+      node.height,
+    );
+    raw_rects.insert(node.id.clone(), rect);
+  }
+
+  // 3. Recompute tight group boxes + bottom-up nested enclosure.
+  let mut raw_groups: Vec<PlacedLayeredGroup> = Vec::with_capacity(active_groups.len());
+  for gr in &active_groups {
+    let depth = group_depths.get(gr.id.as_str()).copied().unwrap_or(0);
+    let title_shaped = text_engine.shape(&gr.title, group_style, None);
+    let members = group_members
+      .get(gr.id.as_str())
+      .cloned()
+      .unwrap_or_default();
+
+    let dagre_rect = g
+      .node(&gr.id)
+      .map(|nl| {
+        let cx = nl.x.unwrap_or(0.0);
+        let cy = nl.y.unwrap_or(0.0);
+        Rect::new(
+          cx - nl.width * 0.5,
+          cy - nl.height * 0.5,
+          nl.width,
+          nl.height,
+        )
+      })
+      .unwrap_or_default();
+
+    let member_rects: Vec<Rect> = members
+      .iter()
+      .filter_map(|mid| raw_rects.get(mid).copied())
+      .collect();
+    let base_rect = if let Some(union) = Rect::union_all(&member_rects) {
+      let pad_x = 24.0;
+      let pad_top = config.group_header_h + 28.0;
+      let pad_bot = 20.0;
+      let min_x = union.x - pad_x;
+      let min_y = union.y - pad_top;
+      let max_x =
+        (union.right() + pad_x).max(min_x + f64::from(title_shaped.max_line_width) + 36.0);
+      let max_y = union.bottom() + pad_bot;
+      Rect::new(
+        dagre_rect.x.min(min_x),
+        dagre_rect.y.min(min_y),
+        dagre_rect.right().max(max_x) - dagre_rect.x.min(min_x),
+        dagre_rect.bottom().max(max_y) - dagre_rect.y.min(min_y),
+      )
+    } else {
+      dagre_rect
+    };
+
+    raw_groups.push(PlacedLayeredGroup {
+      id: gr.id.clone(),
+      title: gr.title.clone(),
+      parent: gr.parent.clone(),
+      tone: gr.tone,
+      depth,
+      rect: base_rect,
+      title_shaped,
+      member_ids: members,
+    });
+  }
+
+  let max_depth = raw_groups.iter().map(|g| g.depth).max().unwrap_or(0);
+  for d in (0..=max_depth).rev() {
+    for i in 0..raw_groups.len() {
+      if raw_groups[i].depth != d {
+        continue;
+      }
+      let parent_id = raw_groups[i].id.clone();
+      let mut child_boxes: Vec<Rect> = Vec::new();
+      for other in &raw_groups {
+        if group_map
+          .get(other.id.as_str())
+          .and_then(|gr| gr.parent.as_deref())
+          == Some(parent_id.as_str())
+        {
+          child_boxes.push(other.rect);
+        }
+      }
+      if let Some(child_union) = Rect::union_all(&child_boxes) {
+        let cur = raw_groups[i].rect;
+        let min_x = cur.x.min(child_union.x - 18.0);
+        let min_y = cur.y.min(child_union.y - (config.group_header_h + 24.0));
+        let max_x = cur.right().max(child_union.right() + 18.0);
+        let max_y = cur.bottom().max(child_union.bottom() + 18.0);
+        raw_groups[i].rect = Rect::new(min_x, min_y, max_x - min_x, max_y - min_y);
+      }
+    }
+  }
+
+  // 4. Compute outer corridor & self-loop clearance, normalize coordinates, and size canvas.
+  let has_self_loop = edges_in.iter().any(|e| e.from == e.to);
+  let extra_right = if has_self_loop { 148.0 } else { 44.0 };
+  let corridor_margin = 44.0;
+
+  let mut all_boxes: Vec<Rect> = raw_rects.values().copied().collect();
+  all_boxes.extend(raw_groups.iter().map(|gr| gr.rect));
+  let content_bounds =
+    Rect::union_all(&all_boxes).unwrap_or_else(|| Rect::new(0.0, 0.0, 600.0, 360.0));
+
+  let est_width = (content_bounds.w + padding * 2.0 + corridor_margin + extra_right)
+    .max(760.0)
+    .ceil() as u32;
+  let canvas_w = doc.canvas.width.unwrap_or(est_width).max(est_width);
+  let header_h = measure_header_height(&doc.meta, canvas_w, padding, theme, text_engine);
+  let body_top = header_h + 8.0;
+
+  let shift_x = snap_to_grid(
+    ((f64::from(canvas_w) - content_bounds.w - (extra_right - corridor_margin) * 0.5) * 0.5
+      - content_bounds.x)
+      .max(padding + corridor_margin - content_bounds.x),
+  );
+  let shift_y = snap_to_grid(body_top - content_bounds.y + 8.0);
+
+  for rect in raw_rects.values_mut() {
+    rect.x += shift_x;
+    rect.y += shift_y;
+  }
+  for gr in &mut raw_groups {
+    gr.rect.x += shift_x;
+    gr.rect.y += shift_y;
+  }
+
+  // 5. Route non-self edges via 8px A* orthogonal router, and self-loops via clean right loop.
+  let mut obstacles: Vec<Obstacle> = nodes_in
+    .iter()
+    .filter_map(|n| {
+      raw_rects.get(&n.id).map(|&rect| Obstacle {
+        id: n.id.clone(),
+        rect,
+        is_container: false,
+      })
+    })
+    .collect();
+  for gr in &raw_groups {
+    let hdr_w = f64::from(gr.title_shaped.max_line_width) + 20.0;
+    obstacles.push(Obstacle {
+      id: format!("__group_hdr:{}", gr.id),
+      rect: Rect::new(gr.rect.x + 10.0, gr.rect.y + 4.0, hdr_w, 18.0),
+      is_container: false,
+    });
+  }
+
+  let mut non_self_indices: Vec<usize> = Vec::new();
+  let mut route_requests: Vec<RouteRequest> = Vec::new();
+
+  for (i, edge) in edges_in.iter().enumerate() {
+    if edge.from == edge.to {
+      continue;
+    }
+    let Some(&from_rect) = raw_rects.get(&edge.from) else {
+      continue;
+    };
+    let Some(&to_rect) = raw_rects.get(&edge.to) else {
+      continue;
+    };
+    let key = &edge_keys[i];
+    let ov = overrides.edges.get(key);
+    let from_side = ov.and_then(|o| o.from_side).or(edge.from_side);
+    let to_side = ov.and_then(|o| o.to_side).or(edge.to_side);
+    let corridor = ov.and_then(|o| o.corridor).or(edge.corridor);
+
+    non_self_indices.push(i);
+    route_requests.push(RouteRequest {
+      key: key.clone(),
+      from_id: edge.from.clone(),
+      to_id: edge.to.clone(),
+      from_rect,
+      to_rect,
+      kind: edge.kind,
+      from_side,
+      to_side,
+      corridor,
+      via_rect: None,
+      label_size: edge_label_sizes[i],
+      label_dx: ov.map_or(0.0, |o| o.label_dx),
+      label_dy: ov.map_or(0.0, |o| o.label_dy),
+      step: None,
+    });
+  }
+
+  let est_h = (content_bounds.h + body_top + padding + 40.0).ceil() as u32;
+  let canvas_h_hint = doc.canvas.height.unwrap_or(est_h).max(est_h);
+
+  let routed_non_self = route_edges(&RouteInput {
+    canvas_width: f64::from(canvas_w),
+    canvas_height: f64::from(canvas_h_hint),
+    obstacles,
+    edges: route_requests,
+  });
+
+  // Merge non-self routed edges and self-loop edges back into original edge order.
+  let mut routed_by_idx: HashMap<usize, RoutedEdge> = HashMap::with_capacity(edges_in.len());
+  for (pos, routed) in routed_non_self.edges.into_iter().enumerate() {
+    routed_by_idx.insert(non_self_indices[pos], routed);
+  }
+
+  let mut self_loop_counts: HashMap<&str, usize> = HashMap::new();
+  for (i, edge) in edges_in.iter().enumerate() {
+    if edge.from != edge.to {
+      continue;
+    }
+    let Some(&rect) = raw_rects.get(&edge.from) else {
+      continue;
+    };
+    let count_entry = self_loop_counts.entry(edge.from.as_str()).or_insert(0);
+    let idx = *count_entry;
+    *count_entry += 1;
+
+    let key = edge_keys[i].clone();
+    let ov = overrides.edges.get(&key);
+    let loop_out = 28.0 + (idx as f64) * 20.0;
+    let y1 = snap_to_grid(rect.y + rect.h * 0.30);
+    let y2 = snap_to_grid(rect.y + rect.h * 0.72);
+    let x_out = snap_to_grid(rect.right() + loop_out);
+    let pts = vec![
+      Point::new(rect.right(), y1),
+      Point::new(x_out, y1),
+      Point::new(x_out, y2),
+      Point::new(rect.right(), y2),
+    ];
+    let svg_path = format!(
+      "M {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1}",
+      pts[0].x,
+      pts[0].y,
+      x_out - 6.0,
+      y1,
+      x_out,
+      y1,
+      x_out,
+      y1 + 6.0,
+      x_out,
+      y2 - 6.0,
+      x_out,
+      y2,
+      x_out - 6.0,
+      y2,
+      pts[3].x,
+      pts[3].y
+    );
+    let label_rect = edge_label_sizes[i].map(|(lw, lh)| {
+      let lx = x_out + 8.0 + ov.map_or(0.0, |o| o.label_dx);
+      let ly = (y1 + y2) * 0.5 - lh * 0.5 + ov.map_or(0.0, |o| o.label_dy);
+      Rect::new(lx, ly, lw, lh)
+    });
+
+    routed_by_idx.insert(
+      i,
+      RoutedEdge {
+        key,
+        from_id: edge.from.clone(),
+        to_id: edge.to.clone(),
+        from_side: Side::Right,
+        to_side: Side::Right,
+        points: pts,
+        svg_path,
+        label_rect,
+        badge_center: None,
+        used_fallback: false,
+      },
+    );
+  }
+
+  let mut routed_edges = Vec::with_capacity(edges_in.len());
+  for i in 0..edges_in.len() {
+    if let Some(edge) = routed_by_idx.remove(&i) {
+      routed_edges.push(edge);
+    }
+  }
+
+  // Expand canvas bounds if any routed edge / self-loop pill extends rightward or downward.
+  let mut max_x = f64::from(canvas_w) - padding;
+  let mut max_y = body_top + 120.0;
+  for r in raw_rects.values() {
+    max_x = max_x.max(r.right());
+    max_y = max_y.max(r.bottom());
+  }
+  for gr in &raw_groups {
+    max_x = max_x.max(gr.rect.right());
+    max_y = max_y.max(gr.rect.bottom());
+  }
+  for edge in &routed_edges {
+    for pt in &edge.points {
+      max_x = max_x.max(pt.x);
+      max_y = max_y.max(pt.y);
+    }
+    if let Some(lr) = edge.label_rect {
+      max_x = max_x.max(lr.right());
+      max_y = max_y.max(lr.bottom());
+    }
+  }
+
+  let final_w = doc
+    .canvas
+    .width
+    .unwrap_or_else(|| (max_x + padding).ceil() as u32)
+    .max((max_x + padding).ceil() as u32);
+  let final_h = doc
+    .canvas
+    .height
+    .unwrap_or_else(|| (max_y + padding).ceil() as u32)
+    .max((max_y + padding).ceil() as u32);
+
+  LayeredLayout {
+    canvas_w: final_w,
+    canvas_h: final_h,
+    node_rects: raw_rects,
+    groups: raw_groups,
+    routed_edges,
+  }
+}
+
+/// Assembles a standard [`LintScene`] from a [`LayeredLayout`] and renderer-measured text checks.
+#[must_use]
+pub fn build_layered_lint_scene(
+  layout: &LayeredLayout,
+  node_ids_in_order: &[String],
+  text_checks: Vec<TextBoxCheck>,
+) -> LintScene {
+  let mut nodes = Vec::with_capacity(node_ids_in_order.len());
+  for id in node_ids_in_order {
+    if let Some(&rect) = layout.node_rects.get(id) {
+      nodes.push(LintNode {
+        id: id.clone(),
+        rect,
+        is_container: false,
+        encloses: Vec::new(),
+      });
+    }
+  }
+
+  let groups = layout
+    .groups
+    .iter()
+    .map(|gr| LintGroup {
+      id: gr.id.clone(),
+      rect: gr.rect,
+      parent: gr.parent.clone(),
+      member_ids: gr.member_ids.clone(),
+    })
+    .collect();
+
+  let mut edges = Vec::with_capacity(layout.routed_edges.len());
+  let mut labels = Vec::new();
+  for re in &layout.routed_edges {
+    edges.push(LintEdge {
+      key: re.key.clone(),
+      from_id: re.from_id.clone(),
+      to_id: re.to_id.clone(),
+      points: re.points.clone(),
+      used_fallback: re.used_fallback,
+      allow_pass_through: Vec::new(),
+    });
+    if let Some(lr) = re.label_rect {
+      labels.push(LintLabel {
+        target_id: re.key.clone(),
+        rect: lr,
+      });
+    }
+  }
+
+  LintScene {
+    canvas_width: layout.canvas_w,
+    canvas_height: layout.canvas_h,
+    nodes,
+    groups,
+    edges,
+    labels,
+    text_checks,
+  }
+}
+
+fn compute_group_depths<'a>(
+  groups: &'a [LayeredGroupInput],
+  map: &HashMap<&'a str, &'a LayeredGroupInput>,
+) -> HashMap<&'a str, usize> {
+  let mut depths = HashMap::new();
+  for gr in groups {
+    let mut depth = 0usize;
+    let mut cur = gr.parent.as_deref();
+    let mut visited = HashSet::new();
+    visited.insert(gr.id.as_str());
+    while let Some(pid) = cur {
+      if !visited.insert(pid) {
+        break;
+      }
+      depth += 1;
+      cur = map.get(pid).and_then(|p| p.parent.as_deref());
+    }
+    depths.insert(gr.id.as_str(), depth);
+  }
+  depths
+}

@@ -23,6 +23,9 @@ const SAMPLE_MINDMAP_YAML: &str = include_str!("../../../fixtures/mindmap-roadma
 const SAMPLE_SEQUENCE_YAML: &str = include_str!("../../../fixtures/sequence-self-heal.darch.yaml");
 const SAMPLE_FLOWCHART_YAML: &str =
   include_str!("../../../fixtures/flowchart-ecommerce.darch.yaml");
+const SAMPLE_CLASS_YAML: &str = include_str!("../../../fixtures/class-order-domain.darch.yaml");
+const SAMPLE_ER_YAML: &str = include_str!("../../../fixtures/er-saas-billing.darch.yaml");
+const SAMPLE_STATE_YAML: &str = include_str!("../../../fixtures/state-order-lifecycle.darch.yaml");
 
 /// Built-in golden fixture samples bundled into Desktop Studio for instant exploration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -31,11 +34,22 @@ pub enum BuiltInSample {
   Mindmap,
   Sequence,
   Flowchart,
+  Class,
+  Er,
+  State,
 }
 
 impl BuiltInSample {
-  /// All 4 built-in v0.1 diagram samples in canonical order.
-  pub const ALL: [Self; 4] = [Self::Arch, Self::Mindmap, Self::Sequence, Self::Flowchart];
+  /// All 7 built-in diagram samples in canonical order.
+  pub const ALL: [Self; 7] = [
+    Self::Arch,
+    Self::Mindmap,
+    Self::Sequence,
+    Self::Flowchart,
+    Self::Class,
+    Self::Er,
+    Self::State,
+  ];
 
   #[must_use]
   pub const fn id(self) -> &'static str {
@@ -44,6 +58,9 @@ impl BuiltInSample {
       Self::Mindmap => "mindmap",
       Self::Sequence => "sequence",
       Self::Flowchart => "flowchart",
+      Self::Class => "class",
+      Self::Er => "er",
+      Self::State => "state",
     }
   }
 
@@ -54,6 +71,9 @@ impl BuiltInSample {
       Self::Mindmap => "Mindmap",
       Self::Sequence => "Sequence",
       Self::Flowchart => "Flowchart",
+      Self::Class => "UML Class",
+      Self::Er => "ER Schema",
+      Self::State => "State Machine",
     }
   }
 
@@ -64,6 +84,9 @@ impl BuiltInSample {
       Self::Mindmap => SAMPLE_MINDMAP_YAML,
       Self::Sequence => SAMPLE_SEQUENCE_YAML,
       Self::Flowchart => SAMPLE_FLOWCHART_YAML,
+      Self::Class => SAMPLE_CLASS_YAML,
+      Self::Er => SAMPLE_ER_YAML,
+      Self::State => SAMPLE_STATE_YAML,
     }
   }
 
@@ -74,6 +97,9 @@ impl BuiltInSample {
       "mindmap" => Some(Self::Mindmap),
       "sequence" => Some(Self::Sequence),
       "flowchart" => Some(Self::Flowchart),
+      "class" => Some(Self::Class),
+      "er" => Some(Self::Er),
+      "state" => Some(Self::State),
       _ => None,
     }
   }
@@ -1340,7 +1366,193 @@ pub fn build_outline(doc: &Document) -> Vec<OutlineEntry> {
       }
       roots
     }
+    Diagram::Class(class_diag) => {
+      let groups: Vec<(&str, &str, Option<&str>)> = class_diag
+        .packages
+        .iter()
+        .map(|p| (p.id.as_str(), p.title.as_str(), p.parent.as_deref()))
+        .collect();
+      let nodes: Vec<(&str, &str, Option<&str>)> = class_diag
+        .classes
+        .iter()
+        .map(|c| (c.id.as_str(), c.name.as_str(), c.package.as_deref()))
+        .collect();
+      let edges: Vec<(Option<&str>, &str, &str, Option<&str>)> = class_diag
+        .relations
+        .iter()
+        .map(|r| {
+          (
+            r.id.as_deref(),
+            r.from.as_str(),
+            r.to.as_str(),
+            r.label.as_deref(),
+          )
+        })
+        .collect();
+      build_compound_outline("Classes", "Relations", &groups, &nodes, &edges)
+    }
+    Diagram::Er(er) => {
+      let groups: Vec<(&str, &str, Option<&str>)> = er
+        .groups
+        .iter()
+        .map(|g| (g.id.as_str(), g.title.as_str(), g.parent.as_deref()))
+        .collect();
+      let nodes: Vec<(&str, &str, Option<&str>)> = er
+        .entities
+        .iter()
+        .map(|e| (e.id.as_str(), e.name.as_str(), e.group.as_deref()))
+        .collect();
+      let edges: Vec<(Option<&str>, &str, &str, Option<&str>)> = er
+        .relations
+        .iter()
+        .map(|r| {
+          (
+            r.id.as_deref(),
+            r.from.as_str(),
+            r.to.as_str(),
+            r.label.as_deref(),
+          )
+        })
+        .collect();
+      build_compound_outline("Entities", "Relations", &groups, &nodes, &edges)
+    }
+    Diagram::State(state_diag) => {
+      let groups: Vec<(&str, &str, Option<&str>)> = state_diag
+        .regions
+        .iter()
+        .map(|r| (r.id.as_str(), r.title.as_str(), r.parent.as_deref()))
+        .collect();
+      let nodes: Vec<(&str, &str, Option<&str>)> = state_diag
+        .states
+        .iter()
+        .map(|s| (s.id.as_str(), s.label.as_str(), s.region.as_deref()))
+        .collect();
+      let tr_labels: Vec<Option<String>> = state_diag
+        .transitions
+        .iter()
+        .map(|t| t.formatted_label())
+        .collect();
+      let edges: Vec<(Option<&str>, &str, &str, Option<&str>)> = state_diag
+        .transitions
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+          (
+            t.id.as_deref(),
+            t.from.as_str(),
+            t.to.as_str(),
+            tr_labels[i].as_deref(),
+          )
+        })
+        .collect();
+      build_compound_outline("States", "Transitions", &groups, &nodes, &edges)
+    }
   }
+}
+
+fn build_compound_outline(
+  node_bucket: &str,
+  edge_bucket: &str,
+  groups: &[(&str, &str, Option<&str>)],
+  nodes: &[(&str, &str, Option<&str>)],
+  edges: &[(Option<&str>, &str, &str, Option<&str>)],
+) -> Vec<OutlineEntry> {
+  let mut roots = Vec::new();
+  let mut children_by_parent: HashMap<Option<&str>, Vec<(&str, &str)>> = HashMap::new();
+  for &(id, title, parent) in groups {
+    children_by_parent
+      .entry(parent)
+      .or_default()
+      .push((id, title));
+  }
+
+  fn walk_group(
+    id: &str,
+    title: &str,
+    children_by_parent: &HashMap<Option<&str>, Vec<(&str, &str)>>,
+    nodes: &[(&str, &str, Option<&str>)],
+  ) -> OutlineEntry {
+    let mut children: Vec<OutlineEntry> = children_by_parent
+      .get(&Some(id))
+      .into_iter()
+      .flatten()
+      .map(|&(cid, ctitle)| walk_group(cid, ctitle, children_by_parent, nodes))
+      .collect();
+    for &(nid, nlabel, ng) in nodes {
+      if ng == Some(id) {
+        children.push(OutlineEntry {
+          id: nid.to_owned(),
+          label: nlabel.replace('\n', " "),
+          detail: Some(nid.to_owned()),
+          kind: EntityKind::Node,
+          children: Vec::new(),
+        });
+      }
+    }
+    OutlineEntry {
+      id: id.to_owned(),
+      label: title.replace('\n', " "),
+      detail: Some(id.to_owned()),
+      kind: EntityKind::Group,
+      children,
+    }
+  }
+
+  for &(gid, gtitle) in children_by_parent.get(&None).into_iter().flatten() {
+    roots.push(walk_group(gid, gtitle, &children_by_parent, nodes));
+  }
+
+  let ungrouped: Vec<OutlineEntry> = nodes
+    .iter()
+    .filter(|(_, _, g)| g.is_none())
+    .map(|&(nid, nlabel, _)| OutlineEntry {
+      id: nid.to_owned(),
+      label: nlabel.replace('\n', " "),
+      detail: Some(nid.to_owned()),
+      kind: EntityKind::Node,
+      children: Vec::new(),
+    })
+    .collect();
+  if !ungrouped.is_empty() {
+    roots.push(OutlineEntry {
+      id: "__ungrouped".to_owned(),
+      label: format!("{node_bucket} ({})", ungrouped.len()),
+      detail: None,
+      kind: EntityKind::Group,
+      children: ungrouped,
+    });
+  }
+
+  if !edges.is_empty() {
+    let mut pair_counts: HashMap<(&str, &str), usize> = HashMap::new();
+    let edge_items: Vec<OutlineEntry> = edges
+      .iter()
+      .map(|&(eid, from, to, label)| {
+        let count = pair_counts.entry((from, to)).or_insert(0);
+        let occ = *count;
+        *count += 1;
+        let key = deterministic_edge_key(eid, from, to, occ);
+        OutlineEntry {
+          id: key.clone(),
+          label: label
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| format!("{from} → {to}")),
+          detail: Some(key),
+          kind: EntityKind::Edge,
+          children: Vec::new(),
+        }
+      })
+      .collect();
+    roots.push(OutlineEntry {
+      id: "__edges".to_owned(),
+      label: format!("{edge_bucket} ({})", edge_items.len()),
+      detail: None,
+      kind: EntityKind::Group,
+      children: edge_items,
+    });
+  }
+
+  roots
 }
 
 fn build_mindmap_outline(node: &MindmapNode) -> OutlineEntry {
@@ -1451,6 +1663,9 @@ pub const fn kind_badge_label(kind: DiagramKind) -> &'static str {
     DiagramKind::Mindmap => "mindmap",
     DiagramKind::Sequence => "sequence",
     DiagramKind::Flowchart => "flowchart",
+    DiagramKind::Class => "class",
+    DiagramKind::Er => "er",
+    DiagramKind::State => "state",
   }
 }
 
@@ -1819,6 +2034,9 @@ mod tests {
       (BuiltInSample::Mindmap, "b_ir"),
       (BuiltInSample::Sequence, "mcp"),
       (BuiltInSample::Flowchart, "parse"),
+      (BuiltInSample::Class, "order"),
+      (BuiltInSample::Er, "subscriptions"),
+      (BuiltInSample::State, "authorizing"),
     ];
 
     for (sample, node_id) in cases {

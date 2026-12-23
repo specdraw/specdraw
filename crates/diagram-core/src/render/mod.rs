@@ -114,6 +114,13 @@ impl Engine {
       Diagram::Flowchart(flow) => {
         layout::flowchart::render_flowchart(doc, flow, &theme, &overrides, &mut self.text)
       }
+      Diagram::Class(class_diag) => {
+        layout::class::render_class(doc, class_diag, &theme, &overrides, &mut self.text)
+      }
+      Diagram::Er(er) => layout::er::render_er(doc, er, &theme, &overrides, &mut self.text),
+      Diagram::State(state_diag) => {
+        layout::state::render_state(doc, state_diag, &theme, &overrides, &mut self.text)
+      }
     };
 
     let width = scene.canvas_width;
@@ -170,6 +177,9 @@ mod tests {
       include_str!("../../../../fixtures/mindmap-roadmap.darch.yaml"),
       include_str!("../../../../fixtures/sequence-self-heal.darch.yaml"),
       include_str!("../../../../fixtures/flowchart-ecommerce.darch.yaml"),
+      include_str!("../../../../fixtures/class-order-domain.darch.yaml"),
+      include_str!("../../../../fixtures/er-saas-billing.darch.yaml"),
+      include_str!("../../../../fixtures/state-order-lifecycle.darch.yaml"),
     ];
     let mut engine = Engine::bundled();
     for raw in fixtures {

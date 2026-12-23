@@ -82,7 +82,7 @@ USAGE:
   diagram-cli <SUBCOMMAND> [OPTIONS]
 
 SUBCOMMANDS:
-  init       Generate a valid starter template (--kind arch|mindmap|sequence|flowchart)
+  init       Generate a valid starter template (--kind arch|mindmap|sequence|flowchart|class|er|state)
   import     Convert external syntax (--from mermaid) into canonical IR + auto-lint
   validate   Run IR + layout + A* routing + 8-gate geometric lint (outputs JSON report)
   render     Render SVG / PNG / PDF artifacts (--formats svg,png,pdf --themes doc|light|dark|both)
@@ -107,7 +107,7 @@ fn cmd_init(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: diagram-cli init [--kind arch|mindmap|sequence|flowchart] [--format yaml|json] [--slug NAME] [--out PATH]"
+          "Usage: diagram-cli init [--kind arch|mindmap|sequence|flowchart|class|er|state] [--format yaml|json] [--slug NAME] [--out PATH]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -534,7 +534,9 @@ fn cmd_schema(args: &[String]) -> Result<ExitCode, String> {
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
-        println!("Usage: diagram-cli schema [--kind arch|mindmap|sequence|flowchart] [--out PATH]");
+        println!(
+          "Usage: diagram-cli schema [--kind arch|mindmap|sequence|flowchart|class|er|state] [--out PATH]"
+        );
         return Ok(ExitCode::SUCCESS);
       }
       "--kind" | "-k" => {
@@ -587,13 +589,16 @@ mod tests {
   use super::*;
 
   #[test]
-  fn all_four_init_templates_parse_and_pass_all_eight_lint_gates() {
+  fn all_seven_init_templates_parse_and_pass_all_eight_lint_gates() {
     let mut engine = Engine::bundled();
     for kind in [
       DiagramKind::Arch,
       DiagramKind::Mindmap,
       DiagramKind::Sequence,
       DiagramKind::Flowchart,
+      DiagramKind::Class,
+      DiagramKind::Er,
+      DiagramKind::State,
     ] {
       let yaml = starter_content(kind, "starter", false).expect("starter yaml");
       let doc = Document::from_yaml(&yaml).expect("parse starter yaml");

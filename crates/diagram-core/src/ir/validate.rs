@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::IR_VERSION;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use crate::ir::{
-  ArchDiagram, Diagram, Document, EdgeOverride, FlowchartDiagram, MindmapDiagram, MindmapNode,
-  NodeOverride, SeqEvent, SequenceDiagram, ViewportState, deterministic_edge_key,
+  ArchDiagram, ClassDiagram, Diagram, Document, EdgeOverride, ErDiagram, FlowchartDiagram,
+  MindmapDiagram, MindmapNode, NodeOverride, SeqEvent, SequenceDiagram, StateDiagram,
+  ViewportState, deterministic_edge_key,
 };
 
 /// Active overrides matched against the current `diagram` plus orphan warnings.
@@ -58,6 +59,9 @@ pub fn validate_document(doc: &Document) -> ValidationReport {
     Diagram::Mindmap(mindmap) => validate_mindmap(mindmap, &mut diagnostics),
     Diagram::Sequence(seq) => validate_sequence(seq, &mut diagnostics),
     Diagram::Flowchart(flow) => validate_flowchart(flow, &mut diagnostics),
+    Diagram::Class(class) => validate_class(class, &mut diagnostics),
+    Diagram::Er(er) => validate_er(er, &mut diagnostics),
+    Diagram::State(state) => validate_state(state, &mut diagnostics),
   };
 
   check_forbidden_tokens(doc, &mut diagnostics);
@@ -763,6 +767,232 @@ fn validate_flowchart(flow: &FlowchartDiagram, out: &mut Vec<Diagnostic>) -> (us
   (flow.nodes.len(), flow.edges.len())
 }
 
+/// Shared validator for compound-graph diagrams (`class`, `er`, `state`) guaranteeing
+/// unique non-empty IDs, acyclic parent hierarchies, and valid edge endpoints.
+#[allow(clippy::too_many_arguments)]
+fn validate_compound_graph<'a>(
+  kind_label: &str,
+  group_label: &str,
+  node_label: &str,
+  edge_label: &str,
+  groups: &[(&'a str, Option<&'a str>)],
+  nodes: &[(&'a str, Option<&'a str>)],
+  edges: &[(Option<&'a str>, &'a str, &'a str)],
+  out: &mut Vec<Diagnostic>,
+) -> (usize, usize) {
+  if nodes.is_empty() {
+    out.push(Diagnostic::error(
+      DiagnosticCode::EmptyDiagram,
+      None,
+      format!("{kind_label} diagram must contain at least one {node_label}"),
+      format!("Add at least one entry to `diagram.{node_label}s`."),
+    ));
+  }
+
+  let mut group_ids: HashSet<&str> = HashSet::new();
+  let mut node_ids: HashSet<&str> = HashSet::new();
+  let mut all_ids: HashSet<&str> = HashSet::new();
+
+  for &(gid, _) in groups {
+    if gid.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        format!("{kind_label} {group_label} `id` must not be empty"),
+        format!("Assign a unique non-empty `id` to every {group_label}."),
+      ));
+    } else if !group_ids.insert(gid) || !all_ids.insert(gid) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(gid.to_owned()),
+        format!("Duplicate {kind_label} {group_label} id '{gid}'"),
+        format!("Ensure every {group_label} and {node_label} id is unique."),
+      ));
+    }
+  }
+
+  for &(nid, _) in nodes {
+    if nid.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        format!("{kind_label} {node_label} `id` must not be empty"),
+        format!("Assign a unique non-empty `id` to every {node_label}."),
+      ));
+    } else if !all_ids.insert(nid) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(nid.to_owned()),
+        format!("{kind_label} {node_label} id '{nid}' conflicts with another id"),
+        format!("Use distinct ids for every {node_label} and {group_label}."),
+      ));
+    } else {
+      node_ids.insert(nid);
+    }
+  }
+
+  let mut parent_map: HashMap<&str, &str> = HashMap::new();
+  for &(gid, parent) in groups {
+    if let Some(pid) = parent {
+      if pid == gid {
+        out.push(Diagnostic::error(
+          DiagnosticCode::GroupCycle,
+          Some(gid.to_owned()),
+          format!("{kind_label} {group_label} '{gid}' cannot be its own parent"),
+          "Remove `parent` or point it to an ancestor.",
+        ));
+      } else if !group_ids.contains(pid) {
+        out.push(Diagnostic::error(
+          DiagnosticCode::UnknownRef,
+          Some(gid.to_owned()),
+          format!("{kind_label} {group_label} '{gid}' references unknown parent '{pid}'"),
+          "Define the parent container or fix `parent`.",
+        ));
+      } else {
+        parent_map.insert(gid, pid);
+      }
+    }
+  }
+
+  let mut cycle_reported = HashSet::new();
+  for &(gid, _) in groups {
+    let mut visited = HashSet::new();
+    let mut curr = gid;
+    while let Some(&next) = parent_map.get(curr) {
+      if !visited.insert(curr) {
+        if cycle_reported.insert(curr) {
+          out.push(Diagnostic::error(
+            DiagnosticCode::GroupCycle,
+            Some(curr.to_owned()),
+            format!("{kind_label} {group_label} hierarchy forms a cycle involving '{curr}'"),
+            "Break the `parent` cycle so containers form an acyclic forest.",
+          ));
+        }
+        break;
+      }
+      curr = next;
+    }
+  }
+
+  for &(nid, group_ref) in nodes {
+    if let Some(gid) = group_ref
+      && !group_ids.contains(gid)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        Some(nid.to_owned()),
+        format!("{kind_label} {node_label} '{nid}' references unknown {group_label} '{gid}'"),
+        format!("Define '{gid}' or remove its container reference."),
+      ));
+    }
+  }
+
+  let mut edge_ids: HashSet<&str> = HashSet::new();
+  for &(eid, from, to) in edges {
+    if let Some(id) = eid
+      && !edge_ids.insert(id)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(id.to_owned()),
+        format!("Duplicate {kind_label} {edge_label} id '{id}'"),
+        "Ensure every explicit relationship id is unique.",
+      ));
+    }
+    let target = eid
+      .map(ToOwned::to_owned)
+      .or_else(|| Some(format!("{from}->{to}")));
+    if !node_ids.contains(from) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        target.clone(),
+        format!("{kind_label} {edge_label} `from` references unknown {node_label} '{from}'"),
+        format!("Reference an existing {node_label} id."),
+      ));
+    }
+    if !node_ids.contains(to) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        target,
+        format!("{kind_label} {edge_label} `to` references unknown {node_label} '{to}'"),
+        format!("Reference an existing {node_label} id."),
+      ));
+    }
+  }
+
+  (nodes.len(), edges.len())
+}
+
+fn validate_class(class: &ClassDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  let groups: Vec<(&str, Option<&str>)> = class
+    .packages
+    .iter()
+    .map(|p| (p.id.as_str(), p.parent.as_deref()))
+    .collect();
+  let nodes: Vec<(&str, Option<&str>)> = class
+    .classes
+    .iter()
+    .map(|c| (c.id.as_str(), c.package.as_deref()))
+    .collect();
+  let edges: Vec<(Option<&str>, &str, &str)> = class
+    .relations
+    .iter()
+    .map(|r| (r.id.as_deref(), r.from.as_str(), r.to.as_str()))
+    .collect();
+  validate_compound_graph(
+    "Class", "package", "class", "relation", &groups, &nodes, &edges, out,
+  )
+}
+
+fn validate_er(er: &ErDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  let groups: Vec<(&str, Option<&str>)> = er
+    .groups
+    .iter()
+    .map(|g| (g.id.as_str(), g.parent.as_deref()))
+    .collect();
+  let nodes: Vec<(&str, Option<&str>)> = er
+    .entities
+    .iter()
+    .map(|e| (e.id.as_str(), e.group.as_deref()))
+    .collect();
+  let edges: Vec<(Option<&str>, &str, &str)> = er
+    .relations
+    .iter()
+    .map(|r| (r.id.as_deref(), r.from.as_str(), r.to.as_str()))
+    .collect();
+  validate_compound_graph(
+    "ER", "group", "entity", "relation", &groups, &nodes, &edges, out,
+  )
+}
+
+fn validate_state(state: &StateDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  let groups: Vec<(&str, Option<&str>)> = state
+    .regions
+    .iter()
+    .map(|r| (r.id.as_str(), r.parent.as_deref()))
+    .collect();
+  let nodes: Vec<(&str, Option<&str>)> = state
+    .states
+    .iter()
+    .map(|s| (s.id.as_str(), s.region.as_deref()))
+    .collect();
+  let edges: Vec<(Option<&str>, &str, &str)> = state
+    .transitions
+    .iter()
+    .map(|t| (t.id.as_deref(), t.from.as_str(), t.to.as_str()))
+    .collect();
+  validate_compound_graph(
+    "State",
+    "region",
+    "state",
+    "transition",
+    &groups,
+    &nodes,
+    &edges,
+    out,
+  )
+}
+
 fn detect_directed_cycles<'a>(
   adj: &HashMap<&'a str, Vec<&'a str>>,
   label: &str,
@@ -890,6 +1120,76 @@ fn check_forbidden_tokens(doc: &Document, out: &mut Vec<Diagnostic>) {
         }
       }
     }
+    Diagram::Class(class) => {
+      for pkg in &class.packages {
+        texts.push((Some(pkg.id.clone()), pkg.title.clone()));
+      }
+      for c in &class.classes {
+        texts.push((Some(c.id.clone()), c.name.clone()));
+        for m in c.attributes.iter().chain(c.methods.iter()) {
+          texts.push((Some(c.id.clone()), m.name.clone()));
+        }
+      }
+      for r in &class.relations {
+        if let Some(label) = &r.label {
+          let tid = r
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", r.from, r.to)));
+          texts.push((tid, label.clone()));
+        }
+      }
+    }
+    Diagram::Er(er) => {
+      for g in &er.groups {
+        texts.push((Some(g.id.clone()), g.title.clone()));
+      }
+      for ent in &er.entities {
+        texts.push((Some(ent.id.clone()), ent.name.clone()));
+        if let Some(sub) = &ent.subtitle {
+          texts.push((Some(ent.id.clone()), sub.clone()));
+        }
+        for col in &ent.columns {
+          texts.push((Some(ent.id.clone()), col.name.clone()));
+          texts.push((Some(ent.id.clone()), col.data_type.clone()));
+          if let Some(note) = &col.note {
+            texts.push((Some(ent.id.clone()), note.clone()));
+          }
+        }
+      }
+      for r in &er.relations {
+        if let Some(label) = &r.label {
+          let tid = r
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", r.from, r.to)));
+          texts.push((tid, label.clone()));
+        }
+      }
+    }
+    Diagram::State(state) => {
+      for reg in &state.regions {
+        texts.push((Some(reg.id.clone()), reg.title.clone()));
+      }
+      for s in &state.states {
+        texts.push((Some(s.id.clone()), s.label.clone()));
+        if let Some(a) = &s.entry_action {
+          texts.push((Some(s.id.clone()), a.clone()));
+        }
+        if let Some(a) = &s.exit_action {
+          texts.push((Some(s.id.clone()), a.clone()));
+        }
+      }
+      for tr in &state.transitions {
+        if let Some(lbl) = tr.formatted_label() {
+          let tid = tr
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", tr.from, tr.to)));
+          texts.push((tid, lbl));
+        }
+      }
+    }
   }
 
   let mut reported: HashSet<(Option<String>, &str)> = HashSet::new();
@@ -1005,6 +1305,42 @@ fn collect_entity_index(diagram: &Diagram) -> EntityIndex {
         ));
       }
     }
+    Diagram::Class(class) => {
+      for p in &class.packages {
+        node_ids.insert(p.id.clone());
+      }
+      for c in &class.classes {
+        node_ids.insert(c.id.clone());
+      }
+      for r in &class.relations {
+        let idx = next_pair_index(&mut pair_counts, &r.from, &r.to, r.id.is_some());
+        edge_keys.insert(deterministic_edge_key(r.id.as_deref(), &r.from, &r.to, idx));
+      }
+    }
+    Diagram::Er(er) => {
+      for g in &er.groups {
+        node_ids.insert(g.id.clone());
+      }
+      for e in &er.entities {
+        node_ids.insert(e.id.clone());
+      }
+      for r in &er.relations {
+        let idx = next_pair_index(&mut pair_counts, &r.from, &r.to, r.id.is_some());
+        edge_keys.insert(deterministic_edge_key(r.id.as_deref(), &r.from, &r.to, idx));
+      }
+    }
+    Diagram::State(state) => {
+      for r in &state.regions {
+        node_ids.insert(r.id.clone());
+      }
+      for s in &state.states {
+        node_ids.insert(s.id.clone());
+      }
+      for t in &state.transitions {
+        let idx = next_pair_index(&mut pair_counts, &t.from, &t.to, t.id.is_some());
+        edge_keys.insert(deterministic_edge_key(t.id.as_deref(), &t.from, &t.to, idx));
+      }
+    }
   }
 
   EntityIndex {
@@ -1078,6 +1414,9 @@ mod tests {
   const FIXTURE_SEQUENCE: &str = include_str!("../../../../fixtures/sequence-self-heal.darch.yaml");
   const FIXTURE_FLOWCHART: &str =
     include_str!("../../../../fixtures/flowchart-ecommerce.darch.yaml");
+  const FIXTURE_CLASS: &str = include_str!("../../../../fixtures/class-order-domain.darch.yaml");
+  const FIXTURE_ER: &str = include_str!("../../../../fixtures/er-saas-billing.darch.yaml");
+  const FIXTURE_STATE: &str = include_str!("../../../../fixtures/state-order-lifecycle.darch.yaml");
 
   fn assert_lossless_round_trip(yaml_src: &str, expected_kind: DiagramKind) {
     let from_yaml = Document::from_yaml(yaml_src).expect("golden YAML should parse");
@@ -1111,6 +1450,79 @@ mod tests {
     assert_lossless_round_trip(FIXTURE_MINDMAP, DiagramKind::Mindmap);
     assert_lossless_round_trip(FIXTURE_SEQUENCE, DiagramKind::Sequence);
     assert_lossless_round_trip(FIXTURE_FLOWCHART, DiagramKind::Flowchart);
+    assert_lossless_round_trip(FIXTURE_CLASS, DiagramKind::Class);
+    assert_lossless_round_trip(FIXTURE_ER, DiagramKind::Er);
+    assert_lossless_round_trip(FIXTURE_STATE, DiagramKind::State);
+  }
+
+  #[test]
+  fn validates_class_er_state_error_cases_and_overrides() {
+    // 1. Class diagram: package parent cycle, duplicate id, unknown relation endpoint, orphan override.
+    let bad_class = r#"
+version: "0.1"
+meta:
+  title: "Bad Class"
+  forbidden: ["SECRET"]
+diagram:
+  kind: "class"
+  packages:
+    - { id: "p1", title: "P1", parent: "p2" }
+    - { id: "p2", title: "P2", parent: "p1" }
+  classes:
+    - { id: "c1", name: "SECRET_Class", package: "missing_pkg" }
+  relations:
+    - { from: "c1", to: "ghost", kind: "inheritance" }
+overrides:
+  nodes:
+    stale_cls: { dx: 8 }
+"#;
+    let doc = Document::from_yaml(bad_class).expect("parse bad class");
+    let rep = doc.validate();
+    assert!(!rep.ok);
+    let codes: HashSet<DiagnosticCode> = rep.diagnostics.iter().map(|d| d.code).collect();
+    assert!(codes.contains(&DiagnosticCode::GroupCycle));
+    assert!(codes.contains(&DiagnosticCode::UnknownRef));
+    assert!(codes.contains(&DiagnosticCode::ForbiddenToken));
+    assert!(codes.contains(&DiagnosticCode::OrphanOverride));
+
+    // 2. Empty ER and State diagrams must emit EMPTY_DIAGRAM.
+    let empty_er = r#"
+version: "0.1"
+meta: { title: "Empty ER" }
+diagram:
+  kind: "er"
+  entities: []
+"#;
+    let er_rep = Document::from_yaml(empty_er).expect("parse").validate();
+    assert!(!er_rep.ok);
+    assert!(
+      er_rep
+        .diagnostics
+        .iter()
+        .any(|d| d.code == DiagnosticCode::EmptyDiagram)
+    );
+
+    let empty_state = r#"
+version: "0.1"
+meta: { title: "Empty State" }
+diagram:
+  kind: "state"
+  states: []
+"#;
+    let st_rep = Document::from_yaml(empty_state).expect("parse").validate();
+    assert!(!st_rep.ok);
+    assert!(
+      st_rep
+        .diagnostics
+        .iter()
+        .any(|d| d.code == DiagnosticCode::EmptyDiagram)
+    );
+
+    // 3. Schemas export cleanly for Class, Er, and State.
+    for kind in [DiagramKind::Class, DiagramKind::Er, DiagramKind::State] {
+      let s = serde_json::to_string(&diagram_kind_schema(kind)).expect("schema json");
+      assert!(s.contains("properties"));
+    }
   }
 
   #[test]

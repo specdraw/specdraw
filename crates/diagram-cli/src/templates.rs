@@ -176,6 +176,120 @@ diagram:
     - { from: "reject", to: "done" }
 "#;
 
+const CLASS_TEMPLATE: &str = r#"version: "0.1"
+meta:
+  slug: "__SLUG__"
+  title: "领域服务 UML 类图"
+  subtitle: "接口契约、实现类与聚合实体关系"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "class"
+  direction: "tb"
+  packages:
+    - { id: "pkg_core", title: "domain::core", tone: "blue" }
+  classes:
+    - id: "repo"
+      name: "OrderRepository"
+      stereotype: "trait"
+      package: "pkg_core"
+      methods:
+        - { visibility: "public", name: "find(id: Uuid) -> Option<Order>" }
+        - { visibility: "public", name: "save(order: &Order) -> Result<()>" }
+    - id: "pg_repo"
+      name: "PostgresOrderRepo"
+      stereotype: "struct"
+      package: "pkg_core"
+      attributes:
+        - { visibility: "private", name: "pool: PgPool" }
+      methods:
+        - { visibility: "public", name: "find(id: Uuid) -> Option<Order>" }
+        - { visibility: "public", name: "save(order: &Order) -> Result<()>" }
+    - id: "order"
+      name: "Order"
+      stereotype: "class"
+      package: "pkg_core"
+      attributes:
+        - { visibility: "public", name: "id: Uuid" }
+        - { visibility: "private", name: "total_cents: i64" }
+      methods:
+        - { visibility: "public", name: "mark_paid()" }
+  relations:
+    - { from: "pg_repo", to: "repo", kind: "realization", label: "implements" }
+    - { from: "repo", to: "order", kind: "dependency", label: "persists" }
+"#;
+
+const ER_TEMPLATE: &str = r#"version: "0.1"
+meta:
+  slug: "__SLUG__"
+  title: "核心业务实体 ER 关系图"
+  subtitle: "用户、订单与明细表的主外键与基数约束"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "er"
+  direction: "tb"
+  entities:
+    - id: "users"
+      name: "users"
+      tone: "blue"
+      columns:
+        - { name: "id", data_type: "UUID", key: "pk" }
+        - { name: "email", data_type: "VARCHAR(128)", key: "uk" }
+        - { name: "created_at", data_type: "TIMESTAMPTZ" }
+    - id: "orders"
+      name: "orders"
+      tone: "green"
+      columns:
+        - { name: "id", data_type: "UUID", key: "pk" }
+        - { name: "user_id", data_type: "UUID", key: "fk" }
+        - { name: "total_cents", data_type: "BIGINT" }
+    - id: "order_items"
+      name: "order_items"
+      tone: "purple"
+      columns:
+        - { name: "id", data_type: "UUID", key: "pk" }
+        - { name: "order_id", data_type: "UUID", key: "fk" }
+        - { name: "sku", data_type: "VARCHAR(64)" }
+        - { name: "qty", data_type: "INT" }
+  relations:
+    - { from: "users", to: "orders", from_card: "one", to_card: "zero_or_more", label: "places" }
+    - { from: "orders", to: "order_items", from_card: "one", to_card: "one_or_more", label: "contains" }
+"#;
+
+const STATE_TEMPLATE: &str = r#"version: "0.1"
+meta:
+  slug: "__SLUG__"
+  title: "工单处理有限状态机"
+  subtitle: "覆盖初始化、审核判断、重试自转移与终止态"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "state"
+  direction: "tb"
+  states:
+    - { id: "init", label: "Start", kind: "initial" }
+    - { id: "draft", label: "草稿 (Draft)", entry_action: "initForm()", tone: "slate" }
+    - { id: "review", label: "审批中 (InReview)", entry_action: "assignReviewer()", tone: "blue" }
+    - { id: "approved", label: "已通过 (Approved)", tone: "green" }
+    - { id: "rejected", label: "已驳回 (Rejected)", tone: "red" }
+    - { id: "done", label: "End", kind: "final" }
+  transitions:
+    - { from: "init", to: "draft", kind: "main" }
+    - { from: "draft", to: "review", event: "submit", kind: "main" }
+    - { from: "review", to: "review", event: "request_info", kind: "dashed" }
+    - { from: "review", to: "approved", event: "approve", kind: "main" }
+    - { from: "review", to: "rejected", event: "reject", kind: "error" }
+    - { from: "approved", to: "done", kind: "main" }
+    - { from: "rejected", to: "done" }
+"#;
+
 /// Generates a minimal, valid, 0-lint starter YAML string for `kind`.
 #[must_use]
 pub fn starter_yaml(kind: DiagramKind, slug: &str) -> String {
@@ -189,6 +303,9 @@ pub fn starter_yaml(kind: DiagramKind, slug: &str) -> String {
     DiagramKind::Mindmap => MINDMAP_TEMPLATE,
     DiagramKind::Sequence => SEQUENCE_TEMPLATE,
     DiagramKind::Flowchart => FLOWCHART_TEMPLATE,
+    DiagramKind::Class => CLASS_TEMPLATE,
+    DiagramKind::Er => ER_TEMPLATE,
+    DiagramKind::State => STATE_TEMPLATE,
   };
   tpl.replace("__SLUG__", clean_slug)
 }

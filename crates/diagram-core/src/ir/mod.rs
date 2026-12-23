@@ -222,6 +222,9 @@ pub fn diagram_kind_schema(kind: DiagramKind) -> Schema {
     DiagramKind::Mindmap => schema_for!(MindmapDiagram),
     DiagramKind::Sequence => schema_for!(SequenceDiagram),
     DiagramKind::Flowchart => schema_for!(FlowchartDiagram),
+    DiagramKind::Class => schema_for!(ClassDiagram),
+    DiagramKind::Er => schema_for!(ErDiagram),
+    DiagramKind::State => schema_for!(StateDiagram),
   }
 }
 
@@ -534,7 +537,7 @@ impl Default for ViewportState {
   }
 }
 
-/// Discriminator enum identifying the 4 v0.1 diagram types.
+/// Discriminator enum identifying all supported diagram types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DiagramKind {
@@ -542,9 +545,12 @@ pub enum DiagramKind {
   Mindmap,
   Sequence,
   Flowchart,
+  Class,
+  Er,
+  State,
 }
 
-/// Tagged union of all v0.1 diagram payloads.
+/// Tagged union of all declarative diagram payloads.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Diagram {
@@ -552,6 +558,9 @@ pub enum Diagram {
   Mindmap(MindmapDiagram),
   Sequence(SequenceDiagram),
   Flowchart(FlowchartDiagram),
+  Class(ClassDiagram),
+  Er(ErDiagram),
+  State(StateDiagram),
 }
 
 impl Diagram {
@@ -563,6 +572,9 @@ impl Diagram {
       Self::Mindmap(_) => DiagramKind::Mindmap,
       Self::Sequence(_) => DiagramKind::Sequence,
       Self::Flowchart(_) => DiagramKind::Flowchart,
+      Self::Class(_) => DiagramKind::Class,
+      Self::Er(_) => DiagramKind::Er,
+      Self::State(_) => DiagramKind::State,
     }
   }
 }
@@ -990,4 +1002,414 @@ pub struct FlowEdge {
   pub to_side: Option<Side>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub corridor: Option<Corridor>,
+}
+
+// ============================================================================
+// 3.5 UML Class Diagram (`class`)
+// ============================================================================
+
+/// UML class diagram (`kind: "class"`), supporting packages, stereotypes,
+/// visibility-prefixed attributes/methods, and UML relationship markers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClassDiagram {
+  #[serde(default, skip_serializing_if = "is_default_flow_direction")]
+  pub direction: FlowDirection,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub packages: Vec<ClassPackage>,
+  pub classes: Vec<ClassNode>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub relations: Vec<ClassRelation>,
+}
+
+/// Nestable package container grouping related classes or traits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClassPackage {
+  pub id: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub parent: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+}
+
+/// Semantic UML stereotype displayed in a class header.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClassStereotype {
+  #[default]
+  Class,
+  Interface,
+  Abstract,
+  Enum,
+  Struct,
+  Trait,
+  Service,
+}
+
+fn is_default_class_stereotype(s: &ClassStereotype) -> bool {
+  *s == ClassStereotype::Class
+}
+
+/// UML member visibility marker (`+`, `-`, `#`, `~`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Visibility {
+  #[default]
+  Public,
+  Private,
+  Protected,
+  Package,
+}
+
+fn is_default_visibility(v: &Visibility) -> bool {
+  *v == Visibility::Public
+}
+
+impl Visibility {
+  /// Returns the canonical UML visibility symbol.
+  #[must_use]
+  pub const fn symbol(self) -> &'static str {
+    match self {
+      Self::Public => "+",
+      Self::Private => "-",
+      Self::Protected => "#",
+      Self::Package => "~",
+    }
+  }
+}
+
+/// Single attribute or method entry inside a UML class compartment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClassMember {
+  #[serde(default, skip_serializing_if = "is_default_visibility")]
+  pub visibility: Visibility,
+  pub name: String,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub is_static: bool,
+}
+
+/// Compartmentalized UML class / interface / trait / enum box.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClassNode {
+  pub id: String,
+  pub name: String,
+  #[serde(default, skip_serializing_if = "is_default_class_stereotype")]
+  pub stereotype: ClassStereotype,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub package: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub attributes: Vec<ClassMember>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub methods: Vec<ClassMember>,
+}
+
+/// UML structural relationship kind with dedicated endpoint markers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClassRelationKind {
+  Inheritance,
+  Realization,
+  Composition,
+  Aggregation,
+  #[default]
+  Association,
+  Dependency,
+}
+
+fn is_default_class_relation_kind(k: &ClassRelationKind) -> bool {
+  *k == ClassRelationKind::Association
+}
+
+/// Relationship edge between two UML classes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClassRelation {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub from: String,
+  pub to: String,
+  #[serde(default, skip_serializing_if = "is_default_class_relation_kind")]
+  pub kind: ClassRelationKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub label: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub from_cardinality: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub to_cardinality: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub from_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub to_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub corridor: Option<Corridor>,
+}
+
+// ============================================================================
+// 3.6 Entity-Relationship Diagram (`er`)
+// ============================================================================
+
+/// Entity-Relationship schema diagram (`kind: "er"`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ErDiagram {
+  #[serde(default, skip_serializing_if = "is_default_flow_direction")]
+  pub direction: FlowDirection,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub groups: Vec<ErGroup>,
+  pub entities: Vec<ErEntity>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub relations: Vec<ErRelation>,
+}
+
+/// Optional domain / schema grouping frame for ER entities.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ErGroup {
+  pub id: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub parent: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+}
+
+/// Relational key constraint badge displayed on an ER column row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ErKeyKind {
+  Pk,
+  Fk,
+  Uk,
+}
+
+impl ErKeyKind {
+  #[must_use]
+  pub const fn badge(self) -> &'static str {
+    match self {
+      Self::Pk => "PK",
+      Self::Fk => "FK",
+      Self::Uk => "UK",
+    }
+  }
+}
+
+/// Single column / attribute row inside an ER entity table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ErColumn {
+  pub name: String,
+  pub data_type: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub key: Option<ErKeyKind>,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub nullable: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub note: Option<String>,
+}
+
+/// Database table / entity node in an ER diagram.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ErEntity {
+  pub id: String,
+  pub name: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub subtitle: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub group: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub columns: Vec<ErColumn>,
+}
+
+/// Crow's-foot cardinality notation at each end of an ER relationship.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Cardinality {
+  #[default]
+  One,
+  ZeroOrOne,
+  OneOrMore,
+  ZeroOrMore,
+}
+
+fn is_default_cardinality_one(c: &Cardinality) -> bool {
+  *c == Cardinality::One
+}
+
+fn default_zero_or_more() -> Cardinality {
+  Cardinality::ZeroOrMore
+}
+
+fn is_default_cardinality_zero_or_more(c: &Cardinality) -> bool {
+  *c == Cardinality::ZeroOrMore
+}
+
+impl Cardinality {
+  /// Short mathematical notation displayed in pill labels.
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::One => "1",
+      Self::ZeroOrOne => "0..1",
+      Self::OneOrMore => "1..*",
+      Self::ZeroOrMore => "0..*",
+    }
+  }
+}
+
+fn default_true() -> bool {
+  true
+}
+
+fn is_true(v: &bool) -> bool {
+  *v
+}
+
+/// Crow's-foot relationship connecting two ER entities.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ErRelation {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub from: String,
+  pub to: String,
+  #[serde(default, skip_serializing_if = "is_default_cardinality_one")]
+  pub from_card: Cardinality,
+  #[serde(
+    default = "default_zero_or_more",
+    skip_serializing_if = "is_default_cardinality_zero_or_more"
+  )]
+  pub to_card: Cardinality,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub label: Option<String>,
+  #[serde(default = "default_true", skip_serializing_if = "is_true")]
+  pub identifying: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub from_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub to_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub corridor: Option<Corridor>,
+}
+
+// ============================================================================
+// 3.7 State Machine Diagram (`state`)
+// ============================================================================
+
+/// UML finite state machine diagram (`kind: "state"`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StateDiagram {
+  #[serde(default, skip_serializing_if = "is_default_flow_direction")]
+  pub direction: FlowDirection,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub regions: Vec<StateRegion>,
+  pub states: Vec<StateNode>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub transitions: Vec<StateTransition>,
+}
+
+/// Composite parent state / orthogonal region enclosing nested child states.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StateRegion {
+  pub id: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub parent: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+}
+
+/// UML state or pseudostate node kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StateKind {
+  Initial,
+  Final,
+  #[default]
+  Normal,
+  Choice,
+  ForkJoin,
+}
+
+fn is_default_state_kind(k: &StateKind) -> bool {
+  *k == StateKind::Normal
+}
+
+/// State or pseudostate inside a state machine diagram.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StateNode {
+  pub id: String,
+  pub label: String,
+  #[serde(default, skip_serializing_if = "is_default_state_kind")]
+  pub kind: StateKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub region: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub entry_action: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub exit_action: Option<String>,
+}
+
+/// Directed state transition supporting UML `event [guard] / action` triggers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StateTransition {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub from: String,
+  pub to: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub event: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub guard: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub action: Option<String>,
+  #[serde(default, skip_serializing_if = "is_default_edge_kind")]
+  pub kind: EdgeKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub from_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub to_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub corridor: Option<Corridor>,
+}
+
+impl StateTransition {
+  /// Formats canonical UML transition text: `event [guard] / action`.
+  #[must_use]
+  pub fn formatted_label(&self) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(ev) = self.event.as_deref().filter(|s| !s.trim().is_empty()) {
+      parts.push(ev.trim().to_owned());
+    }
+    if let Some(g) = self.guard.as_deref().filter(|s| !s.trim().is_empty()) {
+      let trimmed = g.trim();
+      if trimmed.starts_with('[') && trimmed.ends_with(']') {
+        parts.push(trimmed.to_owned());
+      } else {
+        parts.push(format!("[{trimmed}]"));
+      }
+    }
+    if let Some(act) = self.action.as_deref().filter(|s| !s.trim().is_empty()) {
+      parts.push(format!("/ {}", act.trim()));
+    }
+    if parts.is_empty() {
+      None
+    } else {
+      Some(parts.join(" "))
+    }
+  }
 }
