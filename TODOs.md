@@ -17,7 +17,7 @@
 ## Stage 1: Pure-Rust 核心引擎 + CLI / MCP + AI Skill (v0.1)
 
 - [x] **S1.1** *(DONE)*: 实现 `diagram-core::ir` 强类型模型、YAML/JSON 无损编解码与 `schemars` Schema 导出 — 含 `overrides` 合并、孤立覆盖项警告与单元测试（基于 `serde-saphyr 3.1` + `schemars 1.2`；4 份黄金样例落盘 `fixtures/` 并通过无损往返与 `wasm32` 编译门禁）
-- [ ] **S1.2**: 实现 `diagram-core::text` 与主题设计系统 — 接入内置字体、多行精确测量/折行，落地默认 Light / Dark 双主题与语义色板 Token
+- [x] **S1.2** *(DONE)*: 实现 `diagram-core::text` 与主题设计系统 — 接入内置字体、多行精确测量/折行，落地默认 Light / Dark 双主题与语义色板 Token（内置 4.8 MB SIL OFL 1.1 字体含 GB2312 子集、内联反引号等宽切分、`BrowserClean`/`UsvgExact` 双模式 `<tspan>` 与全量 WCAG AA 对比度验证）
 - [ ] **S1.3**: 实现 8px 网格 A* 正交避障路由器与确定性几何质检器 (`routing` + `lint`) — 端口分散、圆角折线、跨线桥、避让胶囊标签/步骤徽章，以及输出结构化修复建议的 8 项质检门禁
   - 必须为每项质检门禁编写反向验证测试（造违规输入确认报红，修正后报绿）
 - [ ] **S1.4**: 实现图种 1 — 架构分层图 (`arch`) 布局与 SVG/PNG/PDF 渲染管线 — 支持 12 列泳道、`card`/`queue`/`macro`/`kernel`/`container` 语义形状与主链路高亮，通过 `resvg` 与 `svg2pdf` 导出测试
