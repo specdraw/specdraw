@@ -26,7 +26,7 @@
 - [x] **S1.7** *(DONE)*: 实现图种 4 — 流程图 (`flowchart`) 布局与渲染 — 落地 S0.2 选定的分层拓扑 + 嵌套子图容器 + 接入 S1.3 正交避障路由（`dagre 0.1` 复合图拓扑 + 8px A* 正交路由与 8 类语义形状；15 节点 2 层嵌套含重试环路黄金样例 0 错误/0 告警/0 交叉，Release SVG 15.9ms，视觉目检通过）
 - [x] **S1.8** *(DONE)*: 实现 `diagram-cli` 命令行工具与 stdio MCP Server — 提供 `init`/`validate`/`render`/`schema`/`mcp` 子命令，验证单图渲染耗时 `< 50ms` 且零外部进程依赖（Release 16 MB 单文件含内置字体，`otool -L` 仅链接系统基础库，SVG 渲染 2.7ms，MCP 四工具与四模板测试全绿）
 - [x] **S1.9** *(DONE)*: 编写开源 AI Agent Skill (`skills/diagram-arch/`) 并完成端到端闭环实测 — 提供精炼语法规范、反模式清单与 4 类图样例，实测 AI Agent 经 `validate` 自检 1–2 轮内生成 0 告警高审美图表（4 份样例全过 `validate --strict` 0 错误/0 告警/0 交叉，2 轮自愈端到端实测通过）
-- [ ] **S1.10**: 验证 `diagram-core` WASM 构建并输出最小浏览器 Playground Demo — 验证同一份 Rust 渲染核可在网页零后端实时渲染，作为开源传播展示入口
+- [x] **S1.10** *(DONE)*: 验证 `diagram-core` WASM 构建并输出最小浏览器 Playground Demo — 验证同一份 Rust 渲染核可在网页零后端实时渲染，作为开源传播展示入口（`diagram_core.wasm` 经 `wasm-opt -Oz` 仅 3.2 MB / gzip 1.09 MB，零 host import、无 `unsafe-eval`，4 份黄金样例在真实 WASM 运行时 0 错误/0 告警/0 交叉且像素尺寸与原生完全一致，见 `playground/`）
 
 ## Stage 2: Dioxus 0.7 + dioxus-ui 桌面 Studio (v0.2)
 
