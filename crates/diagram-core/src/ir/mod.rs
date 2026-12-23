@@ -1,0 +1,993 @@
+//! Unified declarative Intermediate Representation (IR v0.1).
+//!
+//! Supports lossless dual encoding in YAML (`.darch.yaml`) and JSON (`.darch.json`),
+//! strict unknown-field rejection, JSON Schema export via `schemars`, structural
+//! validation, and clean separation between semantic topology (`diagram`) and
+//! interactive visual tweaks (`overrides`).
+
+pub mod validate;
+
+use std::collections::BTreeMap;
+
+use schemars::{JsonSchema, Schema, schema_for};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::IR_VERSION;
+use crate::diagnostics::{Diagnostic, ValidationReport};
+
+pub use validate::{ResolvedOverrides, resolve_overrides, validate_document};
+
+/// Errors produced while parsing, serializing, or exporting IR documents.
+#[derive(Debug, Error)]
+pub enum IrError {
+  #[error("YAML parse error: {0}")]
+  YamlParse(String),
+  #[error("YAML serialize error: {0}")]
+  YamlSerialize(String),
+  #[error("JSON parse error: {0}")]
+  JsonParse(#[from] serde_json::Error),
+}
+
+/// Top-level declarative diagram document envelope (`ir-spec-v0.1` section 2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Document {
+  /// IR schema version. Must equal `"0.1"`.
+  pub version: String,
+  /// Document metadata and publication attributes.
+  pub meta: Meta,
+  /// Visual theme preset and whitelisted token overrides.
+  #[serde(default)]
+  pub theme: ThemeConfig,
+  /// Canvas sizing and outer padding.
+  #[serde(default)]
+  pub canvas: CanvasConfig,
+  /// Semantic diagram payload discriminated by `kind`.
+  pub diagram: Diagram,
+  /// Optional interactive adjustments separated from semantic topology.
+  #[serde(default, skip_serializing_if = "Overrides::is_empty")]
+  pub overrides: Overrides,
+}
+
+impl Document {
+  /// Parses a document from YAML (`.darch.yaml`).
+  pub fn from_yaml(input: &str) -> Result<Self, IrError> {
+    serde_saphyr::from_str(input).map_err(|e| IrError::YamlParse(e.to_string()))
+  }
+
+  /// Parses a document from JSON (`.darch.json`).
+  pub fn from_json(input: &str) -> Result<Self, IrError> {
+    Ok(serde_json::from_str(input)?)
+  }
+
+  /// Auto-detects JSON vs YAML input and parses a `Document`.
+  ///
+  /// Inputs whose first non-whitespace character is `{` are routed to the JSON
+  /// parser for precise JSON diagnostics; all other inputs use the YAML parser.
+  pub fn parse(input: &str) -> Result<Self, IrError> {
+    if input.trim_start().starts_with('{') {
+      Self::from_json(input)
+    } else {
+      Self::from_yaml(input)
+    }
+  }
+
+  /// Serializes this document to canonical YAML.
+  pub fn to_yaml(&self) -> Result<String, IrError> {
+    serde_saphyr::to_string(self).map_err(|e| IrError::YamlSerialize(e.to_string()))
+  }
+
+  /// Serializes this document to pretty-printed JSON.
+  pub fn to_json_pretty(&self) -> Result<String, IrError> {
+    Ok(serde_json::to_string_pretty(self)?)
+  }
+
+  /// Serializes this document to compact single-line JSON.
+  pub fn to_json_compact(&self) -> Result<String, IrError> {
+    Ok(serde_json::to_string(self)?)
+  }
+
+  /// Runs full structural validation and override orphan checks.
+  #[must_use]
+  pub fn validate(&self) -> ValidationReport {
+    validate_document(self)
+  }
+
+  /// Resolves active overrides against the current diagram topology and emits
+  /// `ORPHAN_OVERRIDE` warnings for stale entries without mutating the document.
+  #[must_use]
+  pub fn resolve_overrides(&self) -> ResolvedOverrides {
+    resolve_overrides(self)
+  }
+
+  /// Merges incoming overrides into `self.overrides`, preserving unaffected
+  /// existing entries and returning any resulting `ORPHAN_OVERRIDE` warnings.
+  pub fn merge_overrides(&mut self, incoming: Overrides) -> Vec<Diagnostic> {
+    for (node_id, ov) in incoming.nodes {
+      let entry = self.overrides.nodes.entry(node_id).or_default();
+      entry.dx += ov.dx;
+      entry.dy += ov.dy;
+      if ov.width.is_some() {
+        entry.width = ov.width;
+      }
+      if ov.collapsed.is_some() {
+        entry.collapsed = ov.collapsed;
+      }
+    }
+    for (edge_key, ov) in incoming.edges {
+      let entry = self.overrides.edges.entry(edge_key).or_default();
+      if ov.from_side.is_some() {
+        entry.from_side = ov.from_side;
+      }
+      if ov.to_side.is_some() {
+        entry.to_side = ov.to_side;
+      }
+      if ov.corridor.is_some() {
+        entry.corridor = ov.corridor;
+      }
+      entry.label_dx += ov.label_dx;
+      entry.label_dy += ov.label_dy;
+    }
+    if incoming.viewport.is_some() {
+      self.overrides.viewport = incoming.viewport;
+    }
+    resolve_overrides(self).warnings
+  }
+
+  /// Removes any stale entries in `overrides.nodes` / `overrides.edges` that no
+  /// longer exist in `self.diagram`, returning the removed keys.
+  pub fn prune_orphan_overrides(&mut self) -> Vec<String> {
+    let resolved = resolve_overrides(self);
+    let mut removed = Vec::new();
+    self.overrides.nodes.retain(|k, _| {
+      let keep = resolved.nodes.contains_key(k);
+      if !keep {
+        removed.push(k.clone());
+      }
+      keep
+    });
+    self.overrides.edges.retain(|k, _| {
+      let keep = resolved.edges.contains_key(k);
+      if !keep {
+        removed.push(k.clone());
+      }
+      keep
+    });
+    removed
+  }
+
+  /// Returns the explicit `meta.caption` or synthesizes a deterministic caption.
+  #[must_use]
+  pub fn effective_caption(&self) -> String {
+    if let Some(caption) = self
+      .meta
+      .caption
+      .as_deref()
+      .filter(|s| !s.trim().is_empty())
+    {
+      return caption.to_owned();
+    }
+    let prefix = if self.meta.stack.trim().is_empty() {
+      String::new()
+    } else {
+      format!("{} ", self.meta.stack.trim())
+    };
+    match self.meta.domain.as_deref().filter(|s| !s.trim().is_empty()) {
+      Some(domain) => format!("{prefix}{domain} — {}", self.meta.title),
+      None => format!("{prefix}{}", self.meta.title),
+    }
+  }
+
+  /// Returns the explicit `meta.alt` or synthesizes an accessible SVG `<desc>`.
+  #[must_use]
+  pub fn effective_alt(&self) -> String {
+    if let Some(alt) = self.meta.alt.as_deref().filter(|s| !s.trim().is_empty()) {
+      return alt.to_owned();
+    }
+    match self
+      .meta
+      .subtitle
+      .as_deref()
+      .filter(|s| !s.trim().is_empty())
+    {
+      Some(sub) => format!("{}: {sub}", self.effective_caption()),
+      None => self.effective_caption(),
+    }
+  }
+
+  /// Returns the diagram kind tag.
+  #[must_use]
+  pub fn kind(&self) -> DiagramKind {
+    self.diagram.kind()
+  }
+}
+
+/// Returns the canonical JSON Schema (Draft 2020-12) for a full IR v0.1 `Document`.
+#[must_use]
+pub fn document_json_schema() -> Schema {
+  schema_for!(Document)
+}
+
+/// Returns a pretty-printed JSON Schema string for a full IR v0.1 `Document`.
+pub fn document_json_schema_pretty() -> Result<String, IrError> {
+  Ok(serde_json::to_string_pretty(&document_json_schema())?)
+}
+
+/// Returns the JSON Schema for a specific diagram kind's payload struct.
+#[must_use]
+pub fn diagram_kind_schema(kind: DiagramKind) -> Schema {
+  match kind {
+    DiagramKind::Arch => schema_for!(ArchDiagram),
+    DiagramKind::Mindmap => schema_for!(MindmapDiagram),
+    DiagramKind::Sequence => schema_for!(SequenceDiagram),
+    DiagramKind::Flowchart => schema_for!(FlowchartDiagram),
+  }
+}
+
+/// Computes the deterministic lookup key used in `overrides.edges`.
+///
+/// If an edge has an explicit `id`, that `id` is returned. Otherwise the first
+/// edge connecting `(from, to)` gets `"{from}->{to}"` and subsequent parallel
+/// edges get `"{from}->{to}#{occurrence_index}"` (`#1`, `#2`, ...).
+#[must_use]
+pub fn deterministic_edge_key(
+  explicit_id: Option<&str>,
+  from: &str,
+  to: &str,
+  occurrence_index: usize,
+) -> String {
+  if let Some(id) = explicit_id.filter(|s| !s.is_empty()) {
+    return id.to_owned();
+  }
+  if occurrence_index == 0 {
+    format!("{from}->{to}")
+  } else {
+    format!("{from}->{to}#{occurrence_index}")
+  }
+}
+
+/// Returns `"0.1"` as the default IR version string when constructing programmatically.
+#[must_use]
+pub fn default_ir_version() -> String {
+  IR_VERSION.to_owned()
+}
+
+fn default_slug() -> String {
+  "diagram".to_owned()
+}
+
+fn default_palette() -> String {
+  "default".to_owned()
+}
+
+fn default_padding() -> u32 {
+  36
+}
+
+fn default_height_weight() -> f32 {
+  1.0
+}
+
+fn default_zoom() -> f64 {
+  1.0
+}
+
+fn is_default_slug(s: &str) -> bool {
+  s == "diagram"
+}
+
+fn is_default_palette(s: &str) -> bool {
+  s == "default"
+}
+
+fn is_default_padding(p: &u32) -> bool {
+  *p == 36
+}
+
+fn is_default_height_weight(w: &f32) -> bool {
+  (*w - 1.0).abs() <= f32::EPSILON
+}
+
+fn is_zero_f64(v: &f64) -> bool {
+  *v == 0.0
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+  *v == 0
+}
+
+fn is_false(v: &bool) -> bool {
+  !*v
+}
+
+/// Document metadata and publication/SEO fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Meta {
+  #[serde(default = "default_slug", skip_serializing_if = "is_default_slug")]
+  pub slug: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub subtitle: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub domain: Option<String>,
+  #[serde(default, skip_serializing_if = "String::is_empty")]
+  pub stack: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub caption: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub alt: Option<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub forbidden: Vec<String>,
+}
+
+/// Built-in aesthetic theme preset.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum ThemePreset {
+  #[default]
+  #[serde(rename = "editorial-light")]
+  EditorialLight,
+  #[serde(rename = "editorial-dark")]
+  EditorialDark,
+}
+
+/// Whitelisted visual token overrides (`ir-spec-v0.1` section 2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ThemeTokens {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub bg: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub surface: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub border: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub ink: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub muted: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub accent: Option<String>,
+}
+
+impl ThemeTokens {
+  /// Returns `true` if no visual token overrides are set.
+  #[must_use]
+  pub fn is_empty(&self) -> bool {
+    self.bg.is_none()
+      && self.surface.is_none()
+      && self.border.is_none()
+      && self.ink.is_none()
+      && self.muted.is_none()
+      && self.accent.is_none()
+  }
+}
+
+/// Document theme selection and optional token overrides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ThemeConfig {
+  #[serde(default)]
+  pub preset: ThemePreset,
+  #[serde(
+    default = "default_palette",
+    skip_serializing_if = "is_default_palette"
+  )]
+  pub palette: String,
+  #[serde(default, skip_serializing_if = "ThemeTokens::is_empty")]
+  pub tokens: ThemeTokens,
+}
+
+impl Default for ThemeConfig {
+  fn default() -> Self {
+    Self {
+      preset: ThemePreset::EditorialLight,
+      palette: default_palette(),
+      tokens: ThemeTokens::default(),
+    }
+  }
+}
+
+/// Canvas dimension hints and outer padding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CanvasConfig {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub width: Option<u32>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub height: Option<u32>,
+  #[serde(
+    default = "default_padding",
+    skip_serializing_if = "is_default_padding"
+  )]
+  pub padding: u32,
+}
+
+impl Default for CanvasConfig {
+  fn default() -> Self {
+    Self {
+      width: None,
+      height: None,
+      padding: default_padding(),
+    }
+  }
+}
+
+/// Shared cross-diagram semantic color tone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+  Blue,
+  Green,
+  Purple,
+  Amber,
+  Red,
+  Teal,
+  Slate,
+  Neutral,
+}
+
+/// Shared connector line semantics.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeKind {
+  Main,
+  #[default]
+  Normal,
+  Dashed,
+  Error,
+}
+
+fn is_default_edge_kind(k: &EdgeKind) -> bool {
+  *k == EdgeKind::Normal
+}
+
+/// Node attachment port side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+  Top,
+  Bottom,
+  Left,
+  Right,
+}
+
+/// Outer routing corridor for long skip or back-edges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Corridor {
+  Left,
+  Right,
+  Top,
+  Bottom,
+}
+
+/// Interactive visual adjustments decoupled from semantic `diagram` content.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Overrides {
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub nodes: BTreeMap<String, NodeOverride>,
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub edges: BTreeMap<String, EdgeOverride>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub viewport: Option<ViewportState>,
+}
+
+impl Overrides {
+  /// Returns `true` when no node, edge, or viewport overrides are present.
+  #[must_use]
+  pub fn is_empty(&self) -> bool {
+    self.nodes.is_empty() && self.edges.is_empty() && self.viewport.is_none()
+  }
+}
+
+/// Per-node layout delta and interactive state override.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NodeOverride {
+  #[serde(default, skip_serializing_if = "is_zero_f64")]
+  pub dx: f64,
+  #[serde(default, skip_serializing_if = "is_zero_f64")]
+  pub dy: f64,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub width: Option<f64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub collapsed: Option<bool>,
+}
+
+/// Per-edge routing and label offset override.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EdgeOverride {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub from_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub to_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub corridor: Option<Corridor>,
+  #[serde(default, skip_serializing_if = "is_zero_f64")]
+  pub label_dx: f64,
+  #[serde(default, skip_serializing_if = "is_zero_f64")]
+  pub label_dy: f64,
+}
+
+/// Saved Desktop Studio viewport zoom and pan state (ignored by headless CLI export).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ViewportState {
+  #[serde(default = "default_zoom")]
+  pub zoom: f64,
+  #[serde(default)]
+  pub pan_x: f64,
+  #[serde(default)]
+  pub pan_y: f64,
+}
+
+impl Default for ViewportState {
+  fn default() -> Self {
+    Self {
+      zoom: default_zoom(),
+      pan_x: 0.0,
+      pan_y: 0.0,
+    }
+  }
+}
+
+/// Discriminator enum identifying the 4 v0.1 diagram types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DiagramKind {
+  Arch,
+  Mindmap,
+  Sequence,
+  Flowchart,
+}
+
+/// Tagged union of all v0.1 diagram payloads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Diagram {
+  Arch(ArchDiagram),
+  Mindmap(MindmapDiagram),
+  Sequence(SequenceDiagram),
+  Flowchart(FlowchartDiagram),
+}
+
+impl Diagram {
+  /// Returns the `DiagramKind` tag for this diagram.
+  #[must_use]
+  pub fn kind(&self) -> DiagramKind {
+    match self {
+      Self::Arch(_) => DiagramKind::Arch,
+      Self::Mindmap(_) => DiagramKind::Mindmap,
+      Self::Sequence(_) => DiagramKind::Sequence,
+      Self::Flowchart(_) => DiagramKind::Flowchart,
+    }
+  }
+}
+
+// ============================================================================
+// 3.1 Layered Architecture Diagram (`arch`)
+// ============================================================================
+
+/// Layered architecture diagram (`kind: "arch"`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArchDiagram {
+  pub layers: Vec<ArchLayer>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub edges: Vec<ArchEdge>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub legend: Vec<LegendItem>,
+}
+
+/// Horizontal swimlane inside an architecture diagram.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArchLayer {
+  pub id: String,
+  pub name: String,
+  pub tone: Tone,
+  #[serde(
+    default = "default_height_weight",
+    skip_serializing_if = "is_default_height_weight"
+  )]
+  pub height_weight: f32,
+  pub nodes: Vec<ArchNode>,
+}
+
+/// Semantic visual shape for an architecture node.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchShape {
+  #[default]
+  Auto,
+  Card,
+  Queue,
+  Macro,
+  Kernel,
+  Database,
+  Container,
+}
+
+fn is_default_arch_shape(s: &ArchShape) -> bool {
+  *s == ArchShape::Auto
+}
+
+/// Node placed on the 12-column grid of an `ArchLayer`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArchNode {
+  pub id: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub subtitle: Option<String>,
+  #[serde(default, skip_serializing_if = "is_default_arch_shape")]
+  pub shape: ArchShape,
+  #[serde(default, skip_serializing_if = "is_zero_u8")]
+  pub row: u8,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub col: Option<f32>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub span: Option<f32>,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub featured: bool,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub dashed: bool,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub enclose: Vec<String>,
+}
+
+/// Orthogonal edge connecting nodes or whole layers (`"layer:<layer_id>"`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArchEdge {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub from: String,
+  pub to: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub label: Option<String>,
+  #[serde(default, skip_serializing_if = "is_default_edge_kind")]
+  pub kind: EdgeKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub step: Option<u8>,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub bidirectional: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub via: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub from_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub to_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub corridor: Option<Corridor>,
+}
+
+/// Legend entry displayed at the bottom-right corner of an architecture diagram.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LegendItem {
+  pub kind: EdgeKind,
+  pub label: String,
+}
+
+// ============================================================================
+// 3.2 Mindmap Diagram (`mindmap`)
+// ============================================================================
+
+/// Overall mindmap growth direction.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MindmapLayout {
+  #[default]
+  Balanced,
+  Right,
+  Left,
+}
+
+fn is_default_mindmap_layout(l: &MindmapLayout) -> bool {
+  *l == MindmapLayout::Balanced
+}
+
+/// Explicit branch side for top-level mindmap children.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MindmapSide {
+  Left,
+  Right,
+}
+
+/// Recursive mindmap diagram (`kind: "mindmap"`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MindmapDiagram {
+  #[serde(default, skip_serializing_if = "is_default_mindmap_layout")]
+  pub layout: MindmapLayout,
+  pub root: MindmapNode,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub relations: Vec<MindmapRelation>,
+}
+
+/// Recursive node inside a mindmap outline tree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MindmapNode {
+  pub id: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub note: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub badge: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub side: Option<MindmapSide>,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub collapsed: bool,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub children: Vec<MindmapNode>,
+}
+
+/// Cross-branch dashed association between two mindmap nodes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MindmapRelation {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub from: String,
+  pub to: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub label: Option<String>,
+}
+
+// ============================================================================
+// 3.3 UML Sequence Diagram (`sequence`)
+// ============================================================================
+
+/// UML sequence diagram (`kind: "sequence"`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SequenceDiagram {
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub autonumber: bool,
+  pub participants: Vec<Participant>,
+  pub events: Vec<SeqEvent>,
+}
+
+/// Visual role icon / header style for a sequence lifeline participant.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticipantKind {
+  Actor,
+  Client,
+  #[default]
+  Service,
+  Database,
+  Queue,
+  External,
+}
+
+fn is_default_participant_kind(k: &ParticipantKind) -> bool {
+  *k == ParticipantKind::Service
+}
+
+/// Ordered lifeline participant from left to right.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Participant {
+  pub id: String,
+  pub label: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub subtitle: Option<String>,
+  #[serde(default, skip_serializing_if = "is_default_participant_kind")]
+  pub kind: ParticipantKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+}
+
+/// Sequence interaction event discriminated by `type`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SeqEvent {
+  Message(SeqMessage),
+  Group(SeqGroup),
+  Note(SeqNote),
+  Divider(SeqDivider),
+}
+
+/// Message arrow style.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageKind {
+  #[default]
+  Sync,
+  Async,
+  Return,
+  Error,
+}
+
+fn is_default_message_kind(k: &MessageKind) -> bool {
+  *k == MessageKind::Sync
+}
+
+/// Message passing between two participants (or self-call when `from == to`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeqMessage {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub from: String,
+  pub to: String,
+  pub label: String,
+  #[serde(default, skip_serializing_if = "is_default_message_kind")]
+  pub kind: MessageKind,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub activate: bool,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub deactivate: bool,
+}
+
+/// Combined fragment operator kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SeqGroupKind {
+  Alt,
+  Opt,
+  Loop,
+  Par,
+  Critical,
+  Break,
+}
+
+/// Combined fragment (`alt`/`opt`/`loop`/`par`/`critical`/`break`) with optional branches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeqGroup {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub kind: SeqGroupKind,
+  pub label: String,
+  pub events: Vec<SeqEvent>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub else_branches: Vec<SeqBranch>,
+}
+
+/// Secondary branch inside an `alt` or `par` combined fragment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeqBranch {
+  pub label: String,
+  pub events: Vec<SeqEvent>,
+}
+
+/// Relative placement of a sequence note.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NotePosition {
+  #[default]
+  Over,
+  Left,
+  Right,
+}
+
+fn is_default_note_position(p: &NotePosition) -> bool {
+  *p == NotePosition::Over
+}
+
+/// Annotation note placed over or beside one or more participants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeqNote {
+  pub over: Vec<String>,
+  #[serde(default, skip_serializing_if = "is_default_note_position")]
+  pub position: NotePosition,
+  pub text: String,
+}
+
+/// Full-width phase separator across all lifelines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeqDivider {
+  pub label: String,
+}
+
+// ============================================================================
+// 3.4 Flowchart Diagram (`flowchart`)
+// ============================================================================
+
+/// Primary flow direction for a flowchart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowDirection {
+  #[default]
+  Tb,
+  Lr,
+  Bt,
+  Rl,
+}
+
+fn is_default_flow_direction(d: &FlowDirection) -> bool {
+  *d == FlowDirection::Tb
+}
+
+/// Flowchart diagram (`kind: "flowchart"`), supporting nested subgraphs and cycles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FlowchartDiagram {
+  #[serde(default, skip_serializing_if = "is_default_flow_direction")]
+  pub direction: FlowDirection,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub groups: Vec<FlowGroup>,
+  pub nodes: Vec<FlowNode>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub edges: Vec<FlowEdge>,
+}
+
+/// Nestable subgraph container inside a flowchart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FlowGroup {
+  pub id: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub parent: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+}
+
+/// Semantic flowchart node shape.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowShape {
+  Start,
+  End,
+  #[default]
+  Process,
+  Decision,
+  Io,
+  Database,
+  Queue,
+  Subroutine,
+}
+
+fn is_default_flow_shape(s: &FlowShape) -> bool {
+  *s == FlowShape::Process
+}
+
+/// Node inside a flowchart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FlowNode {
+  pub id: String,
+  pub label: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub subtitle: Option<String>,
+  #[serde(default, skip_serializing_if = "is_default_flow_shape")]
+  pub shape: FlowShape,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub group: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+}
+
+/// Directed edge between two flowchart nodes (including retry / back-edges).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FlowEdge {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub from: String,
+  pub to: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub label: Option<String>,
+  #[serde(default, skip_serializing_if = "is_default_edge_kind")]
+  pub kind: EdgeKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub from_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub to_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub corridor: Option<Corridor>,
+}

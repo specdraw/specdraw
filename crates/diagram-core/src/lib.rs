@@ -3,6 +3,9 @@
 //! Designed with zero GUI/Dioxus dependencies so the exact same layout, routing,
 //! linting, and SVG rendering pipeline runs in CLI, Desktop Studio, and `wasm32`.
 
+pub mod diagnostics;
+pub mod ir;
+
 /// Canonical IR specification version supported by this crate.
 pub const IR_VERSION: &str = "0.1";
 
