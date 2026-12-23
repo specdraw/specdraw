@@ -695,7 +695,7 @@ fn astar_search(
 
   let mut goal_sid = None;
   let mut expansions = 0usize;
-  let max_expansions = (grid.cols * grid.rows).clamp(4_000, 160_000) as usize;
+  let max_expansions = ((grid.cols * grid.rows) as usize * 5).clamp(20_000, 400_000);
 
   while let Some(cur) = heap.pop() {
     let cur_sid = state_id(cur.gx, cur.gy, cur.dir);
@@ -802,7 +802,7 @@ fn corridor_penalty(corridor: Corridor, gx: i32, gy: i32, cols: i32, rows: i32) 
     Corridor::Top => gy,
     Corridor::Bottom => (rows - 1 - gy).max(0),
   };
-  (dist / 6).min(12)
+  (dist / 12).min(6)
 }
 
 fn stitch_port_path(
