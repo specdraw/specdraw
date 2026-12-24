@@ -16,7 +16,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use diagram_core::diagnostics::{DiagnosticCode, Severity};
-use diagram_core::ir::{Corridor, DiagramKind, Side, ThemePreset};
+use diagram_core::ir::{Corridor, DiagramKind, Side, ThemePreset, Tone, normalize_hex_color};
+use diagram_core::theme::ResolvedTheme;
 use dioxus::document::Eval;
 use dioxus::prelude::*;
 use dioxus_shadcn::{
@@ -36,9 +37,9 @@ use dioxus_shadcn::{
 use crate::fonts::bundled_font_face_css;
 use crate::state::{
   BuiltInSample, EntityKind, EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode,
-  NoticeLevel, OutlineEntry, ReloadOutcome, SourceFormat, StudioNotice, StudioWorkspace,
-  ThemeTokenField, default_expanded_outline_ids, filter_outline, find_outline_entity,
-  kind_badge_label, rank_command_actions,
+  FlowPreviewMode, NoticeLevel, OutlineEntry, ReloadOutcome, SourceFormat, StudioNotice,
+  StudioWorkspace, ThemeTokenField, default_expanded_outline_ids, filter_outline,
+  find_outline_entity, kind_badge_label, rank_command_actions,
 };
 use crate::viewport::{
   ALIGN_SNAP_TOL, GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent, viewport_eval_script,
@@ -116,6 +117,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     .unwrap_or_else(|| "inspector".to_owned());
   let mut right_tab = use_signal(move || initial_rtab);
   let mut show_grid = use_signal(|| true);
+  let mut flow_mode = use_signal(FlowPreviewMode::default);
   let mut outline_query = use_signal(String::new);
   let mut stage_size = use_signal(|| (DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H));
   let mut has_initial_fit = use_signal(|| false);
@@ -186,6 +188,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       });
     }
   };
+  let sync_selection_to_js = move |sel: Option<&EntitySelection>| {
+    if let Some(eval) = viewport_channel.peek().as_ref() {
+      let _ = eval.send(ViewportCommand::SetSelection {
+        entity_id: sel.map(|s| s.id.clone()),
+        entity_kind: sel.map(|s| match s.kind {
+          EntityKind::Edge => "edge".to_owned(),
+          EntityKind::Group => "group".to_owned(),
+          EntityKind::Layer => "layer".to_owned(),
+          EntityKind::Label => "label".to_owned(),
+          EntityKind::Node => "node".to_owned(),
+        }),
+      });
+    }
+  };
 
   {
     let sid = stage_id.clone();
@@ -243,10 +259,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               entity_kind,
             } => {
               context_menu.set(None);
-              workspace.write().selected = entity_id.map(|id| EntitySelection {
+              let next_sel = entity_id.map(|id| EntitySelection {
                 id,
                 kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
               });
+              workspace.write().selected = next_sel.clone();
+              sync_selection_to_js(next_sel.as_ref());
             }
             ViewportEvent::NodeDragCommit { node_id, dx, dy } => {
               context_menu.set(None);
@@ -276,6 +294,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               });
               if let Some(ref sel) = entity {
                 workspace.write().selected = Some(sel.clone());
+                sync_selection_to_js(Some(sel));
               }
               context_menu.set(Some(CanvasContextMenuState {
                 client_x,
@@ -363,6 +382,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let doc_kind_enum = ws_read.doc.kind();
   let doc_kind = kind_badge_label(doc_kind_enum);
   let doc_preset = ws_read.doc.theme.preset;
+  let resolved_doc_theme = ResolvedTheme::resolve(&ws_read.doc.theme);
   let theme_tokens = ws_read.doc.theme.tokens.clone();
   let canvas_w = ws_read.rendered.width;
   let canvas_h = ws_read.rendered.height;
@@ -438,6 +458,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     if let Some(cam) = maybe_cam {
       sync_camera_to_js(cam);
     }
+    let sel = workspace.read().selected.clone();
+    sync_selection_to_js(sel.as_ref());
   };
 
   let mut switch_sample = move |sample: BuiltInSample| {
@@ -876,6 +898,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         do_export_bundle();
       }
       "cmd:fit" => apply_fit(),
+      "cmd:flow-auto" => flow_mode.set(FlowPreviewMode::Auto),
+      "cmd:flow-all" => flow_mode.set(FlowPreviewMode::All),
+      "cmd:flow-marked" => flow_mode.set(FlowPreviewMode::Marked),
+      "cmd:flow-off" => flow_mode.set(FlowPreviewMode::Off),
       "cmd:theme-light" => toggle_doc_theme(ThemePreset::EditorialLight),
       "cmd:theme-dark" => toggle_doc_theme(ThemePreset::EditorialDark),
       "cmd:theme-blueprint" => toggle_doc_theme(ThemePreset::Blueprint),
@@ -929,11 +955,37 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             command_open.set(false);
           } else if workspace.read().selected.is_some() {
             workspace.write().selected = None;
+            sync_selection_to_js(None);
           }
           return;
         }
+        let overlays_open =
+          context_menu.read().is_some() || mermaid_open() || command_open();
         let accel = mods.meta() || mods.ctrl();
         if !accel {
+          if !overlays_open {
+            let step = if mods.shift() { 24.0 } else { 8.0 };
+            let delta = match event.key() {
+              Key::ArrowLeft => Some((-step, 0.0)),
+              Key::ArrowRight => Some((step, 0.0)),
+              Key::ArrowUp => Some((0.0, -step)),
+              Key::ArrowDown => Some((0.0, step)),
+              _ => None,
+            };
+            if let Some((dx, dy)) = delta {
+              let has_node = workspace
+                .read()
+                .selected
+                .as_ref()
+                .is_some_and(|s| s.kind == EntityKind::Node);
+              if has_node {
+                event.prevent_default();
+                if workspace.write().nudge_selected_node(dx, dy).unwrap_or(false) {
+                  sync_peers_to_js(&workspace.read());
+                }
+              }
+            }
+          }
           return;
         }
         match event.key() {
@@ -1106,6 +1158,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   onclick: move |_| show_grid.set(!show_grid()),
                   if show_grid() { "Hide Dot Grid" } else { "Show Dot Grid" }
                 }
+                MenubarSeparator {}
+                for fm in FlowPreviewMode::ALL {
+                  MenubarItem {
+                    key: "{fm.as_str()}",
+                    onclick: move |_| flow_mode.set(fm),
+                    if flow_mode() == fm { "✓ {fm.label()}" } else { "{fm.label()}" }
+                  }
+                }
+                MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| right_tab.set("lint".to_owned()),
                   "Focus Lint Diagnostics"
@@ -1413,9 +1474,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   style: "transform: {camera_matrix};",
                   div {
                     class: "studio-canvas-svg-host",
+                    "data-flow-mode": "{flow_mode().as_str()}",
                     dangerous_inner_html: "{svg_markup}",
                   }
-                  if let Some(rect) = selected_bounds {
+                  if let Some(rect) = selected_bounds
+                    && selected_entity.as_ref().is_some_and(|s| s.kind != EntityKind::Edge)
+                  {
                     div {
                       class: "studio-highlight-ring",
                       "data-studio-highlight": "true",
@@ -1442,6 +1506,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     disabled: !can_redo,
                     onclick: move |_| do_redo(),
                     "Redo"
+                  }
+                  Separator { orientation: SeparatorOrientation::Vertical, class: "h-4" }
+                  Button {
+                    variant: if flow_mode() == FlowPreviewMode::Off {
+                      ButtonVariant::Ghost
+                    } else {
+                      ButtonVariant::Outline
+                    },
+                    size: ButtonSize::Xs,
+                    onclick: move |_| flow_mode.set(flow_mode().next()),
+                    "{flow_mode().label()}"
                   }
                   Separator { orientation: SeparatorOrientation::Vertical, class: "h-4" }
                   Button {
@@ -1734,6 +1809,59 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     }
                                   }
                                 }
+                                {
+                                  let id_tone_reset = sel_id.clone();
+                                  let active_node_tone = node_ov.tone;
+                                  rsx! {
+                                    div {
+                                      class: "studio-field-row",
+                                      span { class: "studio-kv-label", "Node Color Tone" }
+                                      if active_node_tone.is_some() {
+                                        Button {
+                                          variant: ButtonVariant::Ghost,
+                                          size: ButtonSize::Xs,
+                                          onclick: move |_| {
+                                            if workspace.write().set_node_tone(&id_tone_reset, None).is_ok() {
+                                              sync_peers_to_js(&workspace.read());
+                                            }
+                                          },
+                                          "Auto"
+                                        }
+                                      }
+                                    }
+                                    div {
+                                      class: "studio-swatch-grid",
+                                      for tone in Tone::ALL {
+                                        {
+                                          let id_t = sel_id.clone();
+                                          let dot_color = resolved_doc_theme.tone(tone).accent.clone();
+                                          let is_active = active_node_tone == Some(tone);
+                                          rsx! {
+                                            button {
+                                              key: "node-tone-{tone.as_str()}",
+                                              r#type: "button",
+                                              class: "studio-swatch-btn",
+                                              title: "Set node color to {tone.label()}",
+                                              "aria-label": "Set node color to {tone.label()}",
+                                              "aria-pressed": "{is_active}",
+                                              onclick: move |_| {
+                                                let next = if is_active { None } else { Some(tone) };
+                                                if workspace.write().set_node_tone(&id_t, next).is_ok() {
+                                                  sync_peers_to_js(&workspace.read());
+                                                }
+                                              },
+                                              span {
+                                                class: "studio-swatch-dot",
+                                                style: "background-color: {dot_color};",
+                                              }
+                                              span { "{tone.label()}" }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
                                 div {
                                   class: "studio-field-grid",
                                   Button {
@@ -1901,6 +2029,128 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     }
                                   }
                                 }
+                                {
+                                  let id_anim = sel_id.clone();
+                                  let id_color_clear = sel_id.clone();
+                                  let id_color_pick = sel_id.clone();
+                                  let id_color_input = sel_id.clone();
+                                  let active_edge_tone = edge_ov.tone;
+                                  let active_edge_hex = edge_ov.color.clone().unwrap_or_default();
+                                  let picker_hex = normalize_hex_color(&active_edge_hex)
+                                    .or_else(|| active_edge_tone.map(|t| resolved_doc_theme.tone(t).accent.clone()))
+                                    .unwrap_or_else(|| resolved_doc_theme.accent.clone());
+                                  let anim_val = match edge_ov.animated {
+                                    Some(true) => "on",
+                                    Some(false) => "off",
+                                    None => "auto",
+                                  };
+                                  rsx! {
+                                    div {
+                                      label { class: "studio-kv-label", "Flow Animation" }
+                                      NativeSelect {
+                                        size: NativeSelectSize::Sm,
+                                        "aria-label": "Edge flow animation",
+                                        on_value_change: move |v: String| {
+                                          let next = match v.as_str() {
+                                            "on" => Some(true),
+                                            "off" => Some(false),
+                                            _ => None,
+                                          };
+                                          if workspace.write().set_edge_animated(&id_anim, next).is_ok() {
+                                            sync_peers_to_js(&workspace.read());
+                                          }
+                                        },
+                                        NativeSelectOption { value: "auto".to_owned(), selected: anim_val == "auto", "Auto (Diagram Default)" }
+                                        NativeSelectOption { value: "on".to_owned(), selected: anim_val == "on", "Flow On (Animated)" }
+                                        NativeSelectOption { value: "off".to_owned(), selected: anim_val == "off", "Static Off" }
+                                      }
+                                    }
+                                    div {
+                                      class: "studio-field-row",
+                                      span { class: "studio-kv-label", "Line Color" }
+                                      if active_edge_tone.is_some() || !active_edge_hex.is_empty() {
+                                        Button {
+                                          variant: ButtonVariant::Ghost,
+                                          size: ButtonSize::Xs,
+                                          onclick: move |_| {
+                                            if workspace.write().set_edge_tone(&id_color_clear, None).is_ok() {
+                                              sync_peers_to_js(&workspace.read());
+                                            }
+                                          },
+                                          "Auto"
+                                        }
+                                      }
+                                    }
+                                    div {
+                                      class: "studio-swatch-grid",
+                                      for tone in Tone::ALL {
+                                        {
+                                          let id_t = sel_id.clone();
+                                          let dot_color = resolved_doc_theme.tone(tone).accent.clone();
+                                          let is_active = active_edge_hex.is_empty() && active_edge_tone == Some(tone);
+                                          rsx! {
+                                            button {
+                                              key: "edge-tone-{tone.as_str()}",
+                                              r#type: "button",
+                                              class: "studio-swatch-btn",
+                                              title: "Set edge color to {tone.label()}",
+                                              "aria-label": "Set edge color to {tone.label()}",
+                                              "aria-pressed": "{is_active}",
+                                              onclick: move |_| {
+                                                let next = if is_active { None } else { Some(tone) };
+                                                if workspace.write().set_edge_tone(&id_t, next).is_ok() {
+                                                  sync_peers_to_js(&workspace.read());
+                                                }
+                                              },
+                                              span {
+                                                class: "studio-swatch-dot",
+                                                style: "background-color: {dot_color};",
+                                              }
+                                              span { "{tone.label()}" }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                    div {
+                                      class: "studio-color-row",
+                                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                      input {
+                                        r#type: "color",
+                                        class: "studio-native-color",
+                                        "aria-label": "Pick custom edge color",
+                                        value: "{picker_hex}",
+                                        oninput: move |e: FormEvent| {
+                                          let val = e.value();
+                                          if workspace.write().set_edge_color(&id_color_pick, Some(&val)).is_ok() {
+                                            sync_peers_to_js(&workspace.read());
+                                          }
+                                        },
+                                      }
+                                      div {
+                                        class: "flex-1 min-w-0",
+                                        Input {
+                                          value: active_edge_hex.clone(),
+                                          placeholder: "#2563EB (custom hex)".to_owned(),
+                                          size: InputSize::Sm,
+                                          "aria-label": "Custom edge hex color",
+                                          on_value_change: move |v: String| {
+                                            let trimmed = v.trim();
+                                            if trimmed.is_empty() {
+                                              if workspace.write().set_edge_color(&id_color_input, None).is_ok() {
+                                                sync_peers_to_js(&workspace.read());
+                                              }
+                                            } else if normalize_hex_color(trimmed).is_some()
+                                              && workspace.write().set_edge_color(&id_color_input, Some(trimmed)).is_ok()
+                                            {
+                                              sync_peers_to_js(&workspace.read());
+                                            }
+                                          },
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
                                 div {
                                   class: "studio-field-grid",
                                   Button {
@@ -1914,7 +2164,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     size: ButtonSize::Xs,
                                     onclick: move |_| {
                                       if workspace.write().reset_edge_override(&id_rst).unwrap_or(false) {
-                                        push_notice("Edge Reset", format!("Cleared routing override for {id_rst}."), NoticeLevel::Info);
+                                        sync_peers_to_js(&workspace.read());
+                                        push_notice("Edge Reset", format!("Cleared override for {id_rst}."), NoticeLevel::Info);
                                       }
                                     },
                                     "Reset Edge"
@@ -2034,6 +2285,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     }
                     div {
                       class: "studio-field-grid",
+                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
                       div {
                         label { class: "studio-kv-label", "Accent" }
                         Input {
@@ -2296,6 +2548,72 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 }
               }
               if sel_kind == EntityKind::Edge {
+                {
+                  let sel_flow = sel.id.clone();
+                  let sel_blue = sel.id.clone();
+                  let sel_green = sel.id.clone();
+                  let sel_purple = sel.id.clone();
+                  let sel_red = sel.id.clone();
+                  rsx! {
+                    ContextMenuItem {
+                      "data-testid": "ctx-toggle-flow",
+                      onclick: move |_| {
+                        context_menu.set(None);
+                        let res = workspace.write().toggle_edge_animated(&sel_flow);
+                        if let Ok(active) = res {
+                          sync_peers_to_js(&workspace.read());
+                          push_notice(
+                            "Edge Flow",
+                            format!("{sel_flow}: {}", if active { "flowing" } else { "static" }),
+                            NoticeLevel::Info,
+                          );
+                        }
+                      },
+                      "Toggle Flow Animation"
+                    }
+                    ContextMenuItem {
+                      "data-testid": "ctx-color-blue",
+                      onclick: move |_| {
+                        context_menu.set(None);
+                        if workspace.write().set_edge_tone(&sel_blue, Some(Tone::Blue)).is_ok() {
+                          sync_peers_to_js(&workspace.read());
+                        }
+                      },
+                      "Color: Blue"
+                    }
+                    ContextMenuItem {
+                      "data-testid": "ctx-color-green",
+                      onclick: move |_| {
+                        context_menu.set(None);
+                        if workspace.write().set_edge_tone(&sel_green, Some(Tone::Green)).is_ok() {
+                          sync_peers_to_js(&workspace.read());
+                        }
+                      },
+                      "Color: Green"
+                    }
+                    ContextMenuItem {
+                      "data-testid": "ctx-color-purple",
+                      onclick: move |_| {
+                        context_menu.set(None);
+                        if workspace.write().set_edge_tone(&sel_purple, Some(Tone::Purple)).is_ok() {
+                          sync_peers_to_js(&workspace.read());
+                        }
+                      },
+                      "Color: Purple"
+                    }
+                    ContextMenuItem {
+                      "data-testid": "ctx-color-red",
+                      onclick: move |_| {
+                        context_menu.set(None);
+                        if workspace.write().set_edge_tone(&sel_red, Some(Tone::Red)).is_ok() {
+                          sync_peers_to_js(&workspace.read());
+                        }
+                      },
+                      "Color: Red"
+                    }
+                    ContextMenuSeparator {}
+                  }
+                }
                 ContextMenuItem {
                   "data-testid": "ctx-corridor-right",
                   onclick: move |_| {
@@ -2601,6 +2919,13 @@ fn OutlineTreeBranch(entry: OutlineEntry) -> Element {
 }
 
 fn stop_text_input_shortcut_bubble(event: &KeyboardEvent) {
+  if matches!(
+    event.key(),
+    Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
+  ) {
+    event.stop_propagation();
+    return;
+  }
   let mods = event.modifiers();
   let accel = mods.meta() || mods.ctrl();
   if !accel {
@@ -2876,8 +3201,17 @@ mod tests {
       .expect("studio root")..];
     assert!(edge_dom.contains(r#"aria-label="Edge source port side""#));
     assert!(edge_dom.contains(r#"aria-label="Edge outer routing corridor""#));
+    assert!(edge_dom.contains(r#"aria-label="Edge flow animation""#));
+    assert!(edge_dom.contains(r#"aria-label="Pick custom edge color""#));
+    assert!(edge_dom.contains(r#"aria-label="Custom edge hex color""#));
+    assert!(edge_dom.contains(r#"data-testid="ctx-toggle-flow""#));
+    assert!(edge_dom.contains(r#"data-testid="ctx-color-blue""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-corridor-right""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-corridor-left""#));
+    assert!(
+      !edge_dom.contains(r#"data-studio-highlight="true""#),
+      "selected edges should use path-hugging glow rather than rectangular bounding box"
+    );
     assert!(edge_dom.contains("h-8 text-xs") && edge_dom.contains("w-8"));
     assert!(!edge_dom.contains("w-10"));
 

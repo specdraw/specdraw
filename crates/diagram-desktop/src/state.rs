@@ -13,7 +13,8 @@ use diagram_core::geometry::{Point, Rect};
 use diagram_core::import::{MermaidImportOptions, import_mermaid};
 use diagram_core::ir::{
   Diagram, DiagramKind, Document, EdgeOverride, FlowEdge, MindmapNode, NodeOverride, Overrides,
-  SeqEvent, ThemePreset, ThemeTokens, ViewportState, deterministic_edge_key,
+  SeqEvent, ThemePreset, ThemeTokens, Tone, ViewportState, deterministic_edge_key,
+  normalize_hex_color,
 };
 use diagram_core::render::{Engine, RenderedDiagram};
 
@@ -307,6 +308,64 @@ impl HistoryStack {
   pub fn clear(&mut self) {
     self.undo_stack.clear();
     self.redo_stack.clear();
+  }
+}
+
+/// Global Studio / Playground directional flow preview mode (`data-flow-mode`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FlowPreviewMode {
+  /// Flows diagram kinds that enable flow by default (`flowchart`, `class`) plus explicit `animated: true` edges.
+  #[default]
+  Auto,
+  /// Flows every edge in the diagram regardless of kind.
+  All,
+  /// Flows only edges explicitly marked `animated: true`.
+  Marked,
+  /// Pauses all flow animations cleanly (WCAG 2.2.2 Pause/Stop control).
+  Off,
+}
+
+impl FlowPreviewMode {
+  pub const ALL: [Self; 4] = [Self::Auto, Self::All, Self::Marked, Self::Off];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Auto => "auto",
+      Self::All => "all",
+      Self::Marked => "marked",
+      Self::Off => "off",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Auto => "Flow: Auto",
+      Self::All => "Flow: All",
+      Self::Marked => "Flow: Marked",
+      Self::Off => "Flow: Off",
+    }
+  }
+
+  #[must_use]
+  pub const fn next(self) -> Self {
+    match self {
+      Self::Auto => Self::All,
+      Self::All => Self::Marked,
+      Self::Marked => Self::Off,
+      Self::Off => Self::Auto,
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Self {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "all" => Self::All,
+      "marked" => Self::Marked,
+      "off" => Self::Off,
+      _ => Self::Auto,
+    }
   }
 }
 
@@ -969,6 +1028,102 @@ impl StudioWorkspace {
     Ok(true)
   }
 
+  /// Sets or clears a node's semantic tone override (`overrides.nodes[id].tone`) with Undo support.
+  pub fn set_node_tone(&mut self, node_id: &str, tone: Option<Tone>) -> Result<(), String> {
+    let mut ov = self
+      .doc
+      .overrides
+      .nodes
+      .get(node_id)
+      .cloned()
+      .unwrap_or_default();
+    ov.tone = tone;
+    self.set_node_override(node_id, ov, true)
+  }
+
+  /// Sets or clears an edge's semantic tone override (clearing custom hex color so tone takes effect).
+  pub fn set_edge_tone(&mut self, edge_key: &str, tone: Option<Tone>) -> Result<(), String> {
+    let mut ov = self
+      .doc
+      .overrides
+      .edges
+      .get(edge_key)
+      .cloned()
+      .unwrap_or_default();
+    ov.tone = tone;
+    ov.color = None;
+    self.set_edge_override(edge_key, ov, true)
+  }
+
+  /// Sets or clears an edge's custom HEX stroke color (`#RGB` / `#RRGGBB`), validating before commit.
+  pub fn set_edge_color(&mut self, edge_key: &str, raw_hex: Option<&str>) -> Result<(), String> {
+    let normalized = match raw_hex.map(str::trim).filter(|s| !s.is_empty()) {
+      Some(raw) => Some(normalize_hex_color(raw).ok_or_else(|| {
+        format!("Invalid hex color '{raw}'. Expected #RGB or #RRGGBB (e.g. #2563EB).")
+      })?),
+      None => None,
+    };
+    let mut ov = self
+      .doc
+      .overrides
+      .edges
+      .get(edge_key)
+      .cloned()
+      .unwrap_or_default();
+    ov.color = normalized;
+    if ov.color.is_some() {
+      ov.tone = None;
+    }
+    self.set_edge_override(edge_key, ov, true)
+  }
+
+  /// Sets or clears an edge's flow animation override (`None` = inherit diagram default).
+  pub fn set_edge_animated(
+    &mut self,
+    edge_key: &str,
+    animated: Option<bool>,
+  ) -> Result<(), String> {
+    let mut ov = self
+      .doc
+      .overrides
+      .edges
+      .get(edge_key)
+      .cloned()
+      .unwrap_or_default();
+    ov.animated = animated;
+    self.set_edge_override(edge_key, ov, true)
+  }
+
+  /// Toggles an edge's effective flow animation state, returning the new active boolean.
+  pub fn toggle_edge_animated(&mut self, edge_key: &str) -> Result<bool, String> {
+    let cur_ov = self
+      .doc
+      .overrides
+      .edges
+      .get(edge_key)
+      .and_then(|o| o.animated);
+    let effective = cur_ov.unwrap_or_else(|| self.doc.kind().default_flow_animated());
+    let next = !effective;
+    self.set_edge_animated(edge_key, Some(next))?;
+    Ok(next)
+  }
+
+  /// Nudges the currently selected node by `(dx, dy)` pixels (locking `dy = 0` for `sequence`).
+  pub fn nudge_selected_node(&mut self, dx: f64, dy: f64) -> Result<bool, String> {
+    let Some(sel) = self.selected.clone() else {
+      return Ok(false);
+    };
+    if sel.kind != EntityKind::Node {
+      return Ok(false);
+    }
+    let eff_dy = if self.doc.kind() == DiagramKind::Sequence {
+      0.0
+    } else {
+      dy
+    };
+    self.commit_node_drag(&sel.id, dx, eff_dy)
+  }
+
   /// Commits a settled camera pan/zoom from `viewport.js` without polluting Undo history.
   pub fn commit_viewport(&mut self, zoom: f64, pan_x: f64, pan_y: f64) {
     self.camera = ViewportCamera::new(zoom, pan_x, pan_y);
@@ -1240,6 +1395,30 @@ impl StudioWorkspace {
         group: "Actions",
         label: "Fit Canvas to Viewport".to_owned(),
         shortcut: Some("⌘0"),
+      },
+      CommandAction {
+        id: "cmd:flow-auto".to_owned(),
+        group: "Actions",
+        label: "Flow Animation: Auto (Flowchart & Class)".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:flow-all".to_owned(),
+        group: "Actions",
+        label: "Flow Animation: All Edges".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:flow-marked".to_owned(),
+        group: "Actions",
+        label: "Flow Animation: Marked Edges Only".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:flow-off".to_owned(),
+        group: "Actions",
+        label: "Flow Animation: Off (Pause All)".to_owned(),
+        shortcut: None,
       },
       CommandAction {
         id: "cmd:theme-light".to_owned(),
@@ -2832,6 +3011,77 @@ mod tests {
     assert_eq!(
       ExportThemeMode::All.button_label(ThemePreset::EditorialLight),
       "Export All 5 Themes"
+    );
+  }
+
+  #[test]
+  fn edge_color_tone_flow_and_keyboard_node_nudge_work_with_undo() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
+
+    // 1. Node tone override + Undo
+    ws.set_node_tone("order", Some(Tone::Purple))
+      .expect("set node tone");
+    assert_eq!(
+      ws.doc.overrides.nodes.get("order").and_then(|o| o.tone),
+      Some(Tone::Purple)
+    );
+    ws.undo().expect("undo node tone");
+    assert!(!ws.doc.overrides.nodes.contains_key("order"));
+
+    // 2. Edge tone -> custom HEX color -> invalid HEX rejection -> flow toggle
+    let edge_key = "order->order_item";
+    ws.set_edge_tone(edge_key, Some(Tone::Teal))
+      .expect("set edge tone");
+    assert!(ws.rendered.svg.contains("uml-filled-diamond-c0d9488"));
+
+    ws.set_edge_color(edge_key, Some("#ec4899"))
+      .expect("set edge hex");
+    assert_eq!(
+      ws.doc
+        .overrides
+        .edges
+        .get(edge_key)
+        .and_then(|o| o.color.as_deref()),
+      Some("#EC4899")
+    );
+    assert_eq!(
+      ws.doc.overrides.edges.get(edge_key).and_then(|o| o.tone),
+      None,
+      "custom hex color should clear competing tone"
+    );
+    assert!(ws.rendered.svg.contains("uml-filled-diamond-cec4899"));
+
+    assert!(ws.set_edge_color(edge_key, Some("bad-hex")).is_err());
+
+    // Class diagram defaults to animated=true, so toggle turns it explicitly off.
+    let next_anim = ws.toggle_edge_animated(edge_key).expect("toggle flow off");
+    assert!(!next_anim);
+    assert!(ws.rendered.svg.contains(r#"data-flow="disabled""#));
+
+    // 3. Keyboard 8px nudge on normal node & horizontal-only lock on Sequence participant.
+    ws.selected = Some(EntitySelection {
+      id: "order".to_owned(),
+      kind: EntityKind::Node,
+    });
+    assert!(
+      ws.nudge_selected_node(8.0, -16.0)
+        .expect("nudge class node")
+    );
+    assert_eq!(
+      ws.doc.overrides.nodes.get("order").map(|o| (o.dx, o.dy)),
+      Some((8.0, -16.0))
+    );
+
+    let mut seq_ws = StudioWorkspace::from_sample(BuiltInSample::Sequence).expect("load seq");
+    seq_ws.selected = Some(EntitySelection {
+      id: "mcp".to_owned(),
+      kind: EntityKind::Node,
+    });
+    assert!(seq_ws.nudge_selected_node(16.0, 24.0).expect("nudge seq"));
+    assert_eq!(
+      seq_ws.doc.overrides.nodes.get("mcp").map(|o| (o.dx, o.dy)),
+      Some((16.0, 0.0)),
+      "sequence nudge must lock dy=0"
     );
   }
 }
