@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>diagram-arch — Pure-Rust WASM Playground</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Crect x='5' y='6' width='10' height='7' rx='2' fill='%2338bdf8'/%3E%3Crect x='17' y='19' width='10' height='7' rx='2' fill='%23fb923c'/%3E%3Cpath d='M15 9.5h4a3 3 0 0 1 3 3V19' fill='none' stroke='%23f8fafc' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
   <style>
     @font-face { font-family: 'Inter'; font-weight: 400; src: url('./dist/fonts/Inter-Regular.ttf') format('truetype'); }
     @font-face { font-family: 'Inter'; font-weight: 700; src: url('./dist/fonts/Inter-Bold.ttf') format('truetype'); }
@@ -12,6 +13,7 @@
     @font-face { font-family: 'Noto Sans SC'; font-weight: 700; src: url('./dist/fonts/NotoSansSC-Bold.otf') format('opentype'); }
 
     :root {
+      color-scheme: light;
       --bg: #f8fafc;
       --surface: #ffffff;
       --border: #e2e8f0;
@@ -20,6 +22,8 @@
       --accent: #ea580c;
       --ok: #059669;
       --err: #dc2626;
+      --stage-bg: #eef2f6;
+      --stage-dot: rgba(15, 23, 42, 0.12);
     }
     * { box-sizing: border-box; }
     body {
@@ -30,6 +34,7 @@
       height: 100vh;
       display: flex;
       flex-direction: column;
+      overflow: hidden;
     }
     header {
       display: flex;
@@ -39,6 +44,7 @@
       padding: 10px 18px;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
     }
     .brand { display: flex; align-items: baseline; gap: 10px; }
     .brand h1 { margin: 0; font-size: 16px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
@@ -54,17 +60,23 @@
       color: var(--ink);
       cursor: pointer;
     }
+    button:hover { background: #f1f5f9; }
+    button:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 1px;
+    }
     button.primary {
       background: var(--accent);
       border-color: var(--accent);
       color: #fff;
       font-weight: 600;
     }
+    button.primary:hover { background: #c2410c; }
     main {
       flex: 1;
       min-height: 0;
       display: grid;
-      grid-template-columns: minmax(340px, 44%) 1fr;
+      grid-template-columns: minmax(340px, 42%) 1fr;
     }
     .pane-editor {
       display: flex;
@@ -77,10 +89,12 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       padding: 8px 14px;
       font-size: 12px;
       color: var(--muted);
       border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
     }
     textarea {
       flex: 1;
@@ -94,6 +108,7 @@
       color: var(--ink);
       background: var(--surface);
       outline: none;
+      tab-size: 2;
     }
     .diagnostics {
       max-height: 140px;
@@ -102,6 +117,11 @@
       border-top: 1px solid var(--border);
       font-size: 12px;
       background: #f8fafc;
+      flex-shrink: 0;
+    }
+    .diag-row {
+      margin: 2px 0;
+      line-height: 1.45;
     }
     .badge {
       display: inline-flex;
@@ -118,21 +138,104 @@
       display: flex;
       flex-direction: column;
       min-height: 0;
-      background: #eef2f6;
+      background: var(--stage-bg);
     }
-    .canvas-scroll {
+    .canvas-stage {
+      position: relative;
       flex: 1;
-      overflow: auto;
-      display: flex;
-      align-items: flex-start;
-      justify-content: center;
-      padding: 20px;
+      min-height: 0;
+      overflow: hidden;
+      background-color: var(--stage-bg);
+      background-image: radial-gradient(circle, var(--stage-dot) 1px, transparent 1px);
+      background-size: 16px 16px;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+    .canvas-stage:active { cursor: grabbing; }
+    .canvas-transform {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      will-change: transform;
     }
     #svg-host svg {
-      max-width: 100%;
-      height: auto;
+      display: block;
       border-radius: 10px;
-      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+    }
+    .viewport-bar {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+    }
+    .viewport-bar button {
+      padding: 4px 9px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+    .zoom-readout {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      min-width: 48px;
+      text-align: center;
+    }
+    dialog.mermaid-dialog {
+      width: min(640px, calc(100vw - 32px));
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0;
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+    }
+    dialog.mermaid-dialog::backdrop {
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px);
+    }
+    .dialog-body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 16px 18px;
+    }
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .dialog-head h2 { margin: 0; font-size: 15px; }
+    .dialog-desc { margin: 0; font-size: 12.5px; color: var(--muted); }
+    .dialog-textarea {
+      min-height: 220px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      resize: vertical;
+      padding: 10px 12px;
+    }
+    .dialog-error {
+      font-size: 12px;
+      color: var(--err);
+      min-height: 16px;
+    }
+    .dialog-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
     }
     @media (max-width: 860px) {
       main { grid-template-columns: 1fr; grid-template-rows: 45% 55%; }
@@ -164,6 +267,7 @@
         <option value="5">Sketch</option>
       </select>
       <button id="import-mmd-btn" type="button">Import Mermaid</button>
+      <button id="copy-svg-btn" type="button">Copy SVG</button>
       <button id="download-btn" class="primary" type="button">Download SVG</button>
     </div>
   </header>
@@ -174,8 +278,8 @@
         <span>Declarative IR (`.darch.yaml` / `.darch.json`)</span>
         <span id="status-badge" class="badge ok">Loading WASM...</span>
       </div>
-      <textarea id="ir-input" spellcheck="false"></textarea>
-      <div id="diag-box" class="diagnostics">Initializing Pure-Rust WASM core...</div>
+      <textarea id="ir-input" spellcheck="false" aria-label="Declarative IR YAML or JSON"></textarea>
+      <div id="diag-box" class="diagnostics" role="status" aria-live="polite">Initializing Pure-Rust WASM core...</div>
     </section>
 
     <section class="pane-preview">
@@ -183,11 +287,38 @@
         <span id="metrics-label">Pure SVG Preview (Zero &lt;foreignObject&gt;)</span>
         <span id="latency-label">—</span>
       </div>
-      <div class="canvas-scroll">
-        <div id="svg-host"></div>
+      <div id="canvas-stage" class="canvas-stage">
+        <div id="canvas-transform" class="canvas-transform">
+          <div id="svg-host"></div>
+        </div>
+        <div class="viewport-bar" data-no-pan="true">
+          <button id="zoom-out-btn" type="button" aria-label="Zoom out">−</button>
+          <button id="zoom-reset-btn" type="button" aria-label="Reset zoom to 100%"><span id="zoom-readout" class="zoom-readout">100%</span></button>
+          <button id="zoom-in-btn" type="button" aria-label="Zoom in">+</button>
+          <button id="fit-btn" type="button">Fit</button>
+        </div>
       </div>
     </section>
   </main>
+
+  <dialog id="mermaid-dialog" class="mermaid-dialog" aria-labelledby="mermaid-dialog-title">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="mermaid-dialog-title">Import from Mermaid</h2>
+        <div class="controls">
+          <button id="mmd-sample-flow" type="button">Flowchart Sample</button>
+          <button id="mmd-sample-seq" type="button">Sequence Sample</button>
+        </div>
+      </div>
+      <p class="dialog-desc">Paste a Mermaid <code>flowchart</code>/<code>graph</code> or <code>sequenceDiagram</code> snippet to convert into canonical <code>.darch.yaml</code> and run all 8 geometric lint gates.</p>
+      <textarea id="mermaid-input" class="dialog-textarea" spellcheck="false" aria-label="Mermaid source"></textarea>
+      <div id="mermaid-error" class="dialog-error" role="alert"></div>
+      <div class="dialog-actions">
+        <button id="mermaid-cancel-btn" type="button">Cancel</button>
+        <button id="mermaid-convert-btn" class="primary" type="button">Convert &amp; Render</button>
+      </div>
+    </div>
+  </dialog>
 
   <script type="module">
     const FONT_FILES = [
@@ -198,22 +329,113 @@
       './dist/fonts/NotoSansSC-Bold.otf',
     ];
 
+    const MERMAID_FLOW_SAMPLE =
+      'flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| pay{Risk Check}\n  pay -->|Low| db[(Orders DB)]\n  pay -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> finish([Complete])';
+    const MERMAID_SEQ_SAMPLE =
+      'sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  participant DB as Postgres\n  User->>API: POST /orders\n  activate API\n  API->>DB: INSERT order\n  DB-->>API: order_id\n  API-->>User: 201 Created\n  deactivate API';
+
     const editor = document.getElementById('ir-input');
     const presetSelect = document.getElementById('preset-select');
     const themeSelect = document.getElementById('theme-select');
+    const canvasStage = document.getElementById('canvas-stage');
+    const canvasTransform = document.getElementById('canvas-transform');
     const svgHost = document.getElementById('svg-host');
     const statusBadge = document.getElementById('status-badge');
     const diagBox = document.getElementById('diag-box');
     const metricsLabel = document.getElementById('metrics-label');
     const latencyLabel = document.getElementById('latency-label');
     const importMmdBtn = document.getElementById('import-mmd-btn');
+    const copySvgBtn = document.getElementById('copy-svg-btn');
     const downloadBtn = document.getElementById('download-btn');
+    const zoomOutBtn = document.getElementById('zoom-out-btn');
+    const zoomResetBtn = document.getElementById('zoom-reset-btn');
+    const zoomInBtn = document.getElementById('zoom-in-btn');
+    const fitBtn = document.getElementById('fit-btn');
+    const zoomReadout = document.getElementById('zoom-readout');
+
+    const mermaidDialog = document.getElementById('mermaid-dialog');
+    const mermaidInput = document.getElementById('mermaid-input');
+    const mermaidError = document.getElementById('mermaid-error');
+    const mermaidCancelBtn = document.getElementById('mermaid-cancel-btn');
+    const mermaidConvertBtn = document.getElementById('mermaid-convert-btn');
+    const mmdSampleFlowBtn = document.getElementById('mmd-sample-flow');
+    const mmdSampleSeqBtn = document.getElementById('mmd-sample-seq');
 
     const enc = new TextEncoder();
     const dec = new TextDecoder();
+    const MIN_ZOOM = 0.15;
+    const MAX_ZOOM = 4.0;
+
     let wasm = null;
     let lastSvg = '';
+    let lastWidth = 0;
+    let lastHeight = 0;
     let renderTimer = null;
+    let rafId = null;
+    let panState = null;
+    const camera = { zoom: 1.0, panX: 24.0, panY: 24.0 };
+
+    function clamp(v, lo, hi) {
+      return Math.min(Math.max(v, lo), hi);
+    }
+
+    function applyCamera() {
+      canvasTransform.style.transform =
+        `matrix(${camera.zoom.toFixed(4)}, 0, 0, ${camera.zoom.toFixed(4)}, ${camera.panX.toFixed(2)}, ${camera.panY.toFixed(2)})`;
+      zoomReadout.textContent = `${Math.round(camera.zoom * 100)}%`;
+    }
+
+    function scheduleCameraFrame() {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        applyCamera();
+      });
+    }
+
+    function fitCanvas() {
+      const rect = canvasStage.getBoundingClientRect();
+      if (!lastWidth || !lastHeight || rect.width < 32 || rect.height < 32) return;
+      const pad = 28;
+      const availW = Math.max(64, rect.width - pad * 2);
+      const availH = Math.max(64, rect.height - pad * 2 - 44);
+      const nextZoom = clamp(Math.min(availW / lastWidth, availH / lastHeight), MIN_ZOOM, 1.25);
+      camera.zoom = nextZoom;
+      camera.panX = (rect.width - lastWidth * nextZoom) * 0.5;
+      camera.panY = Math.max(16, (rect.height - 40 - lastHeight * nextZoom) * 0.5);
+      applyCamera();
+    }
+
+    function zoomAround(cx, cy, factor) {
+      const svgX = (cx - camera.panX) / camera.zoom;
+      const svgY = (cy - camera.panY) / camera.zoom;
+      const nextZoom = clamp(camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+      camera.zoom = nextZoom;
+      camera.panX = cx - svgX * nextZoom;
+      camera.panY = cy - svgY * nextZoom;
+      scheduleCameraFrame();
+    }
+
+    function renderDiagnosticsSafe(diagnostics) {
+      diagBox.replaceChildren();
+      if (!diagnostics || diagnostics.length === 0) {
+        diagBox.textContent = 'All 8 deterministic geometric lint gates passed.';
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      for (const d of diagnostics) {
+        const row = document.createElement('div');
+        row.className = 'diag-row';
+        const code = document.createElement('strong');
+        code.textContent = `[${d.code || 'LINT'}] `;
+        const msg = document.createTextNode(`${d.message || ''} — `);
+        const sug = document.createElement('em');
+        sug.textContent = d.suggestion || '';
+        row.append(code, msg, sug);
+        frag.appendChild(row);
+      }
+      diagBox.appendChild(frag);
+    }
 
     function writeBytes(bytes) {
       const ptr = wasm.wasm_alloc(bytes.length);
@@ -221,7 +443,7 @@
       return ptr;
     }
 
-    function renderNow() {
+    function renderNow(shouldFit = false) {
       if (!wasm) return;
       const srcBytes = enc.encode(editor.value);
       const ptr = writeBytes(srcBytes);
@@ -239,7 +461,12 @@
       latencyLabel.textContent = `WASM render: ${elapsed.toFixed(1)} ms`;
       if (payload.svg) {
         lastSvg = payload.svg;
+        lastWidth = Number(payload.width) || 0;
+        lastHeight = Number(payload.height) || 0;
         svgHost.innerHTML = payload.svg;
+        if (shouldFit) {
+          fitCanvas();
+        }
       }
 
       const rep = payload.report;
@@ -255,19 +482,13 @@
       metricsLabel.textContent =
         `${payload.width || 0}×${payload.height || 0} · nodes=${m.node_count ?? 0} · edges=${m.edge_count ?? 0} · crossings=${m.crossings ?? 0}`;
 
-      if (!rep.diagnostics || rep.diagnostics.length === 0) {
-        diagBox.textContent = 'All 8 deterministic geometric lint gates passed.';
-      } else {
-        diagBox.innerHTML = rep.diagnostics
-          .map((d) => `<div><strong>[${d.code}]</strong> ${d.message} — <em>${d.suggestion}</em></div>`)
-          .join('');
-      }
+      renderDiagnosticsSafe(rep.diagnostics);
     }
 
     async function loadPreset(filename) {
       const res = await fetch(`./dist/examples/${filename}`);
       editor.value = await res.text();
-      renderNow();
+      renderNow(true);
     }
 
     async function boot() {
@@ -285,21 +506,94 @@
         wasm.wasm_dealloc(ptr, bytes.length);
       }
       wasm.wasm_init_engine();
+      mermaidInput.value = MERMAID_FLOW_SAMPLE;
       await loadPreset(presetSelect.value);
     }
 
+    // Pan / wheel-zoom / double-click Fit on preview stage.
+    canvasStage.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.button !== 1) return;
+      if (e.target.closest('[data-no-pan]')) return;
+      e.preventDefault();
+      try { canvasStage.setPointerCapture(e.pointerId); } catch {}
+      panState = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        panX: camera.panX,
+        panY: camera.panY,
+      };
+    });
+    canvasStage.addEventListener('pointermove', (e) => {
+      if (!panState || e.pointerId !== panState.pointerId) return;
+      camera.panX = panState.panX + (e.clientX - panState.startX);
+      camera.panY = panState.panY + (e.clientY - panState.startY);
+      scheduleCameraFrame();
+    });
+    function endPan(e) {
+      if (!panState || e.pointerId !== panState.pointerId) return;
+      panState = null;
+      try {
+        if (canvasStage.hasPointerCapture(e.pointerId)) {
+          canvasStage.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
+    }
+    canvasStage.addEventListener('pointerup', endPan);
+    canvasStage.addEventListener('pointercancel', endPan);
+    canvasStage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = canvasStage.getBoundingClientRect();
+      zoomAround(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0018));
+    }, { passive: false });
+    canvasStage.addEventListener('dblclick', (e) => {
+      if (!e.target.closest('[data-no-pan]')) fitCanvas();
+    });
+
+    zoomOutBtn.addEventListener('click', () => {
+      const rect = canvasStage.getBoundingClientRect();
+      zoomAround(rect.width * 0.5, rect.height * 0.5, 1 / 1.2);
+    });
+    zoomInBtn.addEventListener('click', () => {
+      const rect = canvasStage.getBoundingClientRect();
+      zoomAround(rect.width * 0.5, rect.height * 0.5, 1.2);
+    });
+    zoomResetBtn.addEventListener('click', () => {
+      camera.zoom = 1.0;
+      camera.panX = 24.0;
+      camera.panY = 24.0;
+      applyCamera();
+    });
+    fitBtn.addEventListener('click', fitCanvas);
+
     editor.addEventListener('input', () => {
       clearTimeout(renderTimer);
-      renderTimer = setTimeout(renderNow, 120);
+      renderTimer = setTimeout(() => renderNow(false), 120);
     });
     presetSelect.addEventListener('change', () => loadPreset(presetSelect.value));
-    themeSelect.addEventListener('change', renderNow);
+    themeSelect.addEventListener('change', () => renderNow(false));
+
+    // Native <dialog> Mermaid importer with backdrop light-dismiss fallback.
     importMmdBtn.addEventListener('click', () => {
+      mermaidError.textContent = '';
+      if (!mermaidInput.value.trim()) mermaidInput.value = MERMAID_FLOW_SAMPLE;
+      mermaidDialog.showModal();
+    });
+    mermaidCancelBtn.addEventListener('click', () => mermaidDialog.close());
+    mermaidDialog.addEventListener('click', (e) => {
+      if (e.target === mermaidDialog) mermaidDialog.close();
+    });
+    mmdSampleFlowBtn.addEventListener('click', () => {
+      mermaidError.textContent = '';
+      mermaidInput.value = MERMAID_FLOW_SAMPLE;
+    });
+    mmdSampleSeqBtn.addEventListener('click', () => {
+      mermaidError.textContent = '';
+      mermaidInput.value = MERMAID_SEQ_SAMPLE;
+    });
+    mermaidConvertBtn.addEventListener('click', () => {
       if (!wasm || !wasm.wasm_import_mermaid) return;
-      const sample = editor.value.trim().startsWith('version:')
-        ? 'flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| pay{Risk Check}\n  pay -->|Low| db[(Orders DB)]\n  pay -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> finish([Complete])'
-        : editor.value;
-      const srcBytes = enc.encode(sample);
+      const srcBytes = enc.encode(mermaidInput.value);
       const ptr = writeBytes(srcBytes);
       wasm.wasm_import_mermaid(ptr, srcBytes.length);
       wasm.wasm_dealloc(ptr, srcBytes.length);
@@ -307,12 +601,27 @@
       const outLen = wasm.wasm_result_len();
       const payload = JSON.parse(dec.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen)));
       if (payload.ok && payload.yaml) {
+        mermaidError.textContent = '';
+        mermaidDialog.close();
         editor.value = payload.yaml;
-        renderNow();
+        renderNow(true);
       } else {
-        diagBox.textContent = `Mermaid import error: ${payload.error || 'unknown'}`;
+        mermaidError.textContent = `Mermaid import error: ${payload.error || 'unknown'}`;
       }
     });
+
+    copySvgBtn.addEventListener('click', async () => {
+      if (!lastSvg || !navigator.clipboard) return;
+      try {
+        await navigator.clipboard.writeText(lastSvg);
+        const orig = copySvgBtn.textContent;
+        copySvgBtn.textContent = 'Copied!';
+        setTimeout(() => { copySvgBtn.textContent = orig; }, 1400);
+      } catch {
+        diagBox.textContent = 'Clipboard write denied by browser context.';
+      }
+    });
+
     downloadBtn.addEventListener('click', () => {
       if (!lastSvg) return;
       const blob = new Blob([lastSvg], { type: 'image/svg+xml;charset=utf-8' });
