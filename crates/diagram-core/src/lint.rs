@@ -54,11 +54,14 @@ pub struct LintLabel {
   pub rect: Rect,
 }
 
-/// Subgraph / group container bounding box for Gate 5 (`SUBGRAPH_BOUNDARY_VIOLATION`).
+/// Subgraph / group container bounding box for Gate 5 (`SUBGRAPH_BOUNDARY_VIOLATION`)
+/// and Gate 4 (`LABEL_COLLISION` against group header bars/tabs).
 #[derive(Debug, Clone)]
 pub struct LintGroup {
   pub id: String,
   pub rect: Rect,
+  /// Optional rendered title header strip/tab that edge pill labels must never overlap.
+  pub header_rect: Option<Rect>,
   pub parent: Option<String>,
   /// Direct and descendant member node IDs that must stay inside `rect`.
   pub member_ids: Vec<String>,
@@ -253,6 +256,22 @@ fn check_gate_4_label_collision(scene: &LintScene, out: &mut Vec<Diagnostic>) {
             label.target_id, node.id
           ),
           "Shorten edge label (<= 22 chars), adjust `overrides.edges` `label_dx`/`label_dy`, or increase lane height.",
+        ));
+      }
+    }
+
+    for group in &scene.groups {
+      if let Some(header_rect) = group.header_rect
+        && label.rect.intersects_with_gap(&header_rect, MIN_GAP_PX)
+      {
+        out.push(Diagnostic::error(
+          DiagnosticCode::LabelCollision,
+          Some(label.target_id.clone()),
+          format!(
+            "Label '{}' collides with header of group '{}'",
+            label.target_id, group.id
+          ),
+          "Shorten edge label, adjust `overrides.edges` `label_dx`/`label_dy`, or increase vertical rank spacing.",
         ));
       }
     }
@@ -457,12 +476,14 @@ diagram:
         LintGroup {
           id: "g1".into(),
           rect: Rect::new(40.0, 48.0, 200.0, 110.0),
+          header_rect: Some(Rect::new(40.0, 48.0, 120.0, 24.0)),
           parent: None,
           member_ids: vec!["n1".into()],
         },
         LintGroup {
           id: "g2".into(),
           rect: Rect::new(400.0, 48.0, 200.0, 110.0),
+          header_rect: Some(Rect::new(400.0, 48.0, 120.0, 24.0)),
           parent: None,
           member_ids: vec!["n2".into()],
         },
@@ -552,6 +573,12 @@ diagram:
     let red = lint_scene(&doc, &scene);
     assert!(!red.ok);
     assert!(has_code(&red, DiagnosticCode::LabelCollision));
+
+    // Also verify reverse-detection when a label collides with a group title header bar.
+    scene.labels[0].rect = Rect::new(60.0, 52.0, 72.0, 20.0);
+    let red_hdr = lint_scene(&doc, &scene);
+    assert!(!red_hdr.ok);
+    assert!(has_code(&red_hdr, DiagnosticCode::LabelCollision));
 
     // Fix: move label into open channel.
     scene.labels[0].rect = Rect::new(290.0, 96.0, 60.0, 22.0);

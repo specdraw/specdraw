@@ -488,6 +488,7 @@ pub fn render_arch(
     canvas_width: canvas_w,
     canvas_height: canvas_h,
     obstacles,
+    label_avoid_rects: Vec::new(),
     edges: route_requests,
   });
 

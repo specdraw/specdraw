@@ -203,6 +203,7 @@ pub fn render_class(
       ranksep: 84.0,
       edgesep: 30.0,
       group_header_h: 30.0,
+      full_width_header: false,
     },
     theme,
     overrides,

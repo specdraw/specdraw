@@ -58,6 +58,7 @@ pub struct PlacedLayeredGroup {
   pub tone: Tone,
   pub depth: usize,
   pub rect: Rect,
+  pub header_rect: Rect,
   pub title_shaped: ShapedText,
   pub member_ids: Vec<String>,
 }
@@ -78,6 +79,9 @@ pub struct LayeredConfig {
   pub ranksep: f64,
   pub edgesep: f64,
   pub group_header_h: f64,
+  /// True when the group header spans the entire container width (e.g. UML composite state),
+  /// false when rendered as a compact top-left folder/title tab (e.g. UML package / ER domain).
+  pub full_width_header: bool,
 }
 
 impl Default for LayeredConfig {
@@ -87,6 +91,7 @@ impl Default for LayeredConfig {
       ranksep: 80.0,
       edgesep: 30.0,
       group_header_h: 28.0,
+      full_width_header: false,
     }
   }
 }
@@ -326,6 +331,7 @@ pub fn solve_layered_layout(
       tone: gr.tone,
       depth,
       rect: base_rect,
+      header_rect: Rect::default(),
       title_shaped,
       member_ids: members,
     });
@@ -390,6 +396,14 @@ pub fn solve_layered_layout(
   for gr in &mut raw_groups {
     gr.rect.x += shift_x;
     gr.rect.y += shift_y;
+    gr.header_rect = if config.full_width_header {
+      Rect::new(gr.rect.x, gr.rect.y, gr.rect.w, config.group_header_h)
+    } else {
+      let tab_w = (f64::from(gr.title_shaped.max_line_width) + 28.0)
+        .max(96.0)
+        .min(gr.rect.w);
+      Rect::new(gr.rect.x, gr.rect.y, tab_w, 24.0)
+    };
   }
 
   // 5. Route non-self edges via 8px A* orthogonal router, and self-loops via clean right loop.
@@ -403,13 +417,15 @@ pub fn solve_layered_layout(
       })
     })
     .collect();
+  let mut label_avoid_rects: Vec<Rect> = Vec::with_capacity(raw_groups.len());
   for gr in &raw_groups {
-    let hdr_w = f64::from(gr.title_shaped.max_line_width) + 20.0;
+    let hdr_w = (f64::from(gr.title_shaped.max_line_width) + 24.0).min(gr.rect.w);
     obstacles.push(Obstacle {
       id: format!("__group_hdr:{}", gr.id),
-      rect: Rect::new(gr.rect.x + 10.0, gr.rect.y + 4.0, hdr_w, 18.0),
+      rect: Rect::new(gr.rect.x + 8.0, gr.rect.y + 4.0, hdr_w, 20.0),
       is_container: false,
     });
+    label_avoid_rects.push(gr.header_rect);
   }
 
   let mut non_self_indices: Vec<usize> = Vec::new();
@@ -457,6 +473,7 @@ pub fn solve_layered_layout(
     canvas_width: f64::from(canvas_w),
     canvas_height: f64::from(canvas_h_hint),
     obstacles,
+    label_avoid_rects,
     edges: route_requests,
   });
 
@@ -606,6 +623,7 @@ pub fn build_layered_lint_scene(
     .map(|gr| LintGroup {
       id: gr.id.clone(),
       rect: gr.rect,
+      header_rect: Some(gr.header_rect),
       parent: gr.parent.clone(),
       member_ids: gr.member_ids.clone(),
     })

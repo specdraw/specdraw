@@ -198,6 +198,7 @@ pub fn render_er(
       ranksep: 88.0,
       edgesep: 32.0,
       group_header_h: 28.0,
+      full_width_header: false,
     },
     theme,
     overrides,

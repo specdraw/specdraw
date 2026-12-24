@@ -416,19 +416,17 @@ pub fn render_flowchart(
       is_container: false,
     })
     .collect();
-  // Register subgraph header label strips as solid obstacles so pill labels never land on subgraph titles!
+  // Register subgraph header pills as solid obstacles + label-avoid rects so pills never collide with titles.
+  let mut label_avoid_rects = Vec::with_capacity(raw_groups.len());
   for gr in &raw_groups {
-    let hdr_w = f64::from(gr.title_shaped.max_line_width) + 28.0;
+    let hdr_w = (f64::from(gr.title_shaped.max_line_width) + 26.0).min(gr.rect.w - 16.0);
+    let hdr_rect = Rect::new(gr.rect.x + 10.0, gr.rect.y + 6.0, hdr_w, 22.0);
     obstacles.push(Obstacle {
       id: format!("__group_hdr:{}", gr.group.id),
-      rect: Rect::new(
-        gr.rect.x + 8.0,
-        gr.rect.y + 4.0,
-        hdr_w,
-        SUBGRAPH_HEADER_H - 4.0,
-      ),
+      rect: hdr_rect,
       is_container: false,
     });
+    label_avoid_rects.push(hdr_rect);
   }
 
   let mut route_requests = Vec::with_capacity(flow.edges.len());
@@ -471,6 +469,7 @@ pub fn render_flowchart(
     canvas_width: canvas_w,
     canvas_height: canvas_h,
     obstacles,
+    label_avoid_rects,
     edges: route_requests,
   });
 
@@ -598,11 +597,15 @@ fn build_lint_scene(
 
   let lint_groups: Vec<LintGroup> = groups
     .iter()
-    .map(|g| LintGroup {
-      id: g.group.id.clone(),
-      rect: g.rect,
-      parent: g.group.parent.clone(),
-      member_ids: g.member_ids.clone(),
+    .map(|g| {
+      let hdr_w = (f64::from(g.title_shaped.max_line_width) + 26.0).min(g.rect.w - 16.0);
+      LintGroup {
+        id: g.group.id.clone(),
+        rect: g.rect,
+        header_rect: Some(Rect::new(g.rect.x + 10.0, g.rect.y + 6.0, hdr_w, 22.0)),
+        parent: g.group.parent.clone(),
+        member_ids: g.member_ids.clone(),
+      }
     })
     .collect();
 

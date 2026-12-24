@@ -43,6 +43,9 @@ pub struct RouteInput {
   pub canvas_width: f64,
   pub canvas_height: f64,
   pub obstacles: Vec<Obstacle>,
+  /// Extra rectangles (such as full-width group/composite-state header bars) that
+  /// pill labels must avoid even when edges are allowed to cross them.
+  pub label_avoid_rects: Vec<Rect>,
   pub edges: Vec<RouteRequest>,
 }
 
@@ -332,6 +335,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         input.canvas_width,
         input.canvas_height,
         &input.obstacles,
+        &input.label_avoid_rects,
         &placed_labels,
         &routed_points,
         idx,
@@ -351,6 +355,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         input.canvas_width,
         input.canvas_height,
         &input.obstacles,
+        &input.label_avoid_rects,
         &placed_labels,
         &routed_points,
         idx,
@@ -1037,6 +1042,7 @@ fn place_pill_label(
   canvas_w: f64,
   canvas_h: f64,
   obstacles: &[Obstacle],
+  label_avoid_rects: &[Rect],
   placed_labels: &[Rect],
   all_polylines: &[Vec<Point>],
   own_edge_idx: usize,
@@ -1108,6 +1114,13 @@ fn place_pill_label(
             }
           }
 
+          // Heavy penalty for overlapping group/composite-state header bars or tabs.
+          for avoid in label_avoid_rects {
+            if cand.intersects_with_gap(avoid, 4.0) {
+              score += 10_000.0;
+            }
+          }
+
           // Heavy penalty for overlapping any already-placed pill label.
           for other in placed_labels {
             if cand.intersects_with_gap(other, 4.0) {
@@ -1171,6 +1184,7 @@ mod tests {
           is_container: false,
         },
       ],
+      label_avoid_rects: Vec::new(),
       edges: vec![RouteRequest {
         key: "a->b".into(),
         from_id: "a".into(),
@@ -1254,6 +1268,7 @@ mod tests {
           is_container: false,
         },
       ],
+      label_avoid_rects: Vec::new(),
       edges: vec![
         RouteRequest {
           key: "h".into(),
@@ -1369,6 +1384,7 @@ mod tests {
           is_container: false,
         },
       ],
+      label_avoid_rects: Vec::new(),
       edges: vec![RouteRequest {
         key: "a->b".into(),
         from_id: "a".into(),

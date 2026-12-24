@@ -699,6 +699,7 @@ fn route_mindmap_relations<'a>(
     canvas_width: canvas_w,
     canvas_height: canvas_h,
     obstacles,
+    label_avoid_rects: Vec::new(),
     edges: requests,
   });
   (routed.edges, visuals)

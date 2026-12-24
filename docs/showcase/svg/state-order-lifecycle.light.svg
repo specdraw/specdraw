@@ -55,10 +55,10 @@
   </g>
   <g class="state-regions">
     <g data-group="reg_payment">
-      <rect x="353.0" y="398.0" width="391.1" height="508.0" rx="16" fill="#F8FBFF" stroke="#93C5FD" stroke-width="1.4"/>
-      <path d="M 353.0 426.0 L 353.0 414.0 Q 353.0 398.0 369.0 398.0 L 728.1 398.0 Q 744.1 398.0 744.1 414.0 L 744.1 426.0 Z" fill="#DBEAFE"/>
-      <line x1="353.0" y1="426.0" x2="744.1" y2="426.0" stroke="#93C5FD" stroke-width="1"/>
-<text x="367.00" y="417.23" font-size="12.0" font-weight="700" fill="#1E3A8A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">支付处理复合状态</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (Payment Phase)</tspan></text>
+      <rect x="353.0" y="400.0" width="391.1" height="506.0" rx="16" fill="#F8FBFF" stroke="#93C5FD" stroke-width="1.4"/>
+      <path d="M 353.0 428.0 L 353.0 416.0 Q 353.0 400.0 369.0 400.0 L 728.1 400.0 Q 744.1 400.0 744.1 416.0 L 744.1 428.0 Z" fill="#DBEAFE"/>
+      <line x1="353.0" y1="428.0" x2="744.1" y2="428.0" stroke="#93C5FD" stroke-width="1"/>
+<text x="367.00" y="419.23" font-size="12.0" font-weight="700" fill="#1E3A8A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">支付处理复合状态</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> (Payment Phase)</tspan></text>
     </g>
   </g>
   <g class="states">
@@ -136,8 +136,8 @@
 <text x="56.84" y="477.20" font-size="11.0" font-weight="400" fill="#991B1B" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">user_cancel</tspan></text>
     <rect x="278.78" y="741.00" width="118.91" height="22.00" rx="11.0" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
 <text x="286.78" y="756.00" font-size="11.0" font-weight="400" fill="#991B1B" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">[timeout || rejected]</tspan></text>
-    <rect x="332.71" y="429.00" width="75.37" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
-<text x="340.71" y="444.00" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">submit_pay</tspan></text>
+    <rect x="306.31" y="373.00" width="75.37" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+<text x="314.31" y="388.00" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">submit_pay</tspan></text>
     <rect x="470.15" y="592.80" width="91.69" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
 <text x="478.15" y="607.80" font-size="11.0" font-weight="400" fill="#9A3412" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">webhook_recv</tspan></text>
     <rect x="507.28" y="733.80" width="104.48" height="22.00" rx="11.0" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
