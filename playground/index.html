@@ -72,6 +72,19 @@
       font-weight: 600;
     }
     button.primary:hover { background: #c2410c; }
+    .copy-status {
+      font-size: 12px;
+      color: var(--ok);
+      font-weight: 600;
+      min-inline-size: 1ch;
+      opacity: 0;
+      transition: opacity 140ms ease;
+    }
+    .copy-status[data-visible] { opacity: 1; }
+    .copy-status[data-failed] { color: var(--err); }
+    @media (prefers-reduced-motion: reduce) {
+      .copy-status { transition: none; }
+    }
     main {
       flex: 1;
       min-height: 0;
@@ -274,8 +287,11 @@
         <option value="off">Flow: Off</option>
       </select>
       <button id="import-mmd-btn" type="button">Import Mermaid</button>
+      <button id="copy-ir-btn" type="button">Copy IR</button>
       <button id="copy-svg-btn" type="button">Copy SVG</button>
+      <button id="download-png-btn" type="button">Download PNG (2×)</button>
       <button id="download-btn" class="primary" type="button">Download SVG</button>
+      <span id="copy-status" class="copy-status" role="status"></span>
     </div>
   </header>
 
@@ -362,8 +378,11 @@
     const metricsLabel = document.getElementById('metrics-label');
     const latencyLabel = document.getElementById('latency-label');
     const importMmdBtn = document.getElementById('import-mmd-btn');
+    const copyIrBtn = document.getElementById('copy-ir-btn');
     const copySvgBtn = document.getElementById('copy-svg-btn');
+    const downloadPngBtn = document.getElementById('download-png-btn');
     const downloadBtn = document.getElementById('download-btn');
+    const copyStatus = document.getElementById('copy-status');
     const zoomOutBtn = document.getElementById('zoom-out-btn');
     const zoomResetBtn = document.getElementById('zoom-reset-btn');
     const zoomInBtn = document.getElementById('zoom-in-btn');
@@ -716,15 +735,80 @@
       }
     });
 
-    copySvgBtn.addEventListener('click', async () => {
-      if (!lastSvg || !navigator.clipboard) return;
+    let statusTimer = null;
+    let lastStatusAnnouncement = '';
+    function reportActionStatus(message, ok = true) {
+      clearTimeout(statusTimer);
+      copyStatus.removeAttribute('data-visible');
+      copyStatus.removeAttribute('data-failed');
+      let announced = message;
+      if (announced === lastStatusAnnouncement) announced += '\u00A0';
+      lastStatusAnnouncement = announced;
+      copyStatus.textContent = '';
+      if (!ok) copyStatus.setAttribute('data-failed', '');
+      copyStatus.setAttribute('data-visible', '');
+      requestAnimationFrame(() => { copyStatus.textContent = announced; });
+      statusTimer = setTimeout(() => {
+        copyStatus.removeAttribute('data-visible');
+        copyStatus.removeAttribute('data-failed');
+        copyStatus.textContent = '';
+      }, 2200);
+    }
+
+    async function writeTextClipboard(text, label) {
+      if (!text) return;
       try {
-        await navigator.clipboard.writeText(lastSvg);
-        const orig = copySvgBtn.textContent;
-        copySvgBtn.textContent = 'Copied!';
-        setTimeout(() => { copySvgBtn.textContent = orig; }, 1400);
+        await navigator.clipboard.writeText(text);
+        reportActionStatus(`${label} copied`, true);
       } catch {
-        diagBox.textContent = 'Clipboard write denied by browser context.';
+        reportActionStatus(`${label} copy failed`, false);
+      }
+    }
+
+    copyIrBtn.addEventListener('click', () => {
+      writeTextClipboard(editor.value, 'IR');
+    });
+
+    copySvgBtn.addEventListener('click', () => {
+      writeTextClipboard(lastSvg, 'SVG');
+    });
+
+    downloadPngBtn.addEventListener('click', async () => {
+      if (!lastSvg || !lastWidth || !lastHeight) return;
+      const svgBlob = new Blob([lastSvg], { type: 'image/svg+xml;charset=utf-8' });
+      const svgUrl = URL.createObjectURL(svgBlob);
+      try {
+        const img = new Image();
+        img.decoding = 'async';
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = () => reject(new Error('SVG rasterization failed'));
+          img.src = svgUrl;
+        });
+        const scale = 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(lastWidth * scale));
+        canvas.height = Math.max(1, Math.round(lastHeight * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D unavailable');
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0, lastWidth, lastHeight);
+        const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        if (!pngBlob) throw new Error('PNG encoding failed');
+        const pngUrl = URL.createObjectURL(pngBlob);
+        try {
+          const a = document.createElement('a');
+          a.href = pngUrl;
+          a.download = presetSelect.value.replace(/\.darch\.yaml$/, '.png');
+          a.click();
+          reportActionStatus('PNG downloaded', true);
+        } finally {
+          URL.revokeObjectURL(pngUrl);
+        }
+      } catch {
+        reportActionStatus('PNG export failed', false);
+      } finally {
+        URL.revokeObjectURL(svgUrl);
       }
     });
 
@@ -737,6 +821,7 @@
       a.download = presetSelect.value.replace(/\.darch\.yaml$/, '.svg');
       a.click();
       URL.revokeObjectURL(url);
+      reportActionStatus('SVG downloaded', true);
     });
 
     boot().catch((err) => {

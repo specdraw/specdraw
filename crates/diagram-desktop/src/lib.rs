@@ -1,6 +1,7 @@
 //! Dioxus 0.7 + `dioxus-shadcn` Desktop Studio library for `diagram-arch`.
 
 pub mod app;
+pub mod clipboard;
 pub mod fonts;
 pub mod state;
 pub mod viewport;

@@ -387,6 +387,12 @@ body,
   gap: 8px;
 }
 
+.studio-action-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
 .studio-kv {
   display: flex;
   flex-direction: column;

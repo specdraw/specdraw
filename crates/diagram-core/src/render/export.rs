@@ -41,9 +41,21 @@ pub fn parse_usvg_tree(
   usvg::Tree::from_str(svg_usvg, &options).map_err(|e| RenderError::SvgParse(e.to_string()))
 }
 
-/// Rasterizes a parsed `usvg::Tree` to an RGBA PNG buffer at `scale` (e.g. `2.0` for Retina).
+/// Straight (un-premultiplied) RGBA pixel buffer produced by headless rasterization.
+///
+/// Suitable for direct OS clipboard image transfer (e.g. `arboard::ImageData`) or
+/// custom post-processing without re-decoding PNG bytes.
 #[cfg(feature = "export-raster")]
-pub fn tree_to_png(tree: &usvg::Tree, scale: f32) -> Result<Vec<u8>, RenderError> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RgbaImage {
+  pub width: u32,
+  pub height: u32,
+  pub rgba: Vec<u8>,
+}
+
+/// Rasterizes a parsed `usvg::Tree` into a premultiplied `tiny_skia::Pixmap` at `scale`.
+#[cfg(feature = "export-raster")]
+fn tree_to_pixmap(tree: &usvg::Tree, scale: f32) -> Result<resvg::tiny_skia::Pixmap, RenderError> {
   let scale = if scale.is_finite() && scale > 0.0 {
     scale
   } else {
@@ -55,16 +67,60 @@ pub fn tree_to_png(tree: &usvg::Tree, scale: f32) -> Result<Vec<u8>, RenderError
 
   let mut pixmap = resvg::tiny_skia::Pixmap::new(px_w, px_h).ok_or_else(|| {
     RenderError::Raster(format!(
-      "failed to allocate {px_w}x{px_h} pixmap for PNG export"
+      "failed to allocate {px_w}x{px_h} pixmap for raster export"
     ))
   })?;
 
   let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
   resvg::render(tree, transform, &mut pixmap.as_mut());
+  Ok(pixmap)
+}
 
+/// Converts a premultiplied RGBA buffer (as produced by `tiny_skia::Pixmap`) into
+/// straight un-premultiplied RGBA bytes.
+#[cfg(feature = "export-raster")]
+#[must_use]
+pub fn unpremultiply_rgba(premul: &[u8]) -> Vec<u8> {
+  let mut out = Vec::with_capacity(premul.len());
+  let (pixels, _) = premul.as_chunks::<4>();
+  for &[r, g, b, a] in pixels {
+    if a == 255 {
+      out.extend_from_slice(&[r, g, b, 255]);
+    } else if a == 0 {
+      out.extend_from_slice(&[0, 0, 0, 0]);
+    } else {
+      let alpha = u16::from(a);
+      let half = alpha / 2;
+      let ur = ((u16::from(r) * 255 + half) / alpha).min(255) as u8;
+      let ug = ((u16::from(g) * 255 + half) / alpha).min(255) as u8;
+      let ub = ((u16::from(b) * 255 + half) / alpha).min(255) as u8;
+      out.extend_from_slice(&[ur, ug, ub, a]);
+    }
+  }
+  out
+}
+
+/// Rasterizes a parsed `usvg::Tree` to an RGBA PNG buffer at `scale` (e.g. `2.0` for Retina).
+#[cfg(feature = "export-raster")]
+pub fn tree_to_png(tree: &usvg::Tree, scale: f32) -> Result<Vec<u8>, RenderError> {
+  let pixmap = tree_to_pixmap(tree, scale)?;
   pixmap
     .encode_png()
     .map_err(|e| RenderError::Raster(e.to_string()))
+}
+
+/// Rasterizes a parsed `usvg::Tree` to straight un-premultiplied RGBA pixels at `scale`.
+#[cfg(feature = "export-raster")]
+pub fn tree_to_rgba(tree: &usvg::Tree, scale: f32) -> Result<RgbaImage, RenderError> {
+  let pixmap = tree_to_pixmap(tree, scale)?;
+  let width = pixmap.width();
+  let height = pixmap.height();
+  let rgba = unpremultiply_rgba(pixmap.data());
+  Ok(RgbaImage {
+    width,
+    height,
+    rgba,
+  })
 }
 
 /// Converts a parsed `usvg::Tree` to a crisp vector PDF with auto-subsetted embedded fonts.

@@ -16,7 +16,7 @@ use diagram_core::ir::{
   SeqEvent, ThemePreset, ThemeTokens, Tone, ViewportState, deterministic_edge_key,
   normalize_hex_color,
 };
-use diagram_core::render::{Engine, RenderedDiagram};
+use diagram_core::render::{Engine, RenderedDiagram, RgbaImage};
 
 use crate::viewport::{PeerNodeBox, ViewportCamera};
 
@@ -435,6 +435,43 @@ impl Default for ExportOptions {
       pdf: true,
       png_scale: 2.0,
       themes: ExportThemeMode::Both,
+    }
+  }
+}
+
+/// Single-file export target format for native "Save As..." dialogs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SingleExportFormat {
+  Svg,
+  Png,
+  Pdf,
+}
+
+impl SingleExportFormat {
+  #[must_use]
+  pub const fn extension(self) -> &'static str {
+    match self {
+      Self::Svg => "svg",
+      Self::Png => "png",
+      Self::Pdf => "pdf",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Svg => "SVG",
+      Self::Png => "PNG",
+      Self::Pdf => "PDF",
+    }
+  }
+
+  #[must_use]
+  pub const fn filter_name(self) -> &'static str {
+    match self {
+      Self::Svg => "Scalable Vector Graphics (.svg)",
+      Self::Png => "Portable Network Graphics (.png)",
+      Self::Pdf => "Vector PDF Document (.pdf)",
     }
   }
 }
@@ -1368,6 +1405,89 @@ impl StudioWorkspace {
     Ok(artifacts)
   }
 
+  /// Suggests a default filename (`<slug>.<theme>.<ext>`) for single-file "Export As...".
+  #[must_use]
+  pub fn suggested_single_export_filename(&self, format: SingleExportFormat) -> String {
+    let slug = sanitize_file_slug(&self.doc.meta.slug);
+    let suffix = self.doc.theme.preset.file_suffix();
+    format!("{slug}.{suffix}.{}", format.extension())
+  }
+
+  /// Exports the active diagram in its current theme to a single explicit target `path`.
+  pub fn export_single_file(
+    &mut self,
+    path: &Path,
+    format: SingleExportFormat,
+    png_scale: f32,
+  ) -> Result<ExportArtifact, String> {
+    if format == SingleExportFormat::Png
+      && (!png_scale.is_finite() || png_scale <= 0.0 || png_scale > 8.0)
+    {
+      return Err(format!("Invalid PNG scale: {png_scale}"));
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+      fs::create_dir_all(parent)
+        .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
+    }
+
+    let suffix = self.doc.theme.preset.file_suffix();
+    let bytes = match format {
+      SingleExportFormat::Svg => {
+        let data = self.rendered.svg.as_bytes();
+        fs::write(path, data).map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        data.len()
+      }
+      SingleExportFormat::Png => {
+        let png_bytes = self
+          .engine
+          .export_png(&self.rendered, png_scale)
+          .map_err(|e| format!("PNG export failed: {e}"))?;
+        fs::write(path, &png_bytes)
+          .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        png_bytes.len()
+      }
+      SingleExportFormat::Pdf => {
+        let pdf_bytes = self
+          .engine
+          .export_pdf(&self.rendered)
+          .map_err(|e| format!("PDF export failed: {e}"))?;
+        fs::write(path, &pdf_bytes)
+          .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        pdf_bytes.len()
+      }
+    };
+
+    Ok(ExportArtifact {
+      path: path.to_path_buf(),
+      theme: suffix,
+      format: format.extension(),
+      bytes,
+    })
+  }
+
+  /// Rasterizes the active diagram into straight RGBA pixels ready for OS clipboard transfer.
+  pub fn render_clipboard_rgba(&self, scale: f32) -> Result<RgbaImage, String> {
+    if !scale.is_finite() || scale <= 0.0 || scale > 8.0 {
+      return Err(format!("Invalid clipboard PNG scale: {scale}"));
+    }
+    self
+      .engine
+      .export_rgba(&self.rendered, scale)
+      .map_err(|e| format!("clipboard PNG rasterization failed: {e}"))
+  }
+
+  /// Returns the current pure standard SVG markup for clipboard copy.
+  #[must_use]
+  pub fn clipboard_svg(&self) -> &str {
+    &self.rendered.svg
+  }
+
+  /// Serializes the active document (including live overrides) in the current IR format
+  /// (`YAML` or `JSON`) for clipboard copy.
+  pub fn clipboard_ir(&self) -> Result<String, String> {
+    serialize_doc(&self.doc, self.format)
+  }
+
   /// Suggests a sensible default export directory next to the open file or `./exports`.
   #[must_use]
   pub fn default_export_dir(&self) -> PathBuf {
@@ -1397,6 +1517,42 @@ impl StudioWorkspace {
         id: "cmd:import-mermaid".to_owned(),
         group: "Actions",
         label: "Import from Mermaid...".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:copy-png".to_owned(),
+        group: "Actions",
+        label: "Copy PNG Image (2x) to Clipboard".to_owned(),
+        shortcut: Some("⇧⌘C"),
+      },
+      CommandAction {
+        id: "cmd:copy-svg".to_owned(),
+        group: "Actions",
+        label: "Copy Pure SVG to Clipboard".to_owned(),
+        shortcut: Some("⌥⌘C"),
+      },
+      CommandAction {
+        id: "cmd:copy-ir".to_owned(),
+        group: "Actions",
+        label: "Copy IR Source (YAML/JSON)".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:export-svg-as".to_owned(),
+        group: "Actions",
+        label: "Export SVG As...".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:export-png-as".to_owned(),
+        group: "Actions",
+        label: "Export PNG As...".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:export-pdf-as".to_owned(),
+        group: "Actions",
+        label: "Export PDF As...".to_owned(),
         shortcut: None,
       },
       CommandAction {
@@ -2937,7 +3093,12 @@ mod tests {
     // Abbreviation queries that substring `command_matches` rejected now rank #1 via fuzzy score.
     let expng = rank_command_actions(all.clone(), "expng", 10);
     assert!(!expng.is_empty(), "expected fuzzy match for 'expng'");
-    assert_eq!(expng[0].id, "cmd:export-dual");
+    assert_eq!(expng[0].id, "cmd:export-png-as");
+    assert!(expng.iter().any(|a| a.id == "cmd:export-dual"));
+
+    let exdual = rank_command_actions(all.clone(), "exdual", 10);
+    assert!(!exdual.is_empty(), "expected fuzzy match for 'exdual'");
+    assert_eq!(exdual[0].id, "cmd:export-dual");
 
     let edark = rank_command_actions(all.clone(), "edark", 10);
     assert!(!edark.is_empty(), "expected fuzzy match for 'edark'");
@@ -3178,5 +3339,72 @@ mod tests {
         "{sample:?}: undo shifted untouched peer on screen: before={old_peer_scr:?} after={undo_peer_scr:?}"
       );
     }
+  }
+
+  #[test]
+  fn single_file_export_and_clipboard_payloads_produce_valid_outputs() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Flowchart).expect("load flowchart");
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    // 1. Single-file SVG, PNG, and PDF export for active theme.
+    let svg_name = ws.suggested_single_export_filename(SingleExportFormat::Svg);
+    assert!(svg_name.ends_with(".light.svg"));
+
+    let svg_path = dir.path().join("nested").join(&svg_name);
+    let svg_art = ws
+      .export_single_file(&svg_path, SingleExportFormat::Svg, 2.0)
+      .expect("single svg");
+    assert_eq!(svg_art.format, "svg");
+    let svg_text = fs::read_to_string(&svg_path).expect("read svg");
+    assert!(svg_text.starts_with("<svg ") && !svg_text.contains("<foreignObject"));
+
+    let png_path = dir.path().join("single.png");
+    let png_art = ws
+      .export_single_file(&png_path, SingleExportFormat::Png, 2.0)
+      .expect("single png");
+    assert_eq!(png_art.format, "png");
+    let png_bytes = fs::read(&png_path).expect("read png");
+    assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+    let pdf_path = dir.path().join("single.pdf");
+    let pdf_art = ws
+      .export_single_file(&pdf_path, SingleExportFormat::Pdf, 2.0)
+      .expect("single pdf");
+    assert_eq!(pdf_art.format, "pdf");
+    let pdf_bytes = fs::read(&pdf_path).expect("read pdf");
+    assert!(pdf_bytes.starts_with(b"%PDF-"));
+
+    // Invalid scale must fail fast.
+    assert!(
+      ws.export_single_file(&png_path, SingleExportFormat::Png, 0.0)
+        .is_err()
+    );
+    assert!(ws.render_clipboard_rgba(12.0).is_err());
+
+    // 2. Clipboard payloads: RGBA image, pure SVG, and canonical YAML/JSON IR.
+    let rgba = ws.render_clipboard_rgba(2.0).expect("clipboard rgba");
+    assert_eq!(rgba.width, ws.rendered.width * 2);
+    assert_eq!(rgba.height, ws.rendered.height * 2);
+    assert_eq!(
+      rgba.rgba.len(),
+      (rgba.width as usize) * (rgba.height as usize) * 4
+    );
+
+    assert!(ws.clipboard_svg().starts_with("<svg "));
+    let yaml_ir = ws.clipboard_ir().expect("clipboard yaml");
+    assert_eq!(Document::parse(&yaml_ir).expect("reparse yaml"), ws.doc);
+
+    ws.set_source_format(SourceFormat::Json)
+      .expect("switch json");
+    let json_ir = ws.clipboard_ir().expect("clipboard json");
+    assert!(json_ir.trim_start().starts_with('{'));
+    assert_eq!(Document::parse(&json_ir).expect("reparse json"), ws.doc);
+
+    // 3. Command palette fuzzy matching discovers the new clipboard & single-export commands.
+    let actions = ws.build_command_actions();
+    let ranked_png = rank_command_actions(actions.clone(), "cpng", 10);
+    assert!(ranked_png.iter().any(|a| a.id == "cmd:copy-png"));
+    let ranked_pdf = rank_command_actions(actions, "epdf", 10);
+    assert!(ranked_pdf.iter().any(|a| a.id == "cmd:export-pdf-as"));
   }
 }

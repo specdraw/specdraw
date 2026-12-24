@@ -4,6 +4,9 @@
 pub mod export;
 pub mod svg;
 
+#[cfg(feature = "export-raster")]
+pub use export::RgbaImage;
+
 #[cfg(any(feature = "export-raster", feature = "export-pdf"))]
 use std::sync::Arc;
 
@@ -144,6 +147,17 @@ impl Engine {
     export::tree_to_png(&tree, scale)
   }
 
+  /// Exports a rendered diagram to straight un-premultiplied RGBA pixels at `scale`.
+  #[cfg(feature = "export-raster")]
+  pub fn export_rgba(
+    &self,
+    rendered: &RenderedDiagram,
+    scale: f32,
+  ) -> Result<RgbaImage, RenderError> {
+    let tree = export::parse_usvg_tree(&rendered.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
+    export::tree_to_rgba(&tree, scale)
+  }
+
   /// Exports a rendered diagram to a crisp vector PDF with auto-subsetted embedded fonts.
   #[cfg(feature = "export-pdf")]
   pub fn export_pdf(&self, rendered: &RenderedDiagram) -> Result<Vec<u8>, RenderError> {
@@ -250,6 +264,35 @@ mod tests {
         assert!(pdf.starts_with(b"%PDF-"));
       }
     }
+  }
+
+  #[cfg(all(feature = "bundled-fonts", feature = "export-raster"))]
+  #[test]
+  fn export_rgba_produces_expected_scaled_dimensions_and_unpremultiplies_alpha() {
+    let mut engine = Engine::bundled();
+    let doc =
+      Document::parse(include_str!("../../../../fixtures/arch-engine.darch.yaml")).expect("arch");
+    let rendered = engine.render(&doc).expect("render arch");
+    let img = engine.export_rgba(&rendered, 2.0).expect("export rgba");
+    assert_eq!(img.width, rendered.width * 2);
+    assert_eq!(img.height, rendered.height * 2);
+    assert_eq!(
+      img.rgba.len(),
+      (img.width as usize) * (img.height as usize) * 4
+    );
+    // Top-left canvas background pixel must be opaque.
+    assert_eq!(img.rgba[3], 255);
+
+    // Direct unit check for premultiplied -> straight RGBA conversion.
+    let straight = export::unpremultiply_rgba(&[
+      128, 64, 0, 128, // 50% alpha -> ~255, 128, 0, 128
+      0, 0, 0, 0, // fully transparent
+      10, 20, 30, 255, // fully opaque passthrough
+    ]);
+    assert_eq!(
+      straight,
+      vec![255, 128, 0, 128, 0, 0, 0, 0, 10, 20, 30, 255]
+    );
   }
 
   #[cfg(feature = "bundled-fonts")]

@@ -34,11 +34,12 @@ use dioxus_shadcn::{
   TabsVariant, Theme, ThemeController, Tree, TreeItem, resizable_resize_pair,
 };
 
+use crate::clipboard;
 use crate::fonts::bundled_font_face_css;
 use crate::state::{
   BuiltInSample, EntityKind, EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode,
-  FlowPreviewMode, NoticeLevel, OutlineEntry, ReloadOutcome, SourceFormat, StudioNotice,
-  StudioWorkspace, ThemeTokenField, default_expanded_outline_ids, filter_outline,
+  FlowPreviewMode, NoticeLevel, OutlineEntry, ReloadOutcome, SingleExportFormat, SourceFormat,
+  StudioNotice, StudioWorkspace, ThemeTokenField, default_expanded_outline_ids, filter_outline,
   find_outline_entity, kind_badge_label, rank_command_actions,
 };
 use crate::viewport::{
@@ -845,6 +846,93 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let mut do_copy_png = move || {
+    let scale = export_scale();
+    let res = workspace.read().render_clipboard_rgba(scale);
+    match res {
+      Ok(img) => match clipboard::copy_rgba_image(&img) {
+        Ok(()) => push_notice(
+          "Copied PNG",
+          format!(
+            "Copied {}×{} PNG ({scale:.0}x) image to system clipboard.",
+            img.width, img.height
+          ),
+          NoticeLevel::Success,
+        ),
+        Err(err) => push_notice("Clipboard Error", err, NoticeLevel::Error),
+      },
+      Err(err) => push_notice("PNG Copy Failed", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut do_copy_svg = move || {
+    let svg = workspace.read().clipboard_svg().to_owned();
+    let kb = (svg.len() / 1024).max(1);
+    match clipboard::copy_text(&svg) {
+      Ok(()) => push_notice(
+        "Copied SVG",
+        format!("Copied pure standard SVG ({kb} KB) to system clipboard."),
+        NoticeLevel::Success,
+      ),
+      Err(err) => push_notice("Clipboard Error", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut do_copy_ir = move || {
+    let fmt_label = workspace.read().format.label();
+    let res = workspace.read().clipboard_ir();
+    match res {
+      Ok(source) => match clipboard::copy_text(&source) {
+        Ok(()) => push_notice(
+          "Copied IR",
+          format!("Copied canonical {fmt_label} source to system clipboard."),
+          NoticeLevel::Success,
+        ),
+        Err(err) => push_notice("Clipboard Error", err, NoticeLevel::Error),
+      },
+      Err(err) => push_notice("IR Copy Failed", err, NoticeLevel::Error),
+    }
+  };
+
+  let do_export_single_as = move |format: SingleExportFormat| {
+    let suggested = workspace.read().suggested_single_export_filename(format);
+    let scale = export_scale();
+    spawn(async move {
+      let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title(format!("Export {} As", format.label()))
+        .set_file_name(&suggested)
+        .add_filter(format.filter_name(), &[format.extension()]);
+      if let Some(dir) = workspace
+        .peek()
+        .file_path
+        .as_deref()
+        .and_then(|p| p.parent())
+      {
+        dialog = dialog.set_directory(dir);
+      }
+      if let Some(handle) = dialog.save_file().await {
+        let mut target = handle.path().to_path_buf();
+        if target.extension().is_none() {
+          target.set_extension(format.extension());
+        }
+        let res = workspace.write().export_single_file(&target, format, scale);
+        match res {
+          Ok(art) => {
+            let kb = (art.bytes / 1024).max(1);
+            let display = art.path.display().to_string();
+            last_exports.set(vec![art]);
+            push_notice(
+              "Exported File",
+              format!("Wrote {} ({kb} KB) to {display}.", format.label()),
+              NoticeLevel::Success,
+            );
+          }
+          Err(err) => push_notice("Export Failed", err, NoticeLevel::Error),
+        }
+      }
+    });
+  };
+
   let mut do_export_bundle = move || {
     let opts = ExportOptions {
       output_dir: PathBuf::from(export_dir()),
@@ -894,6 +982,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         mermaid_error.set(None);
         mermaid_open.set(true);
       }
+      "cmd:copy-png" => do_copy_png(),
+      "cmd:copy-svg" => do_copy_svg(),
+      "cmd:copy-ir" => do_copy_ir(),
+      "cmd:export-svg-as" => do_export_single_as(SingleExportFormat::Svg),
+      "cmd:export-png-as" => do_export_single_as(SingleExportFormat::Png),
+      "cmd:export-pdf-as" => do_export_single_as(SingleExportFormat::Pdf),
       "cmd:export-dual" => {
         right_tab.set("export".to_owned());
         do_export_bundle();
@@ -1011,6 +1105,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             event.prevent_default();
             do_save();
           }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("c") && mods.shift() => {
+            event.prevent_default();
+            do_copy_png();
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("c") && mods.alt() => {
+            event.prevent_default();
+            do_copy_svg();
+          }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("e") && mods.shift() => {
             event.prevent_default();
             do_export_bundle();
@@ -1085,6 +1187,33 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     mermaid_open.set(true);
                   },
                   "Import Mermaid..."
+                }
+                MenubarItem {
+                  onclick: move |_| do_copy_png(),
+                  "Copy PNG Image"
+                  MenubarShortcut { "⇧⌘C" }
+                }
+                MenubarItem {
+                  onclick: move |_| do_copy_svg(),
+                  "Copy Pure SVG"
+                  MenubarShortcut { "⌥⌘C" }
+                }
+                MenubarItem {
+                  onclick: move |_| do_copy_ir(),
+                  "Copy IR Source"
+                }
+                MenubarSeparator {}
+                MenubarItem {
+                  onclick: move |_| do_export_single_as(SingleExportFormat::Svg),
+                  "Export SVG As..."
+                }
+                MenubarItem {
+                  onclick: move |_| do_export_single_as(SingleExportFormat::Png),
+                  "Export PNG As..."
+                }
+                MenubarItem {
+                  onclick: move |_| do_export_single_as(SingleExportFormat::Pdf),
+                  "Export PDF As..."
                 }
                 MenubarItem {
                   onclick: move |_| {
@@ -2353,13 +2482,70 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   }
                 }
 
-                // Tab 4: Multi-Theme SVG / PNG / PDF Export.
+                // Tab 4: Clipboard, Single-File & Multi-Theme SVG / PNG / PDF Export.
                 TabsContent {
                   value: "export".to_owned(),
                   class: "studio-pane-body mt-0",
                   div {
                     class: "studio-section",
-                    div { class: "studio-section-title", "Target Directory" }
+                    div { class: "studio-section-title", "Quick Clipboard" }
+                    div {
+                      class: "studio-action-grid-3",
+                      Button {
+                        variant: ButtonVariant::Primary,
+                        size: ButtonSize::Xs,
+                        "data-testid": "btn-copy-png",
+                        onclick: move |_| do_copy_png(),
+                        "Copy PNG"
+                      }
+                      Button {
+                        variant: ButtonVariant::Outline,
+                        size: ButtonSize::Xs,
+                        "data-testid": "btn-copy-svg",
+                        onclick: move |_| do_copy_svg(),
+                        "Copy SVG"
+                      }
+                      Button {
+                        variant: ButtonVariant::Outline,
+                        size: ButtonSize::Xs,
+                        "data-testid": "btn-copy-ir",
+                        onclick: move |_| do_copy_ir(),
+                        "Copy IR"
+                      }
+                    }
+                    div {
+                      class: "studio-section-title",
+                      "Single File Save As ({doc_preset.label()})"
+                    }
+                    div {
+                      class: "studio-action-grid-3",
+                      Button {
+                        variant: ButtonVariant::Outline,
+                        size: ButtonSize::Xs,
+                        "data-testid": "btn-save-svg",
+                        onclick: move |_| do_export_single_as(SingleExportFormat::Svg),
+                        "SVG…"
+                      }
+                      Button {
+                        variant: ButtonVariant::Outline,
+                        size: ButtonSize::Xs,
+                        "data-testid": "btn-save-png",
+                        onclick: move |_| do_export_single_as(SingleExportFormat::Png),
+                        "PNG…"
+                      }
+                      Button {
+                        variant: ButtonVariant::Outline,
+                        size: ButtonSize::Xs,
+                        "data-testid": "btn-save-pdf",
+                        onclick: move |_| do_export_single_as(SingleExportFormat::Pdf),
+                        "PDF…"
+                      }
+                    }
+                  }
+
+                  div {
+                    class: "studio-section",
+                    div { class: "studio-section-title", "Batch Bundle Directory" }
                     div {
                       class: "flex items-center gap-1.5",
                       onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
@@ -2689,6 +2875,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             apply_fit();
           },
           "Fit Canvas"
+        }
+        ContextMenuItem {
+          "data-testid": "ctx-copy-png",
+          onclick: move |_| {
+            context_menu.set(None);
+            do_copy_png();
+          },
+          "Copy PNG Image"
+        }
+        ContextMenuItem {
+          "data-testid": "ctx-copy-svg",
+          onclick: move |_| {
+            context_menu.set(None);
+            do_copy_svg();
+          },
+          "Copy Pure SVG"
         }
         ContextMenuItem {
           "data-testid": "ctx-export",
@@ -3182,6 +3384,8 @@ mod tests {
     assert!(node_dom.contains(r#"data-testid="ctx-toggle-collapse""#));
     assert!(node_dom.contains(r#"data-testid="ctx-reset-override""#));
     assert!(node_dom.contains(r#"data-testid="ctx-fit""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-copy-png""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-copy-svg""#));
     assert!(node_dom.contains(r#"data-testid="ctx-export""#));
     assert!(node_dom.contains("Toggle Subtree Collapse"));
 
@@ -3233,6 +3437,12 @@ mod tests {
     });
     assert!(export_cmd_html.contains("Export Light + Dark Bundle"));
     assert!(export_cmd_html.contains("All 5 Themes"));
+    assert!(export_cmd_html.contains(r#"data-testid="btn-copy-png""#));
+    assert!(export_cmd_html.contains(r#"data-testid="btn-copy-svg""#));
+    assert!(export_cmd_html.contains(r#"data-testid="btn-copy-ir""#));
+    assert!(export_cmd_html.contains(r#"data-testid="btn-save-svg""#));
+    assert!(export_cmd_html.contains(r#"data-testid="btn-save-png""#));
+    assert!(export_cmd_html.contains(r#"data-testid="btn-save-pdf""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-ir-editor""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-mermaid-dialog""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-mermaid-input""#));
