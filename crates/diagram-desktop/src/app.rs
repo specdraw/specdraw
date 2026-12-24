@@ -104,6 +104,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut right_tab = use_signal(move || initial_rtab);
   let mut show_grid = use_signal(|| true);
   let mut outline_query = use_signal(String::new);
+  let mut stage_size = use_signal(|| (DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H));
+  let mut has_initial_fit = use_signal(|| false);
 
   let mut expanded_outline =
     use_signal(move || default_expanded_outline_ids(&workspace.read().outline));
@@ -185,6 +187,34 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       spawn(async move {
         while let Ok(ev) = eval.recv::<ViewportEvent>().await {
           match ev {
+            ViewportEvent::StageResized { width, height } => {
+              if width >= 64.0 && height >= 64.0 {
+                stage_size.set((width, height));
+                if !*has_initial_fit.peek() {
+                  has_initial_fit.set(true);
+                  let should_auto_fit = workspace.peek().doc.overrides.viewport.is_none();
+                  if should_auto_fit {
+                    let (cw, ch) = {
+                      let ws = workspace.peek();
+                      (f64::from(ws.rendered.width), f64::from(ws.rendered.height))
+                    };
+                    let next = ViewportCamera::fit_canvas(cw, ch, width, height, 28.0);
+                    workspace.write().camera = next;
+                    sync_camera_to_js(next);
+                  }
+                }
+              }
+            }
+            ViewportEvent::FitRequest => {
+              let (vw, vh) = *stage_size.peek();
+              let (cw, ch) = {
+                let ws = workspace.peek();
+                (f64::from(ws.rendered.width), f64::from(ws.rendered.height))
+              };
+              let next = ViewportCamera::fit_canvas(cw, ch, vw, vh, 28.0);
+              workspace.write().camera = next;
+              sync_camera_to_js(next);
+            }
             ViewportEvent::ViewportCommit { zoom, pan_x, pan_y } => {
               workspace.write().commit_viewport(zoom, pan_x, pan_y);
             }
@@ -371,10 +401,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
   // Shared Studio actions (all Copy via Dioxus Signals!).
   let mut focus_and_sync = move |target_id: &str| {
-    let maybe_cam =
-      workspace
-        .write()
-        .focus_entity(target_id, DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H);
+    let (vw, vh) = *stage_size.peek();
+    let maybe_cam = workspace.write().focus_entity(target_id, vw, vh);
     if let Some(cam) = maybe_cam {
       sync_camera_to_js(cam);
     }
@@ -386,7 +414,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       Ok(()) => {
         let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
         expanded_outline.set(next_expanded);
-        let next_cam = workspace.read().camera;
+        let next_cam = {
+          let ws = workspace.read();
+          if ws.doc.overrides.viewport.is_some() {
+            ws.camera
+          } else {
+            let (vw, vh) = *stage_size.peek();
+            ViewportCamera::fit_canvas(
+              f64::from(ws.rendered.width),
+              f64::from(ws.rendered.height),
+              vw,
+              vh,
+              28.0,
+            )
+          }
+        };
+        workspace.write().camera = next_cam;
         sync_camera_to_js(next_cam);
         sync_peers_to_js(&workspace.read());
         ui_theme.set(theme_from_preset(workspace.read().doc.theme.preset));
@@ -505,17 +548,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
 
   let mut apply_zoom_factor = move |factor: f64| {
-    let next = workspace.read().camera.zoom_around(420.0, 320.0, factor);
+    let (vw, vh) = *stage_size.peek();
+    let next = workspace
+      .read()
+      .camera
+      .zoom_around(vw * 0.5, vh * 0.5, factor);
     workspace.write().camera = next;
     sync_camera_to_js(next);
   };
 
   let mut apply_fit = move || {
+    let (vw, vh) = *stage_size.peek();
     let (cw, ch) = {
       let ws = workspace.read();
       (f64::from(ws.rendered.width), f64::from(ws.rendered.height))
     };
-    let next = ViewportCamera::fit_canvas(cw, ch, DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H, 28.0);
+    let next = ViewportCamera::fit_canvas(cw, ch, vw, vh, 28.0);
     workspace.write().camera = next;
     sync_camera_to_js(next);
   };
@@ -638,6 +686,16 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "data-studio-root": "true",
       onkeydown: move |event: KeyboardEvent| {
         let mods = event.modifiers();
+        if event.key() == Key::Escape {
+          if context_menu.read().is_some() {
+            context_menu.set(None);
+          } else if command_open() {
+            command_open.set(false);
+          } else if workspace.read().selected.is_some() {
+            workspace.write().selected = None;
+          }
+          return;
+        }
         let accel = mods.meta() || mods.ctrl();
         if !accel {
           return;
@@ -1011,6 +1069,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     div {
                       class: "studio-highlight-ring",
                       "data-studio-highlight": "true",
+                      "data-studio-highlight-id": "{selected_id_for_tree}",
                       style: "left: {rect.x - 4.0:.1}px; top: {rect.y - 4.0:.1}px; width: {rect.w + 8.0:.1}px; height: {rect.h + 8.0:.1}px;",
                     }
                   }
@@ -2358,5 +2417,102 @@ mod tests {
     assert!(html.contains("custom.darch.yaml"));
     assert!(html.contains("Watch: active"));
     assert!(html.contains("mindmap"));
+  }
+
+  #[test]
+  fn ssr_emitted_base_utility_classes_are_backed_by_studio_css() {
+    use std::collections::BTreeSet;
+
+    let samples_html = [
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Mindmap,
+        initial_selected: Some(EntitySelection {
+          id: "b_ir".to_owned(),
+          kind: EntityKind::Node,
+        }),
+        initial_context_menu: Some(CanvasContextMenuState {
+          client_x: 320.0,
+          client_y: 240.0,
+          entity: Some(EntitySelection {
+            id: "b_ir".to_owned(),
+            kind: EntityKind::Node,
+          }),
+        }),
+        ..StudioLaunchConfig::default()
+      }),
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Arch,
+        initial_selected: Some(EntitySelection {
+          id: "e1".to_owned(),
+          kind: EntityKind::Edge,
+        }),
+        initial_right_tab: Some("export".to_owned()),
+        initial_command_open: true,
+        ..StudioLaunchConfig::default()
+      }),
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Arch,
+        initial_right_tab: Some("theme".to_owned()),
+        ..StudioLaunchConfig::default()
+      }),
+    ];
+
+    let mut emitted = BTreeSet::new();
+    for html in &samples_html {
+      // Strip embedded `<svg>...</svg>` diagram markup so only Studio UI classes are checked.
+      let dom = &html[html
+        .find(r#"data-studio-root="true""#)
+        .expect("studio root")..];
+      let mut cleaned = String::with_capacity(dom.len());
+      let mut cursor = dom;
+      while let Some(svg_start) = cursor.find("<svg ") {
+        cleaned.push_str(&cursor[..svg_start]);
+        if let Some(svg_end) = cursor[svg_start..].find("</svg>") {
+          cursor = &cursor[svg_start + svg_end + 6..];
+        } else {
+          cursor = "";
+          break;
+        }
+      }
+      cleaned.push_str(cursor);
+
+      let mut rest = cleaned.as_str();
+      while let Some(idx) = rest.find("class=\"") {
+        let after = &rest[idx + 7..];
+        let Some(end) = after.find('"') else { break };
+        for tok in after[..end].split_whitespace() {
+          // Ignore custom `.studio-*` classes and vertical-only / arbitrary-selector variants
+          // already covered by explicit attribute selectors in studio.css.
+          if tok.starts_with("studio-")
+            || tok.starts_with("data-[orientation=vertical]:")
+            || tok.starts_with("[[")
+          {
+            continue;
+          }
+          emitted.insert(tok.to_owned());
+        }
+        rest = &after[end + 1..];
+      }
+    }
+
+    let css = STUDIO_CSS;
+    let mut missing = Vec::new();
+    for cls in &emitted {
+      let mut escaped = String::with_capacity(cls.len() + 6);
+      escaped.push('.');
+      for ch in cls.chars() {
+        if matches!(ch, ':' | '/' | '[' | ']' | '.' | '=') {
+          escaped.push('\\');
+        }
+        escaped.push(ch);
+      }
+      if !css.contains(&escaped) {
+        missing.push(cls.clone());
+      }
+    }
+    assert!(
+      missing.is_empty(),
+      "StudioApp emitted Tailwind utility classes missing from studio.css: {missing:?}"
+    );
   }
 }

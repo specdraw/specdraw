@@ -11,6 +11,7 @@ export async function run(dioxus) {
   const MAX_ZOOM = 4.0;
   const CLICK_THRESHOLD_PX = 3.0;
   const WHEEL_COMMIT_MS = 180;
+  const RESIZE_DEBOUNCE_MS = 100;
 
   let camera = {
     zoom: clamp(Number(init.camera?.zoom) || 1.0, MIN_ZOOM, MAX_ZOOM),
@@ -24,6 +25,9 @@ export async function run(dioxus) {
   let active = null; // { mode: "pan" | "drag", pointerId, startX, startY, moved, ... }
   let rafId = null;
   let wheelTimer = null;
+  let resizeTimer = null;
+  let lastStageW = 0;
+  let lastStageH = 0;
   let spaceHeld = false;
   let stopped = false;
 
@@ -168,6 +172,35 @@ export async function run(dioxus) {
     return null;
   }
 
+  function isEditableTarget(target) {
+    if (!target) return false;
+    const tag = String(target.tagName || target.tag || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (target.isContentEditable) return true;
+    if (typeof target.closest === "function" && target.closest("input, textarea, select, [contenteditable]")) {
+      return true;
+    }
+    return false;
+  }
+
+  function reportStageSize(force) {
+    if (stopped || typeof stage.getBoundingClientRect !== "function") return;
+    const rect = stage.getBoundingClientRect();
+    const width = Math.round(Number(rect.width) || 0);
+    const height = Math.round(Number(rect.height) || 0);
+    if (width < 32 || height < 32) return;
+    if (!force && Math.abs(width - lastStageW) < 2 && Math.abs(height - lastStageH) < 2) {
+      return;
+    }
+    lastStageW = width;
+    lastStageH = height;
+    dioxus.send({ type: "stage_resized", width, height });
+  }
+
+  function getHighlightRing() {
+    return transformEl.querySelector("[data-studio-highlight]");
+  }
+
   function scheduleFrame() {
     if (rafId !== null) return;
     rafId = requestAnimationFrame(() => {
@@ -175,6 +208,10 @@ export async function run(dioxus) {
       if (stopped) return;
       if (active && active.mode === "drag" && active.nodeEl) {
         active.nodeEl.setAttribute("transform", `translate(${active.snappedDx}, ${active.snappedDy})`);
+        const ring = getHighlightRing();
+        if (ring && active.matchesHighlight) {
+          ring.style.transform = `translate(${active.snappedDx}px, ${active.snappedDy}px)`;
+        }
         renderGuides(active.guides);
       } else {
         applyTransform();
@@ -200,6 +237,10 @@ export async function run(dioxus) {
 
     if (shouldDragNode) {
       const targetBox = peers.find((p) => p.id === hit.id) || null;
+      const ring = getHighlightRing();
+      const matchesHighlight = Boolean(
+        ring && (!ring.getAttribute("data-studio-highlight-id") || ring.getAttribute("data-studio-highlight-id") === hit.id)
+      );
       active = {
         mode: "drag",
         pointerId: event.pointerId,
@@ -209,6 +250,7 @@ export async function run(dioxus) {
         nodeId: hit.id,
         nodeEl: hit.element,
         targetBox,
+        matchesHighlight,
         snappedDx: 0,
         snappedDy: 0,
         guides: [],
@@ -271,6 +313,8 @@ export async function run(dioxus) {
     clearGuides();
 
     if (state.mode === "drag") {
+      const ring = getHighlightRing();
+      if (ring) ring.style.transform = "";
       if (cancelled || !state.moved) {
         if (state.nodeEl) state.nodeEl.removeAttribute("transform");
         if (!cancelled) {
@@ -359,26 +403,57 @@ export async function run(dioxus) {
     });
   }
 
+  function onDoubleClick(event) {
+    if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-studio-no-pan]")) {
+      return;
+    }
+    const hit = findHitEntity(event.target);
+    if (!hit) {
+      dioxus.send({ type: "fit_request" });
+    }
+  }
+
   function onKeyDown(event) {
-    if (event.code === "Space") spaceHeld = true;
+    if (event.code === "Space" && !isEditableTarget(event.target)) {
+      spaceHeld = true;
+    }
   }
 
   function onKeyUp(event) {
     if (event.code === "Space") spaceHeld = false;
   }
 
+  function onWindowBlur() {
+    spaceHeld = false;
+  }
+
   const onPointerUp = (e) => finishPointer(e, false);
   const onPointerCancel = (e) => finishPointer(e, true);
 
   applyTransform();
+  reportStageSize(true);
   stage.addEventListener("pointerdown", onPointerDown);
   stage.addEventListener("pointermove", onPointerMove);
   stage.addEventListener("pointerup", onPointerUp);
   stage.addEventListener("pointercancel", onPointerCancel);
   stage.addEventListener("wheel", onWheel, { passive: false });
   stage.addEventListener("contextmenu", onContextMenu);
+  stage.addEventListener("dblclick", onDoubleClick);
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", onWindowBlur);
+
+  let resizeObserver = null;
+  if (typeof ResizeObserver === "function") {
+    resizeObserver = new ResizeObserver(() => {
+      if (resizeTimer !== null) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        reportStageSize(false);
+      }, RESIZE_DEBOUNCE_MS);
+    });
+    resizeObserver.observe(stage);
+  }
 
   // Listen for imperative Rust commands (SetCamera / UpdatePeers) without blocking unmount.
   (async () => {
@@ -416,12 +491,16 @@ export async function run(dioxus) {
   stopped = true;
   if (rafId !== null) cancelAnimationFrame(rafId);
   if (wheelTimer !== null) clearTimeout(wheelTimer);
+  if (resizeTimer !== null) clearTimeout(resizeTimer);
+  if (resizeObserver) resizeObserver.disconnect();
   stage.removeEventListener("pointerdown", onPointerDown);
   stage.removeEventListener("pointermove", onPointerMove);
   stage.removeEventListener("pointerup", onPointerUp);
   stage.removeEventListener("pointercancel", onPointerCancel);
   stage.removeEventListener("wheel", onWheel);
   stage.removeEventListener("contextmenu", onContextMenu);
+  stage.removeEventListener("dblclick", onDoubleClick);
   window.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("keyup", onKeyUp);
+  window.removeEventListener("blur", onWindowBlur);
 }

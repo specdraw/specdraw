@@ -123,10 +123,15 @@ const svg = new MockElement("svg");
 const nodeA = new MockElement("g", { "data-node": "ir_codec" });
 const nodeB = new MockElement("g", { "data-node": "desktop" });
 const edgeE1 = new MockElement("path", { "data-edge": "e1" });
+const highlightRing = new MockElement("div", {
+  "data-studio-highlight": "true",
+  "data-studio-highlight-id": "ir_codec",
+});
 svg.appendChild(nodeA);
 svg.appendChild(nodeB);
 svg.appendChild(edgeE1);
 transformEl.appendChild(svg);
+transformEl.appendChild(highlightRing);
 stage.appendChild(transformEl);
 
 const rafQueue = new Map();
@@ -201,6 +206,8 @@ pushCommand({
 });
 await new Promise((r) => setTimeout(r, 10));
 assert.equal(transformEl.style.transform, "matrix(1.0000, 0, 0, 1.0000, 20.00, 30.00)");
+assert.deepEqual(sent, [{ type: "stage_resized", width: 1000, height: 700 }]);
+sent.length = 0;
 
 // 2. Pan test: 100 pointermove frames -> ZERO IPC during move, 1 viewport_commit on pointerup.
 stage.dispatch("pointerdown", {
@@ -269,11 +276,13 @@ for (let i = 1; i <= 50; i++) {
 assert.equal(sent.length, 0, "MUST emit zero IPC messages during 50 node drag frames");
 flushRaf();
 assert.equal(nodeA.getAttribute("transform"), "translate(24, 50)");
+assert.equal(highlightRing.style.transform, "translate(24px, 50px)", "highlight ring must follow dragged node at 60fps");
 const guidesLayer = svg.querySelector("[data-studio-guides]");
 assert.ok(guidesLayer && guidesLayer.children.length === 1, "must render 1 horizontal alignment guide line");
 assert.equal(guidesLayer.children[0].getAttribute("y1"), "150.0");
 
 stage.dispatch("pointerup", { pointerId: 2, clientX: 171, clientY: 177 });
+assert.equal(highlightRing.style.transform, "", "highlight ring transform must reset on pointerup");
 assert.equal(guidesLayer.children.length, 0, "guides must clear on pointerup");
 assert.equal(sent.length, 1, "MUST emit exactly 1 node_drag_commit on pointerup");
 assert.deepEqual(sent[0], { type: "node_drag_commit", node_id: "ir_codec", dx: 24, dy: 50 });
@@ -312,6 +321,25 @@ assert.deepEqual(sent, [
     entity_kind: "node",
   },
 ]);
+
+// 6b. Space inside an input must NOT activate pan-mode, and double-click on empty background emits fit_request.
+const fakeInput = new MockElement("input");
+window.dispatch("keydown", { code: "Space", target: fakeInput });
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 4,
+  clientX: 150,
+  clientY: 130,
+  target: nodeA,
+  preventDefault() {},
+});
+stage.dispatch("pointerup", { pointerId: 4, clientX: 150, clientY: 130 });
+assert.deepEqual(sent.at(-1), { type: "select_entity", entity_id: "ir_codec", entity_kind: "node" });
+sent.length = 0;
+
+stage.dispatch("dblclick", { target: stage });
+assert.deepEqual(sent, [{ type: "fit_request" }]);
+sent.length = 0;
 
 // 7. Unmount cleanup via guarded MutationObserver.
 stage.isConnected = false;

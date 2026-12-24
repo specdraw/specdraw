@@ -348,6 +348,11 @@ pub enum ViewportCommand {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ViewportEvent {
+  StageResized {
+    width: f64,
+    height: f64,
+  },
+  FitRequest,
   ViewportCommit {
     zoom: f64,
     pan_x: f64,
@@ -513,6 +518,21 @@ mod tests {
         dy: -8.0
       }
     );
+
+    let ev_resize: ViewportEvent =
+      serde_json::from_str(r#"{"type":"stage_resized","width":912.5,"height":684.0}"#)
+        .expect("parse stage resized");
+    assert_eq!(
+      ev_resize,
+      ViewportEvent::StageResized {
+        width: 912.5,
+        height: 684.0,
+      }
+    );
+
+    let ev_fit: ViewportEvent =
+      serde_json::from_str(r#"{"type":"fit_request"}"#).expect("parse fit request");
+    assert_eq!(ev_fit, ViewportEvent::FitRequest);
   }
 
   #[test]
