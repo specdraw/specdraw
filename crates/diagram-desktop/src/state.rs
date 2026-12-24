@@ -2769,16 +2769,37 @@ mod tests {
       .expect("switch back to yaml");
     assert!(ws.raw_source.contains("version:"));
 
-    // 5. Mermaid import inside workspace produces 0-error diagram + Undo support.
-    let mmd = include_str!("../../../fixtures/mermaid/order-flow.mmd");
-    let warnings = ws.import_mermaid_source(mmd).expect("import mermaid");
-    assert_eq!(warnings, 0);
-    assert_eq!(ws.doc.kind(), DiagramKind::Flowchart);
-    assert!(ws.rendered.report.ok);
+    // 5. Mermaid import inside workspace produces 0-error diagrams across all 5 families + Undo support.
+    for (src, expected_kind) in [
+      (
+        include_str!("../../../fixtures/mermaid/order-flow.mmd"),
+        DiagramKind::Flowchart,
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/payment-class.mmd"),
+        DiagramKind::Class,
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/saas-billing-er.mmd"),
+        DiagramKind::Er,
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/order-state.mmd"),
+        DiagramKind::State,
+      ),
+    ] {
+      ws.import_mermaid_source(src)
+        .unwrap_or_else(|e| panic!("import mermaid {expected_kind:?} failed: {e}"));
+      assert_eq!(ws.doc.kind(), expected_kind);
+      assert!(
+        ws.rendered.report.ok,
+        "imported {expected_kind:?} failed lint: {:?}",
+        ws.rendered.report.diagnostics
+      );
+      ws.undo().expect("undo mermaid import");
+      assert_eq!(ws.doc.kind(), DiagramKind::Arch);
+    }
     assert!(ws.import_mermaid_source("pie\n  \"A\" : 50").is_err());
-
-    ws.undo().expect("undo mermaid import");
-    assert_eq!(ws.doc.kind(), DiagramKind::Arch);
 
     // 6. ExportThemeMode::All emits all 5 distinct theme SVGs.
     let dir = tempfile::tempdir().expect("tempdir");

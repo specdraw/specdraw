@@ -6,11 +6,12 @@ description: >-
   flowcharts `flowchart`, UML class diagrams `class`, ER schemas `er`, and
   finite state machines `state`) from a single declarative IR (`.darch.yaml` /
   `.darch.json`) using the Pure-Rust `diagram-cli` or stdio MCP server, with
-  deterministic 8-gate geometric self-checking, Mermaid one-way import, and
-  multi-theme SVG, PNG, and vector PDF export. Use whenever the user asks to
-  draw a system architecture diagram, mindmap, UML sequence/class/state
-  diagram, ER schema, flowchart, workflow, dataflow, or engineering
-  illustration.
+  deterministic 8-gate geometric self-checking, Mermaid one-way import
+  (`flowchart`/`graph`, `sequenceDiagram`, `classDiagram`, `erDiagram`,
+  `stateDiagram-v2`), and multi-theme SVG, PNG, and vector PDF export. Use
+  whenever the user asks to draw a system architecture diagram, mindmap, UML
+  sequence/class/state diagram, ER schema, flowchart, workflow, dataflow, or
+  engineering illustration.
 ---
 
 # `diagram-arch` — AI-Native Declarative Engineering Diagramming

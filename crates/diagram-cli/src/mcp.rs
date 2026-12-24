@@ -244,7 +244,7 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "diagram_import",
-      "description": "Convert a Mermaid flowchart/graph or sequenceDiagram into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
+      "description": "Convert a Mermaid diagram (flowchart/graph, sequenceDiagram, classDiagram, erDiagram, or stateDiagram-v2) into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -255,7 +255,7 @@ fn tool_definitions() -> Value {
           },
           "source": {
             "type": "string",
-            "description": "Raw Mermaid source text (flowchart/graph or sequenceDiagram)."
+            "description": "Raw Mermaid source text (flowchart/graph, sequenceDiagram, classDiagram, erDiagram, or stateDiagram-v2)."
           },
           "format": {
             "type": "string",
@@ -636,6 +636,9 @@ mod tests {
       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"diagram_validate","arguments":{"source":"version: \"0.1\"\nmeta:\n  title: \"Bad\"\n  bogus: 1\ndiagram:\n  kind: \"flowchart\"\n  nodes: [{id: \"a\", label: \"A\"}]\n"}}}),
       json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"diagram_render","arguments":{"source": include_str!("../../../fixtures/arch-engine.darch.yaml"), "formats": ["svg"], "themes": "light"}}}),
       json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"diagram_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/oauth-sequence.mmd")}}}),
+      json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"diagram_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/payment-class.mmd")}}}),
+      json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"diagram_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/saas-billing-er.mmd")}}}),
+      json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"diagram_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/order-state.mmd")}}}),
     ];
 
     let mut input = String::new();
@@ -652,8 +655,8 @@ mod tests {
       .lines()
       .map(|l| serde_json::from_str(l).expect("valid JSON-RPC response"))
       .collect();
-    // 7 requests with IDs (notification produces no response).
-    assert_eq!(lines.len(), 7);
+    // 10 requests with IDs (notification produces no response).
+    assert_eq!(lines.len(), 10);
 
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "diagram-arch");
     let tools = lines[1]["result"]["tools"].as_array().expect("tools array");
@@ -702,17 +705,27 @@ mod tests {
         .starts_with("<svg ")
     );
 
-    // Import converts Mermaid sequenceDiagram into zero-lint YAML.
-    assert_eq!(lines[6]["result"]["isError"], false);
-    let import_payload: Value = serde_json::from_str(
-      lines[6]["result"]["content"][0]["text"]
-        .as_str()
-        .expect("import payload"),
-    )
-    .expect("parse import payload");
-    assert_eq!(import_payload["ok"], true);
-    assert_eq!(import_payload["source_kind"], "sequence");
-    let imported_yaml = import_payload["output"].as_str().expect("imported yaml");
-    assert!(Document::from_yaml(imported_yaml).is_ok());
+    // Import converts Mermaid sequenceDiagram, classDiagram, erDiagram, and stateDiagram-v2 into zero-lint YAML.
+    for (idx, expected_kind) in [
+      (6usize, "sequence"),
+      (7usize, "class"),
+      (8usize, "er"),
+      (9usize, "state"),
+    ] {
+      assert_eq!(
+        lines[idx]["result"]["isError"], false,
+        "MCP import failed for {expected_kind}"
+      );
+      let import_payload: Value = serde_json::from_str(
+        lines[idx]["result"]["content"][0]["text"]
+          .as_str()
+          .expect("import payload"),
+      )
+      .expect("parse import payload");
+      assert_eq!(import_payload["ok"], true);
+      assert_eq!(import_payload["source_kind"], expected_kind);
+      let imported_yaml = import_payload["output"].as_str().expect("imported yaml");
+      assert!(Document::from_yaml(imported_yaml).is_ok());
+    }
   }
 }

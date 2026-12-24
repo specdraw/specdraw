@@ -622,36 +622,74 @@ mod tests {
     let _ = fs::remove_dir_all(&tmp_dir);
     fs::create_dir_all(&tmp_dir).expect("create temp dir");
 
-    let mmd_path = tmp_dir.join("flow.mmd");
-    let out_yaml = tmp_dir.join("flow.darch.yaml");
-    fs::write(
-      &mmd_path,
-      include_str!("../../../fixtures/mermaid/order-flow.mmd"),
-    )
-    .expect("write mmd");
-
-    let args = vec![
-      "import".to_owned(),
-      mmd_path.display().to_string(),
-      "--from".to_owned(),
-      "mermaid".to_owned(),
-      "--out".to_owned(),
-      out_yaml.display().to_string(),
-      "--strict".to_owned(),
+    let fixtures = [
+      (
+        "flow",
+        include_str!("../../../fixtures/mermaid/order-flow.mmd"),
+        DiagramKind::Flowchart,
+        true,
+      ),
+      (
+        "sequence",
+        include_str!("../../../fixtures/mermaid/oauth-sequence.mmd"),
+        DiagramKind::Sequence,
+        false,
+      ),
+      (
+        "class",
+        include_str!("../../../fixtures/mermaid/payment-class.mmd"),
+        DiagramKind::Class,
+        true,
+      ),
+      (
+        "er",
+        include_str!("../../../fixtures/mermaid/saas-billing-er.mmd"),
+        DiagramKind::Er,
+        true,
+      ),
+      (
+        "state",
+        include_str!("../../../fixtures/mermaid/order-state.mmd"),
+        DiagramKind::State,
+        false,
+      ),
     ];
-    let code = run(&args).expect("cli import succeeds");
-    assert_eq!(code, ExitCode::SUCCESS);
 
-    let saved = fs::read_to_string(&out_yaml).expect("read imported yaml");
-    let doc = Document::from_yaml(&saved).expect("parse imported yaml");
     let mut engine = Engine::bundled();
-    let rep = engine.validate(&doc);
-    assert!(rep.ok, "imported YAML failed lint: {:?}", rep.diagnostics);
+    for (stem, src, expected_kind, strict) in fixtures {
+      let mmd_path = tmp_dir.join(format!("{stem}.mmd"));
+      let out_yaml = tmp_dir.join(format!("{stem}.darch.yaml"));
+      fs::write(&mmd_path, src).expect("write mmd");
+
+      let mut args = vec![
+        "import".to_owned(),
+        mmd_path.display().to_string(),
+        "--from".to_owned(),
+        "mermaid".to_owned(),
+        "--out".to_owned(),
+        out_yaml.display().to_string(),
+      ];
+      if strict {
+        args.push("--strict".to_owned());
+      }
+      let code = run(&args).expect("cli import succeeds");
+      assert_eq!(code, ExitCode::SUCCESS, "import failed for {stem}");
+
+      let saved = fs::read_to_string(&out_yaml).expect("read imported yaml");
+      let doc = Document::from_yaml(&saved).expect("parse imported yaml");
+      assert_eq!(doc.kind(), expected_kind);
+      let rep = engine.validate(&doc);
+      assert!(
+        rep.ok,
+        "imported {stem} YAML failed lint: {:?}",
+        rep.diagnostics
+      );
+    }
 
     // Unsupported source format returns an explicit error.
     let bad = run(&[
       "import".into(),
-      mmd_path.display().to_string(),
+      tmp_dir.join("flow.mmd").display().to_string(),
       "--from".into(),
       "dot".into(),
     ]);

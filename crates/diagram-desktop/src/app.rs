@@ -50,6 +50,9 @@ const DEFAULT_VIEWPORT_W: f64 = 840.0;
 const DEFAULT_VIEWPORT_H: f64 = 680.0;
 const MERMAID_SAMPLE_FLOW: &str = "flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| risk{Risk Check}\n  risk -->|Low| db[(Orders DB)]\n  risk -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> done([Complete])";
 const MERMAID_SAMPLE_SEQ: &str = "sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  participant DB as Postgres\n  User->>API: POST /orders\n  activate API\n  API->>DB: INSERT order\n  DB-->>API: order_id\n  API-->>User: 201 Created\n  deactivate API";
+const MERMAID_SAMPLE_CLASS: &str = include_str!("../../../fixtures/mermaid/payment-class.mmd");
+const MERMAID_SAMPLE_ER: &str = include_str!("../../../fixtures/mermaid/saas-billing-er.mmd");
+const MERMAID_SAMPLE_STATE: &str = include_str!("../../../fixtures/mermaid/order-state.mmd");
 
 /// Viewport-anchored canvas context menu state positioned outside the Transform container.
 #[derive(Debug, Clone, PartialEq)]
@@ -2445,7 +2448,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   mermaid_error.set(None);
                   mermaid_draft.set(MERMAID_SAMPLE_FLOW.to_owned());
                 },
-                "Flowchart Sample"
+                "Flow"
               }
               Button {
                 variant: ButtonVariant::Ghost,
@@ -2454,13 +2457,40 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   mermaid_error.set(None);
                   mermaid_draft.set(MERMAID_SAMPLE_SEQ.to_owned());
                 },
-                "Sequence Sample"
+                "Sequence"
+              }
+              Button {
+                variant: ButtonVariant::Ghost,
+                size: ButtonSize::Xs,
+                onclick: move |_| {
+                  mermaid_error.set(None);
+                  mermaid_draft.set(MERMAID_SAMPLE_CLASS.to_owned());
+                },
+                "Class"
+              }
+              Button {
+                variant: ButtonVariant::Ghost,
+                size: ButtonSize::Xs,
+                onclick: move |_| {
+                  mermaid_error.set(None);
+                  mermaid_draft.set(MERMAID_SAMPLE_ER.to_owned());
+                },
+                "ER"
+              }
+              Button {
+                variant: ButtonVariant::Ghost,
+                size: ButtonSize::Xs,
+                onclick: move |_| {
+                  mermaid_error.set(None);
+                  mermaid_draft.set(MERMAID_SAMPLE_STATE.to_owned());
+                },
+                "State"
               }
             }
           }
           DialogDescription {
             class: "text-xs text-muted-foreground",
-            "Paste a Mermaid flowchart/graph or sequenceDiagram to convert into canonical IR v0.1 and run all 8 geometric lint gates."
+            "Paste Mermaid flowchart/graph, sequenceDiagram, classDiagram, erDiagram, or stateDiagram-v2 to convert into canonical IR v0.1 and run all 8 geometric lint gates."
           }
           textarea {
             class: "studio-mermaid-textarea",
