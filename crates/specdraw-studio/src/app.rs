@@ -1167,6 +1167,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         do_export_bundle();
       }
       "cmd:fit" => apply_fit(),
+      "cmd:flow-hover" => flow_mode.set(FlowPreviewMode::Hover),
       "cmd:flow-auto" => flow_mode.set(FlowPreviewMode::Auto),
       "cmd:flow-all" => flow_mode.set(FlowPreviewMode::All),
       "cmd:flow-marked" => flow_mode.set(FlowPreviewMode::Marked),

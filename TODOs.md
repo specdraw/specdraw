@@ -50,4 +50,4 @@
   - 修复后在 Release 构建下用 `top` 实测前后空闲 CPU 与线程数对比
 - [x] **S4.3** *(DONE)*: 支持节点、连线与文档标题直接重命名（覆盖全 7 类图种） — 检查器顶部提供防 IME 抖动的标题/副标题编辑框（支持 Enter 提交、Esc 撤销、保留稳定 `id` 与全部 `overrides`/Undo 历史），并支持画布双击节点/连线及右键菜单直达编辑（全 7 类图种节点/连线/分组/标题单测 + `dioxus-ssr` + `viewport_js_test.mjs` + `clippy -D warnings` 全绿）
   - 覆盖 `arch` / `mindmap` / `sequence` / `flowchart` / `class` / `er` / `state` 全 7 类图种单元测试与 `dioxus-ssr` + `viewport_js_test.mjs` 验证
-- [ ] **S4.4**: 通过全仓 6 项验证门禁与 Release 实机回归验证 — 跑通 `fmt` / `clippy` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，实测 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下 Copy PNG 无闪退且空闲 CPU 降至目标阈值以下
+- [x] **S4.4** *(DONE)*: 通过全仓 6 项验证门禁与 Release 实机回归验证 — 跑通 `fmt` / `clippy` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，实测 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下 Copy PNG 无闪退且空闲 CPU 降至目标阈值以下（默认升级为 `Flow: Hover` 悬停流动并修复虚线边 CSS 优先级；全仓 103 项 Rust 测试 + 双 `wasm32` + JS 仿真全绿；Release 实机前台聚焦与后台失焦 `top` 实测全 4 进程均为 `0.0%` CPU、`< 1 csw/s`；实机 `NSPasteboardTypePNG` 在 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下 0 闪退往返通过）

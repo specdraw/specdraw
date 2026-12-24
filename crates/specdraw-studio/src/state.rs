@@ -334,8 +334,10 @@ impl HistoryStack {
 /// Global Studio / Playground directional flow preview mode (`data-flow-mode`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum FlowPreviewMode {
-  /// Flows diagram kinds that enable flow by default (`flowchart`, `class`) plus explicit `animated: true` edges.
+  /// Static at idle (0% WebKit GPU/CPU); flows incident dependency edges live when hovering a node.
   #[default]
+  Hover,
+  /// Flows diagram kinds that enable flow by default (`flowchart`, `class`) plus explicit `animated: true` edges.
   Auto,
   /// Flows every edge in the diagram regardless of kind.
   All,
@@ -346,11 +348,12 @@ pub enum FlowPreviewMode {
 }
 
 impl FlowPreviewMode {
-  pub const ALL: [Self; 4] = [Self::Auto, Self::All, Self::Marked, Self::Off];
+  pub const ALL: [Self; 5] = [Self::Hover, Self::Auto, Self::All, Self::Marked, Self::Off];
 
   #[must_use]
   pub const fn as_str(self) -> &'static str {
     match self {
+      Self::Hover => "hover",
       Self::Auto => "auto",
       Self::All => "all",
       Self::Marked => "marked",
@@ -361,6 +364,7 @@ impl FlowPreviewMode {
   #[must_use]
   pub const fn label(self) -> &'static str {
     match self {
+      Self::Hover => "Flow: Hover",
       Self::Auto => "Flow: Auto",
       Self::All => "Flow: All",
       Self::Marked => "Flow: Marked",
@@ -371,20 +375,22 @@ impl FlowPreviewMode {
   #[must_use]
   pub const fn next(self) -> Self {
     match self {
+      Self::Hover => Self::Auto,
       Self::Auto => Self::All,
       Self::All => Self::Marked,
       Self::Marked => Self::Off,
-      Self::Off => Self::Auto,
+      Self::Off => Self::Hover,
     }
   }
 
   #[must_use]
   pub fn parse(raw: &str) -> Self {
     match raw.trim().to_ascii_lowercase().as_str() {
+      "auto" => Self::Auto,
       "all" => Self::All,
       "marked" => Self::Marked,
       "off" => Self::Off,
-      _ => Self::Auto,
+      _ => Self::Hover,
     }
   }
 }
@@ -2149,6 +2155,12 @@ impl StudioWorkspace {
         group: "Actions",
         label: "Fit Canvas to Viewport".to_owned(),
         shortcut: Some("⌘0"),
+      },
+      CommandAction {
+        id: "cmd:flow-hover".to_owned(),
+        group: "Actions",
+        label: "Flow Animation: On Hover (0% Idle CPU)".to_owned(),
+        shortcut: None,
       },
       CommandAction {
         id: "cmd:flow-auto".to_owned(),
