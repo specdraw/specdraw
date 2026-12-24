@@ -1,0 +1,33 @@
+[package]
+name = "specdraw-core"
+description = "Pure-Rust AI-native declarative engineering diagram IR, layout, orthogonal routing, linting, and SVG/PNG/PDF rendering engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["diagram", "svg", "architecture", "uml", "flowchart"]
+categories = ["graphics", "visualization", "rendering"]
+
+[features]
+default = ["bundled-fonts", "export-raster", "export-pdf"]
+bundled-fonts = []
+export-raster = ["dep:resvg"]
+export-pdf = ["dep:resvg", "dep:svg2pdf"]
+wasm = []
+
+[dependencies]
+cosmic-text.workspace = true
+dagre.workspace = true
+resvg = { workspace = true, optional = true }
+schemars.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+serde_json.workspace = true
+svg2pdf = { workspace = true, optional = true }
+thiserror.workspace = true
+
+[lints]
+workspace = true

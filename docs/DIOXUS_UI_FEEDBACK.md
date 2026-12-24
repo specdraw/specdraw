@@ -1,11 +1,11 @@
 # `dioxus-ui` 上游反馈与反哺台账 (`DIOXUS_UI_FEEDBACK`)
 
-> 本文件记录开发 `diagram-desktop` 过程中对上游组件库 [dioxus-ui](file:///Users/hal/github/dioxuspress.dev/dioxus-ui)（`dioxus-shadcn`）发现的通用能力缺口、交互边界与上游提议。
+> 本文件记录开发 `specdraw-studio`（早期名 `diagram-desktop`）过程中对上游组件库 [dioxus-ui](https://github.com/dioxuspress/dioxus-ui)（`dioxus-shadcn`）发现的通用能力缺口、交互边界与上游提议。
 >
 > **执行纪律**：
 > 1. **只提炼通用能力**：绝不把图表画布、节点/连线渲染器等业务领域组件塞入 `dioxus-ui`。
 > 2. **先复现再上游修**：`AUDIT-CANDIDATE` 条目来自前期代码审计，须在 Stage 2 桌面端真实命中并复现后转为 `CONFIRMED`，再按批次提交上游 RFC/PR（遵守上游 SemVer、`template_parity` 与 `npm run verify`）。
-> 3. **禁止下游脏 hack**：命中通用缺陷时在台账登记并推动上游修复，不在 `diagram-desktop` 里维护长期私有魔改补丁。
+> 3. **禁止下游脏 hack**：命中通用缺陷时在台账登记并推动上游修复，不在 `specdraw-studio` 里维护长期私有魔改补丁。
 
 ---
 
@@ -49,7 +49,7 @@
   - 下游 `crates/diagram-desktop/src/{state.rs, app.rs}` 新增 `rank_command_actions` 按 `command_fuzzy_score` 降序稳定排序（空查询保持策划顺序），并补齐 `expng`/`edark`/`bp` 正向及无效查询反向 SSR 与单测。
 
 ### FB-diagram-004 — 桌面工作台高频通用新原语（`ColorPicker` / `ColorSwatch` & `Toolbar`；`InlineEdit` 暂缓）
-- **状态**：`CONFIRMED` → 上游分支就绪（`dioxus-ui` 分支 `feat/color-picker-and-toolbar`，落地 [RFC 0086](file:///Users/hal/github/dioxuspress.dev/dioxus-ui/docs/rfcs/0086-color-picker-and-toolbar-workbench-primitives.md)，待确认后推送发 PR 并随下一版本回切 `diagram-desktop`）
+- **状态**：`CONFIRMED` → 上游分支就绪（`dioxus-ui` 分支 `feat/color-picker-and-toolbar`，落地 RFC 0086，待确认后推送发 PR 并随下一版本回切 `specdraw-studio`）
 - **上游位置**：`crates/dioxus-shadcn/src/{color_picker.rs, toolbar.rs}` 及对应 CLI 模板、注册表、双语文档与站点示例（公开组件数 100 → 102）
 - **复现证据（真实多处消费者）**：
   - **`ColorPicker` / `ColorSwatch`**（3 处真实消费者）：`diagram-desktop` 在 Node Inspector（8 色语义色板）、Edge Inspector（8 色色板 + 原生 `<input type="color">` + Hex `Input`）与 Theme Inspector（6 个 Token 十六进制输入框目前尚无色块预览）均手写了同类色块与 `#RRGGBB` 校验样板，且需要分离 `on_value_change`（实时预览）与 `on_value_commit`（单条 Undo 快照）。
@@ -75,7 +75,7 @@
 
 ## S2.4 上游验证与下游接入记录（`dioxus-ui` PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) → `dioxus-shadcn 0.10.0`）
 
-- 文档：[RFC 0085: Canvas Workbench Overlay and Input Ergonomics](file:///Users/hal/github/dioxuspress.dev/dioxus-ui/docs/rfcs/0085-canvas-workbench-overlay-and-input-ergonomics.md)
+- 文档：[RFC 0085: Canvas Workbench Overlay and Input Ergonomics](https://github.com/dioxuspress/dioxus-ui/blob/main/docs/rfcs/0085-canvas-workbench-overlay-and-input-ergonomics.md)
 - 上游合入与发版：`dioxus-ui` `main` @ `aa612ab8` → crates.io `dioxus-shadcn 0.10.0`（同步 `dioxus-shadcn-core 0.10.0`、`dioxus-shadcn-primitives 0.10.0`）
 - 上游通过门禁：
   - `cargo fmt --all -- --check` + `cargo deny check` + `typos`（pre-commit 全绿）
@@ -84,4 +84,4 @@
   - `cargo test -p dioxus-shadcn-cli --test registry`（10/10）与 `--test template_parity`（2/2）
   - `./scripts/generated-fixture-smoke.sh`（100 模板源码拷贝夹具全绿）
   - `npm run verify` + `verify:tailwind-static` + `verify:tailwind-conflicts` + `verify:preview-css` + `verify:site-css` + `verify:site-catalog` + `verify:class-merge-table`（全部通过）
-- 本仓依赖状态：`crates/diagram-desktop/Cargo.toml` 已升级至可移植的 crates.io `dioxus-shadcn = "0.10"`（`Cargo.lock` 锁定 `0.10.0`），并完成全部 4 项 `LANDED` 能力的端到端接入与单测/SSR 覆盖。
+- 本仓依赖状态：`crates/specdraw-studio/Cargo.toml` 已升级至可移植的 crates.io `dioxus-shadcn = "0.10"`（`Cargo.lock` 锁定 `0.10.0`），并完成全部 4 项 `LANDED` 能力的端到端接入与单测/SSR 覆盖。

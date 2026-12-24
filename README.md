@@ -1,16 +1,27 @@
-# `diagram-arch`
+# SpecDraw
 
-**AI-Native Declarative Engineering Diagram Engine (Pure Rust) + Single-Binary CLI & MCP Server + Dioxus 0.7 Desktop Studio**
+**English** | [简体中文](README.zh-CN.md)
 
-Write **pure semantic topology** once in `.darch.yaml` or `.darch.json` — never compute pixel coordinates by hand. `diagram-arch` turns declarative IR into publication-grade **SVG, 2x PNG, and vector PDF** diagrams across **7 engineering diagram kinds** and **5 WCAG-AA verified visual themes**, with **8 deterministic geometric lint gates** so AI Agents self-heal diagrams to zero overlaps in 1–2 turns and humans can drag-tweak layouts in Desktop Studio without ever colliding with semantic edits.
+[![CI](https://github.com/specdraw/specdraw/actions/workflows/ci.yml/badge.svg)](https://github.com/specdraw/specdraw/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
+[![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
 
-![Architecture Diagram in Blueprint Theme](docs/showcase/svg/arch-engine.blueprint.svg)
+**AI-Native Declarative Engineering Diagram Engine (Pure Rust) + Single-Binary CLI & MCP Server + Zero-Backend WASM Playground + Dioxus 0.7 Desktop Studio**
+
+Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` — never compute pixel coordinates by hand. **SpecDraw** compiles declarative IR into publication-grade **SVG, 2× PNG, and vector PDF** diagrams across **7 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **8 deterministic geometric lint gates** so AI Agents self-heal diagrams to zero overlaps in 1–2 turns and humans can refine node layouts and edge waypoints in Desktop Studio without ever colliding with semantic edits.
+
+![SpecDraw Architecture Diagram in Blueprint Theme](docs/showcase/svg/arch-engine.blueprint.svg)
+
+| Flowchart (Mermaid Import · Light) | UML Class (Academic) | Mindmap (Sketch) |
+| :---: | :---: | :---: |
+| ![Flowchart](docs/showcase/svg/mermaid-imported-flow.light.svg) | ![Class](docs/showcase/svg/class-order-domain.academic.svg) | ![Mindmap](docs/showcase/svg/mindmap-roadmap.sketch.svg) |
 
 ---
 
 ## Highlights
 
-- **Single Source of Truth (IR v0.1)**: Lossless YAML (`.darch.yaml`) & JSON (`.darch.json`) dual encoding with strict `deny_unknown_fields`, Draft 2020-12 JSON Schema export (`schemars`), and clean physical separation between semantic topology (`diagram`) and interactive desktop tweaks (`overrides`).
+- **Single Source of Truth (IR v0.1)**: Lossless YAML (`.specdraw.yaml`) & JSON (`.specdraw.json`) dual encoding with strict `deny_unknown_fields`, Draft 2020-12 JSON Schema export (`schemars`), and physical separation between semantic topology (`diagram`) and interactive visual tweaks (`overrides`).
 - **7 Core Engineering Diagram Kinds**:
   - `arch` — 12-column layered architecture swimlanes with semantic shapes (`card`, `queue`, `macro`, `kernel`, `database`, `container`) & hot-path highlighting
   - `mindmap` — Balanced bi-directional Tidy Tree with tapered Bezier ribbons, `+N` collapse badges & cross-branch A* links
@@ -20,13 +31,16 @@ Write **pure semantic topology** once in `.darch.yaml` or `.darch.json` — neve
   - `er` — Database table cards (`PK`/`FK`/`UK` badges, zebra rows) & Crow's-Foot cardinality markers (`||`, `o|`, `|<`, `o<`)
   - `state` — Finite state machines with initial dots (`●`), final bullseyes (`◉`), choice diamonds (`◇`), composite regions & right-side self-loops
 - **5 WCAG-AA Verified Visual Themes**: `editorial-light`, `editorial-dark`, `blueprint`, `academic`, and `sketch` — mathematically verified for contrast across all 8 semantic tones and 4 edge styles.
-- **Zero `<foreignObject>` Pixel Parity**: Bundles 5 SIL OFL 1.1 fonts (`Inter`, `JetBrains Mono`, GB2312-subset `Noto Sans SC`) measured by `cosmic-text`, achieving `<= 1.06px` parity across CLI `resvg` PNG, `svg2pdf` vector PDF, browsers, and macOS `WKWebView`.
-- **8px-Grid A* Orthogonal Router & 8 Geometric Lint Gates**: Automatic port spreading, rounded corners, semicircular line-jump bridges, collision-free pill labels, and machine-readable diagnostics (`TEXT_OVERFLOW`, `NODE_OVERLAP`, `EDGE_THROUGH_NODE`, `LABEL_COLLISION`, `SUBGRAPH_BOUNDARY_VIOLATION`, `FORBIDDEN_TOKEN`, `ASPECT_RATIO_OUT_OF_RANGE`, `ROUTING_FALLBACK`).
-- **One-Way Mermaid Import (`import --from mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph`, `sequenceDiagram`, `classDiagram`, `erDiagram`, and `stateDiagram-v2` sources directly into `.darch.yaml` and run all 8 geometric lint gates automatically.
-- **Interactive Visual Styling & Directional Flow**: Customize any edge's stroke & arrowhead/UML/ER marker color via semantic `tone` or `#RRGGBB` `color` (plus Mermaid `linkStyle` import), and visualize dependency flow with animated SVG pulses (on by default for `flowchart` & `class`, toggleable via `Auto / All / Marked / Off`, respecting `prefers-reduced-motion` and staying 100% static in PNG/PDF exports).
-- **Zero-Backend WASM & Native Dioxus 0.7 Studio**:
-  - `diagram-core` compiles cleanly to `wasm32-unknown-unknown` (zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/) (pan/zoom/fit preview, Flow mode switcher, hover dependency focus, Copy/Download SVG, live Mermaid import modal).
-  - `diagram-desktop` delivers a 3-pane Dioxus 0.7 + [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) Studio with live file watching, zero-IPC 60fps JS pan/zoom/drag with live edge rubber-banding & magnetic snap guides, hover dependency highlighting, node/edge color swatches & HEX picker, arrow-key 8px nudging, inline YAML/JSON IR editing, native Open/Save As dialogs, Mermaid import, Undo/Redo, lint-click camera focus, and multi-theme export (Light/Dark/Active/All 5).
+- **Zero `<foreignObject>` Pixel Parity**: Bundles 5 SIL OFL 1.1 fonts (`Inter`, `JetBrains Mono`, GB2312-subset `Noto Sans SC`) shaped by `cosmic-text`, achieving `<= 1.06px` parity across CLI `resvg` PNG, `svg2pdf` vector PDF, browsers, and macOS `WKWebView`.
+- **8px-Grid A* Orthogonal Router & 8 Geometric Lint Gates**: Automatic port spreading, rounded corners, semicircular line-jump bridges, collision-free pill labels, custom multi-leg edge waypoints, and machine-readable diagnostics (`TEXT_OVERFLOW`, `NODE_OVERLAP`, `EDGE_THROUGH_NODE`, `LABEL_COLLISION`, `SUBGRAPH_BOUNDARY_VIOLATION`, `FORBIDDEN_TOKEN`, `ASPECT_RATIO_OUT_OF_RANGE`, `ROUTING_FALLBACK`).
+- **One-Way Mermaid Import (`import --from mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph`, `sequenceDiagram`, `classDiagram`, `erDiagram`, and `stateDiagram-v2` sources directly into `.specdraw.yaml` and run all 8 geometric lint gates automatically.
+- **Visual Styling, Directional Flow & Interactive Edge Waypoints**:
+  - Customize any edge's stroke & arrowhead/UML/ER marker color via semantic `tone` or `#RRGGBB` `color` (plus Mermaid `linkStyle` import).
+  - Visualize dependency flow with animated SVG pulses (enabled by default for `flowchart` & `class`, toggleable via `Auto / All / Marked / Off`, respecting `prefers-reduced-motion` and staying 100% static in PNG/PDF exports).
+  - Drag midpoint or bend handles directly on selected orthogonal edges at 60fps (with `Shift` 8px snap, `Escape` cancel, and double-click delete) — persisted cleanly in `overrides.edges[*].waypoints`.
+- **Zero-Backend WASM & Native Dioxus 0.7 Desktop Studio**:
+  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/) with pan/zoom/fit preview, Flow mode switcher, hover dependency focus, Copy IR / Copy SVG / Download 2× PNG & SVG, and live Mermaid import.
+  - `specdraw-studio` delivers a native 3-pane Dioxus 0.7 + [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) workbench with live file watching, zero-IPC 60fps JS pan/zoom/free-drag + live edge rubber-banding & 4-way canvas expansion, OS clipboard copy (**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**), native Save As (SVG / PNG / PDF) & multi-theme batch export, Undo/Redo, inline YAML/JSON editing, and lint-click camera focus.
 
 ---
 
@@ -35,16 +49,16 @@ Write **pure semantic topology** once in `.darch.yaml` or `.darch.json` — neve
 ### 1. Build CLI & Render a Diagram
 
 ```bash
-cargo build --release -p diagram-cli
+cargo build --release -p specdraw-cli
 
 # Generate a starter template (arch | mindmap | sequence | flowchart | class | er | state)
-./target/release/diagram-cli init --kind arch --slug order-platform --out order.darch.yaml
+./target/release/specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
 # Run layout + A* routing + all 8 deterministic geometric lint gates
-./target/release/diagram-cli validate order.darch.yaml --strict
+./target/release/specdraw validate order.specdraw.yaml --strict
 
 # Render Light & Dark SVG + 2x PNG + vector PDF (or --themes blueprint|academic|sketch|all)
-./target/release/diagram-cli render order.darch.yaml \
+./target/release/specdraw render order.specdraw.yaml \
   --out-dir ./exports \
   --formats svg,png,pdf \
   --themes both
@@ -53,34 +67,34 @@ cargo build --release -p diagram-cli
 ### 2. Import Existing Mermaid Diagrams
 
 ```bash
-./target/release/diagram-cli import fixtures/mermaid/order-flow.mmd \
+./target/release/specdraw import fixtures/mermaid/order-flow.mmd \
   --from mermaid \
-  --out order-flow.darch.yaml \
+  --out order-flow.specdraw.yaml \
   --strict
 ```
 
 ### 3. Connect AI Agents via Stdio MCP + Open-Source Skill
 
-Register the 17 MB single-binary CLI as a zero-dependency MCP server (works with Claude Code, Cursor, Antigravity, Codex):
+Register the single-binary `specdraw` CLI as a zero-dependency MCP server (works with Claude Code, Cursor, Antigravity, Codex):
 
 ```json
 {
   "mcpServers": {
-    "diagram-arch": {
-      "command": "/path/to/diagram-cli",
+    "specdraw": {
+      "command": "/path/to/specdraw",
       "args": ["mcp"]
     }
   }
 }
 ```
 
-Exposed MCP tools: `diagram_schema`, `diagram_init`, `diagram_import`, `diagram_validate`, `diagram_render`.  
-Pair with the included Agent Skill in [skills/diagram-arch/SKILL.md](skills/diagram-arch/SKILL.md).
+Exposed MCP tools: `specdraw_schema`, `specdraw_init`, `specdraw_import`, `specdraw_validate`, `specdraw_render`.  
+Pair with the included Agent Skill in [skills/specdraw/SKILL.md](skills/specdraw/SKILL.md).
 
 ### 4. Launch Desktop Studio (Dioxus 0.7)
 
 ```bash
-cargo run -p diagram-desktop -- fixtures/arch-engine.darch.yaml
+cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 ```
 
 ### 5. Build Zero-Backend Browser WASM Playground
@@ -94,19 +108,19 @@ python3 -m http.server 8080 --directory playground
 
 ## Showcase & Release Benchmarks
 
-Measured with release `diagram-cli` (17 MB self-contained binary; zero Node.js / Chromium):
+Measured with release `specdraw` (~17 MB self-contained single binary; zero Node.js / Chromium):
 
-| Kind | Golden Fixture | Size | Crossings | Lint | SVG Time | 2x PNG + PDF |
+| Kind | Golden Fixture | Size | Crossings | Lint | SVG Time | 2× PNG + PDF |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `arch` | [arch-engine.darch.yaml](fixtures/arch-engine.darch.yaml) | 1440×872 | 0 | 0 err / 0 warn | **3.27 ms** | 140.47 ms |
-| `mindmap` | [mindmap-roadmap.darch.yaml](fixtures/mindmap-roadmap.darch.yaml) | 1392×720 | 0 | 0 err / 0 warn | **4.70 ms** | 58.94 ms |
-| `sequence` | [sequence-self-heal.darch.yaml](fixtures/sequence-self-heal.darch.yaml) | 1408×1208 | 0 | 0 err / 0 warn | **2.72 ms** | 78.57 ms |
-| `flowchart` | [flowchart-ecommerce.darch.yaml](fixtures/flowchart-ecommerce.darch.yaml) | 1408×1960 | 0 | 0 err / 0 warn | **17.95 ms** | 140.58 ms |
-| `class` | [class-order-domain.darch.yaml](fixtures/class-order-domain.darch.yaml) | 1321×998 | 0 | 0 err / 0 warn | **4.70 ms** | 156.40 ms |
-| `er` | [er-saas-billing.darch.yaml](fixtures/er-saas-billing.darch.yaml) | 770×1342 | 0 | 0 err / 0 warn | **4.06 ms** | 139.56 ms |
-| `state` | [state-order-lifecycle.darch.yaml](fixtures/state-order-lifecycle.darch.yaml) | 905×1228 | 0 | 0 err / 0 warn | **5.14 ms** | 71.57 ms |
+| `arch` | [arch-engine.specdraw.yaml](fixtures/arch-engine.specdraw.yaml) | 1440×872 | 0 | 0 err / 0 warn | **3.27 ms** | 140.47 ms |
+| `mindmap` | [mindmap-roadmap.specdraw.yaml](fixtures/mindmap-roadmap.specdraw.yaml) | 1392×720 | 0 | 0 err / 0 warn | **4.70 ms** | 58.94 ms |
+| `sequence` | [sequence-self-heal.specdraw.yaml](fixtures/sequence-self-heal.specdraw.yaml) | 1408×1208 | 0 | 0 err / 0 warn | **2.72 ms** | 78.57 ms |
+| `flowchart` | [flowchart-ecommerce.specdraw.yaml](fixtures/flowchart-ecommerce.specdraw.yaml) | 1408×1960 | 0 | 0 err / 0 warn | **17.95 ms** | 140.58 ms |
+| `class` | [class-order-domain.specdraw.yaml](fixtures/class-order-domain.specdraw.yaml) | 1321×998 | 0 | 0 err / 0 warn | **4.70 ms** | 156.40 ms |
+| `er` | [er-saas-billing.specdraw.yaml](fixtures/er-saas-billing.specdraw.yaml) | 770×1342 | 0 | 0 err / 0 warn | **4.06 ms** | 139.56 ms |
+| `state` | [state-order-lifecycle.specdraw.yaml](fixtures/state-order-lifecycle.specdraw.yaml) | 905×1228 | 0 | 0 err / 0 warn | **5.14 ms** | 71.57 ms |
 
-See [docs/showcase/mermaid-vs-diagram-arch.md](docs/showcase/mermaid-vs-diagram-arch.md) for side-by-side Mermaid migration examples and all 5 visual theme previews.
+See [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md) for side-by-side Mermaid migration examples and visual theme previews.
 
 ---
 
@@ -114,11 +128,11 @@ See [docs/showcase/mermaid-vs-diagram-arch.md](docs/showcase/mermaid-vs-diagram-
 
 | Crate / Path | Role | Boundary |
 | :--- | :--- | :--- |
-| `crates/diagram-core` | IR v0.1, Mermaid importer, `cosmic-text` shaper, 7 layouts, 8px A* router, 8 lint gates, 5 themes, SVG/PNG/PDF & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
-| `crates/diagram-cli` | Single-binary CLI (`init`/`import`/`validate`/`render`/`schema`) & stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
-| `crates/diagram-desktop` | Dioxus 0.7 + `dioxus-shadcn` 3-pane Studio workbench with file watching & zero-IPC JS viewport controller | Human tweaks write only to `overrides` |
-| `skills/diagram-arch` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 7 zero-lint examples) | Strictly synced with `diagram-core` schema |
-| `playground/` | Zero-backend WASM browser playground (all 7 kinds, 5 themes, live Mermaid import) | Strict no-`'unsafe-eval'` CSP |
+| `crates/specdraw-core` | IR v0.1, Mermaid importer, `cosmic-text` shaper, 7 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
+| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`validate`/`render`/`schema`) & stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
+| `crates/specdraw-studio` | Dioxus 0.7 + `dioxus-shadcn` 3-pane Desktop Studio with live watching, OS clipboard export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
+| `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 7 zero-lint examples) | Strictly synced with `specdraw-core` schema |
+| `playground/` | Zero-backend WASM browser playground (all 7 kinds, 5 themes, live Mermaid import, 2× PNG download) | Strict no-`'unsafe-eval'` CSP |
 
 ---
 
@@ -127,11 +141,16 @@ See [docs/showcase/mermaid-vs-diagram-arch.md](docs/showcase/mermaid-vs-diagram-
 - Vision & Roadmap: [docs/vision-and-roadmap.md](docs/vision-and-roadmap.md)
 - System Architecture & Phases: [docs/architecture-and-phases.md](docs/architecture-and-phases.md)
 - IR v0.1 Specification: [docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md)
-- Mermaid vs `diagram-arch` Showcase: [docs/showcase/mermaid-vs-diagram-arch.md](docs/showcase/mermaid-vs-diagram-arch.md)
-- Open-Core & Optional DSL Assessment (`v0.3`): [docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md)
+- Mermaid vs SpecDraw Showcase: [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
+- Open-Core & Optional DSL Assessment: [docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md)
 - Upstream `dioxus-ui` Feedback & PR Ledger: [docs/DIOXUS_UI_FEEDBACK.md](docs/DIOXUS_UI_FEEDBACK.md)
 - Spikes: [01-text-and-svg-parity.md](docs/spikes/01-text-and-svg-parity.md) · [02-flowchart-layout-eval.md](docs/spikes/02-flowchart-layout-eval.md)
 
+## Ecosystem & Credits
+
+- Desktop Studio UI components are powered by [`dioxus-ui` (`dioxus-shadcn`)](https://github.com/dioxuspress/dioxus-ui); generic desktop workbench primitives discovered while building SpecDraw are contributed directly back upstream.
+- Bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC`) are distributed under the SIL Open Font License 1.1.
+
 ## License
 
-Dual-friendly open source under the [MIT License](LICENSE). Bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC`) are licensed under SIL Open Font License 1.1.
+Released under the [MIT License](LICENSE).

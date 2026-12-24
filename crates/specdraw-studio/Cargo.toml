@@ -1,0 +1,47 @@
+[package]
+name = "specdraw-studio"
+description = "Dioxus 0.7 + dioxus-shadcn desktop studio for SpecDraw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["diagram", "desktop", "dioxus", "svg", "studio"]
+categories = ["gui", "visualization"]
+
+[dependencies]
+arboard = "3"
+specdraw-core.workspace = true
+dioxus = { version = "0.7", features = ["desktop"] }
+dioxus-shadcn = { version = "0.10", features = [
+  "badge",
+  "button",
+  "command",
+  "context-menu",
+  "dialog",
+  "input",
+  "kbd",
+  "menubar",
+  "native-select",
+  "number-input",
+  "resizable",
+  "separator",
+  "sonner",
+  "switch",
+  "tabs",
+  "theme-controller",
+  "tree",
+] }
+notify = "8"
+rfd = "0.17"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+dioxus-ssr = "0.7"
+tempfile = "3"
+
+[lints]
+workspace = true

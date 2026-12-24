@@ -1,0 +1,82 @@
+version: "0.1"
+meta:
+  slug: "specdraw-roadmap"
+  title: "`SpecDraw` 开源架构全景图"
+  subtitle: "统一 IR、纯 Rust 渲染核、AI Skill 闭环与 Dioxus Studio 演进脉络"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "mindmap"
+  layout: "balanced"
+  root:
+    id: "root"
+    title: "SpecDraw"
+    note: "AI-Native 声明式工程图引擎"
+    children:
+      - id: "b_ir"
+        title: "统一声明式 IR"
+        tone: "purple"
+        side: "right"
+        badge: "v0.1"
+        children:
+          - id: "ir_dual"
+            title: "YAML / JSON 无损双编码"
+            note: "人机可读 + schemars 严格校验"
+          - id: "ir_override"
+            title: "语义与 overrides 解耦"
+            note: "AI 更新结构不丢人工精修"
+          - id: "ir_kinds"
+            title: "四大首发图种"
+            children:
+              - { id: "k_arch", title: "架构分层图 (arch)" }
+              - { id: "k_mind", title: "思维导图 (mindmap)" }
+              - { id: "k_seq", title: "UML 时序图 (sequence)" }
+              - { id: "k_flow", title: "流程图 (flowchart)" }
+      - id: "b_core"
+        title: "Pure-Rust 审美引擎"
+        tone: "blue"
+        side: "right"
+        children:
+          - id: "c_text"
+            title: "cosmic-text 精确排版"
+            note: "零 foreignObject · 误差 ≤ 1.06px"
+          - id: "c_route"
+            title: "8px A* 正交路由"
+            note: "端口分散 · 跨线桥 · 无碰胶囊标签"
+          - id: "c_export"
+            title: "三格式毫秒导出"
+            note: "SVG + 2x PNG + 矢量 PDF (< 25ms)"
+      - id: "b_ai"
+        title: "AI Agent 闭环"
+        tone: "green"
+        side: "left"
+        children:
+          - id: "ai_skill"
+            title: "开源 SKILL.md 规范"
+            note: "适配 Claude Code / Cursor / Codex"
+          - id: "ai_mcp"
+            title: "单二进制 CLI + stdio MCP"
+          - id: "ai_lint"
+            title: "8 项确定性几何质检"
+            note: "结构化修复建议驱动 1–2 轮自愈"
+      - id: "b_studio"
+        title: "Dioxus 0.7 Studio"
+        tone: "amber"
+        side: "left"
+        badge: "v0.2"
+        children:
+          - id: "st_ui"
+            title: "dioxus-shadcn 工作台"
+            note: "三栏布局 + 反向反哺上游组件库"
+          - id: "st_vp"
+            title: "薄 JS 视口控制器"
+            note: "rAF + CSS matrix，500 节点零卡顿"
+          - id: "st_watch"
+            title: "文件监听热重载"
+            note: "保存 .specdraw.yaml 即刻预览"
+  relations:
+    - from: "ai_lint"
+      to: "c_route"
+      label: "共享几何包围盒真值"

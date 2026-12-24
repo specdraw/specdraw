@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
-  "crates/diagram-core",
-  "crates/diagram-cli",
-  "crates/diagram-desktop",
+  "crates/specdraw-core",
+  "crates/specdraw-cli",
+  "crates/specdraw-studio",
 ]
 
 [workspace.package]
@@ -11,11 +11,13 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.89"
+authors = ["SpecDraw Contributors"]
+repository = "https://github.com/specdraw/specdraw"
 
 [workspace.dependencies]
 cosmic-text = { version = "0.19", default-features = false, features = ["std"] }
 dagre = "0.1"
-diagram-core = { path = "crates/diagram-core" }
+specdraw-core = { path = "crates/specdraw-core" }
 resvg = { version = "0.45", default-features = false, features = ["text"] }
 schemars = "1.2"
 serde = { version = "1.0", features = ["derive"] }

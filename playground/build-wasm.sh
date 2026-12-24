@@ -7,19 +7,19 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT_DIR/target}"
 
 mkdir -p "$DIST_DIR/fonts" "$DIST_DIR/examples"
 
-echo "Building diagram-core WASM (no bundled-fonts, pure Rust SVG core)..."
+echo "Building specdraw-core WASM (no bundled-fonts, pure Rust SVG core)..."
 cargo rustc \
   --manifest-path "$ROOT_DIR/Cargo.toml" \
   --target-dir "$TARGET_DIR" \
-  -p diagram-core \
+  -p specdraw-core \
   --no-default-features \
   --features wasm \
   --release \
   --target wasm32-unknown-unknown \
   --crate-type cdylib
 
-WASM_RAW="$TARGET_DIR/wasm32-unknown-unknown/release/diagram_core.wasm"
-WASM_OUT="$DIST_DIR/diagram_core.wasm"
+WASM_RAW="$TARGET_DIR/wasm32-unknown-unknown/release/specdraw_core.wasm"
+WASM_OUT="$DIST_DIR/specdraw_core.wasm"
 
 if command -v wasm-opt >/dev/null 2>&1; then
   echo "Optimizing with wasm-opt -Oz..."
@@ -28,9 +28,9 @@ else
   cp "$WASM_RAW" "$WASM_OUT"
 fi
 
-cp "$ROOT_DIR"/crates/diagram-core/assets/fonts/*.ttf "$DIST_DIR/fonts/"
-cp "$ROOT_DIR"/crates/diagram-core/assets/fonts/*.otf "$DIST_DIR/fonts/"
-cp "$ROOT_DIR"/fixtures/*.darch.yaml "$DIST_DIR/examples/"
+cp "$ROOT_DIR"/crates/specdraw-core/assets/fonts/*.ttf "$DIST_DIR/fonts/"
+cp "$ROOT_DIR"/crates/specdraw-core/assets/fonts/*.otf "$DIST_DIR/fonts/"
+cp "$ROOT_DIR"/fixtures/*.specdraw.yaml "$DIST_DIR/examples/"
 
 echo "Done! Artifacts in $DIST_DIR:"
 ls -lh "$WASM_OUT"

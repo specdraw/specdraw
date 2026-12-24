@@ -809,46 +809,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "diagram-cli"
-version = "0.1.0"
-dependencies = [
- "diagram-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "diagram-core"
-version = "0.1.0"
-dependencies = [
- "cosmic-text",
- "dagre",
- "resvg",
- "schemars",
- "serde",
- "serde-saphyr",
- "serde_json",
- "svg2pdf",
- "thiserror 2.0.24",
-]
-
-[[package]]
-name = "diagram-desktop"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "diagram-core",
- "dioxus",
- "dioxus-shadcn",
- "dioxus-ssr",
- "notify",
- "rfd",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4792,6 +4752,46 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
+]
+
+[[package]]
+name = "specdraw-cli"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "specdraw-core",
+]
+
+[[package]]
+name = "specdraw-core"
+version = "0.1.0"
+dependencies = [
+ "cosmic-text",
+ "dagre",
+ "resvg",
+ "schemars",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "svg2pdf",
+ "thiserror 2.0.24",
+]
+
+[[package]]
+name = "specdraw-studio"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "dioxus",
+ "dioxus-shadcn",
+ "dioxus-ssr",
+ "notify",
+ "rfd",
+ "serde",
+ "serde_json",
+ "specdraw-core",
+ "tempfile",
 ]
 
 [[package]]

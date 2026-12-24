@@ -1,0 +1,365 @@
+//! Zero-dependency C-ABI WASM bridge for browser / edge execution (`--features wasm`).
+//!
+//! Compile with:
+//! ```sh
+//! cargo rustc -p specdraw-core --no-default-features --features wasm \
+//!   --release --target wasm32-unknown-unknown --crate-type cdylib
+//! ```
+//!
+//! Browser callers stream-instantiate `specdraw_core.wasm` (strict CSP, zero `'unsafe-eval'`),
+//! pass fetched OpenType/TrueType font bytes via [`wasm_load_font`], initialize the
+//! engine via [`wasm_init_engine`], and invoke [`wasm_render`] to receive a JSON payload
+//! containing `{ ok, width, height, svg, report }`.
+
+use std::sync::{Mutex, OnceLock};
+
+use serde::Serialize;
+
+use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
+use crate::import::{ImportWarning, MermaidImportOptions, MermaidKind, import_mermaid};
+use crate::ir::{Document, ThemePreset};
+use crate::render::Engine;
+use crate::text::FontBundle;
+
+#[derive(Default)]
+struct WasmState {
+  bundle: FontBundle,
+  engine: Option<Engine>,
+  last_output: Vec<u8>,
+}
+
+static STATE: OnceLock<Mutex<WasmState>> = OnceLock::new();
+
+fn state() -> &'static Mutex<WasmState> {
+  STATE.get_or_init(|| Mutex::new(WasmState::default()))
+}
+
+#[derive(Serialize)]
+struct WasmRenderResult {
+  ok: bool,
+  width: u32,
+  height: u32,
+  svg: String,
+  report: ValidationReport,
+}
+
+#[derive(Serialize)]
+struct WasmImportResult {
+  ok: bool,
+  source_kind: Option<MermaidKind>,
+  yaml: String,
+  warnings: Vec<ImportWarning>,
+  error: Option<String>,
+}
+
+/// Allocates `len` bytes in WASM linear memory so JavaScript can copy input buffers in.
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_alloc(len: usize) -> *mut u8 {
+  let mut buf = Vec::<u8>::with_capacity(len.max(1));
+  let ptr = buf.as_mut_ptr();
+  std::mem::forget(buf);
+  ptr
+}
+
+/// Frees a buffer previously allocated by [`wasm_alloc`].
+///
+/// # Safety
+/// `ptr` and `len` must match an earlier call to [`wasm_alloc`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_dealloc(ptr: *mut u8, len: usize) {
+  if ptr.is_null() {
+    return;
+  }
+  let cap = len.max(1);
+  // SAFETY: Caller guarantees `ptr` came from `wasm_alloc(len)`.
+  unsafe {
+    let _ = Vec::from_raw_parts(ptr, 0, cap);
+  }
+}
+
+/// Loads a raw `.ttf` / `.otf` font face into the active WASM [`FontBundle`].
+/// Returns the total number of loaded font faces.
+///
+/// # Safety
+/// `ptr` must point to `len` valid bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_load_font(ptr: *const u8, len: usize) -> usize {
+  if ptr.is_null() || len == 0 {
+    return 0;
+  }
+  // SAFETY: Caller guarantees `ptr..ptr+len` is valid readable memory.
+  let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  let next = std::mem::take(&mut guard.bundle).with_font(slice.to_vec());
+  let count = next.faces().len();
+  guard.bundle = next;
+  guard.engine = None;
+  count
+}
+
+/// Builds (or rebuilds) the internal [`Engine`] from all loaded fonts.
+/// Returns the number of loaded font faces.
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_init_engine() -> usize {
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  let count = guard.bundle.faces().len();
+  let bundle = guard.bundle.clone();
+  guard.engine = Some(Engine::from_bundle(bundle));
+  count
+}
+
+/// Renders a UTF-8 `.specdraw.yaml` / `.specdraw.json` input into a JSON response buffer.
+///
+/// `theme_mode`: `0` = keep document preset, `1` = `editorial-light`,
+/// `2` = `editorial-dark`, `3` = `blueprint`, `4` = `academic`, `5` = `sketch`.
+/// Returns `1` on valid diagram (`ok == true`), `0` if syntax or lint errors occurred.
+/// Read the UTF-8 JSON output via [`wasm_result_ptr`] and [`wasm_result_len`].
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_render(ptr: *const u8, len: usize, theme_mode: u32) -> u32 {
+  let input = if ptr.is_null() || len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `ptr..ptr+len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  if guard.engine.is_none() {
+    let bundle = guard.bundle.clone();
+    guard.engine = Some(Engine::from_bundle(bundle));
+  }
+
+  let (ok, payload) = match guard.engine.as_mut() {
+    Some(engine) => render_json_payload(engine, input, theme_mode),
+    None => (false, "{}".into()),
+  };
+  guard.last_output = payload.into_bytes();
+  u32::from(ok)
+}
+
+/// Converts a Mermaid diagram (`flowchart`/`graph`, `sequenceDiagram`, `classDiagram`,
+/// `erDiagram`, or `stateDiagram-v2`) into canonical `.specdraw.yaml` JSON result.
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_import_mermaid(ptr: *const u8, len: usize) -> u32 {
+  let input = if ptr.is_null() || len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `ptr..ptr+len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  let (ok, payload) = import_mermaid_json_payload(input);
+  guard.last_output = payload.into_bytes();
+  u32::from(ok)
+}
+
+/// Pure-Rust core behind [`wasm_import_mermaid`].
+#[must_use]
+pub fn import_mermaid_json_payload(input: &str) -> (bool, String) {
+  match import_mermaid(input, &MermaidImportOptions::default()) {
+    Ok(res) => match res.document.to_yaml() {
+      Ok(yaml) => {
+        let payload = WasmImportResult {
+          ok: true,
+          source_kind: Some(res.source_kind),
+          yaml,
+          warnings: res.warnings,
+          error: None,
+        };
+        (true, serde_json::to_string(&payload).unwrap_or_default())
+      }
+      Err(err) => {
+        let payload = WasmImportResult {
+          ok: false,
+          source_kind: Some(res.source_kind),
+          yaml: String::new(),
+          warnings: res.warnings,
+          error: Some(err.to_string()),
+        };
+        (false, serde_json::to_string(&payload).unwrap_or_default())
+      }
+    },
+    Err(err) => {
+      let payload = WasmImportResult {
+        ok: false,
+        source_kind: None,
+        yaml: String::new(),
+        warnings: Vec::new(),
+        error: Some(err.to_string()),
+      };
+      (false, serde_json::to_string(&payload).unwrap_or_default())
+    }
+  }
+}
+
+/// Pointer to the UTF-8 JSON result written by the latest [`wasm_render`] call.
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_result_ptr() -> *const u8 {
+  let Ok(guard) = state().lock() else {
+    return std::ptr::null();
+  };
+  guard.last_output.as_ptr()
+}
+
+/// Byte length of the UTF-8 JSON result written by the latest [`wasm_render`] call.
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_result_len() -> usize {
+  let Ok(guard) = state().lock() else {
+    return 0;
+  };
+  guard.last_output.len()
+}
+
+/// Pure-Rust core behind [`wasm_render`] (also unit-testable on native targets).
+#[must_use]
+pub fn render_json_payload(engine: &mut Engine, input: &str, theme_mode: u32) -> (bool, String) {
+  let mut doc = match Document::parse(input) {
+    Ok(d) => d,
+    Err(err) => {
+      let report = ValidationReport::from_parts(
+        vec![Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          None,
+          err.to_string(),
+          "Check YAML/JSON syntax and verify field names against IR v0.1.",
+        )],
+        ValidationMetrics::default(),
+      );
+      let res = WasmRenderResult {
+        ok: false,
+        width: 0,
+        height: 0,
+        svg: String::new(),
+        report,
+      };
+      return (false, serde_json::to_string(&res).unwrap_or_default());
+    }
+  };
+
+  match theme_mode {
+    1 => doc.theme.preset = ThemePreset::EditorialLight,
+    2 => doc.theme.preset = ThemePreset::EditorialDark,
+    3 => doc.theme.preset = ThemePreset::Blueprint,
+    4 => doc.theme.preset = ThemePreset::Academic,
+    5 => doc.theme.preset = ThemePreset::Sketch,
+    _ => {}
+  }
+
+  let ir_report = doc.validate();
+  if !ir_report.ok {
+    let res = WasmRenderResult {
+      ok: false,
+      width: 0,
+      height: 0,
+      svg: String::new(),
+      report: ir_report,
+    };
+    return (false, serde_json::to_string(&res).unwrap_or_default());
+  }
+
+  match engine.render(&doc) {
+    Ok(rendered) => {
+      let ok = rendered.report.ok;
+      let res = WasmRenderResult {
+        ok,
+        width: rendered.width,
+        height: rendered.height,
+        svg: rendered.svg,
+        report: rendered.report,
+      };
+      (ok, serde_json::to_string(&res).unwrap_or_default())
+    }
+    Err(err) => {
+      let report = ValidationReport::from_parts(
+        vec![Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          None,
+          err.to_string(),
+          "Inspect diagram payload.",
+        )],
+        ValidationMetrics::default(),
+      );
+      let res = WasmRenderResult {
+        ok: false,
+        width: 0,
+        height: 0,
+        svg: String::new(),
+        report,
+      };
+      (false, serde_json::to_string(&res).unwrap_or_default())
+    }
+  }
+}
+
+#[cfg(all(test, feature = "bundled-fonts"))]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn wasm_json_bridge_renders_valid_and_reports_invalid_cleanly() {
+    let mut engine = Engine::bundled();
+    let yaml = include_str!("../../../fixtures/mindmap-roadmap.specdraw.yaml");
+    let (ok, json) = render_json_payload(&mut engine, yaml, 2);
+    assert!(ok);
+    let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+    assert_eq!(parsed["ok"], true);
+    assert!(parsed["svg"].as_str().expect("svg").contains("#0B1120"));
+
+    let (bad_ok, bad_json) = render_json_payload(&mut engine, "not: valid: [", 0);
+    assert!(!bad_ok);
+    assert!(bad_json.contains("IR_SYNTAX_ERROR"));
+
+    let (imp_ok, imp_json) = import_mermaid_json_payload("flowchart LR\n  A[Start] --> B[End]");
+    assert!(imp_ok);
+    let imp_val: serde_json::Value = serde_json::from_str(&imp_json).expect("valid import json");
+    assert_eq!(imp_val["ok"], true);
+    assert_eq!(imp_val["source_kind"], "flowchart");
+    assert!(
+      imp_val["yaml"]
+        .as_str()
+        .expect("yaml")
+        .contains("flowchart")
+    );
+
+    for (src, expected_kind) in [
+      (
+        include_str!("../../../fixtures/mermaid/payment-class.mmd"),
+        "class",
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/saas-billing-er.mmd"),
+        "er",
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/order-state.mmd"),
+        "state",
+      ),
+    ] {
+      let (ok_mmd, mmd_json) = import_mermaid_json_payload(src);
+      assert!(ok_mmd, "WASM import failed for {expected_kind}");
+      let val: serde_json::Value = serde_json::from_str(&mmd_json).expect("valid json");
+      assert_eq!(val["ok"], true);
+      assert_eq!(val["source_kind"], expected_kind);
+      let yaml_str = val["yaml"].as_str().expect("yaml");
+      let (ren_ok, _) = render_json_payload(&mut engine, yaml_str, 1);
+      assert!(ren_ok, "WASM render failed for imported {expected_kind}");
+    }
+  }
+}

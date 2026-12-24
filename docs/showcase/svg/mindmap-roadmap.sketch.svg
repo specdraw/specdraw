@@ -1,39 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1394" height="727" viewBox="0 0 1394 727" role="img" aria-label="`diagram-arch` 开源架构全景图" data-diagram-kind="mindmap">
-  <title>`diagram-arch` 开源架构全景图</title>
-  <desc>`diagram-arch` 开源架构全景图: 统一 IR、纯 Rust 渲染核、AI Skill 闭环与 Dioxus Studio 演进脉络</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1394" height="727" viewBox="0 0 1394 727" role="img" aria-label="`SpecDraw` 开源架构全景图" data-diagram-kind="mindmap">
+  <title>`SpecDraw` 开源架构全景图</title>
+  <desc>`SpecDraw` 开源架构全景图: 统一 IR、纯 Rust 渲染核、AI Skill 闭环与 Dioxus Studio 演进脉络</desc>
   <defs>
     <style>
-      @keyframes darch-dash-flow {
-        from { stroke-dashoffset: var(--darch-period, 20); }
+      @keyframes specdraw-dash-flow {
+        from { stroke-dashoffset: var(--specdraw-period, 20); }
         to { stroke-dashoffset: 0; }
       }
-      @keyframes darch-pulse-flow {
+      @keyframes specdraw-pulse-flow {
         from { stroke-dashoffset: 56; }
         to { stroke-dashoffset: 0; }
       }
-      .darch-pulse { opacity: 0; pointer-events: none; }
-      .darch-edge-hit { cursor: pointer; }
+      .specdraw-pulse { opacity: 0; pointer-events: none; }
+      .specdraw-edge-hit { cursor: pointer; }
       [data-edge-label] { cursor: pointer; }
       @media (prefers-reduced-motion: no-preference) {
-        .darch-edge[data-flow="on"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
-        .darch-edge[data-flow="on"][data-dashed="false"] { stroke-opacity: 0.44; }
-        .darch-pulse[data-flow="on"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
-        [data-flow-mode="all"] .darch-edge[data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
-        [data-flow-mode="all"] .darch-edge[data-dashed="false"] { stroke-opacity: 0.44; }
-        [data-flow-mode="all"] .darch-pulse { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
-        [data-flow-mode="marked"] .darch-edge[data-dashed="true"] { animation: none; }
-        [data-flow-mode="marked"] .darch-edge[data-dashed="false"] { stroke-opacity: 1; }
-        [data-flow-mode="marked"] .darch-pulse { opacity: 0; animation: none; }
-        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
-        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="false"] { stroke-opacity: 0.44; }
-        [data-flow-mode="marked"] .darch-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
-        [data-flow-mode="off"] .darch-edge { animation: none; stroke-opacity: 1; }
-        [data-flow-mode="off"] .darch-pulse { opacity: 0; animation: none; }
+        .specdraw-edge[data-flow="on"][data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        .specdraw-edge[data-flow="on"][data-dashed="false"] { stroke-opacity: 0.44; }
+        .specdraw-pulse[data-flow="on"] { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="all"] .specdraw-edge[data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="all"] .specdraw-edge[data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="all"] .specdraw-pulse { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="marked"] .specdraw-edge[data-dashed="true"] { animation: none; }
+        [data-flow-mode="marked"] .specdraw-edge[data-dashed="false"] { stroke-opacity: 1; }
+        [data-flow-mode="marked"] .specdraw-pulse { opacity: 0; animation: none; }
+        [data-flow-mode="marked"] .specdraw-edge[data-flow-explicit="true"][data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="marked"] .specdraw-edge[data-flow-explicit="true"][data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="marked"] .specdraw-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="off"] .specdraw-edge { animation: none; stroke-opacity: 1; }
+        [data-flow-mode="off"] .specdraw-pulse { opacity: 0; animation: none; }
       }
-      .darch-dimmed { opacity: 0.22; transition: opacity 140ms ease; }
-      .darch-edge-selected { stroke-width: 3.1px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.72)); }
-      .darch-label-selected rect { stroke: #2563eb !important; stroke-width: 1.8 !important; }
-      .darch-edge-related { stroke-opacity: 1 !important; }
+      .specdraw-dimmed { opacity: 0.22; transition: opacity 140ms ease; }
+      .specdraw-edge-selected { stroke-width: 3.1px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.72)); }
+      .specdraw-label-selected rect { stroke: #2563eb !important; stroke-width: 1.8 !important; }
+      .specdraw-edge-related { stroke-opacity: 1 !important; }
     </style>
     <filter id="card-shadow" x="-6%" y="-6%" width="118%" height="122%">
       <feDropShadow dx="3" dy="3" stdDeviation="0" flood-color="#292524" flood-opacity="0.14"/>
@@ -86,7 +86,7 @@
   <rect x="0" y="0" width="1394" height="727" fill="url(#sketch-dots)"/>
   <rect x="12" y="12" width="1370" height="703" rx="12" fill="none" stroke="#3D3831" stroke-width="1.2" stroke-dasharray="10 4 3 4" opacity="0.35"/>
   <g class="doc-header">
-<text x="36.00" y="56.46" font-size="22.0" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">diagram-arch</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">开源架构全景图</tspan></text>
+<text x="36.00" y="56.46" font-size="22.0" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">SpecDraw</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">开源架构全景图</tspan></text>
 <text x="36.00" y="79.17" font-size="13.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">统一</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> IR</tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">、纯</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Rust </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">渲染核、</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">AI Skill </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">闭环与</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Dioxus Studio </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">演进脉络</tspan></text>
     <line x1="36.0" y1="93.0" x2="1358.0" y2="93.0" stroke="#DFD5C0" stroke-width="1"/>
     <rect x="36.0" y="91.5" width="56" height="3" rx="1.5" fill="#C2410C"/>
@@ -116,7 +116,7 @@
   <g class="mindmap-nodes">
     <g data-node="root">
       <rect x="573.3" y="333.2" width="187.8" height="70.5" rx="16" fill="#0F172A" stroke="#C2410C" stroke-width="2.2" filter="url(#card-shadow)"/>
-<text x="610.71" y="364.93" font-size="17.0" font-weight="700" fill="#F8FAFC" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">diagram-arch</tspan></text>
+<text x="624.54" y="364.93" font-size="17.0" font-weight="700" fill="#F8FAFC" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">SpecDraw</tspan></text>
 <text x="597.27" y="386.80" font-size="11.0" font-weight="400" fill="#CBD5E1" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">AI-Native </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">声明式工程图引擎</tspan></text>
     </g>
     <g data-node="b_ir">
@@ -224,16 +224,16 @@
 <text x="83.79" y="479.80" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">rAF + CSS matrix</tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">，</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">500 </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">节点零卡顿</tspan></text>
     </g>
     <g data-node="st_watch">
-      <rect x="116.3" y="502.8" width="158.8" height="53.0" rx="9" fill="#FFFDF7" stroke="#7A4B12" stroke-width="1.2"/>
+      <rect x="95.5" y="502.8" width="179.6" height="53.0" rx="9" fill="#FFFDF7" stroke="#7A4B12" stroke-width="1.2"/>
       <rect x="271.1" y="508.8" width="3" height="41.0" rx="1.5" fill="#C2590A"/>
-<text x="129.32" y="524.95" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">文件监听热重载</tspan></text>
-<text x="129.32" y="544.80" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">保存</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> .darch.yaml </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">即刻预览</tspan></text>
+<text x="108.50" y="524.95" font-size="12.5" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">文件监听热重载</tspan></text>
+<text x="108.50" y="544.80" font-size="11.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">保存</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> .specdraw.yaml </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">即刻预览</tspan></text>
     </g>
   </g>
   <g class="mindmap-relations">
   <g class="edges">
-    <path class="darch-edge" data-edge="ai_lint-&gt;c_route" data-from="ai_lint" data-to="c_route" data-from-side="left" data-to-side="right" data-dashed="true" data-flow="off" data-flow-explicit="false" d="M 165.45 318.25 L 152.70 318.25 Q 152.00 318.25 152.00 318.95 L 152.00 319.30 Q 152.00 320.00 151.30 320.00 L 64.00 320.00 Q 56.00 320.00 56.00 328.00 L 56.00 664.00 Q 56.00 672.00 64.00 672.00 L 1248.00 672.00 Q 1256.00 672.00 1256.00 664.00 L 1256.00 536.00 Q 1256.00 528.00 1248.00 528.00 L 1233.00 528.00 Q 1232.00 528.00 1232.00 527.00 L 1232.00 526.50 Q 1232.00 525.50 1231.00 525.50 L 1212.43 525.50" fill="none" stroke="#57534E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 4" style="--darch-period:22" marker-end="url(#arrow-dashed)"/>
-    <path class="darch-edge-hit" data-edge="ai_lint-&gt;c_route" data-from="ai_lint" data-to="c_route" d="M 165.45 318.25 L 152.70 318.25 Q 152.00 318.25 152.00 318.95 L 152.00 319.30 Q 152.00 320.00 151.30 320.00 L 64.00 320.00 Q 56.00 320.00 56.00 328.00 L 56.00 664.00 Q 56.00 672.00 64.00 672.00 L 1248.00 672.00 Q 1256.00 672.00 1256.00 664.00 L 1256.00 536.00 Q 1256.00 528.00 1248.00 528.00 L 1233.00 528.00 Q 1232.00 528.00 1232.00 527.00 L 1232.00 526.50 Q 1232.00 525.50 1231.00 525.50 L 1212.43 525.50" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="specdraw-edge" data-edge="ai_lint-&gt;c_route" data-from="ai_lint" data-to="c_route" data-from-side="left" data-to-side="right" data-dashed="true" data-flow="off" data-flow-explicit="false" data-edge-points="165.4,318.2;152.0,318.2;152.0,320.0;56.0,320.0;56.0,672.0;1256.0,672.0;1256.0,528.0;1232.0,528.0;1232.0,525.5;1212.4,525.5" d="M 165.45 318.25 L 152.70 318.25 Q 152.00 318.25 152.00 318.95 L 152.00 319.30 Q 152.00 320.00 151.30 320.00 L 64.00 320.00 Q 56.00 320.00 56.00 328.00 L 56.00 664.00 Q 56.00 672.00 64.00 672.00 L 1248.00 672.00 Q 1256.00 672.00 1256.00 664.00 L 1256.00 536.00 Q 1256.00 528.00 1248.00 528.00 L 1233.00 528.00 Q 1232.00 528.00 1232.00 527.00 L 1232.00 526.50 Q 1232.00 525.50 1231.00 525.50 L 1212.43 525.50" fill="none" stroke="#57534E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 4" style="--specdraw-period:22" marker-end="url(#arrow-dashed)"/>
+    <path class="specdraw-edge-hit" data-edge="ai_lint-&gt;c_route" data-from="ai_lint" data-to="c_route" d="M 165.45 318.25 L 152.70 318.25 Q 152.00 318.25 152.00 318.95 L 152.00 319.30 Q 152.00 320.00 151.30 320.00 L 64.00 320.00 Q 56.00 320.00 56.00 328.00 L 56.00 664.00 Q 56.00 672.00 64.00 672.00 L 1248.00 672.00 Q 1256.00 672.00 1256.00 664.00 L 1256.00 536.00 Q 1256.00 528.00 1248.00 528.00 L 1233.00 528.00 Q 1232.00 528.00 1232.00 527.00 L 1232.00 526.50 Q 1232.00 525.50 1231.00 525.50 L 1212.43 525.50" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
   </g>
   <g class="edge-labels">
     <g data-edge-label="ai_lint-&gt;c_route" data-edge="ai_lint-&gt;c_route" data-from="ai_lint" data-to="c_route" data-label-cx="476.0" data-label-cy="672.0">

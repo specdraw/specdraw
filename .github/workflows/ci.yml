@@ -35,21 +35,22 @@ jobs:
         run: cargo test --workspace
 
       - name: Run viewport.js zero-IPC simulation tests
-        run: node crates/diagram-desktop/tests/viewport_js_test.mjs
+        run: node crates/specdraw-studio/tests/viewport_js_test.mjs
 
-      - name: Verify diagram-core wasm32 compilation (default and wasm cdylib features)
+      - name: Verify specdraw-core wasm32 compilation (default and wasm cdylib features)
         run: |
-          cargo check -p diagram-core --target wasm32-unknown-unknown
-          cargo check -p diagram-core --no-default-features --features wasm --target wasm32-unknown-unknown
+          cargo check -p specdraw-core --target wasm32-unknown-unknown
+          cargo check -p specdraw-core --no-default-features --features wasm --target wasm32-unknown-unknown
 
       - name: Verify AI Skill examples pass strict 8-gate geometric lint
         run: |
-          cargo build --release -p diagram-cli
-          for f in skills/diagram-arch/examples/*.darch.yaml; do
-            ./target/release/diagram-cli validate "$f" --strict
+          cargo build --release -p specdraw-cli
+          for f in skills/specdraw/examples/*.specdraw.yaml; do
+            ./target/release/specdraw validate "$f" --strict
           done
           for m in fixtures/mermaid/*.mmd; do
-            ./target/release/diagram-cli import "$m" --from mermaid --json --strict > /dev/null
+            ./target/release/specdraw import "$m" --from mermaid --out /tmp/ci-mermaid.specdraw.yaml > /dev/null
+            ./target/release/specdraw validate /tmp/ci-mermaid.specdraw.yaml --strict > /dev/null
           done
 
   linux-core-cli:
@@ -68,5 +69,5 @@ jobs:
 
       - name: Clippy & test pure-Rust core and CLI on Linux
         run: |
-          cargo clippy -p diagram-core -p diagram-cli --all-targets -- -D warnings
-          cargo test -p diagram-core -p diagram-cli
+          cargo clippy -p specdraw-core -p specdraw-cli --all-targets -- -D warnings
+          cargo test -p specdraw-core -p specdraw-cli

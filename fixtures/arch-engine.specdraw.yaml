@@ -1,0 +1,161 @@
+version: "0.1"
+meta:
+  slug: "specdraw-engine"
+  title: "`SpecDraw` 核心引擎分层架构"
+  subtitle: "统一声明式 IR 驱动 Pure-Rust 布局渲染与 CLI / MCP / Desktop 多端消费"
+  domain: "工程图渲染引擎"
+  stack: "Rust"
+  forbidden: ["示意图", "M2 Max"]
+
+theme:
+  preset: "editorial-light"
+
+canvas:
+  width: 1440
+  height: 880
+
+diagram:
+  kind: "arch"
+  layers:
+    - id: "entry"
+      name: "交互与\n接入层"
+      tone: "blue"
+      nodes:
+        - id: "ai_skill"
+          title: "AI Agent Skill"
+          subtitle: "SKILL.md · 语法速查与自检闭环"
+          col: 0.5
+          span: 3.4
+          featured: true
+        - id: "cli_mcp"
+          title: "`specdraw` + MCP"
+          subtitle: "init / validate / render / stdio mcp"
+          col: 4.3
+          span: 3.4
+          featured: true
+        - id: "desktop"
+          title: "Dioxus 0.7 Studio"
+          subtitle: "dioxus-shadcn · 热重载与拖拽微调"
+          col: 8.1
+          span: 3.4
+    - id: "ir_layer"
+      name: "IR 与\n校验层"
+      tone: "purple"
+      nodes:
+        - id: "ir_codec"
+          title: "统一声明式 IR v0.1"
+          subtitle: "YAML / JSON 无损双编码 · schemars"
+          col: 1.5
+          span: 4.2
+          featured: true
+        - id: "override_mgr"
+          title: "`overrides` 合并器"
+          subtitle: "坐标增量合并 · 孤立项警告"
+          col: 6.3
+          span: 4.2
+          dashed: true
+    - id: "engine"
+      name: "排版与\n路由内核"
+      tone: "green"
+      height_weight: 1.25
+      nodes:
+        - id: "text_shaper"
+          title: "`cosmic-text` 排版器"
+          subtitle: "Inter + Noto Sans SC · Font-Run 切分"
+          col: 0.4
+          span: 3.6
+        - id: "layout_engines"
+          title: "多图种布局引擎"
+          subtitle: "Arch / Mindmap / Sequence / Dagre"
+          col: 4.2
+          span: 3.6
+          featured: true
+        - id: "astar_router"
+          title: "8px A* 正交路由器"
+          subtitle: "端口分散 · 跨线桥 · 胶囊标签"
+          col: 8.0
+          span: 3.6
+          shape: "queue"
+          featured: true
+    - id: "output"
+      name: "质检与\n渲染输出"
+      tone: "amber"
+      nodes:
+        - id: "geo_linter"
+          title: "8 项确定性几何质检"
+          subtitle: "结构化 JSON 诊断与修复建议"
+          col: 0.8
+          span: 3.5
+        - id: "svg_gen"
+          title: "纯标准 SVG 生成器"
+          subtitle: "零 foreignObject · Light / Dark"
+          col: 4.7
+          span: 3.2
+          featured: true
+        - id: "exporters"
+          title: "`resvg` + `svg2pdf`"
+          subtitle: "共享 usvg 0.45 树 · 2x PNG & 矢量 PDF"
+          col: 8.3
+          span: 3.3
+          shape: "kernel"
+  edges:
+    - id: "e1"
+      from: "ai_skill"
+      to: "cli_mcp"
+      label: "调用 MCP/CLI"
+      kind: "main"
+      step: 1
+    - id: "e2"
+      from: "cli_mcp"
+      to: "ir_codec"
+      label: "提交 .specdraw.yaml"
+      kind: "main"
+      step: 2
+    - id: "e3"
+      from: "desktop"
+      to: "override_mgr"
+      label: "pointerup 写回偏移"
+      kind: "dashed"
+    - id: "e4"
+      from: "ir_codec"
+      to: "layout_engines"
+      label: "强类型 AST"
+      kind: "main"
+      step: 3
+    - id: "e5"
+      from: "text_shaper"
+      to: "layout_engines"
+      label: "精确包围盒 px"
+      kind: "normal"
+    - id: "e6"
+      from: "layout_engines"
+      to: "astar_router"
+      label: "障碍网格"
+      kind: "main"
+      step: 4
+    - id: "e7"
+      from: "astar_router"
+      to: "svg_gen"
+      label: "正交路径与标签位"
+      kind: "main"
+      step: 5
+    - id: "e8"
+      from: "svg_gen"
+      to: "exporters"
+      label: "UsvgExact 模式"
+      kind: "normal"
+    - id: "e9"
+      from: "astar_router"
+      to: "geo_linter"
+      label: "几何自检"
+      kind: "normal"
+    - id: "e10"
+      from: "geo_linter"
+      to: "ai_skill"
+      label: "失败诊断 JSON 自愈"
+      kind: "dashed"
+      corridor: "left"
+  legend:
+    - { kind: "main", label: "核心渲染主链路" }
+    - { kind: "normal", label: "辅助计算与导出" }
+    - { kind: "dashed", label: "自愈反馈与交互覆盖" }

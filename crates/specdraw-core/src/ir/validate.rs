@@ -1,0 +1,1924 @@
+//! Structural validation and override resolution for IR v0.1 documents.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use crate::IR_VERSION;
+use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
+use crate::ir::{
+  ArchDiagram, ClassDiagram, Diagram, Document, EdgeOverride, ErDiagram, FlowchartDiagram,
+  MindmapDiagram, MindmapNode, NodeOverride, SeqEvent, SequenceDiagram, StateDiagram,
+  ViewportState, deterministic_edge_key, normalize_hex_color,
+};
+
+/// Active overrides matched against the current `diagram` plus orphan warnings.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResolvedOverrides {
+  pub nodes: BTreeMap<String, NodeOverride>,
+  pub edges: BTreeMap<String, EdgeOverride>,
+  pub viewport: Option<ViewportState>,
+  pub warnings: Vec<Diagnostic>,
+}
+
+/// Known entity identifiers collected from a diagram for validation & override resolution.
+struct EntityIndex {
+  node_ids: HashSet<String>,
+  edge_keys: HashSet<String>,
+}
+
+/// Validates structural invariants, cross-references, acyclic groups, forbidden
+/// tokens, numeric bounds, and `overrides` orphan entries.
+#[must_use]
+pub fn validate_document(doc: &Document) -> ValidationReport {
+  let mut diagnostics = Vec::new();
+
+  if doc.version != IR_VERSION {
+    diagnostics.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      None,
+      format!(
+        "Unsupported IR version '{}'; expected '{IR_VERSION}'",
+        doc.version
+      ),
+      format!("Set `version: \"{IR_VERSION}\"` at the top of the document."),
+    ));
+  }
+
+  if doc.meta.title.trim().is_empty() {
+    diagnostics.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      None,
+      "Document `meta.title` must not be empty",
+      "Provide a concise non-empty `meta.title`.",
+    ));
+  }
+
+  validate_overrides_numerics(doc, &mut diagnostics);
+
+  let (node_count, edge_count) = match &doc.diagram {
+    Diagram::Arch(arch) => validate_arch(arch, &mut diagnostics),
+    Diagram::Mindmap(mindmap) => validate_mindmap(mindmap, &mut diagnostics),
+    Diagram::Sequence(seq) => validate_sequence(seq, &mut diagnostics),
+    Diagram::Flowchart(flow) => validate_flowchart(flow, &mut diagnostics),
+    Diagram::Class(class) => validate_class(class, &mut diagnostics),
+    Diagram::Er(er) => validate_er(er, &mut diagnostics),
+    Diagram::State(state) => validate_state(state, &mut diagnostics),
+  };
+
+  check_forbidden_tokens(doc, &mut diagnostics);
+
+  let resolved = resolve_overrides(doc);
+  diagnostics.extend(resolved.warnings);
+
+  let metrics = ValidationMetrics {
+    node_count,
+    edge_count,
+    canvas_width: doc.canvas.width,
+    canvas_height: doc.canvas.height,
+    aspect_ratio: match (doc.canvas.width, doc.canvas.height) {
+      (Some(w), Some(h)) if h > 0 => Some((f64::from(w) / f64::from(h) * 100.0).round() / 100.0),
+      _ => None,
+    },
+    crossings: None,
+  };
+
+  ValidationReport::from_parts(diagnostics, metrics)
+}
+
+/// Resolves `doc.overrides` against the IDs present in `doc.diagram`, retaining
+/// matching overrides and emitting `ORPHAN_OVERRIDE` warnings for stale keys.
+#[must_use]
+pub fn resolve_overrides(doc: &Document) -> ResolvedOverrides {
+  let index = collect_entity_index(&doc.diagram);
+  let mut resolved = ResolvedOverrides {
+    viewport: doc.overrides.viewport.clone(),
+    ..ResolvedOverrides::default()
+  };
+
+  for (node_id, ov) in &doc.overrides.nodes {
+    if index.node_ids.contains(node_id) {
+      resolved.nodes.insert(node_id.clone(), ov.clone());
+    } else {
+      resolved.warnings.push(Diagnostic::warning(
+        DiagnosticCode::OrphanOverride,
+        Some(node_id.clone()),
+        format!("overrides.nodes references unknown node id '{node_id}'"),
+        "Remove stale entry from `overrides.nodes` or run override cleanup.",
+      ));
+    }
+  }
+
+  for (edge_key, ov) in &doc.overrides.edges {
+    if index.edge_keys.contains(edge_key) {
+      resolved.edges.insert(edge_key.clone(), ov.clone());
+    } else {
+      resolved.warnings.push(Diagnostic::warning(
+        DiagnosticCode::OrphanOverride,
+        Some(edge_key.clone()),
+        format!("overrides.edges references unknown edge key '{edge_key}'"),
+        "Remove stale entry from `overrides.edges` or match an existing edge id / `from->to` key.",
+      ));
+    }
+  }
+
+  resolved
+}
+
+fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
+  for (id, ov) in &doc.overrides.nodes {
+    if !ov.dx.is_finite() || !ov.dy.is_finite() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(id.clone()),
+        format!("overrides.nodes.{id} has non-finite dx/dy offset"),
+        "Use finite numeric offsets (e.g. multiples of 8.0).",
+      ));
+    }
+    if let Some(w) = ov.width
+      && (!w.is_finite() || w <= 0.0)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(id.clone()),
+        format!("overrides.nodes.{id}.width must be finite and > 0 (got {w})"),
+        "Remove width override or set a positive width in pixels.",
+      ));
+    }
+  }
+
+  for (key, ov) in &doc.overrides.edges {
+    if !ov.label_dx.is_finite() || !ov.label_dy.is_finite() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(key.clone()),
+        format!("overrides.edges.{key} has non-finite label_dx/label_dy"),
+        "Use finite numeric label offsets.",
+      ));
+    }
+    validate_optional_hex_color(
+      Some(key.clone()),
+      &format!("overrides.edges.{key}.color"),
+      ov.color.as_deref(),
+      out,
+    );
+    for (idx, wp) in ov.waypoints.iter().enumerate() {
+      if !wp.x.is_finite() || !wp.y.is_finite() {
+        out.push(Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          Some(key.clone()),
+          format!("overrides.edges.{key}.waypoints[{idx}] has non-finite x/y coordinates"),
+          "Use finite numeric coordinates for every edge waypoint.",
+        ));
+      }
+    }
+  }
+
+  if let Some(vp) = &doc.overrides.viewport
+    && (!vp.zoom.is_finite() || vp.zoom <= 0.0 || !vp.pan_x.is_finite() || !vp.pan_y.is_finite())
+  {
+    out.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      None,
+      "overrides.viewport must have finite pan_x/pan_y and zoom > 0",
+      "Reset viewport zoom to 1.0 and pan_x/pan_y to 0.0.",
+    ));
+  }
+}
+
+fn validate_optional_hex_color(
+  target_id: Option<String>,
+  field_path: &str,
+  color: Option<&str>,
+  out: &mut Vec<Diagnostic>,
+) {
+  if let Some(raw) = color
+    && normalize_hex_color(raw).is_none()
+  {
+    out.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      target_id,
+      format!("{field_path} has invalid hex color '{raw}'"),
+      "Use a valid 3- or 6-digit CSS hex color such as '#2563EB', or set a semantic `tone`.",
+    ));
+  }
+}
+
+fn validate_arch(arch: &ArchDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  if arch.layers.is_empty() {
+    out.push(Diagnostic::error(
+      DiagnosticCode::EmptyDiagram,
+      None,
+      "Architecture diagram must contain at least one layer",
+      "Add one or more entries to `diagram.layers`.",
+    ));
+    return (0, arch.edges.len());
+  }
+
+  let mut layer_ids = HashSet::new();
+  let mut node_ids = HashSet::new();
+  let mut edge_ids = HashSet::new();
+  let mut node_count = 0usize;
+
+  for layer in &arch.layers {
+    if layer.id.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        "Architecture layer `id` must not be empty",
+        "Assign a unique non-empty snake_case `id` to every layer.",
+      ));
+    } else if !layer_ids.insert(layer.id.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(layer.id.clone()),
+        format!("Duplicate layer id '{}'", layer.id),
+        "Rename one of the duplicate layers so every layer id is unique.",
+      ));
+    }
+
+    if !layer.height_weight.is_finite() || layer.height_weight <= 0.0 {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(layer.id.clone()),
+        format!(
+          "Layer '{}' has invalid height_weight {}",
+          layer.id, layer.height_weight
+        ),
+        "Use a finite positive `height_weight` (default 1.0).",
+      ));
+    }
+
+    if layer.nodes.is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::EmptyDiagram,
+        Some(layer.id.clone()),
+        format!("Layer '{}' contains no nodes", layer.id),
+        "Add at least one node to the layer or remove the empty layer.",
+      ));
+    }
+
+    for node in &layer.nodes {
+      node_count += 1;
+      if node.id.trim().is_empty() {
+        out.push(Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          Some(layer.id.clone()),
+          "Architecture node `id` must not be empty",
+          "Assign a unique non-empty `id` to every node.",
+        ));
+      } else if !node_ids.insert(node.id.as_str()) {
+        out.push(Diagnostic::error(
+          DiagnosticCode::DuplicateId,
+          Some(node.id.clone()),
+          format!("Duplicate node id '{}'", node.id),
+          "Ensure every node id across all layers is globally unique.",
+        ));
+      }
+
+      if let Some(col) = node.col
+        && (!col.is_finite() || !(0.0..=12.0).contains(&col))
+      {
+        out.push(Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          Some(node.id.clone()),
+          format!("Node '{}' has col {} outside 0.0..=12.0", node.id, col),
+          "Keep `col` within the 12-column grid (0.0..=12.0).",
+        ));
+      }
+      if let Some(span) = node.span
+        && (!span.is_finite() || span <= 0.0 || span > 12.0)
+      {
+        out.push(Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          Some(node.id.clone()),
+          format!("Node '{}' has span {} outside (0.0..=12.0]", node.id, span),
+          "Keep `span` positive and at most 12.0 (recommended 1.2..=12.0).",
+        ));
+      }
+      if let (Some(col), Some(span)) = (node.col, node.span)
+        && col.is_finite()
+        && span.is_finite()
+        && col + span > 12.01
+      {
+        out.push(Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          Some(node.id.clone()),
+          format!(
+            "Node '{}' exceeds 12-column grid (col {} + span {} = {:.2})",
+            node.id,
+            col,
+            span,
+            col + span
+          ),
+          "Reduce `col` or `span` so `col + span <= 12.0`.",
+        ));
+      }
+    }
+  }
+
+  // Validate `enclose` references and detect cycles in containment.
+  let mut enclose_edges: HashMap<&str, Vec<&str>> = HashMap::new();
+  for layer in &arch.layers {
+    for node in &layer.nodes {
+      for child_id in &node.enclose {
+        if child_id == &node.id {
+          out.push(Diagnostic::error(
+            DiagnosticCode::GroupCycle,
+            Some(node.id.clone()),
+            format!("Node '{}' cannot enclose itself", node.id),
+            "Remove self-reference from `enclose`.",
+          ));
+        } else if !node_ids.contains(child_id.as_str()) {
+          out.push(Diagnostic::error(
+            DiagnosticCode::UnknownRef,
+            Some(node.id.clone()),
+            format!("Node '{}' encloses unknown node '{}'", node.id, child_id),
+            "Reference an existing node id in `enclose`.",
+          ));
+        } else {
+          enclose_edges
+            .entry(node.id.as_str())
+            .or_default()
+            .push(child_id.as_str());
+        }
+      }
+    }
+  }
+  detect_directed_cycles(&enclose_edges, "Arch `enclose` container", out);
+
+  // Validate arch edges.
+  let is_valid_endpoint = |endpoint: &str| -> bool {
+    if let Some(layer_ref) = endpoint.strip_prefix("layer:") {
+      layer_ids.contains(layer_ref)
+    } else {
+      node_ids.contains(endpoint)
+    }
+  };
+
+  for edge in &arch.edges {
+    if let Some(id) = edge.id.as_deref() {
+      if id.trim().is_empty() {
+        out.push(Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          None,
+          "Edge `id` must not be empty when specified",
+          "Omit `id` or provide a unique non-empty identifier.",
+        ));
+      } else if !edge_ids.insert(id) {
+        out.push(Diagnostic::error(
+          DiagnosticCode::DuplicateId,
+          Some(id.to_owned()),
+          format!("Duplicate edge id '{id}'"),
+          "Ensure every explicit edge `id` is unique.",
+        ));
+      }
+    }
+
+    let edge_target = edge
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", edge.from, edge.to)));
+
+    if !is_valid_endpoint(&edge.from) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        edge_target.clone(),
+        format!("Edge `from` references unknown target '{}'", edge.from),
+        "Use an existing node id or `layer:<layer_id>`.",
+      ));
+    }
+    if !is_valid_endpoint(&edge.to) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        edge_target.clone(),
+        format!("Edge `to` references unknown target '{}'", edge.to),
+        "Use an existing node id or `layer:<layer_id>`.",
+      ));
+    }
+    if let Some(via) = edge.via.as_deref()
+      && !node_ids.contains(via)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        edge_target.clone(),
+        format!("Edge `via` references unknown node '{via}'"),
+        "Reference an existing node id in `via` or omit it.",
+      ));
+    }
+    if let Some(step) = edge.step
+      && !(1..=20).contains(&step)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        edge_target.clone(),
+        format!("Edge `step` value {step} is outside supported range 1..=20"),
+        "Set `step` between 1 and 20 or omit it.",
+      ));
+    }
+    validate_optional_hex_color(edge_target, "edge.color", edge.color.as_deref(), out);
+  }
+
+  (node_count, arch.edges.len())
+}
+
+fn validate_mindmap(mindmap: &MindmapDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  let mut node_ids = HashSet::new();
+  let mut node_count = 0usize;
+
+  if mindmap.root.title.trim().is_empty() {
+    out.push(Diagnostic::error(
+      DiagnosticCode::EmptyDiagram,
+      Some(mindmap.root.id.clone()),
+      "Mindmap root node `title` must not be empty",
+      "Provide a non-empty `title` for `diagram.root`.",
+    ));
+  }
+
+  walk_mindmap_validate(&mindmap.root, &mut node_ids, &mut node_count, out);
+
+  let mut relation_ids = HashSet::new();
+  for rel in &mindmap.relations {
+    if let Some(id) = rel.id.as_deref()
+      && !relation_ids.insert(id)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(id.to_owned()),
+        format!("Duplicate mindmap relation id '{id}'"),
+        "Give each relation a unique `id` or omit `id`.",
+      ));
+    }
+    let rel_target = rel
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", rel.from, rel.to)));
+    if !node_ids.contains(rel.from.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        rel_target.clone(),
+        format!("Relation `from` references unknown node '{}'", rel.from),
+        "Reference an existing mindmap node id.",
+      ));
+    }
+    if !node_ids.contains(rel.to.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        rel_target.clone(),
+        format!("Relation `to` references unknown node '{}'", rel.to),
+        "Reference an existing mindmap node id.",
+      ));
+    }
+    validate_optional_hex_color(rel_target, "relation.color", rel.color.as_deref(), out);
+  }
+
+  let tree_edges = node_count.saturating_sub(1);
+  (node_count, tree_edges + mindmap.relations.len())
+}
+
+fn walk_mindmap_validate<'a>(
+  node: &'a MindmapNode,
+  seen: &mut HashSet<&'a str>,
+  count: &mut usize,
+  out: &mut Vec<Diagnostic>,
+) {
+  *count += 1;
+  if node.id.trim().is_empty() {
+    out.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      None,
+      "Mindmap node `id` must not be empty",
+      "Assign a unique non-empty `id` to every mindmap node.",
+    ));
+  } else if !seen.insert(node.id.as_str()) {
+    out.push(Diagnostic::error(
+      DiagnosticCode::DuplicateId,
+      Some(node.id.clone()),
+      format!("Duplicate mindmap node id '{}'", node.id),
+      "Rename duplicate nodes so every mindmap node id is unique.",
+    ));
+  }
+  for child in &node.children {
+    walk_mindmap_validate(child, seen, count, out);
+  }
+}
+
+fn validate_sequence(seq: &SequenceDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  if seq.participants.is_empty() {
+    out.push(Diagnostic::error(
+      DiagnosticCode::EmptyDiagram,
+      None,
+      "Sequence diagram must define at least one participant",
+      "Add participants to `diagram.participants`.",
+    ));
+  }
+  if seq.events.is_empty() {
+    out.push(Diagnostic::error(
+      DiagnosticCode::EmptyDiagram,
+      None,
+      "Sequence diagram must define at least one event",
+      "Add at least one message, group, note, or divider to `diagram.events`.",
+    ));
+  }
+
+  let mut participant_ids = HashSet::new();
+  for p in &seq.participants {
+    if p.id.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        "Sequence participant `id` must not be empty",
+        "Assign a unique non-empty `id` to every participant.",
+      ));
+    } else if !participant_ids.insert(p.id.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(p.id.clone()),
+        format!("Duplicate participant id '{}'", p.id),
+        "Ensure every participant id is unique.",
+      ));
+    }
+  }
+
+  let mut event_ids = HashSet::new();
+  let mut msg_count = 0usize;
+  validate_seq_events(
+    &seq.events,
+    &participant_ids,
+    &mut event_ids,
+    &mut msg_count,
+    out,
+  );
+
+  (seq.participants.len(), msg_count)
+}
+
+fn validate_seq_events<'a>(
+  events: &'a [SeqEvent],
+  participant_ids: &HashSet<&str>,
+  event_ids: &mut HashSet<&'a str>,
+  msg_count: &mut usize,
+  out: &mut Vec<Diagnostic>,
+) {
+  for event in events {
+    match event {
+      SeqEvent::Message(msg) => {
+        *msg_count += 1;
+        if let Some(id) = msg.id.as_deref()
+          && !event_ids.insert(id)
+        {
+          out.push(Diagnostic::error(
+            DiagnosticCode::DuplicateId,
+            Some(id.to_owned()),
+            format!("Duplicate sequence event id '{id}'"),
+            "Ensure every explicit event `id` is unique.",
+          ));
+        }
+        let target = msg
+          .id
+          .clone()
+          .or_else(|| Some(format!("{}->{}", msg.from, msg.to)));
+        if !participant_ids.contains(msg.from.as_str()) {
+          out.push(Diagnostic::error(
+            DiagnosticCode::UnknownRef,
+            target.clone(),
+            format!(
+              "Message `from` references unknown participant '{}'",
+              msg.from
+            ),
+            "Add the participant to `diagram.participants` or fix the id.",
+          ));
+        }
+        if !participant_ids.contains(msg.to.as_str()) {
+          out.push(Diagnostic::error(
+            DiagnosticCode::UnknownRef,
+            target.clone(),
+            format!("Message `to` references unknown participant '{}'", msg.to),
+            "Add the participant to `diagram.participants` or fix the id.",
+          ));
+        }
+        validate_optional_hex_color(target, "message.color", msg.color.as_deref(), out);
+      }
+      SeqEvent::Group(group) => {
+        if let Some(id) = group.id.as_deref()
+          && !event_ids.insert(id)
+        {
+          out.push(Diagnostic::error(
+            DiagnosticCode::DuplicateId,
+            Some(id.to_owned()),
+            format!("Duplicate sequence group id '{id}'"),
+            "Ensure every explicit event `id` is unique.",
+          ));
+        }
+        if group.events.is_empty() && group.else_branches.is_empty() {
+          out.push(Diagnostic::error(
+            DiagnosticCode::EmptyDiagram,
+            group.id.clone(),
+            format!("Sequence group '{}' contains no events", group.label),
+            "Add at least one event inside the group or remove the empty group.",
+          ));
+        }
+        validate_seq_events(&group.events, participant_ids, event_ids, msg_count, out);
+        for branch in &group.else_branches {
+          validate_seq_events(&branch.events, participant_ids, event_ids, msg_count, out);
+        }
+      }
+      SeqEvent::Note(note) => {
+        if note.over.is_empty() {
+          out.push(Diagnostic::error(
+            DiagnosticCode::IrSyntaxError,
+            None,
+            "Sequence note `over` must reference at least one participant",
+            "Specify one or more participant ids in `over: [...]`.",
+          ));
+        }
+        for target_p in &note.over {
+          if !participant_ids.contains(target_p.as_str()) {
+            out.push(Diagnostic::error(
+              DiagnosticCode::UnknownRef,
+              Some(target_p.clone()),
+              format!("Note `over` references unknown participant '{target_p}'"),
+              "Use participant ids defined in `diagram.participants`.",
+            ));
+          }
+        }
+      }
+      SeqEvent::Divider(_) => {}
+    }
+  }
+}
+
+fn validate_flowchart(flow: &FlowchartDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  if flow.nodes.is_empty() {
+    out.push(Diagnostic::error(
+      DiagnosticCode::EmptyDiagram,
+      None,
+      "Flowchart diagram must contain at least one node",
+      "Add nodes to `diagram.nodes`.",
+    ));
+  }
+
+  let mut group_ids = HashSet::new();
+  let mut node_ids = HashSet::new();
+  let mut all_entity_ids = HashSet::new();
+
+  for group in &flow.groups {
+    if group.id.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        "Flowchart group `id` must not be empty",
+        "Assign a unique non-empty `id` to every group.",
+      ));
+    } else if !group_ids.insert(group.id.as_str()) || !all_entity_ids.insert(group.id.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(group.id.clone()),
+        format!("Duplicate flowchart group id '{}'", group.id),
+        "Ensure every group id is unique across all groups and nodes.",
+      ));
+    }
+  }
+
+  for node in &flow.nodes {
+    if node.id.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        "Flowchart node `id` must not be empty",
+        "Assign a unique non-empty `id` to every node.",
+      ));
+    } else if !all_entity_ids.insert(node.id.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(node.id.clone()),
+        format!(
+          "Flowchart node id '{}' conflicts with another node or group id",
+          node.id
+        ),
+        "Use distinct ids for every flowchart node and group.",
+      ));
+    } else {
+      node_ids.insert(node.id.as_str());
+    }
+  }
+
+  // Validate group parents and detect any parent cycle (guards dagre `set_parent` panic).
+  let mut parent_map: HashMap<&str, &str> = HashMap::new();
+  for group in &flow.groups {
+    if let Some(parent_id) = group.parent.as_deref() {
+      if parent_id == group.id {
+        out.push(Diagnostic::error(
+          DiagnosticCode::GroupCycle,
+          Some(group.id.clone()),
+          format!("Flowchart group '{}' cannot be its own parent", group.id),
+          "Remove `parent` or point it to an ancestor group.",
+        ));
+      } else if !group_ids.contains(parent_id) {
+        out.push(Diagnostic::error(
+          DiagnosticCode::UnknownRef,
+          Some(group.id.clone()),
+          format!(
+            "Flowchart group '{}' references unknown parent group '{parent_id}'",
+            group.id
+          ),
+          "Define the parent group in `diagram.groups` or fix `parent`.",
+        ));
+      } else {
+        parent_map.insert(group.id.as_str(), parent_id);
+      }
+    }
+  }
+
+  let mut cycle_reported = HashSet::new();
+  for group in &flow.groups {
+    let mut visited = HashSet::new();
+    let mut curr = group.id.as_str();
+    while let Some(&next) = parent_map.get(curr) {
+      if !visited.insert(curr) {
+        if cycle_reported.insert(curr) {
+          out.push(Diagnostic::error(
+            DiagnosticCode::GroupCycle,
+            Some(curr.to_owned()),
+            format!("Flowchart group hierarchy forms a cycle involving '{curr}'"),
+            "Break the `parent` cycle so `diagram.groups` forms an acyclic forest.",
+          ));
+        }
+        break;
+      }
+      curr = next;
+    }
+  }
+
+  for node in &flow.nodes {
+    if let Some(group_id) = node.group.as_deref()
+      && !group_ids.contains(group_id)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        Some(node.id.clone()),
+        format!(
+          "Flowchart node '{}' references unknown group '{group_id}'",
+          node.id
+        ),
+        "Define the group in `diagram.groups` or remove `group`.",
+      ));
+    }
+  }
+
+  let mut edge_ids = HashSet::new();
+  for edge in &flow.edges {
+    if let Some(id) = edge.id.as_deref()
+      && !edge_ids.insert(id)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(id.to_owned()),
+        format!("Duplicate flowchart edge id '{id}'"),
+        "Ensure every explicit edge `id` is unique.",
+      ));
+    }
+    let target = edge
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", edge.from, edge.to)));
+    if !node_ids.contains(edge.from.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        target.clone(),
+        format!(
+          "Flowchart edge `from` references unknown node '{}'",
+          edge.from
+        ),
+        "Reference an existing node id in `diagram.nodes`.",
+      ));
+    }
+    if !node_ids.contains(edge.to.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        target.clone(),
+        format!("Flowchart edge `to` references unknown node '{}'", edge.to),
+        "Reference an existing node id in `diagram.nodes`.",
+      ));
+    }
+    validate_optional_hex_color(target, "edge.color", edge.color.as_deref(), out);
+  }
+
+  (flow.nodes.len(), flow.edges.len())
+}
+
+/// Shared validator for compound-graph diagrams (`class`, `er`, `state`) guaranteeing
+/// unique non-empty IDs, acyclic parent hierarchies, and valid edge endpoints.
+#[allow(clippy::too_many_arguments)]
+fn validate_compound_graph<'a>(
+  kind_label: &str,
+  group_label: &str,
+  node_label: &str,
+  edge_label: &str,
+  groups: &[(&'a str, Option<&'a str>)],
+  nodes: &[(&'a str, Option<&'a str>)],
+  edges: &[(Option<&'a str>, &'a str, &'a str)],
+  out: &mut Vec<Diagnostic>,
+) -> (usize, usize) {
+  if nodes.is_empty() {
+    out.push(Diagnostic::error(
+      DiagnosticCode::EmptyDiagram,
+      None,
+      format!("{kind_label} diagram must contain at least one {node_label}"),
+      format!("Add at least one entry to `diagram.{node_label}s`."),
+    ));
+  }
+
+  let mut group_ids: HashSet<&str> = HashSet::new();
+  let mut node_ids: HashSet<&str> = HashSet::new();
+  let mut all_ids: HashSet<&str> = HashSet::new();
+
+  for &(gid, _) in groups {
+    if gid.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        format!("{kind_label} {group_label} `id` must not be empty"),
+        format!("Assign a unique non-empty `id` to every {group_label}."),
+      ));
+    } else if !group_ids.insert(gid) || !all_ids.insert(gid) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(gid.to_owned()),
+        format!("Duplicate {kind_label} {group_label} id '{gid}'"),
+        format!("Ensure every {group_label} and {node_label} id is unique."),
+      ));
+    }
+  }
+
+  for &(nid, _) in nodes {
+    if nid.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        format!("{kind_label} {node_label} `id` must not be empty"),
+        format!("Assign a unique non-empty `id` to every {node_label}."),
+      ));
+    } else if !all_ids.insert(nid) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(nid.to_owned()),
+        format!("{kind_label} {node_label} id '{nid}' conflicts with another id"),
+        format!("Use distinct ids for every {node_label} and {group_label}."),
+      ));
+    } else {
+      node_ids.insert(nid);
+    }
+  }
+
+  let mut parent_map: HashMap<&str, &str> = HashMap::new();
+  for &(gid, parent) in groups {
+    if let Some(pid) = parent {
+      if pid == gid {
+        out.push(Diagnostic::error(
+          DiagnosticCode::GroupCycle,
+          Some(gid.to_owned()),
+          format!("{kind_label} {group_label} '{gid}' cannot be its own parent"),
+          "Remove `parent` or point it to an ancestor.",
+        ));
+      } else if !group_ids.contains(pid) {
+        out.push(Diagnostic::error(
+          DiagnosticCode::UnknownRef,
+          Some(gid.to_owned()),
+          format!("{kind_label} {group_label} '{gid}' references unknown parent '{pid}'"),
+          "Define the parent container or fix `parent`.",
+        ));
+      } else {
+        parent_map.insert(gid, pid);
+      }
+    }
+  }
+
+  let mut cycle_reported = HashSet::new();
+  for &(gid, _) in groups {
+    let mut visited = HashSet::new();
+    let mut curr = gid;
+    while let Some(&next) = parent_map.get(curr) {
+      if !visited.insert(curr) {
+        if cycle_reported.insert(curr) {
+          out.push(Diagnostic::error(
+            DiagnosticCode::GroupCycle,
+            Some(curr.to_owned()),
+            format!("{kind_label} {group_label} hierarchy forms a cycle involving '{curr}'"),
+            "Break the `parent` cycle so containers form an acyclic forest.",
+          ));
+        }
+        break;
+      }
+      curr = next;
+    }
+  }
+
+  for &(nid, group_ref) in nodes {
+    if let Some(gid) = group_ref
+      && !group_ids.contains(gid)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        Some(nid.to_owned()),
+        format!("{kind_label} {node_label} '{nid}' references unknown {group_label} '{gid}'"),
+        format!("Define '{gid}' or remove its container reference."),
+      ));
+    }
+  }
+
+  let mut edge_ids: HashSet<&str> = HashSet::new();
+  for &(eid, from, to) in edges {
+    if let Some(id) = eid
+      && !edge_ids.insert(id)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(id.to_owned()),
+        format!("Duplicate {kind_label} {edge_label} id '{id}'"),
+        "Ensure every explicit relationship id is unique.",
+      ));
+    }
+    let target = eid
+      .map(ToOwned::to_owned)
+      .or_else(|| Some(format!("{from}->{to}")));
+    if !node_ids.contains(from) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        target.clone(),
+        format!("{kind_label} {edge_label} `from` references unknown {node_label} '{from}'"),
+        format!("Reference an existing {node_label} id."),
+      ));
+    }
+    if !node_ids.contains(to) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        target,
+        format!("{kind_label} {edge_label} `to` references unknown {node_label} '{to}'"),
+        format!("Reference an existing {node_label} id."),
+      ));
+    }
+  }
+
+  (nodes.len(), edges.len())
+}
+
+fn validate_class(class: &ClassDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  let groups: Vec<(&str, Option<&str>)> = class
+    .packages
+    .iter()
+    .map(|p| (p.id.as_str(), p.parent.as_deref()))
+    .collect();
+  let nodes: Vec<(&str, Option<&str>)> = class
+    .classes
+    .iter()
+    .map(|c| (c.id.as_str(), c.package.as_deref()))
+    .collect();
+  let edges: Vec<(Option<&str>, &str, &str)> = class
+    .relations
+    .iter()
+    .map(|r| (r.id.as_deref(), r.from.as_str(), r.to.as_str()))
+    .collect();
+  for rel in &class.relations {
+    let target = rel
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", rel.from, rel.to)));
+    validate_optional_hex_color(target, "relation.color", rel.color.as_deref(), out);
+  }
+  validate_compound_graph(
+    "Class", "package", "class", "relation", &groups, &nodes, &edges, out,
+  )
+}
+
+fn validate_er(er: &ErDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  let groups: Vec<(&str, Option<&str>)> = er
+    .groups
+    .iter()
+    .map(|g| (g.id.as_str(), g.parent.as_deref()))
+    .collect();
+  let nodes: Vec<(&str, Option<&str>)> = er
+    .entities
+    .iter()
+    .map(|e| (e.id.as_str(), e.group.as_deref()))
+    .collect();
+  let edges: Vec<(Option<&str>, &str, &str)> = er
+    .relations
+    .iter()
+    .map(|r| (r.id.as_deref(), r.from.as_str(), r.to.as_str()))
+    .collect();
+  for rel in &er.relations {
+    let target = rel
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", rel.from, rel.to)));
+    validate_optional_hex_color(target, "relation.color", rel.color.as_deref(), out);
+  }
+  validate_compound_graph(
+    "ER", "group", "entity", "relation", &groups, &nodes, &edges, out,
+  )
+}
+
+fn validate_state(state: &StateDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  let groups: Vec<(&str, Option<&str>)> = state
+    .regions
+    .iter()
+    .map(|r| (r.id.as_str(), r.parent.as_deref()))
+    .collect();
+  let nodes: Vec<(&str, Option<&str>)> = state
+    .states
+    .iter()
+    .map(|s| (s.id.as_str(), s.region.as_deref()))
+    .collect();
+  let edges: Vec<(Option<&str>, &str, &str)> = state
+    .transitions
+    .iter()
+    .map(|t| (t.id.as_deref(), t.from.as_str(), t.to.as_str()))
+    .collect();
+  for tr in &state.transitions {
+    let target = tr
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", tr.from, tr.to)));
+    validate_optional_hex_color(target, "transition.color", tr.color.as_deref(), out);
+  }
+  validate_compound_graph(
+    "State",
+    "region",
+    "state",
+    "transition",
+    &groups,
+    &nodes,
+    &edges,
+    out,
+  )
+}
+
+fn detect_directed_cycles<'a>(
+  adj: &HashMap<&'a str, Vec<&'a str>>,
+  label: &str,
+  out: &mut Vec<Diagnostic>,
+) {
+  let mut state: HashMap<&'a str, u8> = HashMap::new(); // 0=unvisited, 1=visiting, 2=done
+  for &start in adj.keys() {
+    if state.get(start).copied().unwrap_or(0) != 0 {
+      continue;
+    }
+    dfs_cycle(start, adj, &mut state, label, out);
+  }
+}
+
+fn dfs_cycle<'a>(
+  node: &'a str,
+  adj: &HashMap<&'a str, Vec<&'a str>>,
+  state: &mut HashMap<&'a str, u8>,
+  label: &str,
+  out: &mut Vec<Diagnostic>,
+) {
+  state.insert(node, 1);
+  if let Some(neighbors) = adj.get(node) {
+    for &next in neighbors {
+      match state.get(next).copied().unwrap_or(0) {
+        1 => {
+          out.push(Diagnostic::error(
+            DiagnosticCode::GroupCycle,
+            Some(node.to_owned()),
+            format!("{label} cycle detected between '{node}' and '{next}'"),
+            "Ensure containment relationships form an acyclic hierarchy.",
+          ));
+        }
+        0 => dfs_cycle(next, adj, state, label, out),
+        _ => {}
+      }
+    }
+  }
+  state.insert(node, 2);
+}
+
+fn check_forbidden_tokens(doc: &Document, out: &mut Vec<Diagnostic>) {
+  let forbidden: Vec<&str> = doc
+    .meta
+    .forbidden
+    .iter()
+    .map(String::as_str)
+    .filter(|t| !t.trim().is_empty())
+    .collect();
+  if forbidden.is_empty() {
+    return;
+  }
+
+  let mut texts: Vec<(Option<String>, String)> = vec![
+    (None, doc.meta.title.clone()),
+    (None, doc.effective_caption()),
+    (None, doc.effective_alt()),
+  ];
+  if let Some(sub) = &doc.meta.subtitle {
+    texts.push((None, sub.clone()));
+  }
+
+  match &doc.diagram {
+    Diagram::Arch(arch) => {
+      for layer in &arch.layers {
+        texts.push((Some(layer.id.clone()), layer.name.clone()));
+        for node in &layer.nodes {
+          texts.push((Some(node.id.clone()), node.title.clone()));
+          if let Some(sub) = &node.subtitle {
+            texts.push((Some(node.id.clone()), sub.clone()));
+          }
+        }
+      }
+      for edge in &arch.edges {
+        if let Some(label) = &edge.label {
+          let tid = edge
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", edge.from, edge.to)));
+          texts.push((tid, label.clone()));
+        }
+      }
+      for item in &arch.legend {
+        texts.push((None, item.label.clone()));
+      }
+    }
+    Diagram::Mindmap(mindmap) => {
+      collect_mindmap_texts(&mindmap.root, &mut texts);
+      for rel in &mindmap.relations {
+        if let Some(label) = &rel.label {
+          let tid = rel
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", rel.from, rel.to)));
+          texts.push((tid, label.clone()));
+        }
+      }
+    }
+    Diagram::Sequence(seq) => {
+      for p in &seq.participants {
+        texts.push((Some(p.id.clone()), p.label.clone()));
+        if let Some(sub) = &p.subtitle {
+          texts.push((Some(p.id.clone()), sub.clone()));
+        }
+      }
+      collect_seq_texts(&seq.events, &mut texts);
+    }
+    Diagram::Flowchart(flow) => {
+      for g in &flow.groups {
+        texts.push((Some(g.id.clone()), g.title.clone()));
+      }
+      for n in &flow.nodes {
+        texts.push((Some(n.id.clone()), n.label.clone()));
+        if let Some(sub) = &n.subtitle {
+          texts.push((Some(n.id.clone()), sub.clone()));
+        }
+      }
+      for e in &flow.edges {
+        if let Some(label) = &e.label {
+          let tid = e
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", e.from, e.to)));
+          texts.push((tid, label.clone()));
+        }
+      }
+    }
+    Diagram::Class(class) => {
+      for pkg in &class.packages {
+        texts.push((Some(pkg.id.clone()), pkg.title.clone()));
+      }
+      for c in &class.classes {
+        texts.push((Some(c.id.clone()), c.name.clone()));
+        for m in c.attributes.iter().chain(c.methods.iter()) {
+          texts.push((Some(c.id.clone()), m.name.clone()));
+        }
+      }
+      for r in &class.relations {
+        if let Some(label) = &r.label {
+          let tid = r
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", r.from, r.to)));
+          texts.push((tid, label.clone()));
+        }
+      }
+    }
+    Diagram::Er(er) => {
+      for g in &er.groups {
+        texts.push((Some(g.id.clone()), g.title.clone()));
+      }
+      for ent in &er.entities {
+        texts.push((Some(ent.id.clone()), ent.name.clone()));
+        if let Some(sub) = &ent.subtitle {
+          texts.push((Some(ent.id.clone()), sub.clone()));
+        }
+        for col in &ent.columns {
+          texts.push((Some(ent.id.clone()), col.name.clone()));
+          texts.push((Some(ent.id.clone()), col.data_type.clone()));
+          if let Some(note) = &col.note {
+            texts.push((Some(ent.id.clone()), note.clone()));
+          }
+        }
+      }
+      for r in &er.relations {
+        if let Some(label) = &r.label {
+          let tid = r
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", r.from, r.to)));
+          texts.push((tid, label.clone()));
+        }
+      }
+    }
+    Diagram::State(state) => {
+      for reg in &state.regions {
+        texts.push((Some(reg.id.clone()), reg.title.clone()));
+      }
+      for s in &state.states {
+        texts.push((Some(s.id.clone()), s.label.clone()));
+        if let Some(a) = &s.entry_action {
+          texts.push((Some(s.id.clone()), a.clone()));
+        }
+        if let Some(a) = &s.exit_action {
+          texts.push((Some(s.id.clone()), a.clone()));
+        }
+      }
+      for tr in &state.transitions {
+        if let Some(lbl) = tr.formatted_label() {
+          let tid = tr
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", tr.from, tr.to)));
+          texts.push((tid, lbl));
+        }
+      }
+    }
+  }
+
+  let mut reported: HashSet<(Option<String>, &str)> = HashSet::new();
+  for (target_id, text) in texts {
+    for &token in &forbidden {
+      if text.contains(token) && reported.insert((target_id.clone(), token)) {
+        out.push(Diagnostic::error(
+          DiagnosticCode::ForbiddenToken,
+          target_id.clone(),
+          format!("Forbidden token '{token}' found in text '{text}'"),
+          format!("Remove or rephrase '{token}' to satisfy `meta.forbidden`."),
+        ));
+      }
+    }
+  }
+}
+
+fn collect_mindmap_texts(node: &MindmapNode, out: &mut Vec<(Option<String>, String)>) {
+  out.push((Some(node.id.clone()), node.title.clone()));
+  if let Some(note) = &node.note {
+    out.push((Some(node.id.clone()), note.clone()));
+  }
+  if let Some(badge) = &node.badge {
+    out.push((Some(node.id.clone()), badge.clone()));
+  }
+  for child in &node.children {
+    collect_mindmap_texts(child, out);
+  }
+}
+
+fn collect_seq_texts(events: &[SeqEvent], out: &mut Vec<(Option<String>, String)>) {
+  for event in events {
+    match event {
+      SeqEvent::Message(msg) => {
+        let tid = msg
+          .id
+          .clone()
+          .or_else(|| Some(format!("{}->{}", msg.from, msg.to)));
+        out.push((tid, msg.label.clone()));
+      }
+      SeqEvent::Group(g) => {
+        out.push((g.id.clone(), g.label.clone()));
+        collect_seq_texts(&g.events, out);
+        for b in &g.else_branches {
+          out.push((g.id.clone(), b.label.clone()));
+          collect_seq_texts(&b.events, out);
+        }
+      }
+      SeqEvent::Note(n) => {
+        out.push((n.over.first().cloned(), n.text.clone()));
+      }
+      SeqEvent::Divider(d) => {
+        out.push((None, d.label.clone()));
+      }
+    }
+  }
+}
+
+fn collect_entity_index(diagram: &Diagram) -> EntityIndex {
+  let mut node_ids = HashSet::new();
+  let mut edge_keys = HashSet::new();
+  let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+
+  match diagram {
+    Diagram::Arch(arch) => {
+      for layer in &arch.layers {
+        for node in &layer.nodes {
+          node_ids.insert(node.id.clone());
+        }
+      }
+      for edge in &arch.edges {
+        let idx = next_pair_index(&mut pair_counts, &edge.from, &edge.to, edge.id.is_some());
+        edge_keys.insert(deterministic_edge_key(
+          edge.id.as_deref(),
+          &edge.from,
+          &edge.to,
+          idx,
+        ));
+      }
+    }
+    Diagram::Mindmap(mindmap) => {
+      collect_mindmap_ids(&mindmap.root, &mut node_ids);
+      for rel in &mindmap.relations {
+        let idx = next_pair_index(&mut pair_counts, &rel.from, &rel.to, rel.id.is_some());
+        edge_keys.insert(deterministic_edge_key(
+          rel.id.as_deref(),
+          &rel.from,
+          &rel.to,
+          idx,
+        ));
+      }
+    }
+    Diagram::Sequence(seq) => {
+      for p in &seq.participants {
+        node_ids.insert(p.id.clone());
+      }
+      collect_seq_edge_keys(&seq.events, &mut pair_counts, &mut edge_keys);
+    }
+    Diagram::Flowchart(flow) => {
+      for g in &flow.groups {
+        node_ids.insert(g.id.clone());
+      }
+      for n in &flow.nodes {
+        node_ids.insert(n.id.clone());
+      }
+      for edge in &flow.edges {
+        let idx = next_pair_index(&mut pair_counts, &edge.from, &edge.to, edge.id.is_some());
+        edge_keys.insert(deterministic_edge_key(
+          edge.id.as_deref(),
+          &edge.from,
+          &edge.to,
+          idx,
+        ));
+      }
+    }
+    Diagram::Class(class) => {
+      for p in &class.packages {
+        node_ids.insert(p.id.clone());
+      }
+      for c in &class.classes {
+        node_ids.insert(c.id.clone());
+      }
+      for r in &class.relations {
+        let idx = next_pair_index(&mut pair_counts, &r.from, &r.to, r.id.is_some());
+        edge_keys.insert(deterministic_edge_key(r.id.as_deref(), &r.from, &r.to, idx));
+      }
+    }
+    Diagram::Er(er) => {
+      for g in &er.groups {
+        node_ids.insert(g.id.clone());
+      }
+      for e in &er.entities {
+        node_ids.insert(e.id.clone());
+      }
+      for r in &er.relations {
+        let idx = next_pair_index(&mut pair_counts, &r.from, &r.to, r.id.is_some());
+        edge_keys.insert(deterministic_edge_key(r.id.as_deref(), &r.from, &r.to, idx));
+      }
+    }
+    Diagram::State(state) => {
+      for r in &state.regions {
+        node_ids.insert(r.id.clone());
+      }
+      for s in &state.states {
+        node_ids.insert(s.id.clone());
+      }
+      for t in &state.transitions {
+        let idx = next_pair_index(&mut pair_counts, &t.from, &t.to, t.id.is_some());
+        edge_keys.insert(deterministic_edge_key(t.id.as_deref(), &t.from, &t.to, idx));
+      }
+    }
+  }
+
+  EntityIndex {
+    node_ids,
+    edge_keys,
+  }
+}
+
+fn next_pair_index(
+  pair_counts: &mut HashMap<(String, String), usize>,
+  from: &str,
+  to: &str,
+  has_explicit_id: bool,
+) -> usize {
+  if has_explicit_id {
+    return 0;
+  }
+  let entry = pair_counts
+    .entry((from.to_owned(), to.to_owned()))
+    .or_insert(0);
+  let idx = *entry;
+  *entry += 1;
+  idx
+}
+
+fn collect_mindmap_ids(node: &MindmapNode, out: &mut HashSet<String>) {
+  out.insert(node.id.clone());
+  for child in &node.children {
+    collect_mindmap_ids(child, out);
+  }
+}
+
+fn collect_seq_edge_keys(
+  events: &[SeqEvent],
+  pair_counts: &mut HashMap<(String, String), usize>,
+  edge_keys: &mut HashSet<String>,
+) {
+  for event in events {
+    match event {
+      SeqEvent::Message(msg) => {
+        let idx = next_pair_index(pair_counts, &msg.from, &msg.to, msg.id.is_some());
+        edge_keys.insert(deterministic_edge_key(
+          msg.id.as_deref(),
+          &msg.from,
+          &msg.to,
+          idx,
+        ));
+      }
+      SeqEvent::Group(group) => {
+        collect_seq_edge_keys(&group.events, pair_counts, edge_keys);
+        for branch in &group.else_branches {
+          collect_seq_edge_keys(&branch.events, pair_counts, edge_keys);
+        }
+      }
+      SeqEvent::Note(_) | SeqEvent::Divider(_) => {}
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::diagnostics::Severity;
+  use crate::ir::{
+    Corridor, DiagramKind, EdgeOverride, NodeOverride, Overrides, Side, ViewportState,
+    diagram_kind_schema, document_json_schema_pretty,
+  };
+
+  const FIXTURE_ARCH: &str = include_str!("../../../../fixtures/arch-engine.specdraw.yaml");
+  const FIXTURE_MINDMAP: &str = include_str!("../../../../fixtures/mindmap-roadmap.specdraw.yaml");
+  const FIXTURE_SEQUENCE: &str =
+    include_str!("../../../../fixtures/sequence-self-heal.specdraw.yaml");
+  const FIXTURE_FLOWCHART: &str =
+    include_str!("../../../../fixtures/flowchart-ecommerce.specdraw.yaml");
+  const FIXTURE_CLASS: &str = include_str!("../../../../fixtures/class-order-domain.specdraw.yaml");
+  const FIXTURE_ER: &str = include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml");
+  const FIXTURE_STATE: &str =
+    include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml");
+
+  fn assert_lossless_round_trip(yaml_src: &str, expected_kind: DiagramKind) {
+    let from_yaml = Document::from_yaml(yaml_src).expect("golden YAML should parse");
+    assert_eq!(from_yaml.kind(), expected_kind);
+
+    let report = from_yaml.validate();
+    assert!(
+      report.ok,
+      "golden fixture should pass validation, got: {:?}",
+      report.diagnostics
+    );
+    assert_eq!(report.error_count, 0);
+    assert_eq!(report.warning_count, 0);
+
+    // YAML -> Document -> JSON -> Document -> YAML -> Document lossless equality.
+    let json = from_yaml.to_json_pretty().expect("serialize JSON");
+    let from_json = Document::from_json(&json).expect("parse JSON");
+    assert_eq!(from_yaml, from_json);
+
+    let auto_parsed = Document::parse(&json).expect("auto parse JSON");
+    assert_eq!(from_yaml, auto_parsed);
+
+    let yaml_again = from_json.to_yaml().expect("serialize YAML");
+    let reparsed_yaml = Document::from_yaml(&yaml_again).expect("reparse YAML");
+    assert_eq!(from_yaml, reparsed_yaml);
+  }
+
+  #[test]
+  fn golden_fixtures_round_trip_and_validate() {
+    assert_lossless_round_trip(FIXTURE_ARCH, DiagramKind::Arch);
+    assert_lossless_round_trip(FIXTURE_MINDMAP, DiagramKind::Mindmap);
+    assert_lossless_round_trip(FIXTURE_SEQUENCE, DiagramKind::Sequence);
+    assert_lossless_round_trip(FIXTURE_FLOWCHART, DiagramKind::Flowchart);
+    assert_lossless_round_trip(FIXTURE_CLASS, DiagramKind::Class);
+    assert_lossless_round_trip(FIXTURE_ER, DiagramKind::Er);
+    assert_lossless_round_trip(FIXTURE_STATE, DiagramKind::State);
+  }
+
+  #[test]
+  fn validates_class_er_state_error_cases_and_overrides() {
+    // 1. Class diagram: package parent cycle, duplicate id, unknown relation endpoint, orphan override.
+    let bad_class = r#"
+version: "0.1"
+meta:
+  title: "Bad Class"
+  forbidden: ["SECRET"]
+diagram:
+  kind: "class"
+  packages:
+    - { id: "p1", title: "P1", parent: "p2" }
+    - { id: "p2", title: "P2", parent: "p1" }
+  classes:
+    - { id: "c1", name: "SECRET_Class", package: "missing_pkg" }
+  relations:
+    - { from: "c1", to: "ghost", kind: "inheritance" }
+overrides:
+  nodes:
+    stale_cls: { dx: 8 }
+"#;
+    let doc = Document::from_yaml(bad_class).expect("parse bad class");
+    let rep = doc.validate();
+    assert!(!rep.ok);
+    let codes: HashSet<DiagnosticCode> = rep.diagnostics.iter().map(|d| d.code).collect();
+    assert!(codes.contains(&DiagnosticCode::GroupCycle));
+    assert!(codes.contains(&DiagnosticCode::UnknownRef));
+    assert!(codes.contains(&DiagnosticCode::ForbiddenToken));
+    assert!(codes.contains(&DiagnosticCode::OrphanOverride));
+
+    // 2. Empty ER and State diagrams must emit EMPTY_DIAGRAM.
+    let empty_er = r#"
+version: "0.1"
+meta: { title: "Empty ER" }
+diagram:
+  kind: "er"
+  entities: []
+"#;
+    let er_rep = Document::from_yaml(empty_er).expect("parse").validate();
+    assert!(!er_rep.ok);
+    assert!(
+      er_rep
+        .diagnostics
+        .iter()
+        .any(|d| d.code == DiagnosticCode::EmptyDiagram)
+    );
+
+    let empty_state = r#"
+version: "0.1"
+meta: { title: "Empty State" }
+diagram:
+  kind: "state"
+  states: []
+"#;
+    let st_rep = Document::from_yaml(empty_state).expect("parse").validate();
+    assert!(!st_rep.ok);
+    assert!(
+      st_rep
+        .diagnostics
+        .iter()
+        .any(|d| d.code == DiagnosticCode::EmptyDiagram)
+    );
+
+    // 3. Schemas export cleanly for Class, Er, and State.
+    for kind in [DiagramKind::Class, DiagramKind::Er, DiagramKind::State] {
+      let s = serde_json::to_string(&diagram_kind_schema(kind)).expect("schema json");
+      assert!(s.contains("properties"));
+    }
+  }
+
+  #[test]
+  fn spec_section_6_minimal_json_parses_and_validates() {
+    let json = r#"{
+      "version": "0.1",
+      "meta": { "slug": "minimal-mindmap", "title": "极简思维导图" },
+      "theme": { "preset": "editorial-dark" },
+      "diagram": {
+        "kind": "mindmap",
+        "layout": "balanced",
+        "root": {
+          "id": "root",
+          "title": "核心主题",
+          "children": [
+            { "id": "c1", "title": "分支 A", "tone": "blue" },
+            { "id": "c2", "title": "分支 B", "tone": "green" }
+          ]
+        }
+      }
+    }"#;
+    let doc = Document::parse(json).expect("minimal JSON should parse");
+    assert!(doc.validate().ok);
+    let yaml = doc.to_yaml().expect("convert to YAML");
+    assert_eq!(doc, Document::from_yaml(&yaml).expect("reparse YAML"));
+  }
+
+  #[test]
+  fn deny_unknown_fields_rejects_hallucinated_keys_in_yaml_and_json() {
+    let bad_yaml = r#"
+version: "0.1"
+meta:
+  title: "Bad"
+  hallucinated_key: true
+diagram:
+  kind: "mindmap"
+  root: { id: "r", title: "Root" }
+"#;
+    assert!(Document::from_yaml(bad_yaml).is_err());
+
+    let bad_diagram_yaml = r#"
+version: "0.1"
+meta:
+  title: "Bad"
+diagram:
+  kind: "flowchart"
+  bogus_field: 123
+  nodes:
+    - { id: "a", label: "A" }
+"#;
+    assert!(Document::from_yaml(bad_diagram_yaml).is_err());
+
+    let bad_json = r#"{
+      "version": "0.1",
+      "meta": { "title": "Bad" },
+      "diagram": {
+        "kind": "flowchart",
+        "nodes": [{ "id": "a", "label": "A", "unknown_prop": 1 }]
+      }
+    }"#;
+    assert!(Document::from_json(bad_json).is_err());
+  }
+
+  #[test]
+  fn schemars_exports_valid_document_and_kind_schemas() {
+    let schema_json = document_json_schema_pretty().expect("schema json");
+    let parsed: serde_json::Value = serde_json::from_str(&schema_json).expect("valid JSON");
+    assert!(parsed.get("$schema").is_some());
+    assert!(parsed.get("properties").is_some());
+
+    for kind in [
+      DiagramKind::Arch,
+      DiagramKind::Mindmap,
+      DiagramKind::Sequence,
+      DiagramKind::Flowchart,
+    ] {
+      let s = diagram_kind_schema(kind);
+      let txt = serde_json::to_string(&s).expect("serialize kind schema");
+      assert!(txt.contains("properties"));
+    }
+  }
+
+  #[test]
+  fn detects_duplicate_ids_unknown_refs_and_group_cycles() {
+    let broken = r#"
+version: "0.1"
+meta:
+  title: "Broken Flowchart"
+diagram:
+  kind: "flowchart"
+  groups:
+    - { id: "g1", title: "G1", parent: "g2" }
+    - { id: "g2", title: "G2", parent: "g1" }
+    - { id: "g3", title: "G3", parent: "missing_parent" }
+  nodes:
+    - { id: "n1", label: "N1", group: "missing_group" }
+    - { id: "g1", label: "Collides With Group" }
+  edges:
+    - { from: "n1", to: "ghost" }
+"#;
+    let doc = Document::from_yaml(broken).expect("syntactically valid YAML");
+    let report = doc.validate();
+    assert!(!report.ok);
+
+    let codes: HashSet<DiagnosticCode> = report.diagnostics.iter().map(|d| d.code).collect();
+    assert!(codes.contains(&DiagnosticCode::DuplicateId));
+    assert!(codes.contains(&DiagnosticCode::UnknownRef));
+    assert!(codes.contains(&DiagnosticCode::GroupCycle));
+  }
+
+  #[test]
+  fn detects_empty_diagram_version_mismatch_and_forbidden_token() {
+    let broken = r#"
+version: "9.9"
+meta:
+  title: "包含示意图的架构"
+  forbidden: ["示意图"]
+diagram:
+  kind: "arch"
+  layers: []
+"#;
+    let doc = Document::from_yaml(broken).expect("parse");
+    let report = doc.validate();
+    assert!(!report.ok);
+
+    let codes: HashSet<DiagnosticCode> = report.diagnostics.iter().map(|d| d.code).collect();
+    assert!(codes.contains(&DiagnosticCode::IrSyntaxError));
+    assert!(codes.contains(&DiagnosticCode::EmptyDiagram));
+    assert!(codes.contains(&DiagnosticCode::ForbiddenToken));
+  }
+
+  #[test]
+  fn overrides_merge_resolve_and_warn_on_orphans_without_failing() {
+    let mut doc = Document::from_yaml(FIXTURE_FLOWCHART).expect("parse flowchart");
+
+    let mut incoming = Overrides {
+      viewport: Some(ViewportState {
+        zoom: 1.25,
+        pan_x: 40.0,
+        pan_y: -16.0,
+      }),
+      ..Overrides::default()
+    };
+    incoming.nodes.insert(
+      "pay_req".to_owned(),
+      NodeOverride {
+        dx: 16.0,
+        dy: -8.0,
+        width: Some(240.0),
+        collapsed: None,
+        tone: None,
+      },
+    );
+    incoming.nodes.insert(
+      "deleted_node".to_owned(),
+      NodeOverride {
+        dx: 8.0,
+        dy: 0.0,
+        width: None,
+        collapsed: None,
+        tone: None,
+      },
+    );
+    // Explicit edge id override
+    incoming.edges.insert(
+      "e_pay_retry".to_owned(),
+      EdgeOverride {
+        from_side: Some(Side::Right),
+        to_side: Some(Side::Right),
+        corridor: Some(Corridor::Right),
+        label_dx: 8.0,
+        label_dy: -12.0,
+        tone: Some(crate::ir::Tone::Purple),
+        color: Some("#7C3AED".to_owned()),
+        animated: Some(true),
+        waypoints: vec![crate::ir::Waypoint { x: 320.0, y: 180.0 }],
+      },
+    );
+    // Implicit deterministic edge key override (`from->to`)
+    incoming.edges.insert(
+      "start->auth".to_owned(),
+      EdgeOverride {
+        label_dx: 4.0,
+        ..EdgeOverride::default()
+      },
+    );
+    // Stale edge override
+    incoming.edges.insert(
+      "old_a->old_b".to_owned(),
+      EdgeOverride {
+        label_dy: 8.0,
+        ..EdgeOverride::default()
+      },
+    );
+
+    let warnings = doc.merge_overrides(incoming);
+    assert_eq!(warnings.len(), 2);
+    assert!(
+      warnings
+        .iter()
+        .all(|w| { w.code == DiagnosticCode::OrphanOverride && w.severity == Severity::Warning })
+    );
+
+    // Document remains valid (`ok: true`) with 2 warnings.
+    let report = doc.validate();
+    assert!(report.ok);
+    assert_eq!(report.error_count, 0);
+    assert_eq!(report.warning_count, 2);
+
+    // Second incremental drag accumulates deltas on the same node.
+    let mut second = Overrides::default();
+    second.nodes.insert(
+      "pay_req".to_owned(),
+      NodeOverride {
+        dx: 8.0,
+        dy: 16.0,
+        ..NodeOverride::default()
+      },
+    );
+    let _ = doc.merge_overrides(second);
+
+    let resolved = doc.resolve_overrides();
+    let pay_ov = resolved.nodes.get("pay_req").expect("active node override");
+    assert_eq!(pay_ov.dx, 24.0);
+    assert_eq!(pay_ov.dy, 8.0);
+    assert_eq!(pay_ov.width, Some(240.0));
+    assert!(resolved.edges.contains_key("e_pay_retry"));
+    assert!(resolved.edges.contains_key("start->auth"));
+    assert!(!resolved.nodes.contains_key("deleted_node"));
+
+    // Prune removes stale overrides cleanly.
+    let pruned = doc.prune_orphan_overrides();
+    assert_eq!(pruned.len(), 2);
+    let clean_report = doc.validate();
+    assert!(clean_report.ok);
+    assert_eq!(clean_report.warning_count, 0);
+  }
+
+  #[test]
+  fn deterministic_edge_keys_disambiguate_parallel_edges() {
+    assert_eq!(deterministic_edge_key(Some("e1"), "a", "b", 0), "e1");
+    assert_eq!(deterministic_edge_key(None, "a", "b", 0), "a->b");
+    assert_eq!(deterministic_edge_key(None, "a", "b", 1), "a->b#1");
+    assert_eq!(deterministic_edge_key(None, "a", "b", 2), "a->b#2");
+  }
+
+  #[test]
+  fn arch_validates_layer_refs_grid_bounds_step_and_enclose_cycles() {
+    let yaml = r#"
+version: "0.1"
+meta:
+  title: "Arch Edge Cases"
+diagram:
+  kind: "arch"
+  layers:
+    - id: "l1"
+      name: "Layer 1"
+      tone: "blue"
+      nodes:
+        - { id: "a", title: "A", col: 10.0, span: 3.5, enclose: ["b"] }
+        - { id: "b", title: "B", enclose: ["a"] }
+  edges:
+    - { from: "a", to: "layer:l1", step: 1 }
+    - { from: "a", to: "layer:missing", step: 0 }
+"#;
+    let doc = Document::from_yaml(yaml).expect("parse arch");
+    let report = doc.validate();
+    assert!(!report.ok);
+    let codes: HashSet<DiagnosticCode> = report.diagnostics.iter().map(|d| d.code).collect();
+    assert!(codes.contains(&DiagnosticCode::IrSyntaxError));
+    assert!(codes.contains(&DiagnosticCode::GroupCycle));
+    assert!(codes.contains(&DiagnosticCode::UnknownRef));
+    // Valid `layer:l1` endpoint should NOT be flagged as UNKNOWN_REF.
+    assert!(
+      !report
+        .diagnostics
+        .iter()
+        .any(|d| d.message.contains("layer:l1"))
+    );
+  }
+
+  #[test]
+  fn sequence_and_mindmap_validate_nested_refs_and_duplicates() {
+    let seq_yaml = r#"
+version: "0.1"
+meta:
+  title: "Broken Sequence"
+diagram:
+  kind: "sequence"
+  participants:
+    - { id: "a", label: "A" }
+    - { id: "b", label: "B" }
+  events:
+    - type: "group"
+      id: "g1"
+      kind: "alt"
+      label: "Branch"
+      events:
+        - { type: "message", id: "g1", from: "a", to: "b", label: "Dup ID" }
+      else_branches:
+        - label: "Else"
+          events:
+            - { type: "message", from: "a", to: "ghost", label: "Unknown" }
+    - { type: "note", over: [], text: "Empty target" }
+"#;
+    let seq_doc = Document::from_yaml(seq_yaml).expect("parse seq");
+    let seq_rep = seq_doc.validate();
+    assert!(!seq_rep.ok);
+    let seq_codes: HashSet<DiagnosticCode> = seq_rep.diagnostics.iter().map(|d| d.code).collect();
+    assert!(seq_codes.contains(&DiagnosticCode::DuplicateId));
+    assert!(seq_codes.contains(&DiagnosticCode::UnknownRef));
+    assert!(seq_codes.contains(&DiagnosticCode::IrSyntaxError));
+
+    let mm_yaml = r#"
+version: "0.1"
+meta:
+  title: "Broken Mindmap"
+diagram:
+  kind: "mindmap"
+  root:
+    id: "r"
+    title: "Root"
+    children:
+      - id: "c1"
+        title: "C1"
+        children:
+          - { id: "r", title: "Dup root id" }
+  relations:
+    - { from: "c1", to: "nope" }
+"#;
+    let mm_doc = Document::from_yaml(mm_yaml).expect("parse mindmap");
+    let mm_rep = mm_doc.validate();
+    assert!(!mm_rep.ok);
+    let mm_codes: HashSet<DiagnosticCode> = mm_rep.diagnostics.iter().map(|d| d.code).collect();
+    assert!(mm_codes.contains(&DiagnosticCode::DuplicateId));
+    assert!(mm_codes.contains(&DiagnosticCode::UnknownRef));
+  }
+}

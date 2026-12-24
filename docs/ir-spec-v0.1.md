@@ -8,12 +8,12 @@
 
 ## 1. 设计原则与双编码契约
 
-1. **AI 只写语义，不算像素坐标**：`diagram` 段仅描述实体、层级、分组与拓扑关系；文本测量、换行、节点排布、正交避障路由全部由 `diagram-core` 确定性算出。
+1. **AI 只写语义，不算像素坐标**：`diagram` 段仅描述实体、层级、分组与拓扑关系；文本测量、换行、节点排布、正交避障路由全部由 `specdraw-core` 确定性算出。
 2. **语义层与交互微调层物理分离**：`diagram`（主结构）与 `overrides`（可选增量偏移、端口偏好、视口状态）解耦。AI 重写或修改 `diagram` 时，引擎自动保留匹配 ID 的有效 `overrides`，对失效 ID 仅报 `ORPHAN_OVERRIDE` 警告而不阻断渲染。
 3. **YAML / JSON 无损双编码**：
-   - `.darch.yaml`（推荐给 AI Skill 与人类维护）：精简省 token，支持 `#` 注释。
-   - `.darch.json`（推荐给 MCP Tool 入参与程序化生成）：严格对应 `schemars` 自动导出的 JSON Schema。
-   - **无损等价约束**：同一 Rust 强类型根结构 `Document` 通过 `serde` 同时派生 YAML 与 JSON 编解码；任意合法 `.darch.yaml` 转 JSON 再转回 YAML 后反序列化得到的 `Document` 必须 `PartialEq` 完全相等。
+   - `.specdraw.yaml`（推荐给 AI Skill 与人类维护）：精简省 token，支持 `#` 注释。
+   - `.specdraw.json`（推荐给 MCP Tool 入参与程序化生成）：严格对应 `schemars` 自动导出的 JSON Schema。
+   - **无损等价约束**：同一 Rust 强类型根结构 `Document` 通过 `serde` 同时派生 YAML 与 JSON 编解码；任意合法 `.specdraw.yaml` 转 JSON 再转回 YAML 后反序列化得到的 `Document` 必须 `PartialEq` 完全相等。
    - **严格字段校验**：核心语义结构体默认启用 `#[serde(deny_unknown_fields)]`，防止 AI 幻觉字段静默丢失。
 
 ---
@@ -46,7 +46,7 @@ diagram:                    # 必填，按 kind 字段判别（#[serde(tag = "ki
   kind: "arch"              # "arch" | "mindmap" | "sequence" | "flowchart"
   # ... 各图种专属语义结构 ...
 
-overrides:                  # 可选，通常由 diagram-desktop 交互微调写入
+overrides:                  # 可选，通常由 specdraw-studio 交互微调写入
   nodes: {}                 # Map<node_id, NodeOverride>
   edges: {}                 # Map<edge_key, EdgeOverride>
   viewport: null            # 可选 ViewportState（仅桌面端记忆缩放/平移，不影响 CLI 导出）
@@ -166,7 +166,7 @@ overrides:
 
 ### 3.4 流程图 (`kind: "flowchart"`)
 
-基于 Spike 02 锁定方案：**`dagre 0.1.2` 复合图拓扑排布（支持多层嵌套子图与环路） + `diagram-core::routing` 8px 网格 A* 正交路由与胶囊标签**。
+基于 Spike 02 锁定方案：**`dagre 0.1.2` 复合图拓扑排布（支持多层嵌套子图与环路） + `specdraw-core::routing` 8px 网格 A* 正交路由与胶囊标签**。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 | :--- | :--- | :---: | :--- | :--- |
@@ -250,8 +250,8 @@ CLI `validate` 与 MCP `validate` 工具统一返回如下结构化诊断 JSON�
 ```yaml
 version: "0.1"
 meta:
-  slug: "diagram-arch-engine"
-  title: "`diagram-arch` 核心引擎分层架构"
+  slug: "SpecDraw-engine"
+  title: "`SpecDraw` 核心引擎分层架构"
   subtitle: "统一声明式 IR 驱动 Pure-Rust 布局渲染与 CLI / MCP / Desktop 多端消费"
   domain: "工程图渲染引擎"
   stack: "Rust"
@@ -278,7 +278,7 @@ diagram:
           span: 3.4
           featured: true
         - id: "cli_mcp"
-          title: "`diagram-cli` + MCP"
+          title: "`specdraw` + MCP"
           subtitle: "init / validate / render / stdio mcp"
           col: 4.3
           span: 3.4
@@ -358,7 +358,7 @@ diagram:
     - id: "e2"
       from: "cli_mcp"
       to: "ir_codec"
-      label: "提交 .darch.yaml"
+      label: "提交 .specdraw.yaml"
       kind: "main"
       step: 2
     - id: "e3"
@@ -418,8 +418,8 @@ diagram:
 ```yaml
 version: "0.1"
 meta:
-  slug: "diagram-arch-roadmap"
-  title: "`diagram-arch` 开源架构全景图"
+  slug: "SpecDraw-roadmap"
+  title: "`SpecDraw` 开源架构全景图"
   subtitle: "统一 IR、纯 Rust 渲染核、AI Skill 闭环与 Dioxus Studio 演进脉络"
 
 theme:
@@ -430,7 +430,7 @@ diagram:
   layout: "balanced"
   root:
     id: "root"
-    title: "diagram-arch"
+    title: "SpecDraw"
     note: "AI-Native 声明式工程图引擎"
     children:
       - id: "b_ir"
@@ -493,7 +493,7 @@ diagram:
             note: "rAF + CSS matrix，500 节点零卡顿"
           - id: "st_watch"
             title: "文件监听热重载"
-            note: "保存 .darch.yaml 即刻预览"
+            note: "保存 .specdraw.yaml 即刻预览"
   relations:
     - from: "ai_lint"
       to: "c_route"
@@ -528,12 +528,12 @@ diagram:
       kind: "client"
       tone: "blue"
     - id: "mcp"
-      label: "`diagram-cli mcp`"
+      label: "`specdraw mcp`"
       subtitle: "stdio JSON-RPC"
       kind: "service"
       tone: "purple"
     - id: "core"
-      label: "`diagram-core`"
+      label: "`specdraw-core`"
       subtitle: "Layout + A* + Lint"
       kind: "service"
       tone: "green"
@@ -546,7 +546,7 @@ diagram:
     - type: "message"
       from: "user"
       to: "agent"
-      label: "绘制订单支付流程图 (.darch.yaml)"
+      label: "绘制订单支付流程图 (.specdraw.yaml)"
       kind: "sync"
       activate: true
     - type: "message"
@@ -619,7 +619,7 @@ diagram:
     - type: "message"
       from: "mcp"
       to: "studio"
-      label: "写入 order.darch.yaml 触发 notify"
+      label: "写入 order.specdraw.yaml 触发 notify"
       kind: "async"
     - type: "note"
       over: ["studio"]
@@ -702,9 +702,9 @@ diagram:
 
 ---
 
-## 6. JSON 等价编码对照示例 (`.darch.json`)
+## 6. JSON 等价编码对照示例 (`.specdraw.json`)
 
-上述任意 `.darch.yaml` 均与同名字段 JSON 严格等价，以下为 `mindmap` 精简 JSON 对照（亦为 MCP Tool `validate` / `render` 标准载荷）：
+上述任意 `.specdraw.yaml` 均与同名字段 JSON 严格等价，以下为 `mindmap` 精简 JSON 对照（亦为 MCP Tool `validate` / `render` 标准载荷）：
 
 ```json
 {

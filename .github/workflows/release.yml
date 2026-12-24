@@ -14,7 +14,7 @@ env:
 
 jobs:
   build-cli:
-    name: Build diagram-cli (${{ matrix.target }})
+    name: Build specdraw CLI (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
@@ -22,19 +22,19 @@ jobs:
           - os: macos-14
             target: aarch64-apple-darwin
             ext: tar.gz
-            bin: diagram-cli
-          - os: macos-13
+            bin: specdraw
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             ext: tar.gz
-            bin: diagram-cli
+            bin: specdraw
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             ext: tar.gz
-            bin: diagram-cli
+            bin: specdraw
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             ext: zip
-            bin: diagram-cli.exe
+            bin: specdraw.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,14 +47,14 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Build single-binary diagram-cli
-        run: cargo build --release --locked -p diagram-cli --target ${{ matrix.target }}
+      - name: Build single-binary specdraw CLI
+        run: cargo build --release --locked -p specdraw-cli --target ${{ matrix.target }}
 
       - name: Smoke-test native CLI binary
         if: runner.os != 'Windows'
         run: |
-          ./target/${{ matrix.target }}/release/diagram-cli --version
-          ./target/${{ matrix.target }}/release/diagram-cli validate fixtures/arch-engine.darch.yaml --strict > /dev/null
+          ./target/${{ matrix.target }}/release/specdraw --version
+          ./target/${{ matrix.target }}/release/specdraw validate fixtures/arch-engine.specdraw.yaml --strict > /dev/null
 
       - name: Package Unix archive
         if: runner.os != 'Windows'
@@ -63,7 +63,7 @@ jobs:
           mkdir -p dist/pkg
           cp target/${{ matrix.target }}/release/${{ matrix.bin }} dist/pkg/
           cp LICENSE README.md dist/pkg/
-          tar -czf dist/diagram-cli-${{ matrix.target }}.tar.gz -C dist/pkg .
+          tar -czf dist/specdraw-${{ matrix.target }}.tar.gz -C dist/pkg .
 
       - name: Package Windows archive
         if: runner.os == 'Windows'
@@ -72,13 +72,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/pkg | Out-Null
           Copy-Item target/${{ matrix.target }}/release/${{ matrix.bin }} dist/pkg/
           Copy-Item LICENSE, README.md dist/pkg/
-          Compress-Archive -Path dist/pkg/* -DestinationPath dist/diagram-cli-${{ matrix.target }}.zip
+          Compress-Archive -Path dist/pkg/* -DestinationPath dist/specdraw-${{ matrix.target }}.zip
 
       - name: Upload CLI artifact
         uses: actions/upload-artifact@v4
         with:
           name: cli-${{ matrix.target }}
-          path: dist/diagram-cli-${{ matrix.target }}.${{ matrix.ext }}
+          path: dist/specdraw-${{ matrix.target }}.${{ matrix.ext }}
 
   build-wasm-playground:
     name: Build Zero-Backend WASM Playground Bundle
@@ -100,13 +100,13 @@ jobs:
       - name: Package Playground static bundle
         run: |
           mkdir -p dist
-          tar -czf dist/diagram-arch-playground.tar.gz -C playground index.html README.md dist
+          tar -czf dist/specdraw-playground.tar.gz -C playground index.html README.md dist
 
       - name: Upload Playground artifact
         uses: actions/upload-artifact@v4
         with:
           name: wasm-playground
-          path: dist/diagram-arch-playground.tar.gz
+          path: dist/specdraw-playground.tar.gz
 
   publish-release:
     name: Publish GitHub Release
