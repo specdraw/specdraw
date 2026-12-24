@@ -36,7 +36,7 @@ Write **semantic topology only** (`.darch.yaml` or `.darch.json`); never compute
 - Start from `diagram-cli init --kind <kind>` (or MCP `diagram_init`) or copy the closest example in [examples/](examples/).
 - Consult [references/ir-quickref.md](references/ir-quickref.md) for exact allowed fields — **unknown fields are strictly rejected** (`deny_unknown_fields`).
 - Wrap code symbols, crate names, or CLI flags in backticks (e.g. `` "`diagram-cli` + MCP" ``) to automatically render inline `JetBrains Mono`.
-- Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths.
+- Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 7 diagram kinds also accept optional `tone` (semantic 8-color palette), `color` (`#RRGGBB`), and `animated: true | false` (flowcharts & class diagrams animate directional dependency flow by default in browser SVG; static PNG/PDF exports always stay clean).
 
 ### Step 2 — Validate & Self-Heal (1–2 Turns to Zero Errors)
 Run validation before rendering:
@@ -79,7 +79,7 @@ Exposed MCP tools: `diagram_schema`, `diagram_init`, `diagram_import`, `diagram_
 
 ## 4. Common Anti-Patterns to Avoid
 
-- **Hallucinating unsupported keys** (e.g. `color`, `src`/`dst`, `style`): Every struct uses `deny_unknown_fields`. Always use `from`/`to`, `tone`, `kind`, and check `diagram-cli schema --kind <kind>` when unsure.
+- **Hallucinating unsupported keys** (e.g. `src`/`dst`, `style`, `x`/`y` on semantic nodes): Every struct uses `deny_unknown_fields`. Always use `from`/`to`, `tone`/`color`/`animated`, `kind`, and check `diagram-cli schema --kind <kind>` when unsure.
 - **Marking every edge `kind: "main"`**: When everything is highlighted, nothing stands out. Reserve `main` for the primary happy path.
 - **Stuffing prose into edge labels**: Keep edge labels terse (`<= 22` chars or concise verb phrases) so pill badges stay crisp and collision-free.
 - **Omitting `corridor` on long skip/retry edges**: For edges jumping across 2+ layers or back to an earlier stage, hint `corridor: "left"` or `corridor: "right"` for clean outer routing.

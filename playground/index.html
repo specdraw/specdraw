@@ -149,6 +149,7 @@
       background-image: radial-gradient(circle, var(--stage-dot) 1px, transparent 1px);
       background-size: 16px 16px;
       cursor: grab;
+      -webkit-user-select: none;
       user-select: none;
       touch-action: none;
     }
@@ -266,6 +267,12 @@
         <option value="4">Academic</option>
         <option value="5">Sketch</option>
       </select>
+      <select id="flow-select" aria-label="Edge flow animation">
+        <option value="auto" selected>Flow: Auto</option>
+        <option value="all">Flow: All</option>
+        <option value="marked">Flow: Marked</option>
+        <option value="off">Flow: Off</option>
+      </select>
       <button id="import-mmd-btn" type="button">Import Mermaid</button>
       <button id="copy-svg-btn" type="button">Copy SVG</button>
       <button id="download-btn" class="primary" type="button">Download SVG</button>
@@ -289,7 +296,7 @@
       </div>
       <div id="canvas-stage" class="canvas-stage">
         <div id="canvas-transform" class="canvas-transform">
-          <div id="svg-host"></div>
+          <div id="svg-host" data-flow-mode="auto"></div>
         </div>
         <div class="viewport-bar" data-no-pan="true">
           <button id="zoom-out-btn" type="button" aria-label="Zoom out">−</button>
@@ -346,6 +353,7 @@
     const editor = document.getElementById('ir-input');
     const presetSelect = document.getElementById('preset-select');
     const themeSelect = document.getElementById('theme-select');
+    const flowSelect = document.getElementById('flow-select');
     const canvasStage = document.getElementById('canvas-stage');
     const canvasTransform = document.getElementById('canvas-transform');
     const svgHost = document.getElementById('svg-host');
@@ -385,7 +393,62 @@
     let renderTimer = null;
     let rafId = null;
     let panState = null;
+    let hoveredNodeId = null;
     const camera = { zoom: 1.0, panX: 24.0, panY: 24.0 };
+
+    function clearHoverFocus() {
+      hoveredNodeId = null;
+      const svg = svgHost.querySelector('svg');
+      if (!svg) return;
+      for (const el of svg.querySelectorAll('.darch-dimmed')) el.classList.remove('darch-dimmed');
+      for (const el of svg.querySelectorAll('.darch-edge-related')) el.classList.remove('darch-edge-related');
+    }
+
+    function applyHoverFocus(nodeId) {
+      if (hoveredNodeId === nodeId) return;
+      clearHoverFocus();
+      if (!nodeId || panState) return;
+      const svg = svgHost.querySelector('svg');
+      if (!svg) return;
+      const connected = new Set([nodeId]);
+      let edgeCount = 0;
+      for (const el of svg.querySelectorAll('[data-from], [data-to]')) {
+        const f = el.getAttribute('data-from');
+        const t = el.getAttribute('data-to');
+        if (f === nodeId || t === nodeId) {
+          if (f) connected.add(f);
+          if (t) connected.add(t);
+          edgeCount += 1;
+        }
+      }
+      for (const el of svg.querySelectorAll('[data-branch-from], [data-branch-to]')) {
+        const f = el.getAttribute('data-branch-from');
+        const t = el.getAttribute('data-branch-to');
+        if (f === nodeId || t === nodeId) {
+          if (f) connected.add(f);
+          if (t) connected.add(t);
+          edgeCount += 1;
+        }
+      }
+      if (connected.size <= 1 && edgeCount === 0) return;
+      hoveredNodeId = nodeId;
+      for (const el of svg.querySelectorAll('[data-node]')) {
+        const raw = el.getAttribute('data-node') || '';
+        const clean = raw.endsWith('_footer') ? raw.slice(0, -7) : raw;
+        if (!connected.has(clean)) el.classList.add('darch-dimmed');
+      }
+      for (const el of svg.querySelectorAll('.darch-edge, .darch-pulse, [data-edge-halo], [data-edge-label], [data-seq-arrow]')) {
+        const f = el.getAttribute('data-from');
+        const t = el.getAttribute('data-to');
+        if (f === nodeId || t === nodeId) el.classList.add('darch-edge-related');
+        else el.classList.add('darch-dimmed');
+      }
+      for (const el of svg.querySelectorAll('[data-branch-from], [data-branch-to]')) {
+        const f = el.getAttribute('data-branch-from');
+        const t = el.getAttribute('data-branch-to');
+        if (f !== nodeId && t !== nodeId) el.classList.add('darch-dimmed');
+      }
+    }
 
     function clamp(v, lo, hi) {
       return Math.min(Math.max(v, lo), hi);
@@ -522,10 +585,11 @@
       await loadPreset(presetSelect.value);
     }
 
-    // Pan / wheel-zoom / double-click Fit on preview stage.
+    // Pan / wheel-zoom / hover dependency focus / double-click Fit on preview stage.
     canvasStage.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
       if (e.target.closest('[data-no-pan]')) return;
+      clearHoverFocus();
       e.preventDefault();
       try { canvasStage.setPointerCapture(e.pointerId); } catch {}
       panState = {
@@ -537,22 +601,37 @@
       };
     });
     canvasStage.addEventListener('pointermove', (e) => {
-      if (!panState || e.pointerId !== panState.pointerId) return;
+      if (!panState) {
+        const nodeEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-node]') : null;
+        if (nodeEl && svgHost.contains(nodeEl)) {
+          const raw = nodeEl.getAttribute('data-node') || '';
+          applyHoverFocus(raw.endsWith('_footer') ? raw.slice(0, -7) : raw);
+        } else if (hoveredNodeId !== null) {
+          clearHoverFocus();
+        }
+        return;
+      }
+      if (e.pointerId !== panState.pointerId) return;
       camera.panX = panState.panX + (e.clientX - panState.startX);
       camera.panY = panState.panY + (e.clientY - panState.startY);
       scheduleCameraFrame();
     });
     function endPan(e) {
-      if (!panState || e.pointerId !== panState.pointerId) return;
+      if (!panState || (e.pointerId !== undefined && e.pointerId !== panState.pointerId)) return;
+      const pid = panState.pointerId;
       panState = null;
       try {
-        if (canvasStage.hasPointerCapture(e.pointerId)) {
-          canvasStage.releasePointerCapture(e.pointerId);
+        if (canvasStage.hasPointerCapture(pid)) {
+          canvasStage.releasePointerCapture(pid);
         }
       } catch {}
     }
     canvasStage.addEventListener('pointerup', endPan);
     canvasStage.addEventListener('pointercancel', endPan);
+    canvasStage.addEventListener('lostpointercapture', endPan);
+    canvasStage.addEventListener('pointerleave', () => {
+      if (!panState) clearHoverFocus();
+    });
     canvasStage.addEventListener('wheel', (e) => {
       e.preventDefault();
       const rect = canvasStage.getBoundingClientRect();
@@ -584,6 +663,9 @@
     });
     presetSelect.addEventListener('change', () => loadPreset(presetSelect.value));
     themeSelect.addEventListener('change', () => renderNow(false));
+    flowSelect.addEventListener('change', () => {
+      svgHost.dataset.flowMode = flowSelect.value;
+    });
 
     // Native <dialog> Mermaid importer with backdrop light-dismiss fallback.
     importMmdBtn.addEventListener('click', () => {

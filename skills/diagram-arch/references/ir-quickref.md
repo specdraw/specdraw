@@ -30,6 +30,7 @@ overrides: {}               # optional desktop interactive tweaks (nodes / edges
 
 - **`Tone`**: `blue | green | purple | amber | red | teal | slate | neutral`
 - **`EdgeKind`**: `main | normal | dashed | error` (default `normal`)
+- **Per-Edge Visuals (all 7 kinds + `overrides.edges`)**: `tone?: Tone`, `color?: "#RRGGBB"`, `animated?: bool` (`flowchart` & `class` flow automatically in browser SVG; `animated: false` disables per edge; static PNG/PDF export strips animation cleanly)
 - **`Side`**: `top | bottom | left | right`
 - **`Corridor`**: `left | right | top | bottom`
 
@@ -40,19 +41,19 @@ overrides: {}               # optional desktop interactive tweaks (nodes / edges
 ### `kind: "arch"` (12-Column Layered Swimlanes)
 - `layers[]`: `{ id, name, tone, height_weight?: 1.0, nodes[] }`
   - `nodes[]`: `{ id, title, subtitle?, shape?: auto|card|queue|macro|kernel|database|container, row?: 0, col?: 0..12, span?: 1.2..12, featured?: false, dashed?: false, enclose?: [] }`
-- `edges[]`: `{ id?, from, to, label?, kind?, step?: 1..20, bidirectional?: false, via?, from_side?, to_side?, corridor? }` (`from`/`to` accept node ID or `"layer:<layer_id>"`)
+- `edges[]`: `{ id?, from, to, label?, kind?, step?: 1..20, bidirectional?: false, via?, from_side?, to_side?, corridor?, tone?, color?, animated? }` (`from`/`to` accept node ID or `"layer:<layer_id>"`)
 - `legend[]`: `{ kind, label }`
 
 ### `kind: "mindmap"` (Balanced Bi-Directional Tidy Tree)
 - `layout`: `balanced` (default) | `right` | `left`
 - `root`: recursive `MindmapNode` `{ id, title, note?, badge?, tone?, side?: left|right, collapsed?: false, children?: [] }`
-- `relations[]`: `{ id?, from, to, label? }` (cross-branch A* obstacle-avoiding dashed links)
+- `relations[]`: `{ id?, from, to, label?, tone?, color?, animated? }` (cross-branch A* obstacle-avoiding dashed links)
 
 ### `kind: "sequence"` (UML Lifelines & Combined Fragments)
 - `autonumber`: `bool` (default `false`)
 - `participants[]`: `{ id, label, subtitle?, kind?: actor|client|service|database|queue|external, tone? }`
 - `events[]` (discriminated by `type`):
-  - `type: "message"`: `{ id?, from, to, label, kind?: sync|async|return|error, activate?: false, deactivate?: false }`
+  - `type: "message"`: `{ id?, from, to, label, kind?: sync|async|return|error, activate?: false, deactivate?: false, tone?, color?, animated? }`
   - `type: "group"`: `{ id?, kind: alt|opt|loop|par|critical|break, label, events[], else_branches?: [{ label, events[] }] }`
   - `type: "note"`: `{ over: [participant_id...], position?: over|left|right, text }`
   - `type: "divider"`: `{ label }`
@@ -61,25 +62,25 @@ overrides: {}               # optional desktop interactive tweaks (nodes / edges
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `groups[]`: `{ id, title, parent?, tone? }` (must form an acyclic forest; IDs must not collide with node IDs)
 - `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine, group?, tone? }`
-- `edges[]`: `{ id?, from, to, label?, kind?, from_side?, to_side?, corridor? }`
+- `edges[]`: `{ id?, from, to, label?, kind?, from_side?, to_side?, corridor?, tone?, color?, animated? }`
 
 ### `kind: "class"` (UML Class & Package Diagram)
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `packages[]`: `{ id, title, parent?, tone? }`
 - `classes[]`: `{ id, name, stereotype?: class|interface|abstract|enum|struct|trait|service, package?, tone?, attributes?: [{ visibility?: public|private|protected|package, name, is_static? }], methods?: [...] }`
-- `relations[]`: `{ id?, from, to, kind?: inheritance|realization|composition|aggregation|association|dependency, label?, from_cardinality?, to_cardinality?, from_side?, to_side?, corridor? }`
+- `relations[]`: `{ id?, from, to, kind?: inheritance|realization|composition|aggregation|association|dependency, label?, from_cardinality?, to_cardinality?, from_side?, to_side?, corridor?, tone?, color?, animated? }`
 
 ### `kind: "er"` (Entity-Relationship Schema + Crow's-Foot)
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `groups[]`: `{ id, title, parent?, tone? }`
 - `entities[]`: `{ id, name, subtitle?, group?, tone?, columns?: [{ name, data_type, key?: pk|fk|uk, nullable?: false, note? }] }`
-- `relations[]`: `{ id?, from, to, from_card?: one|zero_or_one|one_or_more|zero_or_more, to_card?: ..., label?, identifying?: true, from_side?, to_side?, corridor? }`
+- `relations[]`: `{ id?, from, to, from_card?: one|zero_or_one|one_or_more|zero_or_more, to_card?: ..., label?, identifying?: true, from_side?, to_side?, corridor?, tone?, color?, animated? }`
 
 ### `kind: "state"` (UML State Machine + Composite Regions)
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `regions[]`: `{ id, title, parent?, tone? }`
 - `states[]`: `{ id, label, kind?: initial|final|normal|choice|fork_join, region?, tone?, entry_action?, exit_action? }`
-- `transitions[]`: `{ id?, from, to, event?, guard?, action?, kind?, from_side?, to_side?, corridor? }` (`from == to` renders a right-side self-loop)
+- `transitions[]`: `{ id?, from, to, event?, guard?, action?, kind?, from_side?, to_side?, corridor?, tone?, color?, animated? }` (`from == to` renders a right-side self-loop)
 
 ---
 
