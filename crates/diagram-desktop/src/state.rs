@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use diagram_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationReport};
 use diagram_core::geometry::{Point, Rect};
+use diagram_core::import::{MermaidImportOptions, import_mermaid};
 use diagram_core::ir::{
   Diagram, DiagramKind, Document, EdgeOverride, FlowEdge, MindmapNode, NodeOverride, Overrides,
   SeqEvent, ThemePreset, ThemeTokens, ViewportState, deterministic_edge_key,
@@ -317,6 +318,7 @@ pub enum ExportThemeMode {
   Light,
   Dark,
   Current,
+  All,
 }
 
 impl ExportThemeMode {
@@ -327,6 +329,7 @@ impl ExportThemeMode {
       Self::Light => "light",
       Self::Dark => "dark",
       Self::Current => "current",
+      Self::All => "all",
     }
   }
 
@@ -336,7 +339,19 @@ impl ExportThemeMode {
       "light" => Self::Light,
       "dark" => Self::Dark,
       "current" => Self::Current,
+      "all" => Self::All,
       _ => Self::Both,
+    }
+  }
+
+  #[must_use]
+  pub fn button_label(self, active: ThemePreset) -> String {
+    match self {
+      Self::Both => "Export Light + Dark Bundle".to_owned(),
+      Self::Light => "Export Editorial Light".to_owned(),
+      Self::Dark => "Export Editorial Dark".to_owned(),
+      Self::Current => format!("Export {}", active.label()),
+      Self::All => "Export All 5 Themes".to_owned(),
     }
   }
 }
@@ -512,6 +527,92 @@ impl StudioWorkspace {
       self.dirty = true;
     }
     Ok(())
+  }
+
+  /// Applies user edits made in the built-in Studio IR editor (`YAML` / `JSON`).
+  ///
+  /// Preserves the last valid SVG when syntax or schema validation fails while
+  /// recording `parse_error`. On success, pushes one Undo snapshot if the semantic
+  /// document changed and returns `Ok(true)`.
+  pub fn apply_editor_source(&mut self, raw: &str) -> Result<bool, String> {
+    self.flush_pending_history();
+    let incoming = match Document::parse(raw) {
+      Ok(doc) => doc,
+      Err(err) => {
+        let msg = err.to_string();
+        self.parse_error = Some(msg.clone());
+        return Err(msg);
+      }
+    };
+
+    if incoming == self.doc {
+      self.parse_error = None;
+      self.raw_source = raw.to_owned();
+      return Ok(false);
+    }
+
+    let rendered = match self.engine.render(&incoming) {
+      Ok(r) => r,
+      Err(err) => {
+        let msg = err.to_string();
+        self.parse_error = Some(msg.clone());
+        return Err(msg);
+      }
+    };
+
+    let before = self.doc.clone();
+    self.format = SourceFormat::detect(None, raw);
+    self.outline = build_outline(&incoming);
+    self.doc = incoming;
+    self.rendered = rendered;
+    self.raw_source = raw.to_owned();
+    self.parse_error = None;
+    self.dirty = true;
+    self.history.push(before, "Edit IR Source");
+    Ok(true)
+  }
+
+  /// Losslessly switches the active source buffer between YAML and JSON.
+  pub fn set_source_format(&mut self, next: SourceFormat) -> Result<(), String> {
+    if self.format == next {
+      return Ok(());
+    }
+    let serialized = serialize_doc(&self.doc, next)?;
+    self.format = next;
+    self.raw_source = serialized;
+    Ok(())
+  }
+
+  /// Imports a Mermaid `flowchart`/`graph` or `sequenceDiagram` into the active workspace,
+  /// preserving Undo history back to the previous diagram and returning any non-fatal warning count.
+  pub fn import_mermaid_source(&mut self, mermaid_src: &str) -> Result<usize, String> {
+    self.flush_pending_history();
+    let opts = MermaidImportOptions {
+      title: None,
+      slug: None,
+      theme: self.doc.theme.preset,
+    };
+    let imported = import_mermaid(mermaid_src, &opts).map_err(|e| e.to_string())?;
+    let rendered = self
+      .engine
+      .render(&imported.document)
+      .map_err(|e| e.to_string())?;
+    let serialized = serialize_doc(&imported.document, self.format)?;
+    let warning_count = imported.warnings.len();
+
+    let before = self.doc.clone();
+    self.outline = build_outline(&imported.document);
+    self.doc = imported.document;
+    self.rendered = rendered;
+    self.raw_source = serialized;
+    self.parse_error = None;
+    self.active_sample = None;
+    self.file_path = None;
+    self.last_saved_hash = None;
+    self.selected = None;
+    self.dirty = true;
+    self.history.push(before, "Import Mermaid");
+    Ok(warning_count)
   }
 
   /// Applies an updated raw source buffer (for live external reload or source edits).
@@ -1005,6 +1106,10 @@ impl StudioWorkspace {
         let p = self.doc.theme.preset;
         vec![(p, p.file_suffix())]
       }
+      ExportThemeMode::All => ThemePreset::ALL
+        .iter()
+        .map(|&p| (p, p.file_suffix()))
+        .collect(),
     };
 
     let slug = sanitize_file_slug(&self.doc.meta.slug);
@@ -1101,10 +1206,34 @@ impl StudioWorkspace {
   pub fn build_command_actions(&self) -> Vec<CommandAction> {
     let mut actions = vec![
       CommandAction {
+        id: "cmd:open-file".to_owned(),
+        group: "Actions",
+        label: "Open Diagram File...".to_owned(),
+        shortcut: Some("⌘O"),
+      },
+      CommandAction {
+        id: "cmd:save-as".to_owned(),
+        group: "Actions",
+        label: "Save Diagram As...".to_owned(),
+        shortcut: Some("⇧⌘S"),
+      },
+      CommandAction {
+        id: "cmd:import-mermaid".to_owned(),
+        group: "Actions",
+        label: "Import from Mermaid...".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
         id: "cmd:export-dual".to_owned(),
         group: "Actions",
         label: "Export Dual-Theme SVG + PNG + PDF".to_owned(),
         shortcut: Some("⇧⌘E"),
+      },
+      CommandAction {
+        id: "cmd:export-all".to_owned(),
+        group: "Actions",
+        label: "Export All 5 Themes Bundle".to_owned(),
+        shortcut: None,
       },
       CommandAction {
         id: "cmd:fit".to_owned(),
@@ -2585,7 +2714,7 @@ mod tests {
     // Empty query preserves curated action order up to limit.
     let empty = rank_command_actions(all.clone(), "   ", 5);
     assert_eq!(empty.len(), 5);
-    assert_eq!(empty[0].id, "cmd:export-dual");
+    assert_eq!(empty[0].id, "cmd:open-file");
 
     // Abbreviation queries that substring `command_matches` rejected now rank #1 via fuzzy score.
     let expng = rank_command_actions(all.clone(), "expng", 10);
@@ -2605,5 +2734,71 @@ mod tests {
     // Negative / non-matching query returns empty.
     let none = rank_command_actions(all, "zzzz_unmatched_query", 10);
     assert!(none.is_empty());
+  }
+
+  #[test]
+  fn live_ir_editor_format_switch_mermaid_import_and_all_themes_export_work() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    let orig_title = ws.doc.meta.title.clone();
+
+    // 1. Valid inline edit updates rendered SVG and pushes 1 Undo entry.
+    let edited = ws
+      .raw_source
+      .replace(&orig_title, "Polished Architecture Title");
+    assert!(ws.apply_editor_source(&edited).expect("apply valid edit"));
+    assert_eq!(ws.doc.meta.title, "Polished Architecture Title");
+    assert!(ws.rendered.svg.contains("Polished Architecture Title"));
+    assert_eq!(ws.history.undo_len(), 1);
+
+    // 2. Broken edit preserves last valid SVG and records parse_error.
+    let prev_svg = ws.rendered.svg.clone();
+    assert!(ws.apply_editor_source("version: [broken").is_err());
+    assert!(ws.parse_error.is_some());
+    assert_eq!(ws.rendered.svg, prev_svg);
+
+    // 3. Undo restores original document cleanly.
+    ws.undo().expect("undo editor edit");
+    assert_eq!(ws.doc.meta.title, orig_title);
+    assert!(ws.parse_error.is_none());
+
+    // 4. Lossless YAML <-> JSON format toggle.
+    ws.set_source_format(SourceFormat::Json)
+      .expect("switch to json");
+    assert!(ws.raw_source.trim_start().starts_with('{'));
+    ws.set_source_format(SourceFormat::Yaml)
+      .expect("switch back to yaml");
+    assert!(ws.raw_source.contains("version:"));
+
+    // 5. Mermaid import inside workspace produces 0-error diagram + Undo support.
+    let mmd = include_str!("../../../fixtures/mermaid/order-flow.mmd");
+    let warnings = ws.import_mermaid_source(mmd).expect("import mermaid");
+    assert_eq!(warnings, 0);
+    assert_eq!(ws.doc.kind(), DiagramKind::Flowchart);
+    assert!(ws.rendered.report.ok);
+    assert!(ws.import_mermaid_source("pie\n  \"A\" : 50").is_err());
+
+    ws.undo().expect("undo mermaid import");
+    assert_eq!(ws.doc.kind(), DiagramKind::Arch);
+
+    // 6. ExportThemeMode::All emits all 5 distinct theme SVGs.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let opts = ExportOptions {
+      output_dir: dir.path().to_path_buf(),
+      svg: true,
+      png: false,
+      pdf: false,
+      png_scale: 2.0,
+      themes: ExportThemeMode::All,
+    };
+    let artifacts = ws.export_bundle(&opts).expect("export all 5 themes");
+    assert_eq!(artifacts.len(), 5);
+    assert_eq!(
+      ExportThemeMode::Current.button_label(ThemePreset::Blueprint),
+      "Export Blueprint"
+    );
+    assert_eq!(
+      ExportThemeMode::All.button_label(ThemePreset::EditorialLight),
+      "Export All 5 Themes"
+    );
   }
 }

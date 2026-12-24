@@ -36,9 +36,9 @@ use dioxus_shadcn::{
 use crate::fonts::bundled_font_face_css;
 use crate::state::{
   BuiltInSample, EntityKind, EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode,
-  NoticeLevel, OutlineEntry, ReloadOutcome, StudioNotice, StudioWorkspace, ThemeTokenField,
-  default_expanded_outline_ids, filter_outline, find_outline_entity, kind_badge_label,
-  rank_command_actions,
+  NoticeLevel, OutlineEntry, ReloadOutcome, SourceFormat, StudioNotice, StudioWorkspace,
+  ThemeTokenField, default_expanded_outline_ids, filter_outline, find_outline_entity,
+  kind_badge_label, rank_command_actions,
 };
 use crate::viewport::{
   ALIGN_SNAP_TOL, GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent, viewport_eval_script,
@@ -48,6 +48,8 @@ use crate::watcher::{FileWatcher, WatchEvent};
 const STUDIO_CSS: &str = include_str!("../assets/studio.css");
 const DEFAULT_VIEWPORT_W: f64 = 840.0;
 const DEFAULT_VIEWPORT_H: f64 = 680.0;
+const MERMAID_SAMPLE_FLOW: &str = "flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| risk{Risk Check}\n  risk -->|Low| db[(Orders DB)]\n  risk -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> done([Complete])";
+const MERMAID_SAMPLE_SEQ: &str = "sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  participant DB as Postgres\n  User->>API: POST /orders\n  activate API\n  API->>DB: INSERT order\n  DB-->>API: order_id\n  API-->>User: 201 Created\n  deactivate API";
 
 /// Viewport-anchored canvas context menu state positioned outside the Transform container.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,10 +66,12 @@ pub struct StudioLaunchConfig {
   pub initial_file: Option<PathBuf>,
   pub initial_sample: BuiltInSample,
   pub initial_selected: Option<EntitySelection>,
+  pub initial_left_tab: Option<String>,
   pub initial_right_tab: Option<String>,
   pub initial_context_menu: Option<CanvasContextMenuState>,
   pub initial_command_open: bool,
   pub initial_command_query: Option<String>,
+  pub initial_mermaid_open: bool,
 }
 
 impl Default for StudioLaunchConfig {
@@ -76,10 +80,12 @@ impl Default for StudioLaunchConfig {
       initial_file: None,
       initial_sample: BuiltInSample::Arch,
       initial_selected: None,
+      initial_left_tab: None,
       initial_right_tab: None,
       initial_context_menu: None,
       initial_command_open: false,
       initial_command_query: None,
+      initial_mermaid_open: false,
     }
   }
 }
@@ -96,7 +102,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut center_size = use_signal(|| 52.0_f64);
   let mut right_size = use_signal(|| 26.0_f64);
 
-  let mut left_tab = use_signal(|| "outline".to_owned());
+  let initial_ltab = config
+    .initial_left_tab
+    .clone()
+    .unwrap_or_else(|| "outline".to_owned());
+  let mut left_tab = use_signal(move || initial_ltab);
   let initial_rtab = config
     .initial_right_tab
     .clone()
@@ -106,6 +116,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut outline_query = use_signal(String::new);
   let mut stage_size = use_signal(|| (DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H));
   let mut has_initial_fit = use_signal(|| false);
+
+  let mut editor_draft = use_signal(move || workspace.read().raw_source.clone());
+  let mut last_synced_source = use_signal(move || workspace.read().raw_source.clone());
 
   let mut expanded_outline =
     use_signal(move || default_expanded_outline_ids(&workspace.read().outline));
@@ -117,6 +130,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut command_open = use_signal(move || initial_cmd_open);
   let initial_cmd_query = config.initial_command_query.clone().unwrap_or_default();
   let mut command_query = use_signal(move || initial_cmd_query);
+  let initial_mmd_open = config.initial_mermaid_open;
+  let mut mermaid_open = use_signal(move || initial_mmd_open);
+  let mut mermaid_draft = use_signal(|| MERMAID_SAMPLE_FLOW.to_owned());
+  let mut mermaid_error = use_signal(|| Option::<String>::None);
 
   // Export panel configuration & last exported artifact summary.
   let mut export_dir = use_signal(move || {
@@ -269,6 +286,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     });
   }
 
+  // Keep inline IR editor synchronized whenever workspace source updates from canvas,
+  // inspector, theme switcher, disk reload, undo/redo, or format toggle—without clobbering
+  // unsaved syntax-error drafts while the user is actively typing.
+  use_effect(move || {
+    let latest = workspace.read().raw_source.clone();
+    if latest != *last_synced_source.peek() {
+      last_synced_source.set(latest.clone());
+      editor_draft.set(latest);
+    }
+  });
+
   // Live filesystem watcher polling loop.
   let active_file = workspace.read().file_path.clone();
   use_effect(use_reactive((&active_file,), move |(watched_file,)| {
@@ -337,6 +365,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let canvas_h = ws_read.rendered.height;
   let svg_markup = ws_read.rendered.svg.clone();
   let raw_source = ws_read.raw_source.clone();
+  let format_enum = ws_read.format;
   let format_label = ws_read.format.label();
   let is_dirty = ws_read.dirty;
   let has_file = ws_read.file_path.is_some();
@@ -458,7 +487,124 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let do_save_as = move || {
+    let (default_name, is_json) = {
+      let ws = workspace.read();
+      let ext = match ws.format {
+        SourceFormat::Yaml => "darch.yaml",
+        SourceFormat::Json => "darch.json",
+      };
+      (
+        format!("{}.{ext}", ws.doc.meta.slug),
+        ws.format == SourceFormat::Json,
+      )
+    };
+    spawn(async move {
+      let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title("Save diagram-arch IR As")
+        .set_file_name(&default_name);
+      dialog = if is_json {
+        dialog
+          .add_filter("diagram-arch JSON", &["json"])
+          .add_filter("diagram-arch YAML", &["yaml", "yml"])
+      } else {
+        dialog
+          .add_filter("diagram-arch YAML", &["yaml", "yml"])
+          .add_filter("diagram-arch JSON", &["json"])
+      };
+      if let Some(handle) = dialog.save_file().await {
+        let target = handle.path().to_path_buf();
+        let res = workspace.write().save_as(&target);
+        match res {
+          Ok(()) => {
+            export_dir.set(
+              workspace
+                .read()
+                .default_export_dir()
+                .to_string_lossy()
+                .into_owned(),
+            );
+            push_notice(
+              "Saved As",
+              format!("Atomically wrote {}.", target.display()),
+              NoticeLevel::Success,
+            );
+          }
+          Err(err) => push_notice("Save Failed", err, NoticeLevel::Error),
+        }
+      }
+    });
+  };
+
+  let do_open_file = move || {
+    spawn(async move {
+      let picked = rfd::AsyncFileDialog::new()
+        .set_title("Open diagram-arch IR")
+        .add_filter("diagram-arch IR", &["yaml", "yml", "json"])
+        .pick_file()
+        .await;
+      if let Some(handle) = picked {
+        let path = handle.path().to_path_buf();
+        let res = workspace.write().open_file(&path);
+        match res {
+          Ok(()) => {
+            let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+            expanded_outline.set(next_expanded);
+            let next_cam = {
+              let ws = workspace.read();
+              if ws.doc.overrides.viewport.is_some() {
+                ws.camera
+              } else {
+                let (vw, vh) = *stage_size.peek();
+                ViewportCamera::fit_canvas(
+                  f64::from(ws.rendered.width),
+                  f64::from(ws.rendered.height),
+                  vw,
+                  vh,
+                  28.0,
+                )
+              }
+            };
+            workspace.write().camera = next_cam;
+            sync_camera_to_js(next_cam);
+            sync_peers_to_js(&workspace.read());
+            ui_theme.set(theme_from_preset(workspace.read().doc.theme.preset));
+            export_dir.set(
+              workspace
+                .read()
+                .default_export_dir()
+                .to_string_lossy()
+                .into_owned(),
+            );
+            push_notice(
+              "Opened File",
+              format!("Loaded {} with live file watch.", path.display()),
+              NoticeLevel::Success,
+            );
+          }
+          Err(err) => push_notice("Open Failed", err, NoticeLevel::Error),
+        }
+      }
+    });
+  };
+
+  let do_pick_export_dir = move || {
+    spawn(async move {
+      if let Some(folder) = rfd::AsyncFileDialog::new()
+        .set_title("Select Export Directory")
+        .pick_folder()
+        .await
+      {
+        export_dir.set(folder.path().to_string_lossy().into_owned());
+      }
+    });
+  };
+
   let mut do_save = move || {
+    if workspace.read().file_path.is_none() {
+      do_save_as();
+      return;
+    }
     let res = workspace.write().save_to_disk();
     match res {
       Ok(path) => push_notice(
@@ -467,6 +613,80 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         NoticeLevel::Success,
       ),
       Err(err) => push_notice("Save Skipped", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_apply_editor = move || {
+    let draft = editor_draft();
+    let res = workspace.write().apply_editor_source(&draft);
+    match res {
+      Ok(true) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
+        ui_theme.set(theme_from_preset(workspace.read().doc.theme.preset));
+        push_notice(
+          "IR Applied",
+          "Re-rendered diagram from inline IR source.".to_owned(),
+          NoticeLevel::Success,
+        );
+      }
+      Ok(false) => push_notice(
+        "No Semantic Change",
+        "IR source matches current rendered diagram.".to_owned(),
+        NoticeLevel::Info,
+      ),
+      Err(err) => push_notice("IR Syntax Error", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut do_switch_format = move |next: SourceFormat| {
+    let res = workspace.write().set_source_format(next);
+    match res {
+      Ok(()) => push_notice(
+        "Format Switched",
+        format!("Converted live IR view to {}.", next.label()),
+        NoticeLevel::Info,
+      ),
+      Err(err) => push_notice("Format Error", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut do_import_mermaid = move || {
+    let src = mermaid_draft();
+    let res = workspace.write().import_mermaid_source(&src);
+    match res {
+      Ok(warn_count) => {
+        mermaid_error.set(None);
+        mermaid_open.set(false);
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        let (vw, vh) = *stage_size.peek();
+        let next_cam = {
+          let ws = workspace.read();
+          ViewportCamera::fit_canvas(
+            f64::from(ws.rendered.width),
+            f64::from(ws.rendered.height),
+            vw,
+            vh,
+            28.0,
+          )
+        };
+        workspace.write().camera = next_cam;
+        sync_camera_to_js(next_cam);
+        sync_peers_to_js(&workspace.read());
+        let suffix = if warn_count > 0 {
+          format!(" ({warn_count} import warning(s))")
+        } else {
+          String::new()
+        };
+        push_notice(
+          "Mermaid Imported",
+          format!("Converted Mermaid diagram into canonical IR{suffix}."),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => mermaid_error.set(Some(err)),
     }
   };
 
@@ -637,7 +857,18 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       return;
     }
     match action_id.as_str() {
+      "cmd:open-file" => do_open_file(),
+      "cmd:save-as" => do_save_as(),
+      "cmd:import-mermaid" => {
+        mermaid_error.set(None);
+        mermaid_open.set(true);
+      }
       "cmd:export-dual" => {
+        right_tab.set("export".to_owned());
+        do_export_bundle();
+      }
+      "cmd:export-all" => {
+        export_themes.set(ExportThemeMode::All);
         right_tab.set("export".to_owned());
         do_export_bundle();
       }
@@ -689,6 +920,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         if event.key() == Key::Escape {
           if context_menu.read().is_some() {
             context_menu.set(None);
+          } else if mermaid_open() {
+            mermaid_open.set(false);
           } else if command_open() {
             command_open.set(false);
           } else if workspace.read().selected.is_some() {
@@ -704,6 +937,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("k") => {
             event.prevent_default();
             command_open.set(!command_open());
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("o") => {
+            event.prevent_default();
+            do_open_file();
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") && mods.shift() => {
+            event.prevent_default();
+            do_save_as();
           }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") => {
             event.prevent_default();
@@ -756,10 +997,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               MenubarTrigger { "File" }
               MenubarContent {
                 MenubarItem {
-                  disabled: !has_file,
+                  onclick: move |_| do_open_file(),
+                  "Open File..."
+                  MenubarShortcut { "⌘O" }
+                }
+                MenubarItem {
                   onclick: move |_| do_save(),
                   "Save"
                   MenubarShortcut { "⌘S" }
+                }
+                MenubarItem {
+                  onclick: move |_| do_save_as(),
+                  "Save As..."
+                  MenubarShortcut { "⇧⌘S" }
                 }
                 MenubarItem {
                   disabled: !has_file,
@@ -770,10 +1020,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| {
+                    mermaid_error.set(None);
+                    mermaid_open.set(true);
+                  },
+                  "Import Mermaid..."
+                }
+                MenubarItem {
+                  onclick: move |_| {
                     right_tab.set("export".to_owned());
                     do_export_bundle();
                   },
-                  "Export Dual-Theme Bundle"
+                  "Export Bundle"
                   MenubarShortcut { "⇧⌘E" }
                 }
                 MenubarSeparator {}
@@ -951,18 +1208,40 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             div {
               class: "studio-pane",
               div {
-                class: "studio-sample-bar",
-                for sample in BuiltInSample::ALL {
-                  Button {
-                    variant: if active_sample == Some(sample) {
-                      ButtonVariant::Primary
-                    } else {
-                      ButtonVariant::Ghost
+                class: "studio-sample-row",
+                div {
+                  class: "flex-1 min-w-0",
+                  NativeSelect {
+                    size: NativeSelectSize::Sm,
+                    "aria-label": "Select built-in diagram sample",
+                    on_value_change: move |v: String| {
+                      if let Some(sample) = BuiltInSample::from_id(&v) {
+                        switch_sample(sample);
+                      }
                     },
-                    size: ButtonSize::Xs,
-                    onclick: move |_| switch_sample(sample),
-                    "{sample.label()}"
+                    if active_sample.is_none() {
+                      NativeSelectOption {
+                        value: "__custom".to_owned(),
+                        selected: true,
+                        disabled: true,
+                        "{display_name}"
+                      }
+                    }
+                    for sample in BuiltInSample::ALL {
+                      NativeSelectOption {
+                        key: "{sample.id()}",
+                        value: sample.id().to_owned(),
+                        selected: active_sample == Some(sample),
+                        "{sample.label()}"
+                      }
+                    }
                   }
+                }
+                Button {
+                  variant: ButtonVariant::Outline,
+                  size: ButtonSize::Xs,
+                  onclick: move |_| do_open_file(),
+                  "Open"
                 }
               }
 
@@ -983,6 +1262,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   class: "studio-pane-body mt-0",
                   div {
                     class: "mb-2",
+                    onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
                     Input {
                       value: outline_query(),
                       placeholder: "Filter outline...".to_owned(),
@@ -1012,9 +1292,76 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 TabsContent {
                   value: "source".to_owned(),
                   class: "studio-pane-body mt-0",
-                  pre {
-                    class: "studio-source-pre",
-                    "{raw_source}"
+                  {
+                    let draft_modified = editor_draft() != raw_source;
+                    let raw_revert = raw_source.clone();
+                    rsx! {
+                      div {
+                        class: "studio-editor-wrap",
+                        div {
+                          class: "studio-editor-toolbar",
+                          div {
+                            class: "flex items-center gap-1",
+                            Button {
+                              variant: if format_enum == SourceFormat::Yaml {
+                                ButtonVariant::Primary
+                              } else {
+                                ButtonVariant::Ghost
+                              },
+                              size: ButtonSize::Xs,
+                              onclick: move |_| do_switch_format(SourceFormat::Yaml),
+                              "YAML"
+                            }
+                            Button {
+                              variant: if format_enum == SourceFormat::Json {
+                                ButtonVariant::Primary
+                              } else {
+                                ButtonVariant::Ghost
+                              },
+                              size: ButtonSize::Xs,
+                              onclick: move |_| do_switch_format(SourceFormat::Json),
+                              "JSON"
+                            }
+                          }
+                          div {
+                            class: "flex items-center gap-1",
+                            if draft_modified {
+                              Button {
+                                variant: ButtonVariant::Ghost,
+                                size: ButtonSize::Xs,
+                                onclick: move |_| editor_draft.set(raw_revert.clone()),
+                                "Revert"
+                              }
+                            }
+                            Button {
+                              variant: ButtonVariant::Primary,
+                              size: ButtonSize::Xs,
+                              disabled: !draft_modified && parse_error.is_none(),
+                              onclick: move |_| do_apply_editor(),
+                              "Apply ⌘↵"
+                            }
+                          }
+                        }
+                        textarea {
+                          class: "studio-code-editor",
+                          "data-testid": "studio-ir-editor",
+                          "aria-label": "Live IR source editor",
+                          spellcheck: "false",
+                          value: "{editor_draft()}",
+                          oninput: move |e: FormEvent| editor_draft.set(e.value()),
+                          onkeydown: move |e: KeyboardEvent| {
+                            let mods = e.modifiers();
+                            if (mods.meta() || mods.ctrl()) && e.key() == Key::Enter {
+                              e.prevent_default();
+                              e.stop_propagation();
+                              do_apply_editor();
+                              return;
+                            }
+                            stop_text_input_shortcut_bubble(&e);
+                          },
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -1745,19 +2092,32 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   }
                 }
 
-                // Tab 4: One-Click Dual-Theme SVG / PNG / PDF Export.
+                // Tab 4: Multi-Theme SVG / PNG / PDF Export.
                 TabsContent {
                   value: "export".to_owned(),
                   class: "studio-pane-body mt-0",
                   div {
                     class: "studio-section",
                     div { class: "studio-section-title", "Target Directory" }
-                    Input {
-                      value: export_dir(),
-                      placeholder: "exports".to_owned(),
-                      size: InputSize::Sm,
-                      "aria-label": "Export output directory",
-                      on_value_change: move |v| export_dir.set(v),
+                    div {
+                      class: "flex items-center gap-1.5",
+                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                      div {
+                        class: "flex-1 min-w-0",
+                        Input {
+                          value: export_dir(),
+                          placeholder: "exports".to_owned(),
+                          size: InputSize::Sm,
+                          "aria-label": "Export output directory",
+                          on_value_change: move |v| export_dir.set(v),
+                        }
+                      }
+                      Button {
+                        variant: ButtonVariant::Outline,
+                        size: ButtonSize::Xs,
+                        onclick: move |_| do_pick_export_dir(),
+                        "Browse"
+                      }
                     }
                   }
 
@@ -1771,9 +2131,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         "aria-label": "Export theme mode",
                         on_value_change: move |v: String| export_themes.set(ExportThemeMode::parse(&v)),
                         NativeSelectOption { value: "both".to_owned(), selected: export_themes() == ExportThemeMode::Both, "Both (Light + Dark)" }
+                        NativeSelectOption { value: "all".to_owned(), selected: export_themes() == ExportThemeMode::All, "All 5 Themes" }
+                        NativeSelectOption { value: "current".to_owned(), selected: export_themes() == ExportThemeMode::Current, "Active Theme ({doc_preset.label()})" }
                         NativeSelectOption { value: "light".to_owned(), selected: export_themes() == ExportThemeMode::Light, "Editorial Light only" }
                         NativeSelectOption { value: "dark".to_owned(), selected: export_themes() == ExportThemeMode::Dark, "Editorial Dark only" }
-                        NativeSelectOption { value: "current".to_owned(), selected: export_themes() == ExportThemeMode::Current, "Active Theme only" }
                       }
                     }
                     div {
@@ -1826,7 +2187,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       size: ButtonSize::Sm,
                       class: "w-full",
                       onclick: move |_| do_export_bundle(),
-                      "Export Dual-Theme Bundle"
+                      "{export_themes().button_label(doc_preset)}"
                     }
                   }
 
@@ -2056,7 +2417,99 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       }
     }
 
-    // 3. Toast notification viewport (mounted outside workbench & Transform container).
+    // 3. Mermaid Import Dialog (mounted outside workbench & Transform container).
+    Dialog {
+      open: Some(mermaid_open()),
+      on_open_change: move |next| {
+        mermaid_open.set(next);
+        if !next {
+          mermaid_error.set(None);
+        }
+      },
+      DialogOverlay {}
+      DialogContent {
+        class: "p-4 overflow-hidden",
+        "data-studio-mermaid-dialog": "true",
+        "data-testid": "studio-mermaid-dialog",
+        div {
+          class: "flex flex-col gap-3",
+          div {
+            class: "flex items-center justify-between gap-2",
+            DialogTitle { class: "text-sm font-semibold", "Import from Mermaid" }
+            div {
+              class: "flex items-center gap-1",
+              Button {
+                variant: ButtonVariant::Ghost,
+                size: ButtonSize::Xs,
+                onclick: move |_| {
+                  mermaid_error.set(None);
+                  mermaid_draft.set(MERMAID_SAMPLE_FLOW.to_owned());
+                },
+                "Flowchart Sample"
+              }
+              Button {
+                variant: ButtonVariant::Ghost,
+                size: ButtonSize::Xs,
+                onclick: move |_| {
+                  mermaid_error.set(None);
+                  mermaid_draft.set(MERMAID_SAMPLE_SEQ.to_owned());
+                },
+                "Sequence Sample"
+              }
+            }
+          }
+          DialogDescription {
+            class: "text-xs text-muted-foreground",
+            "Paste a Mermaid flowchart/graph or sequenceDiagram to convert into canonical IR v0.1 and run all 8 geometric lint gates."
+          }
+          textarea {
+            class: "studio-mermaid-textarea",
+            "data-testid": "studio-mermaid-input",
+            "aria-label": "Mermaid diagram source",
+            spellcheck: "false",
+            value: "{mermaid_draft()}",
+            oninput: move |e: FormEvent| {
+              mermaid_error.set(None);
+              mermaid_draft.set(e.value());
+            },
+            onkeydown: move |e: KeyboardEvent| {
+              let mods = e.modifiers();
+              if (mods.meta() || mods.ctrl()) && e.key() == Key::Enter {
+                e.prevent_default();
+                e.stop_propagation();
+                do_import_mermaid();
+                return;
+              }
+              stop_text_input_shortcut_bubble(&e);
+            },
+          }
+          if let Some(err) = mermaid_error() {
+            div {
+              class: "text-xs text-destructive",
+              role: "alert",
+              "{err}"
+            }
+          }
+          div {
+            class: "flex items-center justify-end gap-2",
+            Button {
+              variant: ButtonVariant::Ghost,
+              size: ButtonSize::Sm,
+              onclick: move |_| mermaid_open.set(false),
+              "Cancel"
+            }
+            Button {
+              variant: ButtonVariant::Primary,
+              size: ButtonSize::Sm,
+              onclick: move |_| do_import_mermaid(),
+              "Convert & Render"
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Toast notification viewport (mounted outside workbench & Transform container).
     SonnerViewport {
       placement: SonnerPlacement::BottomRight,
       "data-studio-overlays": "true",
@@ -2114,6 +2567,27 @@ fn OutlineTreeBranch(entry: OutlineEntry) -> Element {
         span { class: "ml-auto text-xs text-muted-foreground", "{meta}" }
       }
     }
+  }
+}
+
+fn stop_text_input_shortcut_bubble(event: &KeyboardEvent) {
+  let mods = event.modifiers();
+  let accel = mods.meta() || mods.ctrl();
+  if !accel {
+    return;
+  }
+  match event.key() {
+    Key::Character(ref ch)
+      if ch.eq_ignore_ascii_case("z")
+        || ch.eq_ignore_ascii_case("y")
+        || ch == "0"
+        || ch == "="
+        || ch == "+"
+        || ch == "-" =>
+    {
+      event.stop_propagation();
+    }
+    _ => {}
   }
 }
 
@@ -2288,6 +2762,9 @@ mod tests {
       let cmd_pos = html
         .find(r#"data-studio-command-dialog="true""#)
         .expect("command dialog marker");
+      let mmd_pos = html
+        .find(r#"data-studio-mermaid-dialog="true""#)
+        .expect("mermaid dialog marker");
       let overlays_pos = html
         .find(r#"data-studio-overlays="true""#)
         .expect("overlays marker");
@@ -2295,7 +2772,8 @@ mod tests {
         workbench_pos < transform_pos
           && transform_pos < ctx_pos
           && ctx_pos < cmd_pos
-          && cmd_pos < overlays_pos,
+          && cmd_pos < mmd_pos
+          && mmd_pos < overlays_pos,
         "all floating overlays must be mounted outside workbench and transform container"
       );
     }
@@ -2376,12 +2854,18 @@ mod tests {
     // 3. Export tab + open Command Palette Dialog render cleanly with fuzzy query filtering.
     let export_cmd_html = render_with_config(StudioLaunchConfig {
       initial_sample: BuiltInSample::Flowchart,
+      initial_left_tab: Some("source".to_owned()),
       initial_right_tab: Some("export".to_owned()),
       initial_command_open: true,
       initial_command_query: Some("expng".to_owned()),
+      initial_mermaid_open: true,
       ..StudioLaunchConfig::default()
     });
-    assert!(export_cmd_html.contains("Export Dual-Theme Bundle"));
+    assert!(export_cmd_html.contains("Export Light + Dark Bundle"));
+    assert!(export_cmd_html.contains("All 5 Themes"));
+    assert!(export_cmd_html.contains(r#"data-testid="studio-ir-editor""#));
+    assert!(export_cmd_html.contains(r#"data-testid="studio-mermaid-dialog""#));
+    assert!(export_cmd_html.contains(r#"data-testid="studio-mermaid-input""#));
     assert!(export_cmd_html.contains(r#"aria-label="Export SVG""#));
     assert!(export_cmd_html.contains(r#"aria-label="Export PNG""#));
     assert!(export_cmd_html.contains(r#"aria-label="Export PDF""#));
@@ -2452,7 +2936,9 @@ mod tests {
       }),
       render_with_config(StudioLaunchConfig {
         initial_sample: BuiltInSample::Arch,
+        initial_left_tab: Some("source".to_owned()),
         initial_right_tab: Some("theme".to_owned()),
+        initial_mermaid_open: true,
         ..StudioLaunchConfig::default()
       }),
     ];
