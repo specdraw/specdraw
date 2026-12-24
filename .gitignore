@@ -1,5 +1,6 @@
 /target
 /playground/dist
+/fixtures/exports/
 **/*.rs.bk
 .DS_Store
 /out/

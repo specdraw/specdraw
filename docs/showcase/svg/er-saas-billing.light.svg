@@ -1,7 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="770" height="1342" viewBox="0 0 770 1342" role="img" aria-label="多租户 SaaS 计费系统 ER 关系图">
+<svg xmlns="http://www.w3.org/2000/svg" width="770" height="1342" viewBox="0 0 770 1342" role="img" aria-label="多租户 SaaS 计费系统 ER 关系图" data-diagram-kind="er">
   <title>多租户 SaaS 计费系统 ER 关系图</title>
   <desc>多租户 SaaS 计费系统 ER 关系图: 核心租户、订阅方案、账单发票与支付流水表结构与基数约束</desc>
   <defs>
+    <style>
+      @keyframes darch-dash-flow {
+        from { stroke-dashoffset: var(--darch-period, 20); }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes darch-pulse-flow {
+        from { stroke-dashoffset: 56; }
+        to { stroke-dashoffset: 0; }
+      }
+      .darch-pulse { opacity: 0; pointer-events: none; }
+      .darch-edge-hit { cursor: pointer; }
+      [data-edge-label] { cursor: pointer; }
+      @media (prefers-reduced-motion: no-preference) {
+        .darch-edge[data-flow="on"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        .darch-edge[data-flow="on"][data-dashed="false"] { stroke-opacity: 0.44; }
+        .darch-pulse[data-flow="on"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="all"] .darch-pulse { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="true"] { animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="false"] { stroke-opacity: 1; }
+        [data-flow-mode="marked"] .darch-pulse { opacity: 0; animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="marked"] .darch-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="off"] .darch-edge { animation: none; stroke-opacity: 1; }
+        [data-flow-mode="off"] .darch-pulse { opacity: 0; animation: none; }
+      }
+      .darch-dimmed { opacity: 0.22; transition: opacity 140ms ease; }
+      .darch-edge-selected { stroke-width: 3.1px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.72)); }
+      .darch-label-selected rect { stroke: #2563eb !important; stroke-width: 1.8 !important; }
+      .darch-edge-related { stroke-opacity: 1 !important; }
+    </style>
     <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
       <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
     </filter>
@@ -193,19 +226,34 @@
     </g>
   </g>
   <g class="edges">
-    <path data-edge="organizations-&gt;subscriptions" d="M 248.00 344.00 L 248.00 388.00 Q 248.00 396.00 256.00 396.00 L 310.88 396.00 Q 318.88 396.00 318.88 404.00 L 318.88 448.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#er-one)" marker-end="url(#er-zero-more)"/>
-    <path data-edge="plans-&gt;subscriptions" d="M 536.00 344.00 L 536.00 388.00 Q 536.00 396.00 528.00 396.00 L 465.12 396.00 Q 457.12 396.00 457.12 404.00 L 457.12 448.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#er-one)" marker-end="url(#er-zero-more)"/>
-    <path data-edge="subscriptions-&gt;invoices" d="M 388.00 632.00 L 388.00 832.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#er-one)" marker-end="url(#er-zero-more)"/>
-    <path data-edge="invoices-&gt;payments" d="M 388.00 992.00 L 388.00 1046.40 Q 388.00 1048.00 389.60 1048.00 L 390.40 1048.00 Q 392.00 1048.00 392.00 1049.60 L 392.00 1104.00" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-start="url(#er-one)" marker-end="url(#er-zero-more)"/>
+    <path class="darch-edge" data-edge="organizations-&gt;subscriptions" data-from="organizations" data-to="subscriptions" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 248.00 344.00 L 248.00 388.00 Q 248.00 396.00 256.00 396.00 L 310.88 396.00 Q 318.88 396.00 318.88 404.00 L 318.88 448.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#er-one)" marker-end="url(#er-zero-more)"/>
+    <path class="darch-pulse" data-edge-pulse="organizations-&gt;subscriptions" data-from="organizations" data-to="subscriptions" data-flow="off" data-flow-explicit="false" d="M 248.00 344.00 L 248.00 388.00 Q 248.00 396.00 256.00 396.00 L 310.88 396.00 Q 318.88 396.00 318.88 404.00 L 318.88 448.00" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="organizations-&gt;subscriptions" data-from="organizations" data-to="subscriptions" d="M 248.00 344.00 L 248.00 388.00 Q 248.00 396.00 256.00 396.00 L 310.88 396.00 Q 318.88 396.00 318.88 404.00 L 318.88 448.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="plans-&gt;subscriptions" data-from="plans" data-to="subscriptions" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 536.00 344.00 L 536.00 388.00 Q 536.00 396.00 528.00 396.00 L 465.12 396.00 Q 457.12 396.00 457.12 404.00 L 457.12 448.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#er-one)" marker-end="url(#er-zero-more)"/>
+    <path class="darch-pulse" data-edge-pulse="plans-&gt;subscriptions" data-from="plans" data-to="subscriptions" data-flow="off" data-flow-explicit="false" d="M 536.00 344.00 L 536.00 388.00 Q 536.00 396.00 528.00 396.00 L 465.12 396.00 Q 457.12 396.00 457.12 404.00 L 457.12 448.00" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="plans-&gt;subscriptions" data-from="plans" data-to="subscriptions" d="M 536.00 344.00 L 536.00 388.00 Q 536.00 396.00 528.00 396.00 L 465.12 396.00 Q 457.12 396.00 457.12 404.00 L 457.12 448.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="subscriptions-&gt;invoices" data-from="subscriptions" data-to="invoices" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 388.00 632.00 L 388.00 832.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#er-one)" marker-end="url(#er-zero-more)"/>
+    <path class="darch-pulse" data-edge-pulse="subscriptions-&gt;invoices" data-from="subscriptions" data-to="invoices" data-flow="off" data-flow-explicit="false" d="M 388.00 632.00 L 388.00 832.00" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="subscriptions-&gt;invoices" data-from="subscriptions" data-to="invoices" d="M 388.00 632.00 L 388.00 832.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="invoices-&gt;payments" data-from="invoices" data-to="payments" data-from-side="bottom" data-to-side="top" data-dashed="true" data-flow="off" data-flow-explicit="false" d="M 388.00 992.00 L 388.00 1046.40 Q 388.00 1048.00 389.60 1048.00 L 390.40 1048.00 Q 392.00 1048.00 392.00 1049.60 L 392.00 1104.00" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-start="url(#er-one)" marker-end="url(#er-zero-more)"/>
+    <path class="darch-edge-hit" data-edge="invoices-&gt;payments" data-from="invoices" data-to="payments" d="M 388.00 992.00 L 388.00 1046.40 Q 388.00 1048.00 389.60 1048.00 L 390.40 1048.00 Q 392.00 1048.00 392.00 1049.60 L 392.00 1104.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
   </g>
   <g class="edge-labels">
-    <rect x="242.95" y="385.00" width="80.97" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <g data-edge-label="organizations-&gt;subscriptions" data-edge="organizations-&gt;subscriptions" data-from="organizations" data-to="subscriptions" data-label-cx="283.4" data-label-cy="396.0">
+      <rect x="242.95" y="385.00" width="80.97" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
 <text x="250.95" y="400.00" font-size="11.0" font-weight="400" fill="#334155" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">owns (1:0..*)</tspan></text>
-    <rect x="450.62" y="385.00" width="91.87" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    </g>
+    <g data-edge-label="plans-&gt;subscriptions" data-edge="plans-&gt;subscriptions" data-from="plans" data-to="subscriptions" data-label-cx="496.6" data-label-cy="396.0">
+      <rect x="450.62" y="385.00" width="91.87" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
 <text x="458.62" y="400.00" font-size="11.0" font-weight="400" fill="#334155" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">defines (1:0..*)</tspan></text>
-    <rect x="335.32" y="721.00" width="105.37" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    </g>
+    <g data-edge-label="subscriptions-&gt;invoices" data-edge="subscriptions-&gt;invoices" data-from="subscriptions" data-to="invoices" data-label-cx="388.0" data-label-cy="732.0">
+      <rect x="335.32" y="721.00" width="105.37" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
 <text x="343.32" y="736.00" font-size="11.0" font-weight="400" fill="#334155" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">generates (1:0..*)</tspan></text>
-    <rect x="335.85" y="1028.60" width="104.30" height="22.00" rx="11.0" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    </g>
+    <g data-edge-label="invoices-&gt;payments" data-edge="invoices-&gt;payments" data-from="invoices" data-to="payments" data-label-cx="388.0" data-label-cy="1039.6">
+      <rect x="335.85" y="1028.60" width="104.30" height="22.00" rx="11.0" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
 <text x="343.85" y="1043.60" font-size="11.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">settled by (1:0..*)</tspan></text>
+    </g>
   </g>
 </svg>

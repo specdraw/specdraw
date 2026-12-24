@@ -3,12 +3,28 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="$ROOT_DIR/docs/showcase/svg"
-CLI_BIN="${DIAGRAM_CLI_BIN:-$ROOT_DIR/target/release/diagram-cli}"
 
-if [[ ! -x "$CLI_BIN" ]]; then
+resolve_target_dir() {
+  if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
+    printf '%s\n' "$CARGO_TARGET_DIR"
+    return
+  fi
+  local detected
+  detected="$(cargo metadata --manifest-path "$ROOT_DIR/Cargo.toml" --no-deps --format-version 1 2>/dev/null | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')"
+  if [[ -n "$detected" ]]; then
+    printf '%s\n' "$detected"
+  else
+    printf '%s\n' "$ROOT_DIR/target"
+  fi
+}
+
+TARGET_DIR="$(resolve_target_dir)"
+CLI_BIN="${DIAGRAM_CLI_BIN:-$TARGET_DIR/release/diagram-cli}"
+
+if [[ ! -x "$CLI_BIN" || "${DIAGRAM_REBUILD_CLI:-0}" == "1" ]]; then
   echo "Building release diagram-cli..."
   cargo build --manifest-path "$ROOT_DIR/Cargo.toml" --release -p diagram-cli
-  CLI_BIN="$ROOT_DIR/target/release/diagram-cli"
+  CLI_BIN="$TARGET_DIR/release/diagram-cli"
 fi
 
 mkdir -p "$OUT_DIR"

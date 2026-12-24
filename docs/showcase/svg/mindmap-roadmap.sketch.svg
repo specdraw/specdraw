@@ -1,7 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1392" height="720" viewBox="0 0 1392 720" role="img" aria-label="`diagram-arch` 开源架构全景图">
+<svg xmlns="http://www.w3.org/2000/svg" width="1394" height="727" viewBox="0 0 1394 727" role="img" aria-label="`diagram-arch` 开源架构全景图" data-diagram-kind="mindmap">
   <title>`diagram-arch` 开源架构全景图</title>
   <desc>`diagram-arch` 开源架构全景图: 统一 IR、纯 Rust 渲染核、AI Skill 闭环与 Dioxus Studio 演进脉络</desc>
   <defs>
+    <style>
+      @keyframes darch-dash-flow {
+        from { stroke-dashoffset: var(--darch-period, 20); }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes darch-pulse-flow {
+        from { stroke-dashoffset: 56; }
+        to { stroke-dashoffset: 0; }
+      }
+      .darch-pulse { opacity: 0; pointer-events: none; }
+      .darch-edge-hit { cursor: pointer; }
+      [data-edge-label] { cursor: pointer; }
+      @media (prefers-reduced-motion: no-preference) {
+        .darch-edge[data-flow="on"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        .darch-edge[data-flow="on"][data-dashed="false"] { stroke-opacity: 0.44; }
+        .darch-pulse[data-flow="on"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="all"] .darch-pulse { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="true"] { animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="false"] { stroke-opacity: 1; }
+        [data-flow-mode="marked"] .darch-pulse { opacity: 0; animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="marked"] .darch-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="off"] .darch-edge { animation: none; stroke-opacity: 1; }
+        [data-flow-mode="off"] .darch-pulse { opacity: 0; animation: none; }
+      }
+      .darch-dimmed { opacity: 0.22; transition: opacity 140ms ease; }
+      .darch-edge-selected { stroke-width: 3.1px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.72)); }
+      .darch-label-selected rect { stroke: #2563eb !important; stroke-width: 1.8 !important; }
+      .darch-edge-related { stroke-opacity: 1 !important; }
+    </style>
     <filter id="card-shadow" x="-6%" y="-6%" width="118%" height="122%">
       <feDropShadow dx="3" dy="3" stdDeviation="0" flood-color="#292524" flood-opacity="0.14"/>
     </filter>
@@ -49,36 +82,36 @@
       <path d="M 16 1.5 L 8 6 L 16 10.5 M 8 6 L 16 6" fill="none" stroke="#44403C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
   </defs>
-  <rect x="0" y="0" width="1392" height="720" fill="#FDF8EE"/>
-  <rect x="0" y="0" width="1392" height="720" fill="url(#sketch-dots)"/>
-  <rect x="12" y="12" width="1368" height="696" rx="12" fill="none" stroke="#3D3831" stroke-width="1.2" stroke-dasharray="10 4 3 4" opacity="0.35"/>
+  <rect x="0" y="0" width="1394" height="727" fill="#FDF8EE"/>
+  <rect x="0" y="0" width="1394" height="727" fill="url(#sketch-dots)"/>
+  <rect x="12" y="12" width="1370" height="703" rx="12" fill="none" stroke="#3D3831" stroke-width="1.2" stroke-dasharray="10 4 3 4" opacity="0.35"/>
   <g class="doc-header">
 <text x="36.00" y="56.46" font-size="22.0" font-weight="700" fill="#1C1917" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">diagram-arch</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">开源架构全景图</tspan></text>
 <text x="36.00" y="79.17" font-size="13.0" font-weight="400" fill="#44403C" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">统一</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> IR</tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">、纯</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Rust </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">渲染核、</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">AI Skill </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">闭环与</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Dioxus Studio </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">演进脉络</tspan></text>
-    <line x1="36.0" y1="93.0" x2="1356.0" y2="93.0" stroke="#DFD5C0" stroke-width="1"/>
+    <line x1="36.0" y1="93.0" x2="1358.0" y2="93.0" stroke="#DFD5C0" stroke-width="1"/>
     <rect x="36.0" y="91.5" width="56" height="3" rx="1.5" fill="#C2410C"/>
   </g>
   <g class="mindmap-branches">
-    <path d="M 761.1 365.3 C 791.8 365.3, 796.9 261.8, 825.1 261.8 L 825.1 264.2 C 796.9 264.2, 791.8 371.7, 761.1 371.7 Z" fill="#6D28D9" opacity="0.9"/>
-    <path d="M 980.6 263.0 C 1001.7 263.0, 1005.2 146.5, 1024.6 146.5" fill="none" stroke="#6D28D9" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 980.6 263.0 C 1001.7 263.0, 1005.2 211.5, 1024.6 211.5" fill="none" stroke="#6D28D9" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 980.6 263.0 C 1001.7 263.0, 1005.2 328.0, 1024.6 328.0" fill="none" stroke="#6D28D9" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 266.5, 1161.6 266.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
-    <path d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 307.5, 1161.6 307.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
-    <path d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 348.5, 1161.6 348.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
-    <path d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 389.5, 1161.6 389.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
-    <path d="M 761.1 365.3 C 791.8 365.3, 796.9 524.3, 825.1 524.3 L 825.1 526.7 C 796.9 526.7, 791.8 371.7, 761.1 371.7 Z" fill="#2563EB" opacity="0.9"/>
-    <path d="M 980.7 525.5 C 1001.8 525.5, 1005.4 460.5, 1024.7 460.5" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 980.7 525.5 C 1001.8 525.5, 1005.4 525.5, 1024.7 525.5" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 980.7 525.5 C 1001.8 525.5, 1005.4 590.5, 1024.7 590.5" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 573.3 365.3 C 542.5 365.3, 537.4 261.8, 509.3 261.8 L 509.3 264.2 C 537.4 264.2, 542.5 371.7, 573.3 371.7 Z" fill="#15803D" opacity="0.9"/>
-    <path d="M 390.3 263.0 C 369.2 263.0, 365.7 207.8, 346.3 207.8" fill="none" stroke="#15803D" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 390.3 263.0 C 369.2 263.0, 365.7 263.0, 346.3 263.0" fill="none" stroke="#15803D" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 390.3 263.0 C 369.2 263.0, 365.7 318.2, 346.3 318.2" fill="none" stroke="#15803D" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 573.3 365.3 C 542.5 365.3, 537.4 463.1, 509.3 463.1 L 509.3 465.4 C 537.4 465.4, 542.5 371.7, 573.3 371.7 Z" fill="#C2590A" opacity="0.9"/>
-    <path d="M 319.1 464.2 C 298.0 464.2, 294.5 399.2, 275.1 399.2" fill="none" stroke="#C2590A" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 319.1 464.2 C 298.0 464.2, 294.5 464.2, 275.1 464.2" fill="none" stroke="#C2590A" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 319.1 464.2 C 298.0 464.2, 294.5 529.2, 275.1 529.2" fill="none" stroke="#C2590A" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="root" data-branch-to="b_ir" data-branch-depth="1" data-branch-dir="right" d="M 761.1 365.3 C 791.8 365.3, 796.9 261.8, 825.1 261.8 L 825.1 264.2 C 796.9 264.2, 791.8 371.7, 761.1 371.7 Z" fill="#6D28D9" opacity="0.9"/>
+    <path data-branch-from="b_ir" data-branch-to="ir_dual" data-branch-depth="2" data-branch-dir="right" d="M 980.6 263.0 C 1001.7 263.0, 1005.2 146.5, 1024.6 146.5" fill="none" stroke="#6D28D9" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="b_ir" data-branch-to="ir_override" data-branch-depth="2" data-branch-dir="right" d="M 980.6 263.0 C 1001.7 263.0, 1005.2 211.5, 1024.6 211.5" fill="none" stroke="#6D28D9" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="b_ir" data-branch-to="ir_kinds" data-branch-depth="2" data-branch-dir="right" d="M 980.6 263.0 C 1001.7 263.0, 1005.2 328.0, 1024.6 328.0" fill="none" stroke="#6D28D9" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="ir_kinds" data-branch-to="k_arch" data-branch-depth="3" data-branch-dir="right" d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 266.5, 1161.6 266.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+    <path data-branch-from="ir_kinds" data-branch-to="k_mind" data-branch-depth="3" data-branch-dir="right" d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 307.5, 1161.6 307.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+    <path data-branch-from="ir_kinds" data-branch-to="k_seq" data-branch-depth="3" data-branch-dir="right" d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 348.5, 1161.6 348.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+    <path data-branch-from="ir_kinds" data-branch-to="k_flow" data-branch-depth="3" data-branch-dir="right" d="M 1125.6 328.0 C 1142.9 328.0, 1145.7 389.5, 1161.6 389.5" fill="none" stroke="#6D28D9" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/>
+    <path data-branch-from="root" data-branch-to="b_core" data-branch-depth="1" data-branch-dir="right" d="M 761.1 365.3 C 791.8 365.3, 796.9 524.3, 825.1 524.3 L 825.1 526.7 C 796.9 526.7, 791.8 371.7, 761.1 371.7 Z" fill="#2563EB" opacity="0.9"/>
+    <path data-branch-from="b_core" data-branch-to="c_text" data-branch-depth="2" data-branch-dir="right" d="M 980.7 525.5 C 1001.8 525.5, 1005.4 460.5, 1024.7 460.5" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="b_core" data-branch-to="c_route" data-branch-depth="2" data-branch-dir="right" d="M 980.7 525.5 C 1001.8 525.5, 1005.4 525.5, 1024.7 525.5" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="b_core" data-branch-to="c_export" data-branch-depth="2" data-branch-dir="right" d="M 980.7 525.5 C 1001.8 525.5, 1005.4 590.5, 1024.7 590.5" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="root" data-branch-to="b_ai" data-branch-depth="1" data-branch-dir="left" d="M 573.3 365.3 C 542.5 365.3, 537.4 261.8, 509.3 261.8 L 509.3 264.2 C 537.4 264.2, 542.5 371.7, 573.3 371.7 Z" fill="#15803D" opacity="0.9"/>
+    <path data-branch-from="b_ai" data-branch-to="ai_skill" data-branch-depth="2" data-branch-dir="left" d="M 390.3 263.0 C 369.2 263.0, 365.7 207.8, 346.3 207.8" fill="none" stroke="#15803D" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="b_ai" data-branch-to="ai_mcp" data-branch-depth="2" data-branch-dir="left" d="M 390.3 263.0 C 369.2 263.0, 365.7 263.0, 346.3 263.0" fill="none" stroke="#15803D" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="b_ai" data-branch-to="ai_lint" data-branch-depth="2" data-branch-dir="left" d="M 390.3 263.0 C 369.2 263.0, 365.7 318.2, 346.3 318.2" fill="none" stroke="#15803D" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="root" data-branch-to="b_studio" data-branch-depth="1" data-branch-dir="left" d="M 573.3 365.3 C 542.5 365.3, 537.4 463.1, 509.3 463.1 L 509.3 465.4 C 537.4 465.4, 542.5 371.7, 573.3 371.7 Z" fill="#C2590A" opacity="0.9"/>
+    <path data-branch-from="b_studio" data-branch-to="st_ui" data-branch-depth="2" data-branch-dir="left" d="M 319.1 464.2 C 298.0 464.2, 294.5 399.2, 275.1 399.2" fill="none" stroke="#C2590A" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="b_studio" data-branch-to="st_vp" data-branch-depth="2" data-branch-dir="left" d="M 319.1 464.2 C 298.0 464.2, 294.5 464.2, 275.1 464.2" fill="none" stroke="#C2590A" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
+    <path data-branch-from="b_studio" data-branch-to="st_watch" data-branch-depth="2" data-branch-dir="left" d="M 319.1 464.2 C 298.0 464.2, 294.5 529.2, 275.1 529.2" fill="none" stroke="#C2590A" stroke-width="2.1" stroke-linecap="round" opacity="0.88"/>
   </g>
   <g class="mindmap-nodes">
     <g data-node="root">
@@ -199,11 +232,14 @@
   </g>
   <g class="mindmap-relations">
   <g class="edges">
-    <path data-edge="ai_lint-&gt;c_route" d="M 165.45 318.25 L 152.70 318.25 Q 152.00 318.25 152.00 318.95 L 152.00 319.30 Q 152.00 320.00 151.30 320.00 L 64.00 320.00 Q 56.00 320.00 56.00 328.00 L 56.00 656.00 Q 56.00 664.00 64.00 664.00 L 1248.00 664.00 Q 1256.00 664.00 1256.00 656.00 L 1256.00 536.00 Q 1256.00 528.00 1248.00 528.00 L 1233.00 528.00 Q 1232.00 528.00 1232.00 527.00 L 1232.00 526.50 Q 1232.00 525.50 1231.00 525.50 L 1212.43 525.50" fill="none" stroke="#57534E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 4" marker-end="url(#arrow-dashed)"/>
+    <path class="darch-edge" data-edge="ai_lint-&gt;c_route" data-from="ai_lint" data-to="c_route" data-from-side="left" data-to-side="right" data-dashed="true" data-flow="off" data-flow-explicit="false" d="M 165.45 318.25 L 152.70 318.25 Q 152.00 318.25 152.00 318.95 L 152.00 319.30 Q 152.00 320.00 151.30 320.00 L 64.00 320.00 Q 56.00 320.00 56.00 328.00 L 56.00 664.00 Q 56.00 672.00 64.00 672.00 L 1248.00 672.00 Q 1256.00 672.00 1256.00 664.00 L 1256.00 536.00 Q 1256.00 528.00 1248.00 528.00 L 1233.00 528.00 Q 1232.00 528.00 1232.00 527.00 L 1232.00 526.50 Q 1232.00 525.50 1231.00 525.50 L 1212.43 525.50" fill="none" stroke="#57534E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 4" style="--darch-period:22" marker-end="url(#arrow-dashed)"/>
+    <path class="darch-edge-hit" data-edge="ai_lint-&gt;c_route" data-from="ai_lint" data-to="c_route" d="M 165.45 318.25 L 152.70 318.25 Q 152.00 318.25 152.00 318.95 L 152.00 319.30 Q 152.00 320.00 151.30 320.00 L 64.00 320.00 Q 56.00 320.00 56.00 328.00 L 56.00 664.00 Q 56.00 672.00 64.00 672.00 L 1248.00 672.00 Q 1256.00 672.00 1256.00 664.00 L 1256.00 536.00 Q 1256.00 528.00 1248.00 528.00 L 1233.00 528.00 Q 1232.00 528.00 1232.00 527.00 L 1232.00 526.50 Q 1232.00 525.50 1231.00 525.50 L 1212.43 525.50" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
   </g>
   <g class="edge-labels">
-    <rect x="418.50" y="653.00" width="115.00" height="22.00" rx="11.0" fill="#FAF5E8" stroke="#78716C" stroke-width="1"/>
-<text x="426.50" y="668.80" font-size="11.0" font-weight="400" fill="#292524" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">共享几何包围盒真值</tspan></text>
+    <g data-edge-label="ai_lint-&gt;c_route" data-edge="ai_lint-&gt;c_route" data-from="ai_lint" data-to="c_route" data-label-cx="476.0" data-label-cy="672.0">
+      <rect x="418.50" y="661.00" width="115.00" height="22.00" rx="11.0" fill="#FAF5E8" stroke="#78716C" stroke-width="1"/>
+<text x="426.50" y="676.80" font-size="11.0" font-weight="400" fill="#292524" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">共享几何包围盒真值</tspan></text>
+    </g>
   </g>
   </g>
 </svg>

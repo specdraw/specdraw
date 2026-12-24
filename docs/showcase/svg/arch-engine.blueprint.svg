@@ -1,7 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="872" viewBox="0 0 1440 872" role="img" aria-label="Rust 工程图渲染引擎 — `diagram-arch` 核心引擎分层架构">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="876" viewBox="0 0 1440 876" role="img" aria-label="Rust 工程图渲染引擎 — `diagram-arch` 核心引擎分层架构" data-diagram-kind="arch">
   <title>Rust 工程图渲染引擎 — `diagram-arch` 核心引擎分层架构</title>
   <desc>Rust 工程图渲染引擎 — `diagram-arch` 核心引擎分层架构: 统一声明式 IR 驱动 Pure-Rust 布局渲染与 CLI / MCP / Desktop 多端消费</desc>
   <defs>
+    <style>
+      @keyframes darch-dash-flow {
+        from { stroke-dashoffset: var(--darch-period, 20); }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes darch-pulse-flow {
+        from { stroke-dashoffset: 56; }
+        to { stroke-dashoffset: 0; }
+      }
+      .darch-pulse { opacity: 0; pointer-events: none; }
+      .darch-edge-hit { cursor: pointer; }
+      [data-edge-label] { cursor: pointer; }
+      @media (prefers-reduced-motion: no-preference) {
+        .darch-edge[data-flow="on"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        .darch-edge[data-flow="on"][data-dashed="false"] { stroke-opacity: 0.44; }
+        .darch-pulse[data-flow="on"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="all"] .darch-pulse { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="true"] { animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="false"] { stroke-opacity: 1; }
+        [data-flow-mode="marked"] .darch-pulse { opacity: 0; animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="marked"] .darch-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="off"] .darch-edge { animation: none; stroke-opacity: 1; }
+        [data-flow-mode="off"] .darch-pulse { opacity: 0; animation: none; }
+      }
+      .darch-dimmed { opacity: 0.22; transition: opacity 140ms ease; }
+      .darch-edge-selected { stroke-width: 3.1px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.72)); }
+      .darch-label-selected rect { stroke: #2563eb !important; stroke-width: 1.8 !important; }
+      .darch-edge-related { stroke-opacity: 1 !important; }
+    </style>
     <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
       <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#020B18" flood-opacity="0.30"/>
     </filter>
@@ -53,10 +86,10 @@
       <path d="M 16 1.5 L 8 6 L 16 10.5 M 8 6 L 16 6" fill="none" stroke="#BAE6FD" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
   </defs>
-  <rect x="0" y="0" width="1440" height="872" fill="#08203E"/>
-  <rect x="0" y="0" width="1440" height="872" fill="url(#bp-major)"/>
-  <rect x="10" y="10" width="1420" height="852" fill="none" stroke="#38BDF8" stroke-width="1.4" opacity="0.7"/>
-  <rect x="14" y="14" width="1412" height="844" fill="none" stroke="#38BDF8" stroke-width="0.6" opacity="0.45"/>
+  <rect x="0" y="0" width="1440" height="876" fill="#08203E"/>
+  <rect x="0" y="0" width="1440" height="876" fill="url(#bp-major)"/>
+  <rect x="10" y="10" width="1420" height="856" fill="none" stroke="#38BDF8" stroke-width="1.4" opacity="0.7"/>
+  <rect x="14" y="14" width="1412" height="848" fill="none" stroke="#38BDF8" stroke-width="0.6" opacity="0.45"/>
   <g class="doc-header">
 <text x="36.00" y="56.46" font-size="22.0" font-weight="700" fill="#F0F9FF" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">diagram-arch</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">核心引擎分层架构</tspan></text>
 <text x="36.00" y="79.17" font-size="13.0" font-weight="400" fill="#BAE6FD" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">统一声明式</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> IR </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">驱动</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Pure-Rust </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">布局渲染与</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> CLI / MCP / Desktop </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">多端消费</tspan></text>
@@ -159,61 +192,99 @@
     </g>
   </g>
   <g class="edges">
-    <path data-edge="e3" d="M 1160.00 216.00 L 1160.00 260.00 Q 1160.00 268.00 1152.00 268.00 L 1032.00 268.00 Q 1024.00 268.00 1024.00 276.00 L 1024.00 320.00" fill="none" stroke="#7DD3FC" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrow-dashed)"/>
-    <path data-edge="e5" d="M 584.00 544.00 L 608.00 544.00" fill="none" stroke="#BAE6FD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
-    <path data-edge="e8" d="M 976.00 732.00 L 1016.00 732.00" fill="none" stroke="#BAE6FD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
-    <path data-edge="e9" d="M 1048.80 576.00 L 1048.80 628.00 Q 1048.80 636.00 1040.80 636.00 L 444.00 636.00 Q 436.00 636.00 436.00 644.00 L 436.00 696.00" fill="none" stroke="#BAE6FD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
-    <path data-edge="e10" d="M 264.00 732.00 L 249.60 732.00 Q 248.00 732.00 248.00 733.60 L 248.00 734.40 Q 248.00 736.00 246.40 736.00 L 216.00 736.00 Q 208.00 736.00 208.00 728.00 L 208.00 192.00 Q 208.00 184.00 216.00 184.00 L 240.00 184.00" fill="none" stroke="#7DD3FC" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrow-dashed)"/>
-    <path d="M 576.00 184.00 L 616.00 184.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
-    <path data-edge="e1" d="M 576.00 184.00 L 616.00 184.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
-    <path d="M 784.00 216.00 L 784.00 260.00 Q 784.00 268.00 776.00 268.00 L 552.00 268.00 Q 544.00 268.00 544.00 276.00 L 544.00 320.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
-    <path data-edge="e2" d="M 784.00 216.00 L 784.00 260.00 Q 784.00 268.00 776.00 268.00 L 552.00 268.00 Q 544.00 268.00 544.00 276.00 L 544.00 320.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
-    <path d="M 544.00 384.00 L 544.00 440.00 Q 544.00 448.00 552.00 448.00 L 780.00 448.00 Q 788.00 448.00 788.00 456.00 L 788.00 512.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
-    <path data-edge="e4" d="M 544.00 384.00 L 544.00 440.00 Q 544.00 448.00 552.00 448.00 L 780.00 448.00 Q 788.00 448.00 788.00 456.00 L 788.00 512.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
-    <path d="M 968.00 544.00 L 984.00 544.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
-    <path data-edge="e6" d="M 968.00 544.00 L 984.00 544.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
-    <path d="M 1279.20 576.00 L 1279.20 628.00 Q 1279.20 636.00 1271.20 636.00 L 824.00 636.00 Q 816.00 636.00 816.00 644.00 L 816.00 696.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
-    <path data-edge="e7" d="M 1279.20 576.00 L 1279.20 628.00 Q 1279.20 636.00 1271.20 636.00 L 824.00 636.00 Q 816.00 636.00 816.00 644.00 L 816.00 696.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path class="darch-edge" data-edge="e3" data-from="desktop" data-to="override_mgr" data-from-side="bottom" data-to-side="top" data-dashed="true" data-flow="off" data-flow-explicit="false" d="M 1160.00 216.00 L 1160.00 260.00 Q 1160.00 268.00 1152.00 268.00 L 1032.00 268.00 Q 1024.00 268.00 1024.00 276.00 L 1024.00 320.00" fill="none" stroke="#7DD3FC" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrow-dashed)"/>
+    <path class="darch-edge-hit" data-edge="e3" data-from="desktop" data-to="override_mgr" d="M 1160.00 216.00 L 1160.00 260.00 Q 1160.00 268.00 1152.00 268.00 L 1032.00 268.00 Q 1024.00 268.00 1024.00 276.00 L 1024.00 320.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="e5" data-from="text_shaper" data-to="layout_engines" data-from-side="right" data-to-side="left" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 584.00 544.00 L 608.00 544.00" fill="none" stroke="#BAE6FD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path class="darch-pulse" data-edge-pulse="e5" data-from="text_shaper" data-to="layout_engines" data-flow="off" data-flow-explicit="false" d="M 584.00 544.00 L 608.00 544.00" fill="none" stroke="#BAE6FD" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="e5" data-from="text_shaper" data-to="layout_engines" d="M 584.00 544.00 L 608.00 544.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="e8" data-from="svg_gen" data-to="exporters" data-from-side="right" data-to-side="left" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 976.00 732.00 L 1016.00 732.00" fill="none" stroke="#BAE6FD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path class="darch-pulse" data-edge-pulse="e8" data-from="svg_gen" data-to="exporters" data-flow="off" data-flow-explicit="false" d="M 976.00 732.00 L 1016.00 732.00" fill="none" stroke="#BAE6FD" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="e8" data-from="svg_gen" data-to="exporters" d="M 976.00 732.00 L 1016.00 732.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="e9" data-from="astar_router" data-to="geo_linter" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 1048.80 576.00 L 1048.80 628.00 Q 1048.80 636.00 1040.80 636.00 L 444.00 636.00 Q 436.00 636.00 436.00 644.00 L 436.00 696.00" fill="none" stroke="#BAE6FD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path class="darch-pulse" data-edge-pulse="e9" data-from="astar_router" data-to="geo_linter" data-flow="off" data-flow-explicit="false" d="M 1048.80 576.00 L 1048.80 628.00 Q 1048.80 636.00 1040.80 636.00 L 444.00 636.00 Q 436.00 636.00 436.00 644.00 L 436.00 696.00" fill="none" stroke="#BAE6FD" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="e9" data-from="astar_router" data-to="geo_linter" d="M 1048.80 576.00 L 1048.80 628.00 Q 1048.80 636.00 1040.80 636.00 L 444.00 636.00 Q 436.00 636.00 436.00 644.00 L 436.00 696.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="e10" data-from="geo_linter" data-to="ai_skill" data-from-side="left" data-to-side="left" data-dashed="true" data-flow="off" data-flow-explicit="false" d="M 264.00 732.00 L 249.60 732.00 Q 248.00 732.00 248.00 733.60 L 248.00 734.40 Q 248.00 736.00 246.40 736.00 L 216.00 736.00 Q 208.00 736.00 208.00 728.00 L 208.00 192.00 Q 208.00 184.00 216.00 184.00 L 240.00 184.00" fill="none" stroke="#7DD3FC" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrow-dashed)"/>
+    <path class="darch-edge-hit" data-edge="e10" data-from="geo_linter" data-to="ai_skill" d="M 264.00 732.00 L 249.60 732.00 Q 248.00 732.00 248.00 733.60 L 248.00 734.40 Q 248.00 736.00 246.40 736.00 L 216.00 736.00 Q 208.00 736.00 208.00 728.00 L 208.00 192.00 Q 208.00 184.00 216.00 184.00 L 240.00 184.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path data-edge-halo="e1" data-from="ai_skill" data-to="cli_mcp" d="M 576.00 184.00 L 616.00 184.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path class="darch-edge" data-edge="e1" data-from="ai_skill" data-to="cli_mcp" data-from-side="right" data-to-side="left" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 576.00 184.00 L 616.00 184.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path class="darch-pulse" data-edge-pulse="e1" data-from="ai_skill" data-to="cli_mcp" data-flow="off" data-flow-explicit="false" d="M 576.00 184.00 L 616.00 184.00" fill="none" stroke="#FACC15" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="e1" data-from="ai_skill" data-to="cli_mcp" d="M 576.00 184.00 L 616.00 184.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path data-edge-halo="e2" data-from="cli_mcp" data-to="ir_codec" d="M 784.00 216.00 L 784.00 260.00 Q 784.00 268.00 776.00 268.00 L 552.00 268.00 Q 544.00 268.00 544.00 276.00 L 544.00 320.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path class="darch-edge" data-edge="e2" data-from="cli_mcp" data-to="ir_codec" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 784.00 216.00 L 784.00 260.00 Q 784.00 268.00 776.00 268.00 L 552.00 268.00 Q 544.00 268.00 544.00 276.00 L 544.00 320.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path class="darch-pulse" data-edge-pulse="e2" data-from="cli_mcp" data-to="ir_codec" data-flow="off" data-flow-explicit="false" d="M 784.00 216.00 L 784.00 260.00 Q 784.00 268.00 776.00 268.00 L 552.00 268.00 Q 544.00 268.00 544.00 276.00 L 544.00 320.00" fill="none" stroke="#FACC15" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="e2" data-from="cli_mcp" data-to="ir_codec" d="M 784.00 216.00 L 784.00 260.00 Q 784.00 268.00 776.00 268.00 L 552.00 268.00 Q 544.00 268.00 544.00 276.00 L 544.00 320.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path data-edge-halo="e4" data-from="ir_codec" data-to="layout_engines" d="M 544.00 384.00 L 544.00 440.00 Q 544.00 448.00 552.00 448.00 L 780.00 448.00 Q 788.00 448.00 788.00 456.00 L 788.00 512.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path class="darch-edge" data-edge="e4" data-from="ir_codec" data-to="layout_engines" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 544.00 384.00 L 544.00 440.00 Q 544.00 448.00 552.00 448.00 L 780.00 448.00 Q 788.00 448.00 788.00 456.00 L 788.00 512.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path class="darch-pulse" data-edge-pulse="e4" data-from="ir_codec" data-to="layout_engines" data-flow="off" data-flow-explicit="false" d="M 544.00 384.00 L 544.00 440.00 Q 544.00 448.00 552.00 448.00 L 780.00 448.00 Q 788.00 448.00 788.00 456.00 L 788.00 512.00" fill="none" stroke="#FACC15" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="e4" data-from="ir_codec" data-to="layout_engines" d="M 544.00 384.00 L 544.00 440.00 Q 544.00 448.00 552.00 448.00 L 780.00 448.00 Q 788.00 448.00 788.00 456.00 L 788.00 512.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path data-edge-halo="e6" data-from="layout_engines" data-to="astar_router" d="M 968.00 544.00 L 984.00 544.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path class="darch-edge" data-edge="e6" data-from="layout_engines" data-to="astar_router" data-from-side="right" data-to-side="left" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 968.00 544.00 L 984.00 544.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path class="darch-pulse" data-edge-pulse="e6" data-from="layout_engines" data-to="astar_router" data-flow="off" data-flow-explicit="false" d="M 968.00 544.00 L 984.00 544.00" fill="none" stroke="#FACC15" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="e6" data-from="layout_engines" data-to="astar_router" d="M 968.00 544.00 L 984.00 544.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path data-edge-halo="e7" data-from="astar_router" data-to="svg_gen" d="M 1279.20 576.00 L 1279.20 628.00 Q 1279.20 636.00 1271.20 636.00 L 824.00 636.00 Q 816.00 636.00 816.00 644.00 L 816.00 696.00" fill="none" stroke="#08203E" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path class="darch-edge" data-edge="e7" data-from="astar_router" data-to="svg_gen" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="off" data-flow-explicit="false" d="M 1279.20 576.00 L 1279.20 628.00 Q 1279.20 636.00 1271.20 636.00 L 824.00 636.00 Q 816.00 636.00 816.00 644.00 L 816.00 696.00" fill="none" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path class="darch-pulse" data-edge-pulse="e7" data-from="astar_router" data-to="svg_gen" data-flow="off" data-flow-explicit="false" d="M 1279.20 576.00 L 1279.20 628.00 Q 1279.20 636.00 1271.20 636.00 L 824.00 636.00 Q 816.00 636.00 816.00 644.00 L 816.00 696.00" fill="none" stroke="#FACC15" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="e7" data-from="astar_router" data-to="svg_gen" d="M 1279.20 576.00 L 1279.20 628.00 Q 1279.20 636.00 1271.20 636.00 L 824.00 636.00 Q 816.00 636.00 816.00 644.00 L 816.00 696.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
   </g>
   <g class="edge-labels">
-    <rect x="1035.56" y="257.00" width="112.87" height="22.00" rx="11.0" fill="#0C274A" stroke="#38BDF8" stroke-width="1"/>
+    <g data-edge-label="e3" data-edge="e3" data-from="desktop" data-to="override_mgr" data-label-cx="1092.0" data-label-cy="268.0">
+      <rect x="1035.56" y="257.00" width="112.87" height="22.00" rx="11.0" fill="#0C274A" stroke="#38BDF8" stroke-width="1"/>
 <text x="1043.56" y="272.80" font-size="11.0" font-weight="400" fill="#E0F2FE" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">pointerup </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">写回偏移</tspan></text>
-    <rect x="552.71" y="481.00" width="86.59" height="22.00" rx="11.0" fill="#0E2D54" stroke="#38BDF8" stroke-width="1"/>
+    </g>
+    <g data-edge-label="e5" data-edge="e5" data-from="text_shaper" data-to="layout_engines" data-label-cx="596.0" data-label-cy="492.0">
+      <rect x="552.71" y="481.00" width="86.59" height="22.00" rx="11.0" fill="#0E2D54" stroke="#38BDF8" stroke-width="1"/>
 <text x="560.71" y="496.80" font-size="11.0" font-weight="400" fill="#F0F9FF" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">精确包围盒</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> px</tspan></text>
-    <rect x="947.76" y="669.00" width="96.48" height="22.00" rx="11.0" fill="#0E2D54" stroke="#38BDF8" stroke-width="1"/>
+    </g>
+    <g data-edge-label="e8" data-edge="e8" data-from="svg_gen" data-to="exporters" data-label-cx="996.0" data-label-cy="680.0">
+      <rect x="947.76" y="669.00" width="96.48" height="22.00" rx="11.0" fill="#0E2D54" stroke="#38BDF8" stroke-width="1"/>
 <text x="955.76" y="684.80" font-size="11.0" font-weight="400" fill="#F0F9FF" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">UsvgExact </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">模式</tspan></text>
-    <rect x="712.40" y="625.00" width="60.00" height="22.00" rx="11.0" fill="#0E2D54" stroke="#38BDF8" stroke-width="1"/>
+    </g>
+    <g data-edge-label="e9" data-edge="e9" data-from="astar_router" data-to="geo_linter" data-label-cx="742.4" data-label-cy="636.0">
+      <rect x="712.40" y="625.00" width="60.00" height="22.00" rx="11.0" fill="#0E2D54" stroke="#38BDF8" stroke-width="1"/>
 <text x="720.40" y="640.80" font-size="11.0" font-weight="400" fill="#F0F9FF" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">几何自检</tspan></text>
-    <rect x="174.89" y="449.00" width="118.22" height="22.00" rx="11.0" fill="#0C274A" stroke="#38BDF8" stroke-width="1"/>
+    </g>
+    <g data-edge-label="e10" data-edge="e10" data-from="geo_linter" data-to="ai_skill" data-label-cx="234.0" data-label-cy="460.0">
+      <rect x="174.89" y="449.00" width="118.22" height="22.00" rx="11.0" fill="#0C274A" stroke="#38BDF8" stroke-width="1"/>
 <text x="182.89" y="464.80" font-size="11.0" font-weight="400" fill="#E0F2FE" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">失败诊断</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> JSON </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">自愈</tspan></text>
-    <rect x="541.37" y="121.00" width="109.26" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
-    <circle cx="552.37" cy="132.00" r="8.0" fill="#FDE047"/>
+    </g>
+    <g data-edge-label="e1" data-edge="e1" data-from="ai_skill" data-to="cli_mcp" data-label-cx="596.0" data-label-cy="132.0">
+      <rect x="541.37" y="121.00" width="109.26" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
+      <circle cx="552.37" cy="132.00" r="8.0" fill="#FDE047"/>
 <text x="550.10" y="135.82" font-size="10.5" font-weight="700" fill="#08203E" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">1</tspan></text>
 <text x="571.37" y="136.80" font-size="11.0" font-weight="400" fill="#FEF08A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">调用</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> MCP/CLI</tspan></text>
-    <rect x="602.15" y="257.00" width="123.70" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
-    <circle cx="613.15" cy="268.00" r="8.0" fill="#FDE047"/>
+    </g>
+    <g data-edge-label="e2" data-edge="e2" data-from="cli_mcp" data-to="ir_codec" data-label-cx="664.0" data-label-cy="268.0">
+      <rect x="602.15" y="257.00" width="123.70" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
+      <circle cx="613.15" cy="268.00" r="8.0" fill="#FDE047"/>
 <text x="609.85" y="271.82" font-size="10.5" font-weight="700" fill="#08203E" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">2</tspan></text>
 <text x="632.15" y="272.80" font-size="11.0" font-weight="400" fill="#FEF08A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">提交</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> .darch.yaml</tspan></text>
-    <rect x="618.11" y="437.00" width="95.79" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
-    <circle cx="629.11" cy="448.00" r="8.0" fill="#FDE047"/>
+    </g>
+    <g data-edge-label="e4" data-edge="e4" data-from="ir_codec" data-to="layout_engines" data-label-cx="666.0" data-label-cy="448.0">
+      <rect x="618.11" y="437.00" width="95.79" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
+      <circle cx="629.11" cy="448.00" r="8.0" fill="#FDE047"/>
 <text x="625.72" y="451.82" font-size="10.5" font-weight="700" fill="#08203E" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">3</tspan></text>
 <text x="648.11" y="452.80" font-size="11.0" font-weight="400" fill="#FEF08A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">强类型</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> AST</tspan></text>
-    <rect x="935.00" y="481.00" width="82.00" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
-    <circle cx="946.00" cy="492.00" r="8.0" fill="#FDE047"/>
+    </g>
+    <g data-edge-label="e6" data-edge="e6" data-from="layout_engines" data-to="astar_router" data-label-cx="976.0" data-label-cy="492.0">
+      <rect x="935.00" y="481.00" width="82.00" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
+      <circle cx="946.00" cy="492.00" r="8.0" fill="#FDE047"/>
 <text x="942.45" y="495.82" font-size="10.5" font-weight="700" fill="#08203E" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">4</tspan></text>
 <text x="965.00" y="496.80" font-size="11.0" font-weight="400" fill="#FEF08A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">障碍网格</tspan></text>
-    <rect x="1054.08" y="625.00" width="126.00" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
-    <circle cx="1065.08" cy="636.00" r="8.0" fill="#FDE047"/>
+    </g>
+    <g data-edge-label="e7" data-edge="e7" data-from="astar_router" data-to="svg_gen" data-label-cx="1117.1" data-label-cy="636.0">
+      <rect x="1054.08" y="625.00" width="126.00" height="22.00" rx="11.0" fill="#1B2E4E" stroke="#FACC15" stroke-width="1"/>
+      <circle cx="1065.08" cy="636.00" r="8.0" fill="#FDE047"/>
 <text x="1061.81" y="639.82" font-size="10.5" font-weight="700" fill="#08203E" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">5</tspan></text>
 <text x="1084.08" y="640.80" font-size="11.0" font-weight="400" fill="#FEF08A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">正交路径与标签位</tspan></text>
+    </g>
   </g>
   <g class="legend">
-    <rect x="991.0" y="808.0" width="413.0" height="28.0" rx="8" fill="#0D2B52" stroke="#1E4E86" stroke-width="1"/>
-    <line x1="1005.0" y1="822.0" x2="1027.0" y2="822.0" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round"/>
-<text x="1033.00" y="826.80" font-size="11.0" font-weight="400" fill="#BAE6FD" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">核心渲染主链路</tspan></text>
-    <line x1="1130.0" y1="822.0" x2="1152.0" y2="822.0" stroke="#BAE6FD" stroke-width="1.6" stroke-linecap="round"/>
-<text x="1158.00" y="826.80" font-size="11.0" font-weight="400" fill="#BAE6FD" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">辅助计算与导出</tspan></text>
-    <line x1="1255.0" y1="822.0" x2="1277.0" y2="822.0" stroke="#7DD3FC" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="6 4"/>
-<text x="1283.00" y="826.80" font-size="11.0" font-weight="400" fill="#BAE6FD" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">自愈反馈与交互覆盖</tspan></text>
+    <rect x="991.0" y="812.0" width="413.0" height="28.0" rx="8" fill="#0D2B52" stroke="#1E4E86" stroke-width="1"/>
+    <line x1="1005.0" y1="826.0" x2="1027.0" y2="826.0" stroke="#FACC15" stroke-width="2.4" stroke-linecap="round"/>
+<text x="1033.00" y="830.80" font-size="11.0" font-weight="400" fill="#BAE6FD" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">核心渲染主链路</tspan></text>
+    <line x1="1130.0" y1="826.0" x2="1152.0" y2="826.0" stroke="#BAE6FD" stroke-width="1.6" stroke-linecap="round"/>
+<text x="1158.00" y="830.80" font-size="11.0" font-weight="400" fill="#BAE6FD" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">辅助计算与导出</tspan></text>
+    <line x1="1255.0" y1="826.0" x2="1277.0" y2="826.0" stroke="#7DD3FC" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="6 4"/>
+<text x="1283.00" y="830.80" font-size="11.0" font-weight="400" fill="#BAE6FD" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">自愈反馈与交互覆盖</tspan></text>
   </g>
 </svg>

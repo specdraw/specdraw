@@ -1,7 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1321" height="998" viewBox="0 0 1321 998" role="img" aria-label="订单领域模型 UML 类图">
+<svg xmlns="http://www.w3.org/2000/svg" width="1321" height="998" viewBox="0 0 1321 998" role="img" aria-label="订单领域模型 UML 类图" data-diagram-kind="class">
   <title>订单领域模型 UML 类图</title>
   <desc>订单领域模型 UML 类图: 展示 DDD 聚合根、实体、策略接口与仓储依赖的清晰分层关系</desc>
   <defs>
+    <style>
+      @keyframes darch-dash-flow {
+        from { stroke-dashoffset: var(--darch-period, 20); }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes darch-pulse-flow {
+        from { stroke-dashoffset: 56; }
+        to { stroke-dashoffset: 0; }
+      }
+      .darch-pulse { opacity: 0; pointer-events: none; }
+      .darch-edge-hit { cursor: pointer; }
+      [data-edge-label] { cursor: pointer; }
+      @media (prefers-reduced-motion: no-preference) {
+        .darch-edge[data-flow="on"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        .darch-edge[data-flow="on"][data-dashed="false"] { stroke-opacity: 0.44; }
+        .darch-pulse[data-flow="on"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="all"] .darch-pulse { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="true"] { animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="false"] { stroke-opacity: 1; }
+        [data-flow-mode="marked"] .darch-pulse { opacity: 0; animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="marked"] .darch-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="off"] .darch-edge { animation: none; stroke-opacity: 1; }
+        [data-flow-mode="off"] .darch-pulse { opacity: 0; animation: none; }
+      }
+      .darch-dimmed { opacity: 0.22; transition: opacity 140ms ease; }
+      .darch-edge-selected { stroke-width: 3.1px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.72)); }
+      .darch-label-selected rect { stroke: #2563eb !important; stroke-width: 1.8 !important; }
+      .darch-edge-related { stroke-opacity: 1 !important; }
+    </style>
     <filter id="card-shadow" x="0%" y="0%" width="100%" height="100%">
       <feDropShadow dx="0" dy="0" stdDeviation="0" flood-color="#000000" flood-opacity="0"/>
     </filter>
@@ -158,23 +191,41 @@
     </g>
   </g>
   <g class="edges">
-    <path data-edge="stripe_adapter-&gt;payment_gateway" d="M 1056.00 344.00 L 1056.00 404.00 Q 1056.00 412.00 1064.00 412.00 L 1135.04 412.00 Q 1143.04 412.00 1143.04 420.00 L 1143.04 480.00" fill="none" stroke="#6B7280" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#uml-hollow-triangle)"/>
-    <path data-edge="order_service-&gt;payment_gateway" d="M 615.84 336.00 L 615.84 400.00 Q 615.84 408.00 623.84 408.00 L 960.96 408.00 Q 968.96 408.00 968.96 416.00 L 968.96 480.00" fill="none" stroke="#6B7280" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#uml-open-arrow)"/>
-    <path data-edge="order_service-&gt;order" d="M 416.16 336.00 L 416.16 388.00 Q 416.16 396.00 424.16 396.00 L 436.00 396.00 Q 444.00 396.00 444.00 404.00 L 444.00 456.00" fill="none" stroke="#4B5563" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#uml-open-arrow)"/>
-    <path data-edge="order-&gt;order_status" d="M 374.88 616.00 L 374.88 700.00 Q 374.88 708.00 366.88 708.00 L 292.00 708.00 Q 284.00 708.00 284.00 716.00 L 284.00 800.00" fill="none" stroke="#4B5563" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#uml-hollow-diamond)" marker-end="url(#uml-open-arrow)"/>
-    <path d="M 513.12 616.00 L 513.12 680.00 Q 513.12 688.00 521.12 688.00 L 592.00 688.00 Q 600.00 688.00 600.00 696.00 L 600.00 760.00" fill="none" stroke="#FFFFFF" stroke-width="5.3" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
-    <path data-edge="order-&gt;order_item" d="M 513.12 616.00 L 513.12 680.00 Q 513.12 688.00 521.12 688.00 L 592.00 688.00 Q 600.00 688.00 600.00 696.00 L 600.00 760.00" fill="none" stroke="#111827" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#uml-filled-diamond)" marker-end="url(#uml-open-arrow)"/>
+    <path class="darch-edge" data-edge="stripe_adapter-&gt;payment_gateway" data-from="stripe_adapter" data-to="payment_gateway" data-from-side="bottom" data-to-side="top" data-dashed="true" data-flow="on" data-flow-explicit="false" d="M 1056.00 344.00 L 1056.00 404.00 Q 1056.00 412.00 1064.00 412.00 L 1135.04 412.00 Q 1143.04 412.00 1143.04 420.00 L 1143.04 480.00" fill="none" stroke="#6B7280" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#uml-hollow-triangle)"/>
+    <path class="darch-edge-hit" data-edge="stripe_adapter-&gt;payment_gateway" data-from="stripe_adapter" data-to="payment_gateway" d="M 1056.00 344.00 L 1056.00 404.00 Q 1056.00 412.00 1064.00 412.00 L 1135.04 412.00 Q 1143.04 412.00 1143.04 420.00 L 1143.04 480.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="order_service-&gt;payment_gateway" data-from="order_service" data-to="payment_gateway" data-from-side="bottom" data-to-side="top" data-dashed="true" data-flow="on" data-flow-explicit="false" d="M 615.84 336.00 L 615.84 400.00 Q 615.84 408.00 623.84 408.00 L 960.96 408.00 Q 968.96 408.00 968.96 416.00 L 968.96 480.00" fill="none" stroke="#6B7280" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#uml-open-arrow)"/>
+    <path class="darch-edge-hit" data-edge="order_service-&gt;payment_gateway" data-from="order_service" data-to="payment_gateway" d="M 615.84 336.00 L 615.84 400.00 Q 615.84 408.00 623.84 408.00 L 960.96 408.00 Q 968.96 408.00 968.96 416.00 L 968.96 480.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="order_service-&gt;order" data-from="order_service" data-to="order" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="on" data-flow-explicit="false" d="M 416.16 336.00 L 416.16 388.00 Q 416.16 396.00 424.16 396.00 L 436.00 396.00 Q 444.00 396.00 444.00 404.00 L 444.00 456.00" fill="none" stroke="#4B5563" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#uml-open-arrow)"/>
+    <path class="darch-pulse" data-edge-pulse="order_service-&gt;order" data-from="order_service" data-to="order" data-flow="on" data-flow-explicit="false" d="M 416.16 336.00 L 416.16 388.00 Q 416.16 396.00 424.16 396.00 L 436.00 396.00 Q 444.00 396.00 444.00 404.00 L 444.00 456.00" fill="none" stroke="#4B5563" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="order_service-&gt;order" data-from="order_service" data-to="order" d="M 416.16 336.00 L 416.16 388.00 Q 416.16 396.00 424.16 396.00 L 436.00 396.00 Q 444.00 396.00 444.00 404.00 L 444.00 456.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="darch-edge" data-edge="order-&gt;order_status" data-from="order" data-to="order_status" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="on" data-flow-explicit="false" d="M 374.88 616.00 L 374.88 700.00 Q 374.88 708.00 366.88 708.00 L 292.00 708.00 Q 284.00 708.00 284.00 716.00 L 284.00 800.00" fill="none" stroke="#4B5563" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#uml-hollow-diamond)" marker-end="url(#uml-open-arrow)"/>
+    <path class="darch-pulse" data-edge-pulse="order-&gt;order_status" data-from="order" data-to="order_status" data-flow="on" data-flow-explicit="false" d="M 374.88 616.00 L 374.88 700.00 Q 374.88 708.00 366.88 708.00 L 292.00 708.00 Q 284.00 708.00 284.00 716.00 L 284.00 800.00" fill="none" stroke="#4B5563" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="order-&gt;order_status" data-from="order" data-to="order_status" d="M 374.88 616.00 L 374.88 700.00 Q 374.88 708.00 366.88 708.00 L 292.00 708.00 Q 284.00 708.00 284.00 716.00 L 284.00 800.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path data-edge-halo="order-&gt;order_item" data-from="order" data-to="order_item" d="M 513.12 616.00 L 513.12 680.00 Q 513.12 688.00 521.12 688.00 L 592.00 688.00 Q 600.00 688.00 600.00 696.00 L 600.00 760.00" fill="none" stroke="#FFFFFF" stroke-width="5.3" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path class="darch-edge" data-edge="order-&gt;order_item" data-from="order" data-to="order_item" data-from-side="bottom" data-to-side="top" data-dashed="false" data-flow="on" data-flow-explicit="false" d="M 513.12 616.00 L 513.12 680.00 Q 513.12 688.00 521.12 688.00 L 592.00 688.00 Q 600.00 688.00 600.00 696.00 L 600.00 760.00" fill="none" stroke="#111827" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#uml-filled-diamond)" marker-end="url(#uml-open-arrow)"/>
+    <path class="darch-pulse" data-edge-pulse="order-&gt;order_item" data-from="order" data-to="order_item" data-flow="on" data-flow-explicit="false" d="M 513.12 616.00 L 513.12 680.00 Q 513.12 688.00 521.12 688.00 L 592.00 688.00 Q 600.00 688.00 600.00 696.00 L 600.00 760.00" fill="none" stroke="#111827" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="darch-edge-hit" data-edge="order-&gt;order_item" data-from="order" data-to="order_item" d="M 513.12 616.00 L 513.12 680.00 Q 513.12 688.00 521.12 688.00 L 592.00 688.00 Q 600.00 688.00 600.00 696.00 L 600.00 760.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
   </g>
   <g class="edge-labels">
-    <rect x="1061.54" y="401.00" width="75.96" height="22.00" rx="11.0" fill="#F9FAFB" stroke="#9CA3AF" stroke-width="1"/>
+    <g data-edge-label="stripe_adapter-&gt;payment_gateway" data-edge="stripe_adapter-&gt;payment_gateway" data-from="stripe_adapter" data-to="payment_gateway" data-label-cx="1099.5" data-label-cy="412.0">
+      <rect x="1061.54" y="401.00" width="75.96" height="22.00" rx="11.0" fill="#F9FAFB" stroke="#9CA3AF" stroke-width="1"/>
 <text x="1069.54" y="416.00" font-size="11.0" font-weight="400" fill="#374151" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">implements</tspan></text>
-    <rect x="764.61" y="397.00" width="55.57" height="22.00" rx="11.0" fill="#F9FAFB" stroke="#9CA3AF" stroke-width="1"/>
+    </g>
+    <g data-edge-label="order_service-&gt;payment_gateway" data-edge="order_service-&gt;payment_gateway" data-from="order_service" data-to="payment_gateway" data-label-cx="792.4" data-label-cy="408.0">
+      <rect x="764.61" y="397.00" width="55.57" height="22.00" rx="11.0" fill="#F9FAFB" stroke="#9CA3AF" stroke-width="1"/>
 <text x="772.61" y="412.00" font-size="11.0" font-weight="400" fill="#374151" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">invokes</tspan></text>
-    <rect x="391.43" y="394.00" width="105.15" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="1"/>
+    </g>
+    <g data-edge-label="order_service-&gt;order" data-edge="order_service-&gt;order" data-from="order_service" data-to="order" data-label-cx="444.0" data-label-cy="405.0">
+      <rect x="391.43" y="394.00" width="105.15" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="1"/>
 <text x="399.43" y="409.00" font-size="11.0" font-weight="400" fill="#1F2937" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">1 · manages · 0..*</tspan></text>
-    <rect x="291.59" y="697.00" width="75.71" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="1"/>
+    </g>
+    <g data-edge-label="order-&gt;order_status" data-edge="order-&gt;order_status" data-from="order" data-to="order_status" data-label-cx="329.4" data-label-cy="708.0">
+      <rect x="291.59" y="697.00" width="75.71" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="1"/>
 <text x="299.59" y="712.00" font-size="11.0" font-weight="400" fill="#1F2937" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">1 · tracks · 1</tspan></text>
-    <rect x="514.95" y="677.00" width="83.21" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#111827" stroke-width="1"/>
+    </g>
+    <g data-edge-label="order-&gt;order_item" data-edge="order-&gt;order_item" data-from="order" data-to="order_item" data-label-cx="556.6" data-label-cy="688.0">
+      <rect x="514.95" y="677.00" width="83.21" height="22.00" rx="11.0" fill="#FFFFFF" stroke="#111827" stroke-width="1"/>
 <text x="522.95" y="692.00" font-size="11.0" font-weight="400" fill="#111827" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">1 · owns · 1..*</tspan></text>
+    </g>
   </g>
 </svg>
