@@ -260,7 +260,8 @@ pub fn render_flowchart(
   };
   dagre_layout(&mut g, Some(opts));
 
-  // 3. Extract node and subgraph bounds, normalize coordinates, and apply `overrides.nodes`.
+  // 3. Extract pure semantic node & subgraph bounds first (zero `dx`/`dy` overrides)
+  //    so manual node dragging never re-centers or perturbs untouched nodes.
   let mut raw_nodes: Vec<PlacedFlowNode<'_>> = Vec::with_capacity(measured_nodes.len());
   for (node, w, h, label_shaped, sub_shaped) in measured_nodes {
     let (cx, cy) = g
@@ -268,12 +269,7 @@ pub fn render_flowchart(
       .map(|nl| (nl.x.unwrap_or(0.0), nl.y.unwrap_or(0.0)))
       .unwrap_or((0.0, 0.0));
     let ov = overrides.nodes.get(&node.id);
-    let rect = Rect::new(
-      snap_to_grid(cx - w * 0.5 + ov.map_or(0.0, |o| o.dx)),
-      snap_to_grid(cy - h * 0.5 + ov.map_or(0.0, |o| o.dy)),
-      w,
-      h,
-    );
+    let rect = Rect::new(snap_to_grid(cx - w * 0.5), snap_to_grid(cy - h * 0.5), w, h);
     let tone = ov
       .and_then(|o| o.tone)
       .unwrap_or_else(|| resolve_flow_node_tone(node, &group_map));
@@ -286,7 +282,7 @@ pub fn render_flowchart(
     });
   }
 
-  // Recompute subgraph frames tightly around their actual members + header band,
+  // Recompute subgraph frames tightly around their semantic members + header band,
   // while preserving dagre's non-overlapping nested separation.
   let mut raw_groups: Vec<PlacedFlowGroup<'_>> = Vec::with_capacity(active_groups.len());
   for gr in &active_groups {
@@ -348,27 +344,9 @@ pub fn render_flowchart(
 
   // Ensure parent subgraphs strictly enclose child subgraphs with clear nested padding.
   // Process bottom-up (deepest first).
-  let max_depth = raw_groups.iter().map(|g| g.depth).max().unwrap_or(0);
-  for d in (0..=max_depth).rev() {
-    let child_bounds: Vec<(String, Rect)> = raw_groups
-      .iter()
-      .filter(|g| g.depth == d + 1)
-      .filter_map(|g| g.group.parent.clone().map(|p| (p, g.rect)))
-      .collect();
-    for pg in raw_groups.iter_mut().filter(|g| g.depth == d) {
-      for (pid, crect) in &child_bounds {
-        if pid == &pg.group.id {
-          let nx = pg.rect.x.min(crect.x - 16.0);
-          let ny = pg.rect.y.min(crect.y - (SUBGRAPH_HEADER_H + 10.0));
-          let nr = pg.rect.right().max(crect.right() + 16.0);
-          let nb = pg.rect.bottom().max(crect.bottom() + 16.0);
-          pg.rect = Rect::new(nx, ny, nr - nx, nb - ny);
-        }
-      }
-    }
-  }
+  enclose_nested_flow_groups(&mut raw_groups);
 
-  // 4. Normalize all coordinates onto the final canvas (with outer corridor margin for skip/back-edges).
+  // 4a. Normalize pure semantic coordinates onto the base canvas.
   let has_corridor = flow.edges.iter().any(|e| e.corridor.is_some());
   let corridor_margin = if has_corridor { 44.0 } else { 20.0 };
 
@@ -377,23 +355,24 @@ pub fn render_flowchart(
   let bounds = Rect::union_all(&all_rects).unwrap_or(Rect::new(0.0, 0.0, 600.0, 400.0));
 
   let min_canvas_w = (bounds.w + padding * 2.0 + corridor_margin * 2.0).max(680.0);
-  let canvas_w_u32 = doc
+  let base_canvas_w_u32 = doc
     .canvas
     .width
     .map(|w| w.max(snap_to_grid(min_canvas_w) as u32))
     .unwrap_or_else(|| snap_to_grid(min_canvas_w) as u32);
-  let canvas_w = f64::from(canvas_w_u32);
+  let base_canvas_w = f64::from(base_canvas_w_u32);
 
-  let header_bottom = measure_header_height(&doc.meta, canvas_w_u32, padding, theme, text_engine);
+  let header_bottom =
+    measure_header_height(&doc.meta, base_canvas_w_u32, padding, theme, text_engine);
   let min_canvas_h = header_bottom + bounds.h + padding + 24.0;
-  let canvas_h_u32 = doc
+  let base_canvas_h_u32 = doc
     .canvas
     .height
     .map(|h| h.max(snap_to_grid(min_canvas_h) as u32))
     .unwrap_or_else(|| snap_to_grid(min_canvas_h) as u32);
-  let canvas_h = f64::from(canvas_h_u32);
+  let base_canvas_h = f64::from(base_canvas_h_u32);
 
-  let shift_x = snap_to_grid((canvas_w - bounds.w) * 0.5 - bounds.x);
+  let shift_x = snap_to_grid((base_canvas_w - bounds.w) * 0.5 - bounds.x);
   let shift_y = snap_to_grid(header_bottom + 8.0 - bounds.y);
 
   for n in &mut raw_nodes {
@@ -404,6 +383,89 @@ pub fn render_flowchart(
     gr.rect.x += shift_x;
     gr.rect.y += shift_y;
   }
+
+  // 4b. Apply `overrides.nodes` `dx`/`dy` directly (arbitrary pixel placement, zero re-centering)
+  //     and tightly refit any subgraph whose members moved.
+  let mut moved_nodes: HashSet<&str> = HashSet::new();
+  for n in &mut raw_nodes {
+    if let Some(ov) = overrides.nodes.get(&n.node.id)
+      && (ov.dx.abs() > f64::EPSILON || ov.dy.abs() > f64::EPSILON)
+    {
+      n.rect.x += ov.dx;
+      n.rect.y += ov.dy;
+      moved_nodes.insert(n.node.id.as_str());
+    }
+  }
+  if !moved_nodes.is_empty() && !raw_groups.is_empty() {
+    for gr in &mut raw_groups {
+      if gr
+        .member_ids
+        .iter()
+        .any(|mid| moved_nodes.contains(mid.as_str()))
+      {
+        let member_rects: Vec<Rect> = raw_nodes
+          .iter()
+          .filter(|n| gr.member_ids.contains(&n.node.id))
+          .map(|n| n.rect)
+          .collect();
+        if let Some(union) = Rect::union_all(&member_rects) {
+          let pad_x = 20.0;
+          let pad_top = SUBGRAPH_HEADER_H + 14.0;
+          let pad_bot = 18.0;
+          let min_x = union.x - pad_x;
+          let min_y = union.y - pad_top;
+          let max_x =
+            (union.right() + pad_x).max(min_x + f64::from(gr.title_shaped.max_line_width) + 36.0);
+          let max_y = union.bottom() + pad_bot;
+          gr.rect = Rect::new(min_x, min_y, max_x - min_x, max_y - min_y);
+        }
+      }
+    }
+    enclose_nested_flow_groups(&mut raw_groups);
+  }
+
+  // 4c. Uniform 4-direction canvas expansion when dragged nodes/groups go past base bounds.
+  let mut post_rects: Vec<Rect> = raw_nodes.iter().map(|n| n.rect).collect();
+  post_rects.extend(raw_groups.iter().map(|g| g.rect));
+  let post_bounds = Rect::union_all(&post_rects).unwrap_or(Rect::new(
+    padding + corridor_margin,
+    header_bottom + 8.0,
+    400.0,
+    300.0,
+  ));
+
+  let safe_left = padding + corridor_margin;
+  let safe_top = header_bottom + 8.0;
+  let expand_left = if post_bounds.x < safe_left {
+    snap_to_grid((safe_left - post_bounds.x).ceil())
+  } else {
+    0.0
+  };
+  let expand_top = if post_bounds.y < safe_top {
+    snap_to_grid((safe_top - post_bounds.y).ceil())
+  } else {
+    0.0
+  };
+
+  if expand_left > 0.0 || expand_top > 0.0 {
+    for n in &mut raw_nodes {
+      n.rect.x += expand_left;
+      n.rect.y += expand_top;
+    }
+    for gr in &mut raw_groups {
+      gr.rect.x += expand_left;
+      gr.rect.y += expand_top;
+    }
+  }
+
+  let needed_w = (post_bounds.right() + expand_left + padding + corridor_margin)
+    .max(base_canvas_w + expand_left);
+  let needed_h =
+    (post_bounds.bottom() + expand_top + padding + 24.0).max(base_canvas_h + expand_top);
+  let mut canvas_w_u32 = base_canvas_w_u32.max(needed_w.ceil() as u32);
+  let mut canvas_h_u32 = base_canvas_h_u32.max(needed_h.ceil() as u32);
+  let canvas_w = f64::from(canvas_w_u32);
+  let canvas_h = f64::from(canvas_h_u32);
 
   // 5. Route all flowchart edges using our 8px A* orthogonal obstacle-avoiding router!
   let node_rect_map: HashMap<&str, Rect> = raw_nodes
@@ -487,10 +549,28 @@ pub fn render_flowchart(
     edges: route_requests,
   });
 
+  // Expand right/bottom if any routed edge or pill label extends past the canvas edge.
+  let mut routed_max_x = f64::from(canvas_w_u32) - padding;
+  let mut routed_max_y = f64::from(canvas_h_u32) - padding;
+  for edge in &routing.edges {
+    for pt in &edge.points {
+      routed_max_x = routed_max_x.max(pt.x);
+      routed_max_y = routed_max_y.max(pt.y);
+    }
+    if let Some(lr) = edge.label_rect {
+      routed_max_x = routed_max_x.max(lr.right());
+      routed_max_y = routed_max_y.max(lr.bottom());
+    }
+  }
+  canvas_w_u32 = canvas_w_u32.max((routed_max_x + padding).ceil() as u32);
+  canvas_h_u32 = canvas_h_u32.max((routed_max_y + padding).ceil() as u32);
+
   // 6. Build LintScene (including full Gate 5 subgraph boundary & foreign intrusion verification!).
   let lint_scene = build_lint_scene(
     canvas_w_u32,
     canvas_h_u32,
+    expand_left,
+    expand_top,
     &raw_nodes,
     &raw_groups,
     &routing.edges,
@@ -525,6 +605,28 @@ pub fn render_flowchart(
   );
 
   (svg_browser, svg_usvg, lint_scene)
+}
+
+fn enclose_nested_flow_groups(raw_groups: &mut [PlacedFlowGroup<'_>]) {
+  let max_depth = raw_groups.iter().map(|g| g.depth).max().unwrap_or(0);
+  for d in (0..=max_depth).rev() {
+    let child_bounds: Vec<(String, Rect)> = raw_groups
+      .iter()
+      .filter(|g| g.depth == d + 1)
+      .filter_map(|g| g.group.parent.clone().map(|p| (p, g.rect)))
+      .collect();
+    for pg in raw_groups.iter_mut().filter(|g| g.depth == d) {
+      for (pid, crect) in &child_bounds {
+        if pid == &pg.group.id {
+          let nx = pg.rect.x.min(crect.x - 16.0);
+          let ny = pg.rect.y.min(crect.y - (SUBGRAPH_HEADER_H + 10.0));
+          let nr = pg.rect.right().max(crect.right() + 16.0);
+          let nb = pg.rect.bottom().max(crect.bottom() + 16.0);
+          pg.rect = Rect::new(nx, ny, nr - nx, nb - ny);
+        }
+      }
+    }
+  }
 }
 
 fn compute_group_depths<'a>(
@@ -573,6 +675,8 @@ fn resolve_flow_node_tone(node: &FlowNode, groups: &HashMap<&str, &FlowGroup>) -
 fn build_lint_scene(
   canvas_width: u32,
   canvas_height: u32,
+  origin_shift_x: f64,
+  origin_shift_y: f64,
   nodes: &[PlacedFlowNode<'_>],
   groups: &[PlacedFlowGroup<'_>],
   routed_edges: &[RoutedEdge],
@@ -645,6 +749,8 @@ fn build_lint_scene(
   LintScene {
     canvas_width,
     canvas_height,
+    origin_shift_x,
+    origin_shift_y,
     text_checks,
     nodes: lint_nodes,
     edges: lint_edges,

@@ -15,10 +15,12 @@ use crate::state::EntityKind;
 pub const MIN_ZOOM: f64 = 0.15;
 /// Maximum allowed interactive zoom scale (`400%`).
 pub const MAX_ZOOM: f64 = 4.0;
-/// Canonical layout grid snap step (`8px`, matching `diagram-core::routing`).
+/// Canonical layout grid snap step (`8px`, used for Shift-constrained drag & keyboard nudges).
 pub const GRID_STEP: f64 = 8.0;
-/// Alignment guide magnetic capture tolerance in SVG pixels.
-pub const ALIGN_SNAP_TOL: f64 = 6.0;
+/// Free arbitrary canvas drag granularity (`1px`, no forced quantization on mouse drop).
+pub const FREE_DRAG_GRID_STEP: f64 = 1.0;
+/// Alignment guide magnetic capture tolerance in SVG pixels (crisp, non-sticky).
+pub const ALIGN_SNAP_TOL: f64 = 4.5;
 
 /// 2D affine viewport camera (`screen = svg * zoom + pan`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -227,29 +229,27 @@ pub fn snap_drag_delta(
   let mut best_y: Option<(f64, f64, f64, f64)> = None;
 
   for peer in peers {
+    // Only snap matching edge/center pairs (left↔left, center↔center, right↔right;
+    // top↔top, middle↔middle, bottom↔bottom) so guides never pull nodes into 0px edge collisions.
     let peer_xs = [peer.x, peer.center_x(), peer.right()];
-    for &tx in &target_xs {
-      for &px in &peer_xs {
-        let diff = px - tx;
-        let err = diff.abs();
-        if err <= snap_tol && best_x.is_none_or(|(best_err, _, _, _)| err < best_err) {
-          let span_min = peer.y.min(cand_y);
-          let span_max = peer.bottom().max(cand_y + target.h);
-          best_x = Some((err, diff, px, span_max - span_min));
-        }
+    for (&tx, &px) in target_xs.iter().zip(peer_xs.iter()) {
+      let diff = px - tx;
+      let err = diff.abs();
+      if err <= snap_tol && best_x.is_none_or(|(best_err, _, _, _)| err < best_err) {
+        let span_min = peer.y.min(cand_y);
+        let span_max = peer.bottom().max(cand_y + target.h);
+        best_x = Some((err, diff, px, span_max - span_min));
       }
     }
 
     let peer_ys = [peer.y, peer.center_y(), peer.bottom()];
-    for &ty in &target_ys {
-      for &py in &peer_ys {
-        let diff = py - ty;
-        let err = diff.abs();
-        if err <= snap_tol && best_y.is_none_or(|(best_err, _, _, _)| err < best_err) {
-          let span_min = peer.x.min(cand_x);
-          let span_max = peer.right().max(cand_x + target.w);
-          best_y = Some((err, diff, py, span_max - span_min));
-        }
+    for (&ty, &py) in target_ys.iter().zip(peer_ys.iter()) {
+      let diff = py - ty;
+      let err = diff.abs();
+      if err <= snap_tol && best_y.is_none_or(|(best_err, _, _, _)| err < best_err) {
+        let span_min = peer.x.min(cand_x);
+        let span_max = peer.right().max(cand_x + target.w);
+        best_y = Some((err, diff, py, span_max - span_min));
       }
     }
   }
@@ -494,6 +494,35 @@ mod tests {
     assert_eq!(grid_only.dx, -16.0);
     assert_eq!(grid_only.dy, 16.0);
     assert!(grid_only.guides.is_empty());
+
+    // Free drag (grid_step = 1.0) places at exact arbitrary pixel when not near a matching edge.
+    let free = snap_drag_delta(
+      dragged,
+      23.0,
+      -17.0,
+      &[peer],
+      FREE_DRAG_GRID_STEP,
+      ALIGN_SNAP_TOL,
+    );
+    assert_eq!(free.dx, 23.0);
+    assert_eq!(free.dy, -17.0);
+    assert!(free.guides.is_empty());
+
+    // Reverse verification: dragged.right() (100+120+78=298) within 2px of peer.left() (300)
+    // must NOT magnetically pull cards into a 0px edge collision!
+    let no_kiss = snap_drag_delta(
+      dragged,
+      78.0,
+      11.0,
+      &[peer],
+      FREE_DRAG_GRID_STEP,
+      ALIGN_SNAP_TOL,
+    );
+    assert_eq!(no_kiss.dx, 78.0);
+    assert!(
+      no_kiss.guides.is_empty(),
+      "cross-edge left↔right proximity must not emit collision-inducing snap guides"
+    );
   }
 
   #[test]

@@ -359,4 +359,178 @@ mod tests {
         .any(|d| d.message.contains("invalid hex color"))
     );
   }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn all_seven_kinds_support_arbitrary_free_drag_without_clipping_or_peer_drift() {
+    use crate::ir::NodeOverride;
+
+    let mut engine = Engine::bundled();
+    // (fixture_name, yaml, target_node_id, untouched_peer_id, is_sequence)
+    let cases = [
+      (
+        "arch",
+        include_str!("../../../../fixtures/arch-engine.darch.yaml"),
+        "ai_skill",
+        "svg_gen",
+        false,
+      ),
+      (
+        "mindmap_root",
+        include_str!("../../../../fixtures/mindmap-roadmap.darch.yaml"),
+        "root",
+        "b_ir",
+        false,
+      ),
+      (
+        "mindmap_branch",
+        include_str!("../../../../fixtures/mindmap-roadmap.darch.yaml"),
+        "b_ir",
+        "ir_dual",
+        false,
+      ),
+      (
+        "sequence",
+        include_str!("../../../../fixtures/sequence-self-heal.darch.yaml"),
+        "agent",
+        "core",
+        true,
+      ),
+      (
+        "flowchart",
+        include_str!("../../../../fixtures/flowchart-ecommerce.darch.yaml"),
+        "start",
+        "risk",
+        false,
+      ),
+      (
+        "class",
+        include_str!("../../../../fixtures/class-order-domain.darch.yaml"),
+        "order",
+        "payment_gateway",
+        false,
+      ),
+      (
+        "er",
+        include_str!("../../../../fixtures/er-saas-billing.darch.yaml"),
+        "organizations",
+        "invoices",
+        false,
+      ),
+      (
+        "state",
+        include_str!("../../../../fixtures/state-order-lifecycle.darch.yaml"),
+        "init",
+        "authorizing",
+        false,
+      ),
+    ];
+
+    let drags: [(f64, f64); 5] = [
+      (37.0, -19.0), // arbitrary non-8px pixel placement
+      (-420.0, 0.0), // far-left expansion
+      (480.0, 0.0),  // far-right expansion
+      (0.0, -320.0), // far-top expansion
+      (0.0, 360.0),  // far-bottom expansion
+    ];
+
+    for (name, yaml, target_id, peer_id, is_seq) in cases {
+      let base_doc = Document::from_yaml(yaml).expect("parse fixture");
+      let base_res = engine.render(&base_doc).expect("render base");
+      let base_target = base_res
+        .scene
+        .nodes
+        .iter()
+        .find(|n| n.id == target_id)
+        .unwrap_or_else(|| panic!("{name}: missing base target {target_id}"))
+        .rect;
+      let base_peer = base_res
+        .scene
+        .nodes
+        .iter()
+        .find(|n| n.id == peer_id)
+        .unwrap_or_else(|| panic!("{name}: missing base peer {peer_id}"))
+        .rect;
+
+      for (dx, dy) in drags {
+        let eff_dy = if is_seq { 0.0 } else { dy };
+        let mut doc = base_doc.clone();
+        doc.overrides.nodes.insert(
+          target_id.to_owned(),
+          NodeOverride {
+            dx,
+            dy: eff_dy,
+            ..NodeOverride::default()
+          },
+        );
+        let moved = engine.render(&doc).expect("render dragged");
+        let moved_target = moved
+          .scene
+          .nodes
+          .iter()
+          .find(|n| n.id == target_id)
+          .unwrap_or_else(|| panic!("{name}: missing moved target {target_id}"))
+          .rect;
+        let moved_peer = moved
+          .scene
+          .nodes
+          .iter()
+          .find(|n| n.id == peer_id)
+          .unwrap_or_else(|| panic!("{name}: missing moved peer {peer_id}"))
+          .rect;
+
+        // 1. Untouched peer shift must equal exact `origin_shift` (zero re-centering or child jump!).
+        assert!(
+          ((moved_peer.x - base_peer.x) - moved.scene.origin_shift_x).abs() < 0.05,
+          "{name} ({dx},{eff_dy}): peer X drifted: peer_dx={} origin_shift_x={}",
+          moved_peer.x - base_peer.x,
+          moved.scene.origin_shift_x
+        );
+        assert!(
+          ((moved_peer.y - base_peer.y) - moved.scene.origin_shift_y).abs() < 0.05,
+          "{name} ({dx},{eff_dy}): peer Y drifted: peer_dy={} origin_shift_y={}",
+          moved_peer.y - base_peer.y,
+          moved.scene.origin_shift_y
+        );
+
+        // 2. Relative displacement of dragged node vs untouched peer must match exact (dx, eff_dy)!
+        let rel_dx = (moved_target.x - moved_peer.x) - (base_target.x - base_peer.x);
+        let rel_dy = (moved_target.y - moved_peer.y) - (base_target.y - base_peer.y);
+        assert!(
+          (rel_dx - dx).abs() < 0.05,
+          "{name} ({dx},{eff_dy}): target X moved by {rel_dx}, expected {dx}"
+        );
+        assert!(
+          (rel_dy - eff_dy).abs() < 0.05,
+          "{name} ({dx},{eff_dy}): target Y moved by {rel_dy}, expected {eff_dy}"
+        );
+
+        // 3. ZERO out-of-bounds clipping: every solid node and group stays strictly inside SVG canvas!
+        let cw = f64::from(moved.scene.canvas_width);
+        let ch = f64::from(moved.scene.canvas_height);
+        for node in &moved.scene.nodes {
+          assert!(
+            node.rect.x >= -0.5
+              && node.rect.y >= -0.5
+              && node.rect.right() <= cw + 0.5
+              && node.rect.bottom() <= ch + 0.5,
+            "{name} ({dx},{eff_dy}): node '{}' clipped outside {cw}x{ch}: {:?}",
+            node.id,
+            node.rect
+          );
+        }
+        for group in &moved.scene.groups {
+          assert!(
+            group.rect.x >= -0.5
+              && group.rect.y >= -0.5
+              && group.rect.right() <= cw + 0.5
+              && group.rect.bottom() <= ch + 0.5,
+            "{name} ({dx},{eff_dy}): group '{}' clipped outside {cw}x{ch}: {:?}",
+            group.id,
+            group.rect
+          );
+        }
+      }
+    }
+  }
 }

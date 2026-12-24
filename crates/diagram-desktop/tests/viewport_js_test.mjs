@@ -557,10 +557,115 @@ stage.dispatch("dblclick", { target: stage });
 assert.deepEqual(sent, [{ type: "fit_request" }]);
 sent.length = 0;
 
-// 11. Unmount cleanup via guarded MutationObserver.
+// 11. Singleton teardown guard + free 1px arbitrary drop + Shift 8px snap + Alt guide bypass + no cross-edge collision snap!
+const sent2 = [];
+const recvQueue2 = [];
+let recvWaiter2 = null;
+function pushCommand2(cmd) {
+  if (recvWaiter2) {
+    const r = recvWaiter2;
+    recvWaiter2 = null;
+    r(cmd);
+  } else {
+    recvQueue2.push(cmd);
+  }
+}
+const dioxus2 = {
+  send(msg) {
+    sent2.push(msg);
+  },
+  recv() {
+    if (recvQueue2.length > 0) return Promise.resolve(recvQueue2.shift());
+    return new Promise((resolve) => {
+      recvWaiter2 = resolve;
+    });
+  },
+};
+
+// Re-initialize on the SAME live `stage` without unmounting — old instance MUST auto-teardown cleanly!
+svg.setAttribute("data-diagram-kind", "flowchart");
+const runPromise2 = run(dioxus2);
+pushCommand2({
+  type: "init",
+  stage_id: "stage-test",
+  camera: { zoom: 1.0, pan_x: 0.0, pan_y: 0.0 },
+  grid_step: 1.0,
+  snap_tol: 4.5,
+  peers: [
+    { id: "ir_codec", x: 100, y: 100, w: 120, h: 60 },
+    { id: "desktop", x: 300, y: 150, w: 120, h: 60 },
+  ],
+});
+await new Promise((r) => setTimeout(r, 10));
+await runPromise; // Previous instance must have resolved cleanly via singleton guard!
+sent.length = 0;
+sent2.length = 0;
+
+// 11a. Arbitrary free 1px drop (+23, +31) lands at exact (+23, +31) and emits ONLY 1 commit (no duplicate from old instance!).
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 20,
+  clientX: 150,
+  clientY: 130,
+  target: nodeA,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 20, clientX: 173, clientY: 161 });
+flushRaf();
+stage.dispatch("pointerup", { pointerId: 20, clientX: 173, clientY: 161 });
+assert.equal(sent.length, 0, "torn-down first instance must emit ZERO events");
+assert.deepEqual(sent2, [{ type: "node_drag_commit", node_id: "ir_codec", dx: 23, dy: 31 }]);
+sent2.length = 0;
+
+// 11b. Cross-edge proximity (ir_codec.right=298 near desktop.left=300) must NOT snap into 0px edge collision!
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 21,
+  clientX: 150,
+  clientY: 130,
+  target: nodeA,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 21, clientX: 228, clientY: 141 });
+flushRaf();
+assert.equal(guidesLayer.children.length, 0, "cross-edge left↔right proximity must not trigger magnetic snap");
+stage.dispatch("pointerup", { pointerId: 21, clientX: 228, clientY: 141 });
+assert.deepEqual(sent2, [{ type: "node_drag_commit", node_id: "ir_codec", dx: 78, dy: 11 }]);
+sent2.length = 0;
+
+// 11c. Shift snaps to 8px grid; Alt bypasses alignment guide (y+48 would otherwise snap to desktop.y=150 -> +50).
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 22,
+  clientX: 150,
+  clientY: 130,
+  target: nodeA,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 22, clientX: 173, clientY: 161, shiftKey: true });
+flushRaf();
+stage.dispatch("pointerup", { pointerId: 22, clientX: 173, clientY: 161, shiftKey: true });
+assert.deepEqual(sent2, [{ type: "node_drag_commit", node_id: "ir_codec", dx: 24, dy: 32 }]);
+sent2.length = 0;
+
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 23,
+  clientX: 150,
+  clientY: 130,
+  target: nodeA,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 23, clientX: 173, clientY: 178, altKey: true });
+flushRaf();
+stage.dispatch("pointerup", { pointerId: 23, clientX: 173, clientY: 178, altKey: true });
+assert.deepEqual(sent2, [{ type: "node_drag_commit", node_id: "ir_codec", dx: 23, dy: 48 }]);
+sent2.length = 0;
+
+// 12. Unmount cleanup via guarded MutationObserver.
 stage.isConnected = false;
 observerCb([{ removedNodes: [stage] }]);
-await runPromise;
+await runPromise2;
 assert.equal(stage.listeners.get("pointermove")?.size || 0, 0, "must remove pointermove listener on unmount");
 
-console.log("PASS: viewport.js 60fps live-edge drag, Escape cancel, hover dependency focus, sequence lock, and zero-IPC verified.");
+console.log("PASS: viewport.js singleton guard, free 1px drag, same-edge guides, live-edge rubber-band, Escape cancel, hover focus, sequence lock, and zero-IPC verified.");

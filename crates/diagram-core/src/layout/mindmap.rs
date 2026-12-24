@@ -185,16 +185,10 @@ pub fn render_mindmap(
   let (root_w, root_h, root_title, root_note, root_badge, root_badge_w) =
     measure_single_node(&mindmap.root, 0, root_hidden, theme, overrides, text_engine);
 
-  // 3. Place nodes in local coordinates centered around root at (0, 0).
+  // 3. Place pure semantic Tidy Tree first (zero `dx`/`dy` overrides) so dragging any
+  //    node (including root or a parent branch) never teleports children or re-centers peers.
   let mut placed: Vec<PlacedMindNode<'_>> = Vec::new();
   let root_rect = Rect::new(-root_w * 0.5, -root_h * 0.5, root_w, root_h);
-  let root_ov = overrides.nodes.get(&mindmap.root.id);
-  let root_rect = Rect::new(
-    root_rect.x + root_ov.map_or(0.0, |o| o.dx),
-    root_rect.y + root_ov.map_or(0.0, |o| o.dy),
-    root_rect.w,
-    root_rect.h,
-  );
   placed.push(PlacedMindNode {
     node: &mindmap.root,
     depth: 0,
@@ -209,29 +203,27 @@ pub fn render_mindmap(
     parent_idx: None,
   });
 
-  // Place right forest.
+  // Place right forest purely semantically.
   place_forest(
     &right_children,
     0,
     root_rect.right() + H_GAP_L1,
     root_rect.center_y(),
     BranchDir::Right,
-    overrides,
     &mut placed,
   );
 
-  // Place left forest.
+  // Place left forest purely semantically.
   place_forest(
     &left_children,
     0,
     root_rect.x - H_GAP_L1,
     root_rect.center_y(),
     BranchDir::Left,
-    overrides,
     &mut placed,
   );
 
-  // 4. Compute tight bounding box of all nodes and normalize onto canvas with header + padding.
+  // 4a. Compute tight semantic bounding box and normalize onto the base canvas.
   let all_rects: Vec<Rect> = placed.iter().map(|p| p.rect).collect();
   let tree_bounds = Rect::union_all(&all_rects).unwrap_or(root_rect);
 
@@ -240,38 +232,78 @@ pub fn render_mindmap(
   } else {
     58.0
   };
-  let min_canvas_w = (tree_bounds.w
-    + padding * 2.0
-    + if mindmap.relations.is_empty() {
-      24.0
-    } else {
-      72.0
-    })
-  .max(760.0);
-  let canvas_w_u32 = doc
+  let rel_side_pad = if mindmap.relations.is_empty() {
+    12.0
+  } else {
+    36.0
+  };
+  let min_canvas_w = (tree_bounds.w + padding * 2.0 + rel_side_pad * 2.0).max(760.0);
+  let base_canvas_w_u32 = doc
     .canvas
     .width
     .map(|w| w.max(snap_to_grid(min_canvas_w) as u32))
     .unwrap_or_else(|| snap_to_grid(min_canvas_w) as u32);
-  let canvas_w = f64::from(canvas_w_u32);
+  let base_canvas_w = f64::from(base_canvas_w_u32);
 
-  let header_bottom = measure_header_height(&doc.meta, canvas_w_u32, padding, theme, text_engine);
+  let header_bottom =
+    measure_header_height(&doc.meta, base_canvas_w_u32, padding, theme, text_engine);
   let min_canvas_h = header_bottom + tree_bounds.h + padding + extra_relation_pad + 16.0;
-  let canvas_h_u32 = doc
+  let base_canvas_h_u32 = doc
     .canvas
     .height
     .map(|h| h.max(snap_to_grid(min_canvas_h) as u32))
     .unwrap_or_else(|| snap_to_grid(min_canvas_h) as u32);
-  let canvas_h = f64::from(canvas_h_u32);
+  let base_canvas_h = f64::from(base_canvas_h_u32);
 
-  let shift_x = (canvas_w - tree_bounds.w) * 0.5 - tree_bounds.x;
-  let body_avail_h = canvas_h - header_bottom - padding - extra_relation_pad;
+  let shift_x = (base_canvas_w - tree_bounds.w) * 0.5 - tree_bounds.x;
+  let body_avail_h = base_canvas_h - header_bottom - padding - extra_relation_pad;
   let shift_y = header_bottom + (body_avail_h - tree_bounds.h).max(0.0) * 0.5 - tree_bounds.y;
 
   for p in &mut placed {
     p.rect.x += shift_x;
     p.rect.y += shift_y;
   }
+
+  // 4b. Apply per-node `dx`/`dy` overrides independently (no cascading child jumps!).
+  for p in &mut placed {
+    if let Some(ov) = overrides.nodes.get(&p.node.id) {
+      p.rect.x += ov.dx;
+      p.rect.y += ov.dy;
+    }
+  }
+
+  // 4c. Uniform 4-direction canvas expansion whenever dragged nodes extend beyond bounds.
+  let post_rects: Vec<Rect> = placed.iter().map(|p| p.rect).collect();
+  let post_bounds = Rect::union_all(&post_rects).unwrap_or(root_rect);
+
+  let safe_left = padding + rel_side_pad;
+  let safe_top = header_bottom + 8.0;
+  let expand_left = if post_bounds.x < safe_left {
+    snap_to_grid((safe_left - post_bounds.x).ceil())
+  } else {
+    0.0
+  };
+  let expand_top = if post_bounds.y < safe_top {
+    snap_to_grid((safe_top - post_bounds.y).ceil())
+  } else {
+    0.0
+  };
+
+  if expand_left > 0.0 || expand_top > 0.0 {
+    for p in &mut placed {
+      p.rect.x += expand_left;
+      p.rect.y += expand_top;
+    }
+  }
+
+  let needed_w =
+    (post_bounds.right() + expand_left + padding + rel_side_pad).max(base_canvas_w + expand_left);
+  let needed_h = (post_bounds.bottom() + expand_top + padding + extra_relation_pad + 16.0)
+    .max(base_canvas_h + expand_top);
+  let mut canvas_w_u32 = base_canvas_w_u32.max(needed_w.ceil() as u32);
+  let mut canvas_h_u32 = base_canvas_h_u32.max(needed_h.ceil() as u32);
+  let canvas_w = f64::from(canvas_w_u32);
+  let canvas_h = f64::from(canvas_h_u32);
 
   // 5. Route cross-branch dashed relations via 8px A* obstacle-avoiding router
   //    so relations never cut behind or through any mindmap card.
@@ -285,8 +317,31 @@ pub fn render_mindmap(
     text_engine,
   );
 
+  // Expand right/bottom if any routed relation or pill label extends past the edge.
+  let mut rel_max_x = f64::from(canvas_w_u32) - padding;
+  let mut rel_max_y = f64::from(canvas_h_u32) - padding;
+  for rel in &routed_relations {
+    for pt in &rel.points {
+      rel_max_x = rel_max_x.max(pt.x);
+      rel_max_y = rel_max_y.max(pt.y);
+    }
+    if let Some(lr) = rel.label_rect {
+      rel_max_x = rel_max_x.max(lr.right());
+      rel_max_y = rel_max_y.max(lr.bottom());
+    }
+  }
+  canvas_w_u32 = canvas_w_u32.max((rel_max_x + padding).ceil() as u32);
+  canvas_h_u32 = canvas_h_u32.max((rel_max_y + padding).ceil() as u32);
+
   // 6. Build LintScene for deterministic 8-gate geometric verification.
-  let lint_scene = build_lint_scene(canvas_w_u32, canvas_h_u32, &placed, &routed_relations);
+  let lint_scene = build_lint_scene(
+    canvas_w_u32,
+    canvas_h_u32,
+    expand_left,
+    expand_top,
+    &placed,
+    &routed_relations,
+  );
 
   // 7. Emit dual-mode pure SVG (`BrowserClean` and `UsvgExact`).
   let svg_browser = emit_mindmap_svg(
@@ -525,7 +580,6 @@ fn place_forest<'a>(
   anchor_x: f64,
   center_y: f64,
   dir: BranchDir,
-  overrides: &ResolvedOverrides,
   out: &mut Vec<PlacedMindNode<'a>>,
 ) {
   if branches.is_empty() {
@@ -544,13 +598,7 @@ fn place_forest<'a>(
       BranchDir::Left => anchor_x - branch.width,
     };
     let base_y = sub_center_y - branch.height * 0.5;
-    let ov = overrides.nodes.get(&branch.node.id);
-    let rect = Rect::new(
-      base_x + ov.map_or(0.0, |o| o.dx),
-      base_y + ov.map_or(0.0, |o| o.dy),
-      branch.width,
-      branch.height,
-    );
+    let rect = Rect::new(base_x, base_y, branch.width, branch.height);
 
     let my_idx = out.len();
     out.push(PlacedMindNode {
@@ -579,7 +627,6 @@ fn place_forest<'a>(
         child_anchor_x,
         sub_center_y,
         dir,
-        overrides,
         out,
       );
     }
@@ -733,6 +780,8 @@ fn route_mindmap_relations<'a>(
 fn build_lint_scene(
   canvas_width: u32,
   canvas_height: u32,
+  origin_shift_x: f64,
+  origin_shift_y: f64,
   placed: &[PlacedMindNode<'_>],
   relations: &[RoutedEdge],
 ) -> LintScene {
@@ -802,6 +851,8 @@ fn build_lint_scene(
   LintScene {
     canvas_width,
     canvas_height,
+    origin_shift_x,
+    origin_shift_y,
     text_checks,
     nodes,
     edges,
@@ -810,8 +861,20 @@ fn build_lint_scene(
   }
 }
 
+fn effective_branch_dir(parent: &PlacedMindNode<'_>, child: &PlacedMindNode<'_>) -> BranchDir {
+  if child.rect.x >= parent.rect.right() - 4.0 {
+    BranchDir::Right
+  } else if child.rect.right() <= parent.rect.x + 4.0 {
+    BranchDir::Left
+  } else if child.rect.center_x() >= parent.rect.center_x() {
+    BranchDir::Right
+  } else {
+    BranchDir::Left
+  }
+}
+
 fn branch_endpoints(parent: &PlacedMindNode<'_>, child: &PlacedMindNode<'_>) -> (Point, Point) {
-  match child.dir {
+  match effective_branch_dir(parent, child) {
     BranchDir::Right | BranchDir::Center => (
       Point::new(parent.rect.right(), parent.rect.center_y()),
       Point::new(child.rect.x, child.rect.center_y()),
@@ -861,7 +924,7 @@ fn emit_mindmap_svg(
     let cx2 = p0.x + dx * 0.56;
     let from_esc = xml_escape(&parent.node.id);
     let to_esc = xml_escape(&child.node.id);
-    let dir_str = match child.dir {
+    let dir_str = match effective_branch_dir(parent, child) {
       BranchDir::Left => "left",
       BranchDir::Right | BranchDir::Center => "right",
     };

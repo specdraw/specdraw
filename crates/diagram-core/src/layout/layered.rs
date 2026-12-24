@@ -67,6 +67,8 @@ pub struct PlacedLayeredGroup {
 pub struct LayeredLayout {
   pub canvas_w: u32,
   pub canvas_h: u32,
+  pub origin_shift_x: f64,
+  pub origin_shift_y: f64,
   pub node_rects: HashMap<String, Rect>,
   pub groups: Vec<PlacedLayeredGroup>,
   pub routed_edges: Vec<RoutedEdge>,
@@ -260,24 +262,24 @@ pub fn solve_layered_layout(
     }),
   );
 
-  // 2. Extract node positions & apply `overrides.nodes`.
+  // 2. Extract pure semantic node positions first (zero `dx`/`dy`) so manual dragging
+  //    never re-centers or shifts untouched nodes.
   let mut raw_rects: HashMap<String, Rect> = HashMap::with_capacity(nodes_in.len());
   for node in nodes_in {
     let (cx, cy) = g
       .node(&node.id)
       .map(|nl| (nl.x.unwrap_or(0.0), nl.y.unwrap_or(0.0)))
       .unwrap_or((0.0, 0.0));
-    let ov = overrides.nodes.get(&node.id);
     let rect = Rect::new(
-      snap_to_grid(cx - node.width * 0.5 + ov.map_or(0.0, |o| o.dx)),
-      snap_to_grid(cy - node.height * 0.5 + ov.map_or(0.0, |o| o.dy)),
+      snap_to_grid(cx - node.width * 0.5),
+      snap_to_grid(cy - node.height * 0.5),
       node.width,
       node.height,
     );
     raw_rects.insert(node.id.clone(), rect);
   }
 
-  // 3. Recompute tight group boxes + bottom-up nested enclosure.
+  // 3. Recompute tight group boxes + bottom-up nested enclosure on pure semantic rects.
   let mut raw_groups: Vec<PlacedLayeredGroup> = Vec::with_capacity(active_groups.len());
   for gr in &active_groups {
     let depth = group_depths.get(gr.id.as_str()).copied().unwrap_or(0);
@@ -337,35 +339,9 @@ pub fn solve_layered_layout(
     });
   }
 
-  let max_depth = raw_groups.iter().map(|g| g.depth).max().unwrap_or(0);
-  for d in (0..=max_depth).rev() {
-    for i in 0..raw_groups.len() {
-      if raw_groups[i].depth != d {
-        continue;
-      }
-      let parent_id = raw_groups[i].id.clone();
-      let mut child_boxes: Vec<Rect> = Vec::new();
-      for other in &raw_groups {
-        if group_map
-          .get(other.id.as_str())
-          .and_then(|gr| gr.parent.as_deref())
-          == Some(parent_id.as_str())
-        {
-          child_boxes.push(other.rect);
-        }
-      }
-      if let Some(child_union) = Rect::union_all(&child_boxes) {
-        let cur = raw_groups[i].rect;
-        let min_x = cur.x.min(child_union.x - 18.0);
-        let min_y = cur.y.min(child_union.y - (config.group_header_h + 24.0));
-        let max_x = cur.right().max(child_union.right() + 18.0);
-        let max_y = cur.bottom().max(child_union.bottom() + 18.0);
-        raw_groups[i].rect = Rect::new(min_x, min_y, max_x - min_x, max_y - min_y);
-      }
-    }
-  }
+  enclose_nested_layered_groups(&mut raw_groups, &group_map, config.group_header_h);
 
-  // 4. Compute outer corridor & self-loop clearance, normalize coordinates, and size canvas.
+  // 4a. Normalize pure semantic coordinates onto the base canvas.
   let has_self_loop = edges_in.iter().any(|e| e.from == e.to);
   let extra_right = if has_self_loop { 148.0 } else { 44.0 };
   let corridor_margin = 44.0;
@@ -378,12 +354,12 @@ pub fn solve_layered_layout(
   let est_width = (content_bounds.w + padding * 2.0 + corridor_margin + extra_right)
     .max(760.0)
     .ceil() as u32;
-  let canvas_w = doc.canvas.width.unwrap_or(est_width).max(est_width);
-  let header_h = measure_header_height(&doc.meta, canvas_w, padding, theme, text_engine);
+  let base_canvas_w = doc.canvas.width.unwrap_or(est_width).max(est_width);
+  let header_h = measure_header_height(&doc.meta, base_canvas_w, padding, theme, text_engine);
   let body_top = header_h + 8.0;
 
   let shift_x = snap_to_grid(
-    ((f64::from(canvas_w) - content_bounds.w - (extra_right - corridor_margin) * 0.5) * 0.5
+    ((f64::from(base_canvas_w) - content_bounds.w - (extra_right - corridor_margin) * 0.5) * 0.5
       - content_bounds.x)
       .max(padding + corridor_margin - content_bounds.x),
   );
@@ -396,6 +372,75 @@ pub fn solve_layered_layout(
   for gr in &mut raw_groups {
     gr.rect.x += shift_x;
     gr.rect.y += shift_y;
+  }
+
+  // 4b. Apply `overrides.nodes` `dx`/`dy` directly (exact arbitrary placement) and
+  //     tightly refit any group whose member(s) moved.
+  let mut moved_nodes: HashSet<String> = HashSet::new();
+  for (id, rect) in &mut raw_rects {
+    if let Some(ov) = overrides.nodes.get(id)
+      && (ov.dx.abs() > f64::EPSILON || ov.dy.abs() > f64::EPSILON)
+    {
+      rect.x += ov.dx;
+      rect.y += ov.dy;
+      moved_nodes.insert(id.clone());
+    }
+  }
+  if !moved_nodes.is_empty() && !raw_groups.is_empty() {
+    for gr in &mut raw_groups {
+      if gr.member_ids.iter().any(|mid| moved_nodes.contains(mid)) {
+        let member_rects: Vec<Rect> = gr
+          .member_ids
+          .iter()
+          .filter_map(|mid| raw_rects.get(mid).copied())
+          .collect();
+        if let Some(union) = Rect::union_all(&member_rects) {
+          let pad_x = 24.0;
+          let pad_top = config.group_header_h + 28.0;
+          let pad_bot = 20.0;
+          let min_x = union.x - pad_x;
+          let min_y = union.y - pad_top;
+          let max_x =
+            (union.right() + pad_x).max(min_x + f64::from(gr.title_shaped.max_line_width) + 36.0);
+          let max_y = union.bottom() + pad_bot;
+          gr.rect = Rect::new(min_x, min_y, max_x - min_x, max_y - min_y);
+        }
+      }
+    }
+    enclose_nested_layered_groups(&mut raw_groups, &group_map, config.group_header_h);
+  }
+
+  // 4c. Uniform 4-direction canvas expansion when dragged nodes/groups extend beyond bounds.
+  let mut post_boxes: Vec<Rect> = raw_rects.values().copied().collect();
+  post_boxes.extend(raw_groups.iter().map(|gr| gr.rect));
+  let post_bounds = Rect::union_all(&post_boxes)
+    .unwrap_or_else(|| Rect::new(padding + corridor_margin, body_top + 8.0, 400.0, 300.0));
+
+  let safe_left = padding + corridor_margin;
+  let safe_top = body_top + 8.0;
+  let expand_left = if post_bounds.x < safe_left {
+    snap_to_grid((safe_left - post_bounds.x).ceil())
+  } else {
+    0.0
+  };
+  let expand_top = if post_bounds.y < safe_top {
+    snap_to_grid((safe_top - post_bounds.y).ceil())
+  } else {
+    0.0
+  };
+
+  if expand_left > 0.0 || expand_top > 0.0 {
+    for rect in raw_rects.values_mut() {
+      rect.x += expand_left;
+      rect.y += expand_top;
+    }
+    for gr in &mut raw_groups {
+      gr.rect.x += expand_left;
+      gr.rect.y += expand_top;
+    }
+  }
+
+  for gr in &mut raw_groups {
     gr.header_rect = if config.full_width_header {
       Rect::new(gr.rect.x, gr.rect.y, gr.rect.w, config.group_header_h)
     } else {
@@ -405,6 +450,10 @@ pub fn solve_layered_layout(
       Rect::new(gr.rect.x, gr.rect.y, tab_w, 24.0)
     };
   }
+
+  let needed_w = (post_bounds.right() + expand_left + padding + extra_right)
+    .max(f64::from(base_canvas_w) + expand_left);
+  let canvas_w = base_canvas_w.max(needed_w.ceil() as u32);
 
   // 5. Route non-self edges via 8px A* orthogonal router, and self-loops via clean right loop.
   let mut obstacles: Vec<Obstacle> = nodes_in
@@ -466,7 +515,9 @@ pub fn solve_layered_layout(
     });
   }
 
-  let est_h = (content_bounds.h + body_top + padding + 40.0).ceil() as u32;
+  let est_h = (post_bounds.bottom() + expand_top + padding + 40.0)
+    .max(content_bounds.h + body_top + padding + 40.0 + expand_top)
+    .ceil() as u32;
   let canvas_h_hint = doc.canvas.height.unwrap_or(est_h).max(est_h);
 
   let routed_non_self = route_edges(&RouteInput {
@@ -592,9 +643,45 @@ pub fn solve_layered_layout(
   LayeredLayout {
     canvas_w: final_w,
     canvas_h: final_h,
+    origin_shift_x: expand_left,
+    origin_shift_y: expand_top,
     node_rects: raw_rects,
     groups: raw_groups,
     routed_edges,
+  }
+}
+
+fn enclose_nested_layered_groups(
+  raw_groups: &mut [PlacedLayeredGroup],
+  group_map: &HashMap<&str, &LayeredGroupInput>,
+  group_header_h: f64,
+) {
+  let max_depth = raw_groups.iter().map(|g| g.depth).max().unwrap_or(0);
+  for d in (0..=max_depth).rev() {
+    for i in 0..raw_groups.len() {
+      if raw_groups[i].depth != d {
+        continue;
+      }
+      let parent_id = raw_groups[i].id.clone();
+      let mut child_boxes: Vec<Rect> = Vec::new();
+      for other in raw_groups.iter() {
+        if group_map
+          .get(other.id.as_str())
+          .and_then(|gr| gr.parent.as_deref())
+          == Some(parent_id.as_str())
+        {
+          child_boxes.push(other.rect);
+        }
+      }
+      if let Some(child_union) = Rect::union_all(&child_boxes) {
+        let cur = raw_groups[i].rect;
+        let min_x = cur.x.min(child_union.x - 18.0);
+        let min_y = cur.y.min(child_union.y - (group_header_h + 24.0));
+        let max_x = cur.right().max(child_union.right() + 18.0);
+        let max_y = cur.bottom().max(child_union.bottom() + 18.0);
+        raw_groups[i].rect = Rect::new(min_x, min_y, max_x - min_x, max_y - min_y);
+      }
+    }
   }
 }
 
@@ -651,6 +738,8 @@ pub fn build_layered_lint_scene(
   LintScene {
     canvas_width: layout.canvas_w,
     canvas_height: layout.canvas_h,
+    origin_shift_x: layout.origin_shift_x,
+    origin_shift_y: layout.origin_shift_y,
     nodes,
     groups,
     edges,

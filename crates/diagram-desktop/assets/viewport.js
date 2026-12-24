@@ -7,20 +7,26 @@ export async function run(dioxus) {
   const transformEl = stage.querySelector("[data-studio-transform]");
   if (!transformEl) return;
 
+  // Defensive singleton guard: if re-initialized on the same stage, tear down any prior instance immediately.
+  if (typeof stage.__darchViewportCleanup === "function") {
+    stage.__darchViewportCleanup();
+  }
+
   const MIN_ZOOM = 0.15;
   const MAX_ZOOM = 4.0;
   const CLICK_THRESHOLD_PX = 3.0;
   const WHEEL_COMMIT_MS = 180;
   const RESIZE_DEBOUNCE_MS = 100;
   const CORNER_RADIUS = 8.0;
+  const SHIFT_GRID_STEP = 8.0;
 
   let camera = {
     zoom: clamp(Number(init.camera?.zoom) || 1.0, MIN_ZOOM, MAX_ZOOM),
     pan_x: Number(init.camera?.pan_x) || 0.0,
     pan_y: Number(init.camera?.pan_y) || 0.0,
   };
-  let gridStep = Number(init.grid_step) || 8.0;
-  let snapTol = Number(init.snap_tol) || 6.0;
+  let gridStep = Number.isFinite(Number(init.grid_step)) ? Number(init.grid_step) : 1.0;
+  let snapTol = Number.isFinite(Number(init.snap_tol)) ? Number(init.snap_tol) : 4.5;
   let peers = Array.isArray(init.peers) ? init.peers : [];
   let selectedEntity = { id: null, kind: null };
 
@@ -38,8 +44,9 @@ export async function run(dioxus) {
     return Math.min(Math.max(v, lo), hi);
   }
 
-  function snapGrid(delta) {
-    return gridStep > 0 ? Math.round(delta / gridStep) * gridStep : Math.round(delta);
+  function snapGrid(delta, step) {
+    const s = step !== undefined ? step : gridStep;
+    return s > 1 ? Math.round(delta / s) * s : Math.round(delta);
   }
 
   function applyTransform() {
@@ -128,46 +135,51 @@ export async function run(dioxus) {
     }
   }
 
-  function computeSnappedDrag(targetBox, nodeId, rawDx, rawDy, lockY) {
+  function computeSnappedDrag(targetBox, nodeId, rawDx, rawDy, lockY, shiftHeld, altHeld) {
     const effRawDy = lockY ? 0 : rawDy;
-    if (!targetBox) {
-      return { dx: snapGrid(rawDx), dy: lockY ? 0 : snapGrid(effRawDy), guides: [] };
+    const axisStep = shiftHeld ? SHIFT_GRID_STEP : gridStep;
+    if (altHeld || !targetBox || snapTol <= 0) {
+      return {
+        dx: altHeld ? Math.round(rawDx) : snapGrid(rawDx, axisStep),
+        dy: lockY ? 0 : altHeld ? Math.round(effRawDy) : snapGrid(effRawDy, axisStep),
+        guides: [],
+      };
     }
     const candX = targetBox.x + rawDx;
     const candY = targetBox.y + effRawDy;
     const tXs = [candX, candX + targetBox.w * 0.5, candX + targetBox.w];
     const tYs = [candY, candY + targetBox.h * 0.5, candY + targetBox.h];
+    // Zoom-compensated tolerance so alignment guides feel light and never sticky across zoom levels.
+    const effTol = clamp(snapTol / Math.max(camera.zoom, 0.4), 2.5, 6.0);
 
     let bestX = null;
     let bestY = null;
     for (const peer of peers) {
-      if (peer.id === nodeId) continue;
+      if (peer.id === nodeId || peer.id === `${nodeId}_footer`) continue;
+      // Same-edge / same-center alignment ONLY (left↔left, center↔center, right↔right)
+      // so guides never magnetically pull adjacent cards into 0px collisions.
       const pXs = [peer.x, peer.x + peer.w * 0.5, peer.x + peer.w];
-      for (const tx of tXs) {
-        for (const px of pXs) {
-          const diff = px - tx;
-          const err = Math.abs(diff);
-          if (err <= snapTol && (!bestX || err < bestX.err)) {
-            bestX = { err, diff, pos: px, minY: Math.min(peer.y, candY), maxY: Math.max(peer.y + peer.h, candY + targetBox.h) };
-          }
+      for (let k = 0; k < 3; k++) {
+        const diff = pXs[k] - tXs[k];
+        const err = Math.abs(diff);
+        if (err <= effTol && (!bestX || err < bestX.err)) {
+          bestX = { err, diff, pos: pXs[k], minY: Math.min(peer.y, candY), maxY: Math.max(peer.y + peer.h, candY + targetBox.h) };
         }
       }
       if (!lockY) {
         const pYs = [peer.y, peer.y + peer.h * 0.5, peer.y + peer.h];
-        for (const ty of tYs) {
-          for (const py of pYs) {
-            const diff = py - ty;
-            const err = Math.abs(diff);
-            if (err <= snapTol && (!bestY || err < bestY.err)) {
-              bestY = { err, diff, pos: py, minX: Math.min(peer.x, candX), maxX: Math.max(peer.x + peer.w, candX + targetBox.w) };
-            }
+        for (let k = 0; k < 3; k++) {
+          const diff = pYs[k] - tYs[k];
+          const err = Math.abs(diff);
+          if (err <= effTol && (!bestY || err < bestY.err)) {
+            bestY = { err, diff, pos: pYs[k], minX: Math.min(peer.x, candX), maxX: Math.max(peer.x + peer.w, candX + targetBox.w) };
           }
         }
       }
     }
 
     const guides = [];
-    const dx = bestX ? Math.round(rawDx + bestX.diff) : snapGrid(rawDx);
+    const dx = bestX ? Math.round(rawDx + bestX.diff) : snapGrid(rawDx, axisStep);
     if (bestX) {
       guides.push({
         orientation: "vertical",
@@ -176,7 +188,7 @@ export async function run(dioxus) {
         span_end: bestX.maxY + 12,
       });
     }
-    const dy = lockY ? 0 : bestY ? Math.round(effRawDy + bestY.diff) : snapGrid(effRawDy);
+    const dy = lockY ? 0 : bestY ? Math.round(effRawDy + bestY.diff) : snapGrid(effRawDy, axisStep);
     if (bestY && !lockY) {
       guides.push({
         orientation: "horizontal",
@@ -330,8 +342,15 @@ export async function run(dioxus) {
     return roundedOrthogonalSvgPath(pts);
   }
 
-  function buildLiveMindmapBranchPath(parentBox, childBox, depth, dir) {
-    const left = dir === "left";
+  function buildLiveMindmapBranchPath(parentBox, childBox, depth) {
+    let left;
+    if (childBox.x >= parentBox.x + parentBox.w - 4) {
+      left = false;
+    } else if (childBox.x + childBox.w <= parentBox.x + 4) {
+      left = true;
+    } else {
+      left = childBox.x + childBox.w * 0.5 < parentBox.x + parentBox.w * 0.5;
+    }
     const x0 = left ? parentBox.x : parentBox.x + parentBox.w;
     const y0 = parentBox.y + parentBox.h * 0.5;
     const x1 = left ? childBox.x + childBox.w : childBox.x;
@@ -549,7 +568,7 @@ export async function run(dioxus) {
     for (const br of att.branches) {
       const parentBox = br.fromId === drag.nodeId ? movingBox : br.otherBox;
       const childBox = br.toId === drag.nodeId ? movingBox : br.otherBox;
-      br.el.setAttribute("d", buildLiveMindmapBranchPath(parentBox, childBox, br.depth, br.dir));
+      br.el.setAttribute("d", buildLiveMindmapBranchPath(parentBox, childBox, br.depth));
     }
 
     for (const edge of att.edges) {
@@ -841,7 +860,15 @@ export async function run(dioxus) {
     } else if (active.mode === "drag") {
       const svgDx = screenDx / camera.zoom;
       const svgDy = screenDy / camera.zoom;
-      const snapped = computeSnappedDrag(active.targetBox, active.nodeId, svgDx, svgDy, active.lockY);
+      const snapped = computeSnappedDrag(
+        active.targetBox,
+        active.nodeId,
+        svgDx,
+        svgDy,
+        active.lockY,
+        Boolean(event.shiftKey),
+        Boolean(event.altKey)
+      );
       active.snappedDx = snapped.dx;
       active.snappedDy = snapped.dy;
       active.guides = snapped.guides;
@@ -1064,31 +1091,63 @@ export async function run(dioxus) {
     }
   })();
 
+  let observer = null;
+  let resolveLifecycle = null;
+  function cleanup() {
+    if (stopped) return;
+    stopped = true;
+    if (stage.__darchViewportCleanup === cleanup) {
+      delete stage.__darchViewportCleanup;
+    }
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (wheelTimer !== null) {
+      clearTimeout(wheelTimer);
+      wheelTimer = null;
+    }
+    if (resizeTimer !== null) {
+      clearTimeout(resizeTimer);
+      resizeTimer = null;
+    }
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = null;
+    }
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    stage.removeEventListener("pointerdown", onPointerDown);
+    stage.removeEventListener("pointermove", onPointerMove);
+    stage.removeEventListener("pointerup", onPointerUp);
+    stage.removeEventListener("pointercancel", onPointerCancel);
+    stage.removeEventListener("lostpointercapture", onLostPointerCapture);
+    stage.removeEventListener("pointerleave", onPointerLeave);
+    stage.removeEventListener("wheel", onWheel);
+    stage.removeEventListener("contextmenu", onContextMenu);
+    stage.removeEventListener("dblclick", onDoubleClick);
+    window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("keyup", onKeyUp);
+    window.removeEventListener("blur", onWindowBlur);
+    if (resolveLifecycle) {
+      const r = resolveLifecycle;
+      resolveLifecycle = null;
+      r();
+    }
+  }
+  stage.__darchViewportCleanup = cleanup;
+
   await new Promise((resolve) => {
-    const observer = new MutationObserver((records) => {
+    resolveLifecycle = resolve;
+    observer = new MutationObserver((records) => {
       if (records.some((r) => r.removedNodes.length > 0) && !stage.isConnected) {
-        observer.disconnect();
-        resolve();
+        cleanup();
       }
     });
     observer.observe(document.documentElement, { subtree: true, childList: true });
   });
 
-  stopped = true;
-  if (rafId !== null) cancelAnimationFrame(rafId);
-  if (wheelTimer !== null) clearTimeout(wheelTimer);
-  if (resizeTimer !== null) clearTimeout(resizeTimer);
-  if (resizeObserver) resizeObserver.disconnect();
-  stage.removeEventListener("pointerdown", onPointerDown);
-  stage.removeEventListener("pointermove", onPointerMove);
-  stage.removeEventListener("pointerup", onPointerUp);
-  stage.removeEventListener("pointercancel", onPointerCancel);
-  stage.removeEventListener("lostpointercapture", onLostPointerCapture);
-  stage.removeEventListener("pointerleave", onPointerLeave);
-  stage.removeEventListener("wheel", onWheel);
-  stage.removeEventListener("contextmenu", onContextMenu);
-  stage.removeEventListener("dblclick", onDoubleClick);
-  window.removeEventListener("keydown", onKeyDown);
-  window.removeEventListener("keyup", onKeyUp);
-  window.removeEventListener("blur", onWindowBlur);
+  cleanup();
 }

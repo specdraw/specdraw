@@ -42,7 +42,8 @@ use crate::state::{
   find_outline_entity, kind_badge_label, rank_command_actions,
 };
 use crate::viewport::{
-  ALIGN_SNAP_TOL, GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent, viewport_eval_script,
+  ALIGN_SNAP_TOL, FREE_DRAG_GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent,
+  viewport_eval_script,
 };
 use crate::watcher::{FileWatcher, WatchEvent};
 
@@ -183,6 +184,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
   let sync_peers_to_js = move |ws: &StudioWorkspace| {
     if let Some(eval) = viewport_channel.peek().as_ref() {
+      let _ = eval.send(ViewportCommand::SetCamera { camera: ws.camera });
       let _ = eval.send(ViewportCommand::UpdatePeers {
         peers: ws.peer_node_boxes(),
       });
@@ -208,11 +210,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     use_effect(move || {
       let mut eval = dioxus::document::eval(&viewport_eval_script());
       let init_cmd = {
-        let ws = workspace.read();
+        // CRITICAL: use `.peek()` (never `.read()`) so this mount effect runs ONCE
+        // instead of stacking duplicate pointer listeners on every workspace mutation.
+        let ws = workspace.peek();
         ViewportCommand::Init {
           stage_id: sid.clone(),
           camera: ws.camera,
-          grid_step: GRID_STEP,
+          grid_step: FREE_DRAG_GRID_STEP,
           snap_tol: ALIGN_SNAP_TOL,
           peers: ws.peer_node_boxes(),
         }
@@ -271,14 +275,16 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               let res = workspace.write().commit_node_drag(&node_id, dx, dy);
               match res {
                 Ok(true) => {
-                  sync_peers_to_js(&workspace.read());
+                  sync_peers_to_js(&workspace.peek());
                   push_notice(
                     "Node Moved",
                     format!("{node_id} offset committed ({dx:+.0}, {dy:+.0}) to overrides."),
                     NoticeLevel::Info,
                   );
                 }
-                Ok(false) => {}
+                Ok(false) => {
+                  sync_peers_to_js(&workspace.peek());
+                }
                 Err(err) => push_notice("Drag Commit Failed", err, NoticeLevel::Error),
               }
             }
@@ -3363,6 +3369,23 @@ mod tests {
     assert!(
       missing.is_empty(),
       "StudioApp emitted Tailwind utility classes missing from studio.css: {missing:?}"
+    );
+  }
+
+  #[test]
+  fn viewport_mount_effect_uses_peek_to_prevent_duplicate_listener_stacking() {
+    let src = include_str!("app.rs");
+    let eval_pos = src
+      .find("dioxus::document::eval(&viewport_eval_script())")
+      .expect("viewport eval site");
+    let init_slice = &src[eval_pos..(eval_pos + 600).min(src.len())];
+    assert!(
+      init_slice.contains("workspace.peek()"),
+      "viewport mount use_effect must use workspace.peek() so workspace writes do not re-mount listeners"
+    );
+    assert!(
+      !init_slice.contains("workspace.read()"),
+      "viewport mount use_effect must NOT call workspace.read()"
     );
   }
 }

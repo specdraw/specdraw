@@ -210,37 +210,34 @@ pub fn render_sequence(
     &mut right_margin_extra,
   );
 
-  // Compute participant lifeline center X positions.
+  // Compute pure semantic participant lifeline center X positions first (zero `dx` overrides)
+  // so dragging one participant never re-centers or perturbs untouched participants.
   let first_half = p_widths.first().copied().unwrap_or(MIN_PARTICIPANT_W) * 0.5;
   let last_half = p_widths.last().copied().unwrap_or(MIN_PARTICIPANT_W) * 0.5;
   let mut center_xs = Vec::with_capacity(p_count);
   let mut cx = padding + left_margin_extra + first_half;
   for i in 0..p_count {
-    let ov_dx = overrides
-      .nodes
-      .get(&seq.participants[i].id)
-      .map_or(0.0, |o| o.dx);
-    center_xs.push(snap_to_grid(cx + ov_dx));
+    center_xs.push(snap_to_grid(cx));
     if i < col_gaps.len() {
       cx += col_gaps[i];
     }
   }
 
-  let min_canvas_w =
+  let base_min_canvas_w =
     center_xs.last().copied().unwrap_or(padding + 200.0) + last_half + right_margin_extra + padding;
-  let canvas_w_u32 = doc
+  let base_canvas_w_u32 = doc
     .canvas
     .width
-    .map(|w| w.max(snap_to_grid(min_canvas_w) as u32))
-    .unwrap_or_else(|| snap_to_grid(min_canvas_w.max(760.0)) as u32);
-  let canvas_w = f64::from(canvas_w_u32);
+    .map(|w| w.max(snap_to_grid(base_min_canvas_w) as u32))
+    .unwrap_or_else(|| snap_to_grid(base_min_canvas_w.max(760.0)) as u32);
+  let base_canvas_w = f64::from(base_canvas_w_u32);
 
   // Center lifelines horizontally if explicit canvas.width is wider than natural width.
   if let (Some(&first_x), Some(&last_x)) = (center_xs.first(), center_xs.last()) {
     let content_left = first_x - first_half;
     let content_right = last_x + last_half;
     let content_w = content_right - content_left;
-    let ideal_left = (canvas_w - content_w) * 0.5;
+    let ideal_left = (base_canvas_w - content_w) * 0.5;
     let delta = ideal_left - content_left;
     if delta > 8.0 {
       for x in &mut center_xs {
@@ -249,7 +246,44 @@ pub fn render_sequence(
     }
   }
 
-  let header_bottom = measure_header_height(&doc.meta, canvas_w_u32, padding, theme, text_engine);
+  let header_bottom =
+    measure_header_height(&doc.meta, base_canvas_w_u32, padding, theme, text_engine);
+
+  // Apply participant horizontal `dx` overrides independently (arbitrary X, Y stays locked to timeline).
+  for i in 0..p_count {
+    if let Some(ov) = overrides.nodes.get(&seq.participants[i].id) {
+      center_xs[i] += ov.dx;
+    }
+  }
+
+  // Expand canvas horizontally (left and right) to enclose ALL participants regardless of drag order.
+  let mut min_left = f64::INFINITY;
+  let mut max_right = f64::NEG_INFINITY;
+  for i in 0..p_count {
+    let half = p_widths[i] * 0.5;
+    min_left = min_left.min(center_xs[i] - half);
+    max_right = max_right.max(center_xs[i] + half);
+  }
+  let safe_left = padding + left_margin_extra;
+  let expand_left = if min_left.is_finite() && min_left < safe_left {
+    snap_to_grid((safe_left - min_left).ceil())
+  } else {
+    0.0
+  };
+  if expand_left > 0.0 {
+    for x in &mut center_xs {
+      *x += expand_left;
+    }
+  }
+
+  let needed_w = if max_right.is_finite() {
+    (max_right + expand_left + right_margin_extra + padding).max(base_canvas_w + expand_left)
+  } else {
+    base_canvas_w + expand_left
+  };
+  let mut canvas_w_u32 = base_canvas_w_u32.max(needed_w.ceil() as u32);
+  let canvas_w = f64::from(canvas_w_u32);
+
   let top_box_y = snap_to_grid(header_bottom + 4.0);
   let lifeline_start_y = top_box_y + header_box_h;
 
@@ -347,8 +381,28 @@ pub fn render_sequence(
     });
   }
 
+  // Expand canvas right edge if any self-call label, group frame, or note extends beyond canvas_w.
+  let mut content_max_x = f64::from(canvas_w_u32) - padding;
+  for m in &acc.messages {
+    content_max_x = content_max_x.max(m.label_rect.right());
+  }
+  for g in &acc.groups {
+    content_max_x = content_max_x.max(g.rect.right());
+  }
+  for n in &acc.notes {
+    content_max_x = content_max_x.max(n.rect.right());
+  }
+  canvas_w_u32 = canvas_w_u32.max((content_max_x + padding).ceil() as u32);
+
   // 4. Build LintScene.
-  let lint_scene = build_lint_scene(canvas_w_u32, canvas_h_u32, &placed_participants, &acc);
+  let lint_scene = build_lint_scene(
+    canvas_w_u32,
+    canvas_h_u32,
+    expand_left,
+    0.0,
+    &placed_participants,
+    &acc,
+  );
 
   // 5. Emit dual-mode pure SVG (`BrowserClean` and `UsvgExact`).
   let svg_browser = emit_sequence_svg(
@@ -573,7 +627,7 @@ fn layout_events(
           );
           (bar_edge, bar_edge, lr)
         } else {
-          let going_right = ti > fi;
+          let going_right = center_xs[ti] >= center_xs[fi];
           let x_start = activation_edge_x(center_xs[fi], from_depth, going_right);
           let target_depth_after = if msg.activate { to_depth + 1 } else { to_depth };
           let x_end = activation_edge_x(center_xs[ti], target_depth_after, !going_right);
@@ -650,11 +704,10 @@ fn layout_events(
 
       SeqEvent::Group(group) => {
         let group_top = acc.cursor_y + 4.0;
-        let (min_p, max_p) = group_participant_span(group, p_index, center_xs.len());
+        let (min_cx, max_cx) = group_participant_x_span(group, p_index, center_xs);
         let inset_extra = ((2usize.saturating_sub(depth)) as f64) * 14.0 + 44.0;
-        let gx0 = (center_xs[min_p] - inset_extra).max(padding + (depth as f64) * 12.0);
-        let base_gx1 =
-          (center_xs[max_p] + inset_extra).min(canvas_w - padding - (depth as f64) * 12.0);
+        let gx0 = (min_cx - inset_extra).max(padding + (depth as f64) * 12.0);
+        let base_gx1 = (max_cx + inset_extra).min(canvas_w - padding - (depth as f64) * 12.0);
         let msg_start_idx = acc.messages.len();
 
         acc.cursor_y = group_top + GROUP_HEADER_H + 8.0;
@@ -721,7 +774,7 @@ fn layout_events(
             group_bot - group_top,
           ),
           depth,
-          min_lifeline_x: center_xs[min_p],
+          min_lifeline_x: min_cx,
           tab_text,
           tab_w,
           label_shaped,
@@ -730,15 +783,17 @@ fn layout_events(
       }
 
       SeqEvent::Note(note) => {
-        let indices: Vec<usize> = note
+        let xs: Vec<f64> = note
           .over
           .iter()
-          .filter_map(|id| p_index.get(id.as_str()).copied())
+          .filter_map(|id| p_index.get(id.as_str()).and_then(|&idx| center_xs.get(idx)))
+          .copied()
           .collect();
-        let (lo, hi) = match (indices.iter().min(), indices.iter().max()) {
-          (Some(&a), Some(&b)) => (a, b),
-          _ => continue,
-        };
+        if xs.is_empty() {
+          continue;
+        }
+        let min_x = xs.iter().copied().fold(f64::INFINITY, f64::min);
+        let max_x = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
 
         let text_shaped = text_engine.shape(&note.text, note_style, Some(240.0));
         let natural_w = f64::from(text_shaped.max_line_width) + NOTE_PAD_X * 2.0 + 8.0;
@@ -747,16 +802,16 @@ fn layout_events(
 
         let rect = match note.position {
           NotePosition::Over => {
-            if lo == hi {
-              Rect::new(center_xs[lo] - natural_w * 0.5, y, natural_w, note_h)
+            if (max_x - min_x).abs() < 1.0 {
+              Rect::new(min_x - natural_w * 0.5, y, natural_w, note_h)
             } else {
-              let span_w = (center_xs[hi] - center_xs[lo] + 100.0).max(natural_w);
-              let mid = (center_xs[lo] + center_xs[hi]) * 0.5;
+              let span_w = (max_x - min_x + 100.0).max(natural_w);
+              let mid = (min_x + max_x) * 0.5;
               Rect::new(mid - span_w * 0.5, y, span_w, note_h)
             }
           }
-          NotePosition::Left => Rect::new(center_xs[lo] - natural_w - 16.0, y, natural_w, note_h),
-          NotePosition::Right => Rect::new(center_xs[hi] + 16.0, y, natural_w, note_h),
+          NotePosition::Left => Rect::new(min_x - natural_w - 16.0, y, natural_w, note_h),
+          NotePosition::Right => Rect::new(max_x + 16.0, y, natural_w, note_h),
         };
 
         acc.text_checks.push(TextBoxCheck {
@@ -777,10 +832,12 @@ fn layout_events(
         let label_shaped = text_engine.shape(&div.label, divider_style, None);
         let pw = f64::from(label_shaped.max_line_width) + 28.0;
         let ph = (f64::from(label_shaped.total_height) + 8.0).max(24.0);
-        let mid_x = if let (Some(&first), Some(&last)) = (center_xs.first(), center_xs.last()) {
-          (first + last) * 0.5
-        } else {
+        let mid_x = if center_xs.is_empty() {
           canvas_w * 0.5
+        } else {
+          let lo = center_xs.iter().copied().fold(f64::INFINITY, f64::min);
+          let hi = center_xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+          (lo + hi) * 0.5
         };
         let pill_rect = Rect::new(mid_x - pw * 0.5, y - ph * 0.5, pw, ph);
         acc.dividers.push(PlacedDivider {
@@ -807,43 +864,50 @@ fn activation_edge_x(center_x: f64, depth: usize, right_edge: bool) -> f64 {
   }
 }
 
-fn group_participant_span(
+fn group_participant_x_span(
   group: &SeqGroup,
   p_index: &HashMap<&str, usize>,
-  p_count: usize,
-) -> (usize, usize) {
-  let mut min_i = usize::MAX;
-  let mut max_i = 0usize;
+  center_xs: &[f64],
+) -> (f64, f64) {
+  let mut min_x = f64::INFINITY;
+  let mut max_x = f64::NEG_INFINITY;
 
   fn walk(
     events: &[SeqEvent],
     p_index: &HashMap<&str, usize>,
-    min_i: &mut usize,
-    max_i: &mut usize,
+    center_xs: &[f64],
+    min_x: &mut f64,
+    max_x: &mut f64,
   ) {
     for ev in events {
       match ev {
         SeqEvent::Message(m) => {
-          if let Some(&i) = p_index.get(m.from.as_str()) {
-            *min_i = (*min_i).min(i);
-            *max_i = (*max_i).max(i);
+          if let Some(&i) = p_index.get(m.from.as_str())
+            && let Some(&x) = center_xs.get(i)
+          {
+            *min_x = min_x.min(x);
+            *max_x = max_x.max(x);
           }
-          if let Some(&i) = p_index.get(m.to.as_str()) {
-            *min_i = (*min_i).min(i);
-            *max_i = (*max_i).max(i);
+          if let Some(&i) = p_index.get(m.to.as_str())
+            && let Some(&x) = center_xs.get(i)
+          {
+            *min_x = min_x.min(x);
+            *max_x = max_x.max(x);
           }
         }
         SeqEvent::Group(g) => {
-          walk(&g.events, p_index, min_i, max_i);
+          walk(&g.events, p_index, center_xs, min_x, max_x);
           for b in &g.else_branches {
-            walk(&b.events, p_index, min_i, max_i);
+            walk(&b.events, p_index, center_xs, min_x, max_x);
           }
         }
         SeqEvent::Note(n) => {
           for id in &n.over {
-            if let Some(&i) = p_index.get(id.as_str()) {
-              *min_i = (*min_i).min(i);
-              *max_i = (*max_i).max(i);
+            if let Some(&i) = p_index.get(id.as_str())
+              && let Some(&x) = center_xs.get(i)
+            {
+              *min_x = min_x.min(x);
+              *max_x = max_x.max(x);
             }
           }
         }
@@ -852,15 +916,17 @@ fn group_participant_span(
     }
   }
 
-  walk(&group.events, p_index, &mut min_i, &mut max_i);
+  walk(&group.events, p_index, center_xs, &mut min_x, &mut max_x);
   for b in &group.else_branches {
-    walk(&b.events, p_index, &mut min_i, &mut max_i);
+    walk(&b.events, p_index, center_xs, &mut min_x, &mut max_x);
   }
 
-  if min_i == usize::MAX {
-    (0, p_count.saturating_sub(1))
+  if !min_x.is_finite() {
+    let lo = center_xs.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = center_xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if lo.is_finite() { (lo, hi) } else { (0.0, 0.0) }
   } else {
-    (min_i, max_i)
+    (min_x, max_x)
   }
 }
 
@@ -889,6 +955,8 @@ const fn group_kind_tone(kind: SeqGroupKind) -> Tone {
 fn build_lint_scene(
   canvas_width: u32,
   canvas_height: u32,
+  origin_shift_x: f64,
+  origin_shift_y: f64,
   participants: &[PlacedParticipant<'_>],
   acc: &LayoutAcc,
 ) -> LintScene {
@@ -928,6 +996,8 @@ fn build_lint_scene(
   LintScene {
     canvas_width,
     canvas_height,
+    origin_shift_x,
+    origin_shift_y,
     text_checks: acc.text_checks.clone(),
     nodes,
     edges: vec![],

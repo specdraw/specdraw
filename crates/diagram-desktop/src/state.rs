@@ -574,9 +574,26 @@ impl StudioWorkspace {
     Ok(())
   }
 
-  /// Re-renders `self.doc`, updates `self.raw_source`, and rebuilds the outline tree.
+  /// Re-renders `self.doc`, compensates camera pan for any left/top SVG origin expansion
+  /// so untouched nodes stay stationary on screen, updates `self.raw_source`, and
+  /// rebuilds the outline tree.
   pub fn rerender_from_doc(&mut self, mark_dirty: bool) -> Result<(), String> {
+    let prev_origin_x = self.rendered.scene.origin_shift_x;
+    let prev_origin_y = self.rendered.scene.origin_shift_y;
     let rendered = self.engine.render(&self.doc).map_err(|e| e.to_string())?;
+    let delta_origin_x = rendered.scene.origin_shift_x - prev_origin_x;
+    let delta_origin_y = rendered.scene.origin_shift_y - prev_origin_y;
+    if delta_origin_x.abs() > 1e-6 || delta_origin_y.abs() > 1e-6 {
+      self.camera = ViewportCamera::new(
+        self.camera.zoom,
+        self.camera.pan_x - delta_origin_x * self.camera.zoom,
+        self.camera.pan_y - delta_origin_y * self.camera.zoom,
+      );
+      if let Some(vp) = self.doc.overrides.viewport.as_mut() {
+        vp.pan_x = self.camera.pan_x.round();
+        vp.pan_y = self.camera.pan_y.round();
+      }
+    }
     let serialized = serialize_doc(&self.doc, self.format)?;
     self.rendered = rendered;
     self.raw_source = serialized;
@@ -831,15 +848,19 @@ impl StudioWorkspace {
     Ok(())
   }
 
-  /// Commits a discrete node drag delta (from `pointerup`) into `overrides.nodes[node_id]`,
-  /// snapping deltas to the 8px layout grid when not already exact and recording an Undo snapshot.
+  /// Commits a discrete node drag delta (from `pointerup`) into `overrides.nodes[node_id]`
+  /// (locking `dy = 0` for `sequence` participants) and records an Undo snapshot.
   pub fn commit_node_drag(&mut self, node_id: &str, dx: f64, dy: f64) -> Result<bool, String> {
     self.flush_pending_history();
     if !dx.is_finite() || !dy.is_finite() {
       return Ok(false);
     }
     let clean_dx = dx.round();
-    let clean_dy = dy.round();
+    let clean_dy = if self.doc.kind() == DiagramKind::Sequence {
+      0.0
+    } else {
+      dy.round()
+    };
     if clean_dx == 0.0 && clean_dy == 0.0 {
       return Ok(false);
     }
@@ -1489,7 +1510,8 @@ impl StudioWorkspace {
     actions
   }
 
-  /// Returns all solid laid-out node rectangles for `viewport.js` magnetic snap guides.
+  /// Returns all solid laid-out node rectangles for `viewport.js` magnetic snap guides
+  /// (excluding container enclosures, internal sidebars, and sequence duplicate footers).
   #[must_use]
   pub fn peer_node_boxes(&self) -> Vec<PeerNodeBox> {
     self
@@ -1497,7 +1519,7 @@ impl StudioWorkspace {
       .scene
       .nodes
       .iter()
-      .filter(|n| !n.is_container && !n.id.starts_with("__"))
+      .filter(|n| !n.is_container && !n.id.starts_with("__") && !n.id.ends_with("_footer"))
       .map(|n| PeerNodeBox::from_rect(n.id.clone(), n.rect))
       .collect()
   }
@@ -2549,12 +2571,17 @@ mod tests {
       assert!((restored.x - before.x).abs() < 1e-6);
       assert!((restored.y - before.y).abs() < 1e-6);
 
-      // Redo re-applies the override cleanly.
+      // Redo re-applies the override cleanly (sequence locks dy=0).
+      let expected_dy = if sample == BuiltInSample::Sequence {
+        0.0
+      } else {
+        16.0
+      };
       let redone = ws.redo().expect("redo");
       assert!(redone.is_some());
       assert_eq!(
         ws.doc.overrides.nodes.get(node_id).map(|o| (o.dx, o.dy)),
-        Some((24.0, 16.0))
+        Some((24.0, expected_dy))
       );
     }
   }
@@ -3083,5 +3110,73 @@ mod tests {
       Some((16.0, 0.0)),
       "sequence nudge must lock dy=0"
     );
+    assert!(
+      seq_ws
+        .peer_node_boxes()
+        .iter()
+        .all(|p| !p.id.ends_with("_footer")),
+      "peer_node_boxes must exclude duplicate sequence _footer nodes"
+    );
+  }
+
+  #[test]
+  fn camera_compensation_keeps_dragged_and_untouched_nodes_pixel_locked_on_screen() {
+    let cases = [
+      (BuiltInSample::Arch, "ai_skill", "svg_gen", false),
+      (BuiltInSample::Mindmap, "root", "b_ir", false),
+      (BuiltInSample::Sequence, "user", "core", true),
+      (BuiltInSample::Flowchart, "start", "risk", false),
+      (BuiltInSample::Class, "order", "payment_gateway", false),
+      (BuiltInSample::Er, "organizations", "invoices", false),
+      (BuiltInSample::State, "init", "authorizing", false),
+    ];
+
+    for (sample, target_id, peer_id, is_seq) in cases {
+      let mut ws = StudioWorkspace::from_sample(sample).expect("load sample");
+      ws.camera = ViewportCamera::new(0.75, 120.0, 60.0);
+
+      let old_target = ws.entity_bounds(target_id).expect("old target");
+      let old_peer = ws.entity_bounds(peer_id).expect("old peer");
+      let old_target_scr = ws.camera.svg_to_screen(old_target.x, old_target.y);
+      let old_peer_scr = ws.camera.svg_to_screen(old_peer.x, old_peer.y);
+
+      // Drag far top-left (triggers left & top SVG canvas expansion + camera compensation).
+      let dx = -380.0;
+      let dy = if is_seq { 0.0 } else { -280.0 };
+      assert!(ws.commit_node_drag(target_id, dx, dy).expect("drag commit"));
+
+      let new_target = ws.entity_bounds(target_id).expect("new target");
+      let new_peer = ws.entity_bounds(peer_id).expect("new peer");
+      let new_target_scr = ws.camera.svg_to_screen(new_target.x, new_target.y);
+      let new_peer_scr = ws.camera.svg_to_screen(new_peer.x, new_peer.y);
+
+      assert!(
+        (new_target_scr.0 - (old_target_scr.0 + dx * ws.camera.zoom)).abs() < 0.2,
+        "{sample:?}: dragged node screen X jumped: got {}, expected {}",
+        new_target_scr.0,
+        old_target_scr.0 + dx * ws.camera.zoom
+      );
+      assert!(
+        (new_target_scr.1 - (old_target_scr.1 + dy * ws.camera.zoom)).abs() < 0.2,
+        "{sample:?}: dragged node screen Y jumped: got {}, expected {}",
+        new_target_scr.1,
+        old_target_scr.1 + dy * ws.camera.zoom
+      );
+      assert!(
+        (new_peer_scr.0 - old_peer_scr.0).abs() < 0.2
+          && (new_peer_scr.1 - old_peer_scr.1).abs() < 0.2,
+        "{sample:?}: untouched peer moved on screen: before={old_peer_scr:?} after={new_peer_scr:?}"
+      );
+
+      // Undo must restore tight canvas while keeping untouched peer stationary on screen.
+      ws.undo().expect("undo");
+      let undo_peer = ws.entity_bounds(peer_id).expect("undo peer");
+      let undo_peer_scr = ws.camera.svg_to_screen(undo_peer.x, undo_peer.y);
+      assert!(
+        (undo_peer_scr.0 - old_peer_scr.0).abs() < 0.2
+          && (undo_peer_scr.1 - old_peer_scr.1).abs() < 0.2,
+        "{sample:?}: undo shifted untouched peer on screen: before={old_peer_scr:?} after={undo_peer_scr:?}"
+      );
+    }
   }
 }

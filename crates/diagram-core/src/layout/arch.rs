@@ -150,7 +150,7 @@ pub fn render_arch(
         let base_x = content_x + (col / 12.0) * content_w;
         let base_w = (span / 12.0) * content_w;
         let w = ov.and_then(|o| o.width).unwrap_or(base_w).max(88.0);
-        let x = base_x + ov.map_or(0.0, |o| o.dx);
+        let x = base_x;
 
         let avail_text_w = (w
           - NODE_PAD_X * 2.0
@@ -288,17 +288,23 @@ pub fn render_arch(
     for ((_, row_nodes), row_h) in dl.rows.into_iter().zip(row_heights) {
       for dn in row_nodes {
         let ov = overrides.nodes.get(&dn.node.id);
-        let dy = ov.map_or(0.0, |o| o.dy);
         let h = if dn.is_container {
           dn.min_h
         } else {
           // Slightly cap single-row card height so lanes stay airy with crisp routing channels.
           row_h.min(92.0).max(dn.min_h)
         };
-        let node_y = snap_to_grid(row_y + (row_h - h) * 0.5 + dy);
-        let node_x = snap_to_grid(dn.x);
+        let base_x = snap_to_grid(dn.x);
+        let base_y = snap_to_grid(row_y + (row_h - h) * 0.5);
         let node_w = snap_to_grid(dn.w);
-        let rect = Rect::new(node_x, node_y, node_w, snap_to_grid(h));
+        let node_h = snap_to_grid(h);
+        // Apply per-node drag overrides cleanly on top of the 8px semantic base without re-quantizing.
+        let rect = Rect::new(
+          base_x + ov.map_or(0.0, |o| o.dx),
+          base_y + ov.map_or(0.0, |o| o.dy),
+          node_w,
+          node_h,
+        );
 
         let resolved_shape = match dn.node.shape {
           ArchShape::Auto => {
@@ -388,6 +394,68 @@ pub fn render_arch(
       }
     }
   }
+
+  // Pass 4b: Expand canvas uniformly in all 4 directions whenever dragged nodes
+  // extend beyond the initial semantic canvas bounds (zero clipping, stable origin).
+  let mut min_x = f64::INFINITY;
+  let mut min_y = f64::INFINITY;
+  let mut max_x = f64::NEG_INFINITY;
+  let mut max_y = f64::NEG_INFINITY;
+  for pl in &placed_layers {
+    min_x = min_x.min(pl.rect.x);
+    min_y = min_y.min(pl.rect.y);
+    max_x = max_x.max(pl.rect.right());
+    max_y = max_y.max(pl.rect.bottom());
+  }
+  for pn in &placed_nodes {
+    min_x = min_x.min(pn.rect.x);
+    min_y = min_y.min(pn.rect.y);
+    max_x = max_x.max(pn.rect.right());
+    max_y = max_y.max(pn.rect.bottom());
+  }
+
+  let safe_left = padding;
+  let safe_top = snap_to_grid(header_bottom);
+  let expand_left = if min_x.is_finite() && min_x < safe_left {
+    snap_to_grid((safe_left - min_x).ceil())
+  } else {
+    0.0
+  };
+  let expand_top = if min_y.is_finite() && min_y < safe_top {
+    snap_to_grid((safe_top - min_y).ceil())
+  } else {
+    0.0
+  };
+
+  if expand_left > 0.0 || expand_top > 0.0 {
+    for pl in &mut placed_layers {
+      pl.rect.x += expand_left;
+      pl.rect.y += expand_top;
+      pl.sidebar_rect.x += expand_left;
+      pl.sidebar_rect.y += expand_top;
+      pl.content_rect.x += expand_left;
+      pl.content_rect.y += expand_top;
+    }
+    for pn in &mut placed_nodes {
+      pn.rect.x += expand_left;
+      pn.rect.y += expand_top;
+    }
+  }
+
+  let needed_w = if max_x.is_finite() {
+    (max_x + expand_left + padding).max(canvas_w + expand_left)
+  } else {
+    canvas_w + expand_left
+  };
+  let needed_h = if max_y.is_finite() {
+    (max_y + expand_top + legend_reserve + padding).max(canvas_h + expand_top)
+  } else {
+    canvas_h + expand_top
+  };
+  let mut canvas_w_u32 = canvas_w_u32.max(needed_w.ceil() as u32);
+  let mut canvas_h_u32 = canvas_h_u32.max(needed_h.ceil() as u32);
+  let mut canvas_w = f64::from(canvas_w_u32);
+  let mut canvas_h = f64::from(canvas_h_u32);
 
   // Build endpoint lookup (`node_id` and `"layer:<layer_id>"`).
   let mut endpoint_rects: HashMap<String, Rect> = HashMap::new();
@@ -506,10 +574,31 @@ pub fn render_arch(
     edges: route_requests,
   });
 
+  // Expand right/bottom if any routed edge corridor or pill label reaches past the edge.
+  let mut routed_max_x = canvas_w - padding;
+  let mut routed_max_y = canvas_h - padding - legend_reserve;
+  for edge in &routing.edges {
+    for pt in &edge.points {
+      routed_max_x = routed_max_x.max(pt.x);
+      routed_max_y = routed_max_y.max(pt.y);
+    }
+    if let Some(lr) = edge.label_rect {
+      routed_max_x = routed_max_x.max(lr.right());
+      routed_max_y = routed_max_y.max(lr.bottom());
+    }
+  }
+  canvas_w_u32 = canvas_w_u32.max((routed_max_x + padding).ceil() as u32);
+  canvas_h_u32 = canvas_h_u32.max((routed_max_y + legend_reserve + padding).ceil() as u32);
+  canvas_w = f64::from(canvas_w_u32);
+  canvas_h = f64::from(canvas_h_u32);
+  let _ = canvas_w;
+
   // Pass 6: Build LintScene for deterministic 8-gate geometric verification.
   let lint_scene = build_lint_scene(
     canvas_w_u32,
     canvas_h_u32,
+    expand_left,
+    expand_top,
     text_checks,
     &placed_layers,
     &placed_nodes,
@@ -568,9 +657,12 @@ fn resolve_col_span(node: &ArchNode, auto_idx: usize, row_count: usize) -> (f64,
   (col, span)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_lint_scene(
   canvas_width: u32,
   canvas_height: u32,
+  origin_shift_x: f64,
+  origin_shift_y: f64,
   text_checks: Vec<TextBoxCheck>,
   layers: &[PlacedLayer<'_>],
   nodes: &[PlacedNode<'_>],
@@ -621,6 +713,8 @@ fn build_lint_scene(
   LintScene {
     canvas_width,
     canvas_height,
+    origin_shift_x,
+    origin_shift_y,
     text_checks,
     nodes: lint_nodes,
     edges: lint_edges,

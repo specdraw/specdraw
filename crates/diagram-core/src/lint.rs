@@ -72,6 +72,11 @@ pub struct LintGroup {
 pub struct LintScene {
   pub canvas_width: u32,
   pub canvas_height: u32,
+  /// Left/top SVG origin expansion (in SVG pixels) applied when dragged overrides
+  /// extend beyond the initial semantic canvas origin; used by Studio to keep
+  /// untouched nodes stationary on screen.
+  pub origin_shift_x: f64,
+  pub origin_shift_y: f64,
   pub text_checks: Vec<TextBoxCheck>,
   pub nodes: Vec<LintNode>,
   pub edges: Vec<LintEdge>,
@@ -438,6 +443,8 @@ diagram:
     LintScene {
       canvas_width: 800,
       canvas_height: 500,
+      origin_shift_x: 0.0,
+      origin_shift_y: 0.0,
       text_checks: vec![TextBoxCheck {
         target_id: "n1".into(),
         role: "node title",
