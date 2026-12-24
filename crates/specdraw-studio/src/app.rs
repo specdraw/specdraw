@@ -127,6 +127,27 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut editor_draft = use_signal(move || workspace.read().raw_source.clone());
   let mut last_synced_source = use_signal(move || workspace.read().raw_source.clone());
 
+  // IME-safe Inspector rename drafts for Document Title and Selected Entity Label/Subtitle.
+  let mut doc_title_draft = use_signal(move || workspace.read().doc.meta.title.clone());
+  let mut last_synced_doc_title = use_signal(move || workspace.read().doc.meta.title.clone());
+  let (initial_entity_label, initial_entity_subtitle) = {
+    let ws = workspace.read();
+    match ws.selected.as_ref().and_then(|s| ws.entity_text_fields(s)) {
+      Some(f) => (f.primary, f.secondary.unwrap_or_default()),
+      None => (String::new(), String::new()),
+    }
+  };
+  let mut entity_label_draft = use_signal(move || initial_entity_label);
+  let mut entity_subtitle_draft = use_signal(move || initial_entity_subtitle);
+  let mut last_synced_entity_text = use_signal(|| {
+    let ws = workspace.read();
+    ws.selected.as_ref().and_then(|s| {
+      ws.entity_text_fields(s)
+        .map(|f| (s.id.clone(), s.kind, f.primary, f.secondary))
+    })
+  });
+  let mut ime_composing = use_signal(|| false);
+
   let mut expanded_outline =
     use_signal(move || default_expanded_outline_ids(&workspace.read().outline));
 
@@ -271,6 +292,23 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               workspace.write().selected = next_sel.clone();
               sync_selection_to_js(next_sel.as_ref());
             }
+            ViewportEvent::EditEntityLabel {
+              entity_id,
+              entity_kind,
+            } => {
+              context_menu.set(None);
+              let next_sel = EntitySelection {
+                id: entity_id,
+                kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
+              };
+              let can_rename = workspace.peek().entity_text_fields(&next_sel).is_some();
+              workspace.write().selected = Some(next_sel.clone());
+              sync_selection_to_js(Some(&next_sel));
+              if can_rename {
+                right_tab.set("inspector".to_owned());
+                focus_entity_label_input();
+              }
+            }
             ViewportEvent::NodeDragCommit { node_id, dx, dy } => {
               context_menu.set(None);
               let res = workspace.write().commit_node_drag(&node_id, dx, dy);
@@ -340,14 +378,35 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     });
   }
 
-  // Keep inline IR editor synchronized whenever workspace source updates from canvas,
-  // inspector, theme switcher, disk reload, undo/redo, or format toggle—without clobbering
-  // unsaved syntax-error drafts while the user is actively typing.
+  // Keep inline IR editor & Inspector rename drafts synchronized whenever workspace
+  // updates from canvas, inspector, theme switcher, disk reload, undo/redo, or selection change.
   use_effect(move || {
-    let latest = workspace.read().raw_source.clone();
+    let ws = workspace.read();
+    let latest = ws.raw_source.clone();
     if latest != *last_synced_source.peek() {
       last_synced_source.set(latest.clone());
       editor_draft.set(latest);
+    }
+
+    let latest_title = ws.doc.meta.title.clone();
+    if latest_title != *last_synced_doc_title.peek() {
+      last_synced_doc_title.set(latest_title.clone());
+      doc_title_draft.set(latest_title);
+    }
+
+    let latest_entity = ws.selected.as_ref().and_then(|s| {
+      ws.entity_text_fields(s)
+        .map(|f| (s.id.clone(), s.kind, f.primary, f.secondary))
+    });
+    if latest_entity != *last_synced_entity_text.peek() {
+      if let Some((_, _, ref primary, ref secondary)) = latest_entity {
+        entity_label_draft.set(primary.clone());
+        entity_subtitle_draft.set(secondary.clone().unwrap_or_default());
+      } else {
+        entity_label_draft.set(String::new());
+        entity_subtitle_draft.set(String::new());
+      }
+      last_synced_entity_text.set(latest_entity);
     }
   });
 
@@ -430,6 +489,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let active_sample = ws_read.active_sample;
   let filtered_outline = filter_outline(&ws_read.outline, &outline_query());
   let selected_entity = ws_read.selected.clone();
+  let selected_text_fields = selected_entity
+    .as_ref()
+    .and_then(|sel| ws_read.entity_text_fields(sel));
   let selected_bounds = selected_entity
     .as_ref()
     .and_then(|sel| ws_read.entity_bounds(&sel.id));
@@ -871,6 +933,67 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         NoticeLevel::Info,
       ),
       Err(err) => push_notice("Reset Failed", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut do_commit_doc_title = move || {
+    let draft = doc_title_draft();
+    let res = workspace.write().set_doc_title(&draft);
+    match res {
+      Ok(true) => {
+        sync_peers_to_js(&workspace.read());
+        push_notice(
+          "Title Updated",
+          format!("Updated diagram title to \"{}\".", draft.trim()),
+          NoticeLevel::Success,
+        );
+      }
+      Ok(false) => {}
+      Err(err) => {
+        let current = workspace.read().doc.meta.title.clone();
+        doc_title_draft.set(current);
+        push_notice("Rename Rejected", err, NoticeLevel::Warning);
+      }
+    }
+  };
+
+  let mut do_commit_entity_rename = move || {
+    let Some(sel) = workspace.read().selected.clone() else {
+      return;
+    };
+    let Some(fields) = workspace.read().entity_text_fields(&sel) else {
+      return;
+    };
+    let primary = entity_label_draft();
+    let secondary_val = entity_subtitle_draft();
+    let secondary_arg = fields.secondary_label_title.map(|_| secondary_val.as_str());
+    let res = workspace
+      .write()
+      .rename_entity(&sel, &primary, secondary_arg);
+    match res {
+      Ok(true) => {
+        sync_peers_to_js(&workspace.read());
+        let label_preview = if primary.trim().is_empty() {
+          "(cleared)".to_owned()
+        } else {
+          format!("\"{}\"", primary.trim())
+        };
+        push_notice(
+          "Renamed",
+          format!(
+            "Updated {} {} to {label_preview}.",
+            sel.kind.label(),
+            sel.id
+          ),
+          NoticeLevel::Success,
+        );
+      }
+      Ok(false) => {}
+      Err(err) => {
+        entity_label_draft.set(fields.primary);
+        entity_subtitle_draft.set(fields.secondary.unwrap_or_default());
+        push_notice("Rename Rejected", err, NoticeLevel::Warning);
+      }
     }
   };
 
@@ -1773,8 +1896,54 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   class: "studio-pane-body mt-0",
                   div {
                     class: "studio-section",
-                    div { class: "studio-section-title", "Document" }
-                    div { class: "text-sm font-medium", "{doc_title}" }
+                    div {
+                      class: "studio-field-row",
+                      span { class: "studio-section-title", "Document" }
+                      if doc_title_draft().trim() != doc_title.as_str() {
+                        Button {
+                          variant: ButtonVariant::Primary,
+                          size: ButtonSize::Xs,
+                          onclick: move |_| do_commit_doc_title(),
+                          "Apply"
+                        }
+                      }
+                    }
+                    div {
+                      class: "studio-rename-box",
+                      label {
+                        class: "studio-kv-label",
+                        r#for: "studio-doc-title-input",
+                        "Diagram Title"
+                      }
+                      Input {
+                        id: "studio-doc-title-input",
+                        "data-testid": "studio-doc-title-input",
+                        value: doc_title_draft(),
+                        placeholder: "Diagram title...".to_owned(),
+                        size: InputSize::Sm,
+                        "aria-label": "Diagram title",
+                        on_value_change: move |v: String| doc_title_draft.set(v),
+                        oncompositionstart: move |_| ime_composing.set(true),
+                        oncompositionend: move |_| ime_composing.set(false),
+                        onblur: move |_| do_commit_doc_title(),
+                        onkeydown: move |e: KeyboardEvent| {
+                          if e.key() == Key::Enter && !ime_composing() {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            do_commit_doc_title();
+                            return;
+                          }
+                          if e.key() == Key::Escape {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            let current = workspace.read().doc.meta.title.clone();
+                            doc_title_draft.set(current);
+                            return;
+                          }
+                          stop_text_input_shortcut_bubble(&e);
+                        },
+                      }
+                    }
                     div {
                       class: "studio-field-grid",
                       div {
@@ -1807,11 +1976,129 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       {
                         let sel_id = sel.id.clone();
                         let sel_id_focus = sel_id.clone();
+                        let display_heading = selected_text_fields
+                          .as_ref()
+                          .filter(|f| !f.primary.trim().is_empty())
+                          .map(|f| f.primary.replace('\n', " "))
+                          .unwrap_or_else(|| sel.id.clone());
                         rsx! {
                           div {
                             class: "studio-field-row",
-                            span { class: "font-medium", "{sel.id}" }
+                            span { class: "font-medium", "{display_heading}" }
                             Badge { variant: BadgeVariant::Secondary, size: BadgeSize::Xs, "{sel.kind.label()}" }
+                          }
+                          div {
+                            class: "studio-field-row",
+                            span { class: "studio-kv-label", "Stable ID" }
+                            span { class: "studio-id-chip", title: "{sel.id}", "{sel.id}" }
+                          }
+                          if let Some(fields) = &selected_text_fields {
+                            {
+                              let orig_primary = fields.primary.clone();
+                              let orig_secondary = fields.secondary.clone().unwrap_or_default();
+                              let primary_modified = entity_label_draft().trim() != orig_primary.as_str();
+                              let secondary_modified = fields.secondary_label_title.is_some()
+                                && entity_subtitle_draft().trim() != orig_secondary.as_str();
+                              let rename_dirty = primary_modified || secondary_modified;
+                              let primary_placeholder = if fields.allow_empty_primary {
+                                "Optional label (empty to clear)".to_owned()
+                              } else {
+                                format!("Enter {}...", fields.primary_label_title.to_lowercase())
+                              };
+                              let orig_p_esc = orig_primary.clone();
+                              let orig_s_esc = orig_secondary.clone();
+                              let orig_p_esc2 = orig_primary.clone();
+                              let orig_s_esc2 = orig_secondary.clone();
+                              rsx! {
+                                div {
+                                  class: "studio-rename-box",
+                                  div {
+                                    class: "studio-field-row",
+                                    label {
+                                      class: "studio-kv-label",
+                                      r#for: "studio-entity-label-input",
+                                      "{fields.primary_label_title}"
+                                    }
+                                    if rename_dirty {
+                                      Button {
+                                        variant: ButtonVariant::Primary,
+                                        size: ButtonSize::Xs,
+                                        "data-testid": "btn-apply-entity-rename",
+                                        onclick: move |_| do_commit_entity_rename(),
+                                        "Apply"
+                                      }
+                                    }
+                                  }
+                                  Input {
+                                    id: "studio-entity-label-input",
+                                    "data-testid": "studio-entity-label-input",
+                                    value: entity_label_draft(),
+                                    placeholder: primary_placeholder,
+                                    size: InputSize::Sm,
+                                    "aria-label": "{fields.primary_label_title}",
+                                    on_value_change: move |v: String| entity_label_draft.set(v),
+                                    oncompositionstart: move |_| ime_composing.set(true),
+                                    oncompositionend: move |_| ime_composing.set(false),
+                                    onblur: move |_| do_commit_entity_rename(),
+                                    onkeydown: move |e: KeyboardEvent| {
+                                      if e.key() == Key::Enter && !ime_composing() {
+                                        e.prevent_default();
+                                        e.stop_propagation();
+                                        do_commit_entity_rename();
+                                        return;
+                                      }
+                                      if e.key() == Key::Escape {
+                                        e.prevent_default();
+                                        e.stop_propagation();
+                                        entity_label_draft.set(orig_p_esc.clone());
+                                        entity_subtitle_draft.set(orig_s_esc.clone());
+                                        return;
+                                      }
+                                      stop_text_input_shortcut_bubble(&e);
+                                    },
+                                  }
+                                  if let Some(sub_title) = fields.secondary_label_title {
+                                    label {
+                                      class: "studio-kv-label",
+                                      r#for: "studio-entity-subtitle-input",
+                                      "{sub_title}"
+                                    }
+                                    Input {
+                                      id: "studio-entity-subtitle-input",
+                                      "data-testid": "studio-entity-subtitle-input",
+                                      value: entity_subtitle_draft(),
+                                      placeholder: format!("Optional {}...", sub_title.to_lowercase()),
+                                      size: InputSize::Sm,
+                                      "aria-label": "{sub_title}",
+                                      on_value_change: move |v: String| entity_subtitle_draft.set(v),
+                                      oncompositionstart: move |_| ime_composing.set(true),
+                                      oncompositionend: move |_| ime_composing.set(false),
+                                      onblur: move |_| do_commit_entity_rename(),
+                                      onkeydown: move |e: KeyboardEvent| {
+                                        if e.key() == Key::Enter && !ime_composing() {
+                                          e.prevent_default();
+                                          e.stop_propagation();
+                                          do_commit_entity_rename();
+                                          return;
+                                        }
+                                        if e.key() == Key::Escape {
+                                          e.prevent_default();
+                                          e.stop_propagation();
+                                          entity_label_draft.set(orig_p_esc2.clone());
+                                          entity_subtitle_draft.set(orig_s_esc2.clone());
+                                          return;
+                                        }
+                                        stop_text_input_shortcut_bubble(&e);
+                                      },
+                                    }
+                                  }
+                                  span {
+                                    class: "studio-rename-hint",
+                                    "Enter or blur to apply · Esc to revert · Double-click on canvas to rename (ID & overrides stay intact)."
+                                  }
+                                }
+                              }
+                            }
                           }
                           if let Some(rect) = selected_bounds {
                             div {
@@ -2793,7 +3080,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             let sel_col = sel.id.clone();
             let sel_cor_r = sel.id.clone();
             let sel_cor_l = sel.id.clone();
+            let sel_renameable = workspace.read().entity_text_fields(&sel).is_some();
             rsx! {
+              if sel_renameable {
+                ContextMenuItem {
+                  "data-testid": "ctx-rename",
+                  onclick: move |_| {
+                    context_menu.set(None);
+                    right_tab.set("inspector".to_owned());
+                    focus_entity_label_input();
+                  },
+                  "Rename…"
+                }
+              }
               ContextMenuItem {
                 "data-testid": "ctx-focus",
                 onclick: move |_| {
@@ -3321,6 +3620,13 @@ fn StaticStudioStyles() -> Element {
   }
 }
 
+/// Focuses and selects the Inspector's entity label input after Dioxus flushes the DOM.
+fn focus_entity_label_input() {
+  let _ = dioxus::document::eval(
+    "requestAnimationFrame(() => requestAnimationFrame(() => { const el = document.getElementById('studio-entity-label-input'); if (el) { el.focus(); if (typeof el.select === 'function') el.select(); } }));",
+  );
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -3658,6 +3964,55 @@ mod tests {
     assert!(
       !init_slice.contains("workspace.read()"),
       "viewport mount use_effect must NOT call workspace.read()"
+    );
+  }
+
+  #[test]
+  fn ssr_renders_entity_and_document_rename_inputs_for_nodes_and_edges() {
+    let node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_selected: Some(EntitySelection {
+        id: "start".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 240.0,
+        client_y: 180.0,
+        entity: Some(EntitySelection {
+          id: "start".to_owned(),
+          kind: EntityKind::Node,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(
+      node_html.contains(r#"data-testid="studio-doc-title-input""#),
+      "Inspector must render editable Document Title input"
+    );
+    assert!(
+      node_html.contains(r#"data-testid="studio-entity-label-input""#),
+      "Inspector must render editable Entity Label input for selected node"
+    );
+    assert!(
+      node_html.contains(r#"data-testid="studio-entity-subtitle-input""#),
+      "Inspector must render optional Subtitle input for flowchart node"
+    );
+    assert!(
+      node_html.contains(r#"data-testid="ctx-rename""#),
+      "Canvas ContextMenu must expose Rename action for renameable entity"
+    );
+
+    let edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_selected: Some(EntitySelection {
+        id: "start->auth".to_owned(),
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(
+      edge_html.contains(r#"data-testid="studio-entity-label-input""#),
+      "Inspector must render editable Edge Label input for selected edge"
     );
   }
 }

@@ -174,6 +174,16 @@ pub struct EntitySelection {
   pub kind: EntityKind,
 }
 
+/// Editable display text fields for a selected node, edge, group, or layer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntityTextFields {
+  pub primary_label_title: &'static str,
+  pub primary: String,
+  pub allow_empty_primary: bool,
+  pub secondary_label_title: Option<&'static str>,
+  pub secondary: Option<String>,
+}
+
 /// Hierarchical outline tree item built directly from a [`Document`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutlineEntry {
@@ -1162,6 +1172,479 @@ impl StudioWorkspace {
     Ok(true)
   }
 
+  /// Updates the document title (`meta.title`) with atomic Undo/Redo history.
+  pub fn set_doc_title(&mut self, next_title: &str) -> Result<bool, String> {
+    self.flush_pending_history();
+    let trimmed = next_title.trim();
+    if trimmed.is_empty() {
+      return Err("Document title cannot be empty.".to_owned());
+    }
+    if self.doc.meta.title == trimmed {
+      return Ok(false);
+    }
+    let before = self.doc.clone();
+    self.doc.meta.title = trimmed.to_owned();
+    self.rerender_from_doc(true)?;
+    self.history.push(before, "Rename document title");
+    Ok(true)
+  }
+
+  /// Reads the editable display text fields for any selected node, edge, group, or layer
+  /// across all 7 diagram kinds.
+  #[must_use]
+  pub fn entity_text_fields(&self, sel: &EntitySelection) -> Option<EntityTextFields> {
+    let (clean_id, eff_kind) = normalize_entity_target(sel);
+    match (&self.doc.diagram, eff_kind) {
+      (Diagram::Arch(arch), EntityKind::Node) => {
+        for layer in &arch.layers {
+          if let Some(n) = layer.nodes.iter().find(|n| n.id == clean_id) {
+            return Some(EntityTextFields {
+              primary_label_title: "Node Title",
+              primary: n.title.clone(),
+              allow_empty_primary: false,
+              secondary_label_title: Some("Subtitle"),
+              secondary: n.subtitle.clone(),
+            });
+          }
+        }
+        None
+      }
+      (Diagram::Arch(arch), EntityKind::Layer) => arch
+        .layers
+        .iter()
+        .find(|l| l.id == clean_id)
+        .map(|l| EntityTextFields {
+          primary_label_title: "Layer Name",
+          primary: l.name.clone(),
+          allow_empty_primary: false,
+          secondary_label_title: None,
+          secondary: None,
+        }),
+      (Diagram::Arch(arch), EntityKind::Edge) => find_edge_by_key(&arch.edges, clean_id, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| EntityTextFields {
+        primary_label_title: "Edge Label",
+        primary: e.label.clone().unwrap_or_default(),
+        allow_empty_primary: true,
+        secondary_label_title: None,
+        secondary: None,
+      }),
+      (Diagram::Mindmap(mm), EntityKind::Node) => {
+        find_mindmap_node(&mm.root, clean_id).map(|n| EntityTextFields {
+          primary_label_title: "Node Title",
+          primary: n.title.clone(),
+          allow_empty_primary: false,
+          secondary_label_title: Some("Note"),
+          secondary: n.note.clone(),
+        })
+      }
+      (Diagram::Mindmap(mm), EntityKind::Edge) => find_edge_by_key(&mm.relations, clean_id, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| EntityTextFields {
+        primary_label_title: "Relation Label",
+        primary: r.label.clone().unwrap_or_default(),
+        allow_empty_primary: true,
+        secondary_label_title: None,
+        secondary: None,
+      }),
+      (Diagram::Sequence(seq), EntityKind::Node) => seq
+        .participants
+        .iter()
+        .find(|p| p.id == clean_id)
+        .map(|p| EntityTextFields {
+          primary_label_title: "Participant Label",
+          primary: p.label.clone(),
+          allow_empty_primary: false,
+          secondary_label_title: Some("Subtitle"),
+          secondary: p.subtitle.clone(),
+        }),
+      (Diagram::Sequence(seq), EntityKind::Edge) => {
+        let mut pair_counts: HashMap<(&str, &str), usize> = HashMap::new();
+        find_seq_message(&seq.events, clean_id, &mut pair_counts).map(|m| EntityTextFields {
+          primary_label_title: "Message Label",
+          primary: m.label.clone(),
+          allow_empty_primary: false,
+          secondary_label_title: None,
+          secondary: None,
+        })
+      }
+      (Diagram::Flowchart(flow), EntityKind::Node) => flow
+        .nodes
+        .iter()
+        .find(|n| n.id == clean_id)
+        .map(|n| EntityTextFields {
+          primary_label_title: "Node Label",
+          primary: n.label.clone(),
+          allow_empty_primary: false,
+          secondary_label_title: Some("Subtitle"),
+          secondary: n.subtitle.clone(),
+        }),
+      (Diagram::Flowchart(flow), EntityKind::Group) => flow
+        .groups
+        .iter()
+        .find(|g| g.id == clean_id)
+        .map(|g| EntityTextFields {
+          primary_label_title: "Group Title",
+          primary: g.title.clone(),
+          allow_empty_primary: false,
+          secondary_label_title: None,
+          secondary: None,
+        }),
+      (Diagram::Flowchart(flow), EntityKind::Edge) => {
+        find_edge_by_key(&flow.edges, clean_id, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        })
+        .map(|e| EntityTextFields {
+          primary_label_title: "Edge Label",
+          primary: e.label.clone().unwrap_or_default(),
+          allow_empty_primary: true,
+          secondary_label_title: None,
+          secondary: None,
+        })
+      }
+      (Diagram::Class(cd), EntityKind::Node) => {
+        cd.classes
+          .iter()
+          .find(|c| c.id == clean_id)
+          .map(|c| EntityTextFields {
+            primary_label_title: "Class Name",
+            primary: c.name.clone(),
+            allow_empty_primary: false,
+            secondary_label_title: None,
+            secondary: None,
+          })
+      }
+      (Diagram::Class(cd), EntityKind::Group) => {
+        cd.packages
+          .iter()
+          .find(|p| p.id == clean_id)
+          .map(|p| EntityTextFields {
+            primary_label_title: "Package Title",
+            primary: p.title.clone(),
+            allow_empty_primary: false,
+            secondary_label_title: None,
+            secondary: None,
+          })
+      }
+      (Diagram::Class(cd), EntityKind::Edge) => find_edge_by_key(&cd.relations, clean_id, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| EntityTextFields {
+        primary_label_title: "Relation Label",
+        primary: r.label.clone().unwrap_or_default(),
+        allow_empty_primary: true,
+        secondary_label_title: None,
+        secondary: None,
+      }),
+      (Diagram::Er(er), EntityKind::Node) => {
+        er.entities
+          .iter()
+          .find(|e| e.id == clean_id)
+          .map(|e| EntityTextFields {
+            primary_label_title: "Entity Name",
+            primary: e.name.clone(),
+            allow_empty_primary: false,
+            secondary_label_title: Some("Subtitle"),
+            secondary: e.subtitle.clone(),
+          })
+      }
+      (Diagram::Er(er), EntityKind::Group) => {
+        er.groups
+          .iter()
+          .find(|g| g.id == clean_id)
+          .map(|g| EntityTextFields {
+            primary_label_title: "Group Title",
+            primary: g.title.clone(),
+            allow_empty_primary: false,
+            secondary_label_title: None,
+            secondary: None,
+          })
+      }
+      (Diagram::Er(er), EntityKind::Edge) => find_edge_by_key(&er.relations, clean_id, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| EntityTextFields {
+        primary_label_title: "Relation Label",
+        primary: r.label.clone().unwrap_or_default(),
+        allow_empty_primary: true,
+        secondary_label_title: None,
+        secondary: None,
+      }),
+      (Diagram::State(sd), EntityKind::Node) => {
+        sd.states
+          .iter()
+          .find(|s| s.id == clean_id)
+          .map(|s| EntityTextFields {
+            primary_label_title: "State Label",
+            primary: s.label.clone(),
+            allow_empty_primary: false,
+            secondary_label_title: None,
+            secondary: None,
+          })
+      }
+      (Diagram::State(sd), EntityKind::Group) => {
+        sd.regions
+          .iter()
+          .find(|r| r.id == clean_id)
+          .map(|r| EntityTextFields {
+            primary_label_title: "Region Title",
+            primary: r.title.clone(),
+            allow_empty_primary: false,
+            secondary_label_title: None,
+            secondary: None,
+          })
+      }
+      (Diagram::State(sd), EntityKind::Edge) => find_edge_by_key(&sd.transitions, clean_id, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .map(|t| EntityTextFields {
+        primary_label_title: "Transition Event",
+        primary: t.event.clone().unwrap_or_default(),
+        allow_empty_primary: true,
+        secondary_label_title: Some("Guard"),
+        secondary: t.guard.clone(),
+      }),
+      _ => None,
+    }
+  }
+
+  /// Renames a node, edge, group, or layer's display text (and optional secondary text)
+  /// across all 7 diagram kinds while keeping its stable `id`, edges, and `overrides` intact.
+  pub fn rename_entity(
+    &mut self,
+    sel: &EntitySelection,
+    primary: &str,
+    secondary: Option<&str>,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let current = self
+      .entity_text_fields(sel)
+      .ok_or_else(|| format!("Selected entity '{}' is not directly renameable.", sel.id))?;
+    let next_primary = primary.trim();
+    if !current.allow_empty_primary && next_primary.is_empty() {
+      return Err(format!("{} cannot be empty.", current.primary_label_title));
+    }
+    let next_secondary = secondary
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(str::to_owned);
+    let primary_changed = current.primary != next_primary;
+    let secondary_changed = current.secondary_label_title.is_some()
+      && secondary.is_some()
+      && current.secondary != next_secondary;
+    if !primary_changed && !secondary_changed {
+      return Ok(false);
+    }
+
+    let before = self.doc.clone();
+    let (clean_id, eff_kind) = normalize_entity_target(sel);
+    let opt_primary = (!next_primary.is_empty()).then(|| next_primary.to_owned());
+
+    let updated = match (&mut self.doc.diagram, eff_kind) {
+      (Diagram::Arch(arch), EntityKind::Node) => {
+        let mut found = false;
+        for layer in &mut arch.layers {
+          if let Some(n) = layer.nodes.iter_mut().find(|n| n.id == clean_id) {
+            n.title = next_primary.to_owned();
+            if secondary.is_some() {
+              n.subtitle = next_secondary.clone();
+            }
+            found = true;
+            break;
+          }
+        }
+        found
+      }
+      (Diagram::Arch(arch), EntityKind::Layer) => {
+        if let Some(l) = arch.layers.iter_mut().find(|l| l.id == clean_id) {
+          l.name = next_primary.to_owned();
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Arch(arch), EntityKind::Edge) => {
+        if let Some(e) = find_edge_by_key_mut(&mut arch.edges, clean_id, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        }) {
+          e.label = opt_primary;
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Mindmap(mm), EntityKind::Node) => {
+        if let Some(n) = find_mindmap_node_mut(&mut mm.root, clean_id) {
+          n.title = next_primary.to_owned();
+          if secondary.is_some() {
+            n.note = next_secondary.clone();
+          }
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Mindmap(mm), EntityKind::Edge) => {
+        if let Some(r) = find_edge_by_key_mut(&mut mm.relations, clean_id, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) {
+          r.label = opt_primary;
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Sequence(seq), EntityKind::Node) => {
+        if let Some(p) = seq.participants.iter_mut().find(|p| p.id == clean_id) {
+          p.label = next_primary.to_owned();
+          if secondary.is_some() {
+            p.subtitle = next_secondary.clone();
+          }
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Sequence(seq), EntityKind::Edge) => {
+        let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+        if let Some(m) = find_seq_message_mut(&mut seq.events, clean_id, &mut pair_counts) {
+          m.label = next_primary.to_owned();
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Flowchart(flow), EntityKind::Node) => {
+        if let Some(n) = flow.nodes.iter_mut().find(|n| n.id == clean_id) {
+          n.label = next_primary.to_owned();
+          if secondary.is_some() {
+            n.subtitle = next_secondary.clone();
+          }
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Flowchart(flow), EntityKind::Group) => {
+        if let Some(g) = flow.groups.iter_mut().find(|g| g.id == clean_id) {
+          g.title = next_primary.to_owned();
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Flowchart(flow), EntityKind::Edge) => {
+        if let Some(e) = find_edge_by_key_mut(&mut flow.edges, clean_id, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        }) {
+          e.label = opt_primary;
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Class(cd), EntityKind::Node) => {
+        if let Some(c) = cd.classes.iter_mut().find(|c| c.id == clean_id) {
+          c.name = next_primary.to_owned();
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Class(cd), EntityKind::Group) => {
+        if let Some(p) = cd.packages.iter_mut().find(|p| p.id == clean_id) {
+          p.title = next_primary.to_owned();
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Class(cd), EntityKind::Edge) => {
+        if let Some(r) = find_edge_by_key_mut(&mut cd.relations, clean_id, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) {
+          r.label = opt_primary;
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Er(er), EntityKind::Node) => {
+        if let Some(e) = er.entities.iter_mut().find(|e| e.id == clean_id) {
+          e.name = next_primary.to_owned();
+          if secondary.is_some() {
+            e.subtitle = next_secondary.clone();
+          }
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Er(er), EntityKind::Group) => {
+        if let Some(g) = er.groups.iter_mut().find(|g| g.id == clean_id) {
+          g.title = next_primary.to_owned();
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::Er(er), EntityKind::Edge) => {
+        if let Some(r) = find_edge_by_key_mut(&mut er.relations, clean_id, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) {
+          r.label = opt_primary;
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::State(sd), EntityKind::Node) => {
+        if let Some(s) = sd.states.iter_mut().find(|s| s.id == clean_id) {
+          s.label = next_primary.to_owned();
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::State(sd), EntityKind::Group) => {
+        if let Some(r) = sd.regions.iter_mut().find(|r| r.id == clean_id) {
+          r.title = next_primary.to_owned();
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::State(sd), EntityKind::Edge) => {
+        if let Some(t) = find_edge_by_key_mut(&mut sd.transitions, clean_id, |t| {
+          (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+        }) {
+          t.event = opt_primary;
+          if secondary.is_some() {
+            t.guard = next_secondary.clone();
+          }
+          true
+        } else {
+          false
+        }
+      }
+      _ => false,
+    };
+
+    if !updated {
+      self.doc = before;
+      return Err(format!("Could not find entity '{}' to rename.", sel.id));
+    }
+
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self.history.push(before, format!("Rename {}", sel.id));
+    Ok(true)
+  }
+
   /// Sets or clears a node's semantic tone override (`overrides.nodes[id].tone`) with Undo support.
   pub fn set_node_tone(&mut self, node_id: &str, tone: Option<Tone>) -> Result<(), String> {
     let mut ov = self
@@ -1903,6 +2386,163 @@ fn serialize_doc(doc: &Document, format: SourceFormat) -> Result<String, String>
     SourceFormat::Yaml => doc.to_yaml().map_err(|e| e.to_string()),
     SourceFormat::Json => doc.to_json_pretty().map_err(|e| e.to_string()),
   }
+}
+
+fn normalize_entity_target(sel: &EntitySelection) -> (&str, EntityKind) {
+  if let Some(layer_id) = sel.id.strip_prefix("__sidebar:") {
+    return (layer_id, EntityKind::Layer);
+  }
+  let clean = sel.id.strip_suffix("_footer").unwrap_or(sel.id.as_str());
+  (clean, sel.kind)
+}
+
+fn find_mindmap_node<'a>(node: &'a MindmapNode, id: &str) -> Option<&'a MindmapNode> {
+  if node.id == id {
+    return Some(node);
+  }
+  for child in &node.children {
+    if let Some(found) = find_mindmap_node(child, id) {
+      return Some(found);
+    }
+  }
+  None
+}
+
+fn find_mindmap_node_mut<'a>(node: &'a mut MindmapNode, id: &str) -> Option<&'a mut MindmapNode> {
+  if node.id == id {
+    return Some(node);
+  }
+  for child in &mut node.children {
+    if let Some(found) = find_mindmap_node_mut(child, id) {
+      return Some(found);
+    }
+  }
+  None
+}
+
+fn find_edge_by_key<'a, T>(
+  items: &'a [T],
+  target_key: &str,
+  extract: impl Fn(&T) -> (Option<&str>, &str, &str),
+) -> Option<&'a T> {
+  let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+  for item in items {
+    let (id, from, to) = extract(item);
+    let occ = {
+      let count = pair_counts
+        .entry((from.to_owned(), to.to_owned()))
+        .or_insert(0);
+      let cur = *count;
+      *count += 1;
+      cur
+    };
+    if deterministic_edge_key(id, from, to, occ) == target_key {
+      return Some(item);
+    }
+  }
+  None
+}
+
+fn find_edge_by_key_mut<'a, T>(
+  items: &'a mut [T],
+  target_key: &str,
+  extract: impl Fn(&T) -> (Option<&str>, &str, &str),
+) -> Option<&'a mut T> {
+  let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+  for item in items {
+    let key = {
+      let (id, from, to) = extract(item);
+      let occ = {
+        let count = pair_counts
+          .entry((from.to_owned(), to.to_owned()))
+          .or_insert(0);
+        let cur = *count;
+        *count += 1;
+        cur
+      };
+      deterministic_edge_key(id, from, to, occ)
+    };
+    if key == target_key {
+      return Some(item);
+    }
+  }
+  None
+}
+
+fn find_seq_message<'a>(
+  events: &'a [SeqEvent],
+  target_key: &str,
+  pair_counts: &mut HashMap<(&'a str, &'a str), usize>,
+) -> Option<&'a specdraw_core::ir::SeqMessage> {
+  for ev in events {
+    match ev {
+      SeqEvent::Message(m) => {
+        let occ = if m.id.is_some() {
+          0
+        } else {
+          let count = pair_counts
+            .entry((m.from.as_str(), m.to.as_str()))
+            .or_insert(0);
+          let cur = *count;
+          *count += 1;
+          cur
+        };
+        if deterministic_edge_key(m.id.as_deref(), &m.from, &m.to, occ) == target_key {
+          return Some(m);
+        }
+      }
+      SeqEvent::Group(g) => {
+        if let Some(found) = find_seq_message(&g.events, target_key, pair_counts) {
+          return Some(found);
+        }
+        for b in &g.else_branches {
+          if let Some(found) = find_seq_message(&b.events, target_key, pair_counts) {
+            return Some(found);
+          }
+        }
+      }
+      SeqEvent::Note(_) | SeqEvent::Divider(_) => {}
+    }
+  }
+  None
+}
+
+fn find_seq_message_mut<'a>(
+  events: &'a mut [SeqEvent],
+  target_key: &str,
+  pair_counts: &mut HashMap<(String, String), usize>,
+) -> Option<&'a mut specdraw_core::ir::SeqMessage> {
+  for ev in events {
+    match ev {
+      SeqEvent::Message(m) => {
+        let occ = if m.id.is_some() {
+          0
+        } else {
+          let count = pair_counts
+            .entry((m.from.clone(), m.to.clone()))
+            .or_insert(0);
+          let cur = *count;
+          *count += 1;
+          cur
+        };
+        if deterministic_edge_key(m.id.as_deref(), &m.from, &m.to, occ) == target_key {
+          return Some(m);
+        }
+      }
+      SeqEvent::Group(g) => {
+        if let Some(found) = find_seq_message_mut(&mut g.events, target_key, pair_counts) {
+          return Some(found);
+        }
+        for b in &mut g.else_branches {
+          if let Some(found) = find_seq_message_mut(&mut b.events, target_key, pair_counts) {
+            return Some(found);
+          }
+        }
+      }
+      SeqEvent::Note(_) | SeqEvent::Divider(_) => {}
+    }
+  }
+  None
 }
 
 fn polyline_bounds(points: &[Point]) -> Option<Rect> {
@@ -3572,5 +4212,131 @@ mod tests {
         .map(|o| o.waypoints.len()),
       Some(1)
     );
+  }
+
+  #[test]
+  fn rename_nodes_edges_groups_and_doc_title_across_all_seven_diagram_kinds() {
+    fn first_entity(entries: &[OutlineEntry], kind: EntityKind) -> Option<EntitySelection> {
+      for e in entries {
+        if e.kind == kind && !e.id.starts_with("__") {
+          return Some(EntitySelection {
+            id: e.id.clone(),
+            kind: e.kind,
+          });
+        }
+        if let Some(found) = first_entity(&e.children, kind) {
+          return Some(found);
+        }
+      }
+      None
+    }
+
+    for sample in BuiltInSample::ALL {
+      let mut ws = StudioWorkspace::from_sample(sample).expect("load sample");
+
+      // 1. Document title rename + empty validation + Undo/Redo.
+      let orig_title = ws.doc.meta.title.clone();
+      assert!(ws.set_doc_title("   ").is_err());
+      assert!(!ws.set_doc_title(&orig_title).expect("noop title"));
+      assert!(
+        ws.set_doc_title("自定义架构图标题")
+          .expect("rename doc title")
+      );
+      assert_eq!(ws.doc.meta.title, "自定义架构图标题");
+      assert!(ws.rendered.svg.contains("自定义架构图标题"));
+      ws.undo().expect("undo doc title");
+      assert_eq!(ws.doc.meta.title, orig_title);
+
+      // 2. Node rename preserves stable ID + layout overrides, rejects empty, supports Undo/Redo.
+      let node_sel = first_entity(&ws.outline, EntityKind::Node)
+        .unwrap_or_else(|| panic!("expected node in {sample:?}"));
+      ws.set_node_tone(&node_sel.id, Some(Tone::Purple))
+        .expect("set node tone before rename");
+      let before_fields = ws
+        .entity_text_fields(&node_sel)
+        .unwrap_or_else(|| panic!("expected editable node in {sample:?}"));
+      assert!(ws.rename_entity(&node_sel, "   ", None).is_err());
+
+      let next_sub = before_fields
+        .secondary_label_title
+        .map(|_| "更新后的副标题");
+      assert!(
+        ws.rename_entity(&node_sel, "订单开始节点", next_sub)
+          .expect("rename node")
+      );
+      let after_fields = ws.entity_text_fields(&node_sel).expect("read renamed node");
+      assert_eq!(after_fields.primary, "订单开始节点");
+      if next_sub.is_some() {
+        assert_eq!(after_fields.secondary.as_deref(), Some("更新后的副标题"));
+      }
+      // Stable ID and existing override must remain intact!
+      assert_eq!(
+        ws.doc
+          .overrides
+          .nodes
+          .get(&node_sel.id)
+          .and_then(|o| o.tone),
+        Some(Tone::Purple)
+      );
+      assert!(ws.rendered.svg.contains("订单开始节点"));
+      assert!(ws.raw_source.contains("订单开始节点"));
+
+      ws.undo().expect("undo node rename");
+      assert_eq!(
+        ws.entity_text_fields(&node_sel)
+          .expect("reverted node")
+          .primary,
+        before_fields.primary
+      );
+      ws.redo().expect("redo node rename");
+      assert_eq!(
+        ws.entity_text_fields(&node_sel)
+          .expect("redone node")
+          .primary,
+        "订单开始节点"
+      );
+
+      // 3. Edge rename across all 7 kinds.
+      if let Some(edge_sel) = first_entity(&ws.outline, EntityKind::Edge) {
+        let edge_fields = ws
+          .entity_text_fields(&edge_sel)
+          .unwrap_or_else(|| panic!("expected editable edge in {sample:?}"));
+        let next_guard = edge_fields.secondary_label_title.map(|_| "qty > 0");
+        assert!(
+          ws.rename_entity(&edge_sel, "校验通过", next_guard)
+            .expect("rename edge")
+        );
+        let updated_edge = ws.entity_text_fields(&edge_sel).expect("read renamed edge");
+        assert_eq!(updated_edge.primary, "校验通过");
+        if edge_fields.allow_empty_primary {
+          assert!(
+            ws.rename_entity(&edge_sel, "", Some(""))
+              .expect("clear optional edge label")
+          );
+          assert_eq!(
+            ws.entity_text_fields(&edge_sel)
+              .expect("cleared edge")
+              .primary,
+            ""
+          );
+        }
+      }
+
+      // 4. Group or Layer rename where present.
+      if let Some(group_sel) = first_entity(&ws.outline, EntityKind::Layer)
+        .or_else(|| first_entity(&ws.outline, EntityKind::Group))
+      {
+        assert!(
+          ws.rename_entity(&group_sel, "核心分组层", None)
+            .expect("rename group/layer")
+        );
+        assert_eq!(
+          ws.entity_text_fields(&group_sel)
+            .expect("read renamed group/layer")
+            .primary,
+          "核心分组层"
+        );
+      }
+    }
   }
 }

@@ -579,6 +579,18 @@ stage.dispatch("dblclick", { target: stage });
 assert.deepEqual(sent, [{ type: "fit_request" }]);
 sent.length = 0;
 
+// 10b. Double-clicking a node or edge emits `edit_entity_label` for direct Inspector rename.
+stage.dispatch("dblclick", { target: nodeA });
+assert.deepEqual(sent, [
+  { type: "edit_entity_label", entity_id: "ir_codec", entity_kind: "node" },
+]);
+sent.length = 0;
+stage.dispatch("dblclick", { target: edgeE1 });
+assert.deepEqual(sent, [
+  { type: "edit_entity_label", entity_id: "e1", entity_kind: "edge" },
+]);
+sent.length = 0;
+
 // 11. Singleton teardown guard + free 1px arbitrary drop + Shift 8px snap + Alt guide bypass + no cross-edge collision snap!
 const sent2 = [];
 const recvQueue2 = [];

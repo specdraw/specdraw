@@ -366,6 +366,10 @@ pub enum ViewportEvent {
     entity_id: Option<String>,
     entity_kind: Option<String>,
   },
+  EditEntityLabel {
+    entity_id: String,
+    entity_kind: Option<String>,
+  },
   NodeDragCommit {
     node_id: String,
     dx: f64,
@@ -578,6 +582,18 @@ mod tests {
     let ev_fit: ViewportEvent =
       serde_json::from_str(r#"{"type":"fit_request"}"#).expect("parse fit request");
     assert_eq!(ev_fit, ViewportEvent::FitRequest);
+
+    let ev_edit: ViewportEvent = serde_json::from_str(
+      r#"{"type":"edit_entity_label","entity_id":"start","entity_kind":"node"}"#,
+    )
+    .expect("parse edit entity label");
+    assert_eq!(
+      ev_edit,
+      ViewportEvent::EditEntityLabel {
+        entity_id: "start".to_owned(),
+        entity_kind: Some("node".to_owned()),
+      }
+    );
 
     let ev_wp: ViewportEvent = serde_json::from_str(
       r#"{"type":"edge_waypoints_commit","edge_key":"e1","waypoints":[[120.0,240.0],[260.0,240.0]]}"#,

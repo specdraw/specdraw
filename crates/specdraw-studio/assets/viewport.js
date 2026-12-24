@@ -1341,6 +1341,14 @@ export async function run(dioxus) {
     const hit = findHitEntity(event.target);
     if (!hit) {
       dioxus.send({ type: "fit_request" });
+      return;
+    }
+    if (hit.id) {
+      dioxus.send({
+        type: "edit_entity_label",
+        entity_id: hit.id,
+        entity_kind: hit.kind,
+      });
     }
   }
 
