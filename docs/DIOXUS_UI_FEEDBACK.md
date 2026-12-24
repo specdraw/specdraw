@@ -48,12 +48,19 @@
   - 上游 RFC 0085 在 `dioxus-shadcn 0.10.0` 交付零依赖 `command_fuzzy_score` 与 `command_fuzzy_matches`。
   - 下游 `crates/diagram-desktop/src/{state.rs, app.rs}` 新增 `rank_command_actions` 按 `command_fuzzy_score` 降序稳定排序（空查询保持策划顺序），并补齐 `expng`/`edark`/`bp` 正向及无效查询反向 SSR 与单测。
 
-### FB-diagram-004 — 桌面工作台高频通用新原语候选（`ColorPicker` / `Toolbar` / `InlineEdit`）
-- **状态**：`AUDIT-CANDIDATE`（S2.4 暂不引入新组件，待后续独立 RFC 评估）
-- **上游位置**：`dioxus-ui` 组件目录（v0.9.0 共 100 个组件，尚未包含颜色选择器与无障碍工具栏）
-- **观察与背景**：
-  - 主题/节点配色调整强依赖通用 `ColorSwatch` / `ColorPicker`；顶部/画布工具条需要带键盘漫游焦点（`role="toolbar"`）的 `Toolbar`；大纲树重命名需要 `InlineEdit`。
-  - **落地纪律**：当前 `Input` 十六进制 Token 覆盖已满足 v0.2 验证闭环，避免在 S2.4 一次性扩张新原语范围；后续按 `dioxus-ui` 独立 RFC 流程贡献。
+### FB-diagram-004 — 桌面工作台高频通用新原语（`ColorPicker` / `ColorSwatch` & `Toolbar`；`InlineEdit` 暂缓）
+- **状态**：`CONFIRMED` → 上游分支就绪（`dioxus-ui` 分支 `feat/color-picker-and-toolbar`，落地 [RFC 0086](file:///Users/hal/github/dioxuspress.dev/dioxus-ui/docs/rfcs/0086-color-picker-and-toolbar-workbench-primitives.md)，待确认后推送发 PR 并随下一版本回切 `diagram-desktop`）
+- **上游位置**：`crates/dioxus-shadcn/src/{color_picker.rs, toolbar.rs}` 及对应 CLI 模板、注册表、双语文档与站点示例（公开组件数 100 → 102）
+- **复现证据（真实多处消费者）**：
+  - **`ColorPicker` / `ColorSwatch`**（3 处真实消费者）：`diagram-desktop` 在 Node Inspector（8 色语义色板）、Edge Inspector（8 色色板 + 原生 `<input type="color">` + Hex `Input`）与 Theme Inspector（6 个 Token 十六进制输入框目前尚无色块预览）均手写了同类色块与 `#RRGGBB` 校验样板，且需要分离 `on_value_change`（实时预览）与 `on_value_commit`（单条 Undo 快照）。
+  - **`Toolbar`**（2 处真实消费者）：画布底部悬浮视口控制条（Undo/Redo/Flow/Zoom/Fit）与左侧 IR 编辑器工具条（YAML/JSON/Revert/Apply）均需 WAI-ARIA `role="toolbar"` 单 `Tab` 停留点、方向键漫游焦点与区分动作按钮（无 `aria-pressed`）vs 开关按钮（`aria-pressed`）。
+  - **`InlineEdit`（当前版本明确暂缓）**：桌面端当前仅编辑 `overrides`、尚未开放大纲树直接改语义节点名，尚无真实消费者；待后续引入语义重命名时再独立立项。
+- **上游验证结果**：
+  - `cargo fmt --all -- --check` + `cargo clippy --workspace --all-targets --all-features -- -D warnings`（0 警告）
+  - `cargo test --workspace --all-features`（含 `ColorPicker`/`ColorSwatch`/`Toolbar` 单测、SSR 与全站双语校验全绿）
+  - `cargo test -p dioxus-shadcn-cli --test registry`（10/10）与 `--test template_parity`（2/2）
+  - 独立特性编译：`--no-default-features --features color-picker` 与 `--features toolbar` 均通过
+  - `npm run verify` + `verify:registry` + `verify:tailwind-static` + `verify:tailwind-conflicts`（800 类函数）+ `verify:class-merge-table` + `verify:class-merge` + `verify:preview-css` + `verify:site-css` + `verify:site-catalog` + `verify:rendered-component-coverage`（102 组件）+ `./scripts/generated-fixture-smoke.sh`（102 模板含 `wasm32` 全绿）
 
 ### FB-diagram-005 — 部分容器组件缺少 `..attributes` 透传
 - **状态**：`LANDED`（上游 PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) 随 `dioxus-shadcn 0.10.0` 发布；`diagram-desktop` 已为上述 5 类组件透传语义化 `data-testid` / `data-studio-*` 属性）
