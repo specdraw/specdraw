@@ -1,0 +1,42 @@
+---
+title: 订单履约状态机 (Mermaid State v2)
+---
+stateDiagram-v2
+  direction TB
+
+  state "已创建 (Created)" as Created
+  Created : entry / lockInventory(sku)
+
+  state "支付处理复合状态 (Payment Phase)" as Payment {
+    state "待支付授权 (Authorizing)" as Authorizing
+    Authorizing : entry / openPaySession()
+    Authorizing : exit / closePaySession()
+
+    state PayCheck <<choice>>
+
+    state "已支付 (Paid)" as Paid
+    Paid : entry / emitOrderPaid()
+
+    Authorizing --> Authorizing : retry [attempts < 3] / switchChannel()
+    Authorizing --> PayCheck : webhook_recv
+    PayCheck --> Paid : [verified == true]
+  }
+
+  state "已履约发货 (Fulfilled)" as Fulfilled
+  Fulfilled : entry / notifyCarrier()
+
+  state "已取消 (Cancelled)" as Cancelled
+  Cancelled : entry / releaseInventory()
+
+  [*] --> Created
+  Created --> Authorizing : submit_pay
+  Created --> Cancelled : user_cancel
+  PayCheck --> Cancelled : [timeout || rejected]
+  Paid --> Fulfilled : ship_confirmed
+  Fulfilled --> [*]
+  Cancelled --> [*]
+
+  classDef ok fill:#dcfce7,stroke:#10b981
+  classDef err fill:#fee2e2,stroke:#ef4444
+  class Paid,Fulfilled ok
+  class Cancelled err

@@ -147,7 +147,8 @@ pub unsafe extern "C" fn wasm_render(ptr: *const u8, len: usize, theme_mode: u32
   u32::from(ok)
 }
 
-/// Converts a Mermaid flowchart or sequenceDiagram into canonical `.darch.yaml` JSON result.
+/// Converts a Mermaid diagram (`flowchart`/`graph`, `sequenceDiagram`, `classDiagram`,
+/// `erDiagram`, or `stateDiagram-v2`) into canonical `.darch.yaml` JSON result.
 ///
 /// # Safety
 /// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
@@ -336,5 +337,29 @@ mod tests {
         .expect("yaml")
         .contains("flowchart")
     );
+
+    for (src, expected_kind) in [
+      (
+        include_str!("../../../fixtures/mermaid/payment-class.mmd"),
+        "class",
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/saas-billing-er.mmd"),
+        "er",
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/order-state.mmd"),
+        "state",
+      ),
+    ] {
+      let (ok_mmd, mmd_json) = import_mermaid_json_payload(src);
+      assert!(ok_mmd, "WASM import failed for {expected_kind}");
+      let val: serde_json::Value = serde_json::from_str(&mmd_json).expect("valid json");
+      assert_eq!(val["ok"], true);
+      assert_eq!(val["source_kind"], expected_kind);
+      let yaml_str = val["yaml"].as_str().expect("yaml");
+      let (ren_ok, _) = render_json_payload(&mut engine, yaml_str, 1);
+      assert!(ren_ok, "WASM render failed for imported {expected_kind}");
+    }
   }
 }
