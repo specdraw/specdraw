@@ -41,3 +41,13 @@
 - [x] **S3.2** *(DONE)*: 扩展 UML 类图、ER 关系图与状态图 — 复用流程图分层布局核与正交路由器，新增 UML 分栏卡片、基数标注与状态转换视觉原语（落地 `layout::{layered,class,er,state}`、UML/乌鸦脚标记与自环路由，3 份新黄金样例 `fixtures/{class,er,state}-*.darch.yaml` 0 错误/0 告警/0 交叉且 2x PNG 视觉目检通过，CLI/MCP/Desktop/Skill 全量同步，76 项全仓测试与 `wasm32` 全绿）
 - [x] **S3.3** *(DONE)*: 扩展高阶视觉风格主题包 — 落地蓝图风 (Blueprint)、学术论文风 (Academic) 与手绘风 (Sketch) 主题，验证主题扩展架构稳定性（5 套主题全量通过 WCAG-AA 对比度检验，7 类图种 × 5 套主题共 35 组全量 0 错渲染且 2x PNG 视觉目检通过，CLI/MCP/WASM/Desktop/Skill 全量同步，77 项全仓测试与 `wasm32` 全绿）
 - [x] **S3.4** *(DONE)*: 完成开源首发材料与 Open-Core 演进评估 — 产出 Mermaid vs `diagram-arch` 对比展示案例、安装发布流水线，以及基于真实反馈评估是否引入可选 DSL 语法糖与 Pro 商业化规划（落地 `README.md`、10 份纯 SVG 展示图与 `scripts/generate-showcase.sh`、`docs/showcase/mermaid-vs-diagram-arch.md`、`.github/workflows/{ci,release}.yml`、`playground/` 7 图种+5 主题+Mermaid 导入升级与 `docs/open-core-and-dsl-assessment.md`；Release 17 MB 单文件 7 类图 SVG 耗时 2.72–17.95ms，77 项全仓测试、7 份 Skill 样例与 2 份 Mermaid 语料 `--strict` 及 `wasm32` 全绿）
+
+## Stage 4: Desktop Studio 稳定性、功耗与交互打磨 (v0.3.1)
+
+- [x] **S4.1** *(DONE)*: 修复 macOS 点击「Copy PNG」闪退 (`SIGBUS 0x0bad4007`) — 绕开 `arboard` 经由 `NSImage`/`ImageIO`/`libTIFF` 的 TIFF 转码路径（与 Homebrew `LD_LIBRARY_PATH` 下 `libtiff.6.dylib` 冲突），改为纯 Rust 编码 PNG 并直接写入 `NSPasteboardTypePNG`，补齐单元与私有剪贴板往返测试（4 项剪贴板测试在 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下全绿，`clippy -D warnings` 零告警）
+  - 保留 Windows/Linux 的 `arboard` RGBA 路径；macOS 零 `ImageIO`/TIFF 依赖
+- [ ] **S4.2**: 根除 Studio 空闲 CPU / GPU 高占用与线程泄漏 — 文件监听改为纯事件驱动（消除 120ms 线程风暴、25ms 轮询与切文件任务泄漏），静态样式/字体抽离零 Diff 组件，流动画支持失焦/隐藏自动暂停与步进节流，移除高开销 `backdrop-filter: blur(8px)` 并收窄 `MutationObserver`
+  - 修复后在 Release 构建下用 `top` 实测前后空闲 CPU 与线程数对比
+- [ ] **S4.3**: 支持节点、连线与文档标题直接重命名（覆盖全 7 类图种） — 检查器顶部提供防 IME 抖动的标题/副标题编辑框（支持 Enter 提交、Esc 撤销、保留稳定 `id` 与全部 `overrides`/Undo 历史），并支持画布双击节点/连线及右键菜单直达编辑
+  - 覆盖 `arch` / `mindmap` / `sequence` / `flowchart` / `class` / `er` / `state` 全 7 类图种单元测试与 `dioxus-ssr` + `viewport_js_test.mjs` 验证
+- [ ] **S4.4**: 通过全仓 6 项验证门禁与 Release 实机回归验证 — 跑通 `fmt` / `clippy` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，实测 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下 Copy PNG 无闪退且空闲 CPU 降至目标阈值以下

@@ -229,6 +229,14 @@ pub fn fnv1a_64(bytes: &[u8]) -> u64 {
   hash
 }
 
+/// Encoded lossless PNG payload ready for direct OS PNG pasteboard copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardPng {
+  pub width: u32,
+  pub height: u32,
+  pub bytes: Vec<u8>,
+}
+
 /// Bounded document snapshot history supporting deterministic Undo / Redo.
 #[derive(Debug, Clone)]
 pub struct HistoryStack {
@@ -1542,6 +1550,24 @@ impl StudioWorkspace {
       .engine
       .export_rgba(&self.rendered, scale)
       .map_err(|e| format!("clipboard PNG rasterization failed: {e}"))
+  }
+
+  /// Encodes the active diagram directly to lossless PNG bytes with exact pixel dimensions
+  /// for native OS PNG pasteboard writes (bypassing macOS `NSImage`/`ImageIO` TIFF transcoding).
+  pub fn render_clipboard_png(&self, scale: f32) -> Result<ClipboardPng, String> {
+    if !scale.is_finite() || scale <= 0.0 || scale > 8.0 {
+      return Err(format!("Invalid clipboard PNG scale: {scale}"));
+    }
+    let bytes = self
+      .engine
+      .export_png(&self.rendered, scale)
+      .map_err(|e| format!("clipboard PNG export failed: {e}"))?;
+    let (width, height) = crate::clipboard::validate_png_bytes(&bytes)?;
+    Ok(ClipboardPng {
+      width,
+      height,
+      bytes,
+    })
   }
 
   /// Returns the current pure standard SVG markup for clipboard copy.
@@ -3449,8 +3475,14 @@ mod tests {
         .is_err()
     );
     assert!(ws.render_clipboard_rgba(12.0).is_err());
+    assert!(ws.render_clipboard_png(12.0).is_err());
 
-    // 2. Clipboard payloads: RGBA image, pure SVG, and canonical YAML/JSON IR.
+    // 2. Clipboard payloads: lossless PNG, RGBA image, pure SVG, and canonical YAML/JSON IR.
+    let clip_png = ws.render_clipboard_png(2.0).expect("clipboard png");
+    assert_eq!(clip_png.width, ws.rendered.width * 2);
+    assert_eq!(clip_png.height, ws.rendered.height * 2);
+    assert!(clip_png.bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+
     let rgba = ws.render_clipboard_rgba(2.0).expect("clipboard rgba");
     assert_eq!(rgba.width, ws.rendered.width * 2);
     assert_eq!(rgba.height, ws.rendered.height * 2);
