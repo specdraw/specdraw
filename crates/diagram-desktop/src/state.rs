@@ -410,6 +410,7 @@ pub struct StudioWorkspace {
   pub outline: Vec<OutlineEntry>,
   pub camera: ViewportCamera,
   pub history: HistoryStack,
+  pending_history_before: Option<(Document, String)>,
   pub reload_count: usize,
 }
 
@@ -455,6 +456,7 @@ impl StudioWorkspace {
       outline,
       camera,
       history: HistoryStack::default(),
+      pending_history_before: None,
       reload_count: 0,
     })
   }
@@ -486,6 +488,7 @@ impl StudioWorkspace {
     self.outline = build_outline(&doc);
     self.camera = camera_from_doc(&doc);
     self.history.clear();
+    self.pending_history_before = None;
     self.doc = doc;
     self.rendered = rendered;
     self.raw_source = raw.to_owned();
@@ -551,6 +554,7 @@ impl StudioWorkspace {
             self.parse_error = None;
             self.dirty = preserved_overrides;
             self.last_saved_hash = Some(incoming_hash);
+            self.pending_history_before = None;
             self.reload_count += 1;
             ReloadOutcome::Reloaded {
               preserved_overrides,
@@ -624,8 +628,39 @@ impl StudioWorkspace {
     Ok(())
   }
 
-  /// Updates the document theme preset (`editorial-light` / `editorial-dark`) and re-renders.
+  /// Returns true if either committed Undo history or an uncommitted live preview
+  /// edit can be undone.
+  #[must_use]
+  pub fn can_undo(&self) -> bool {
+    self.history.can_undo()
+      || self
+        .pending_history_before
+        .as_ref()
+        .is_some_and(|(baseline, _)| baseline != &self.doc)
+  }
+
+  fn flush_pending_history(&mut self) {
+    if let Some((baseline, label)) = self.pending_history_before.take()
+      && baseline != self.doc
+    {
+      self.history.push(baseline, label);
+    }
+  }
+
+  fn capture_pending_history(&mut self, label: String) {
+    if let Some((_, existing_label)) = &self.pending_history_before
+      && existing_label != &label
+    {
+      self.flush_pending_history();
+    }
+    if self.pending_history_before.is_none() {
+      self.pending_history_before = Some((self.doc.clone(), label));
+    }
+  }
+
+  /// Updates the document theme preset and re-renders.
   pub fn set_theme_preset(&mut self, preset: ThemePreset) -> Result<(), String> {
+    self.flush_pending_history();
     if self.doc.theme.preset == preset {
       return Ok(());
     }
@@ -639,6 +674,7 @@ impl StudioWorkspace {
   /// Commits a discrete node drag delta (from `pointerup`) into `overrides.nodes[node_id]`,
   /// snapping deltas to the 8px layout grid when not already exact and recording an Undo snapshot.
   pub fn commit_node_drag(&mut self, node_id: &str, dx: f64, dy: f64) -> Result<bool, String> {
+    self.flush_pending_history();
     if !dx.is_finite() || !dy.is_finite() {
       return Ok(false);
     }
@@ -671,6 +707,36 @@ impl StudioWorkspace {
     Ok(true)
   }
 
+  /// Live-previews a node override change (e.g. while typing in a `NumberInput`)
+  /// without pushing per-keystroke Undo entries. Captures the pre-edit baseline
+  /// once so [`commit_node_override`](Self::commit_node_override) records a single
+  /// atomic Undo snapshot.
+  pub fn preview_node_override(&mut self, node_id: &str, next: NodeOverride) -> Result<(), String> {
+    self.capture_pending_history(format!("Edit node {node_id}"));
+    self.set_node_override(node_id, next, false)
+  }
+
+  /// Commits a node override edit (e.g. from `NumberInput::on_value_commit`),
+  /// recording at most one Undo snapshot back to the pre-preview baseline.
+  pub fn commit_node_override(&mut self, node_id: &str, next: NodeOverride) -> Result<(), String> {
+    let label = format!("Edit node {node_id}");
+    let baseline = match self.pending_history_before.take() {
+      Some((prev, prev_label)) if prev_label == label => prev,
+      Some((prev, prev_label)) => {
+        if prev != self.doc {
+          self.history.push(prev, prev_label);
+        }
+        self.doc.clone()
+      }
+      None => self.doc.clone(),
+    };
+    self.set_node_override(node_id, next, false)?;
+    if self.doc != baseline {
+      self.history.push(baseline, label);
+    }
+    Ok(())
+  }
+
   /// Replaces a node's visual override entry (used by the Inspector controls) with Undo support.
   pub fn set_node_override(
     &mut self,
@@ -678,6 +744,9 @@ impl StudioWorkspace {
     next: NodeOverride,
     record_history: bool,
   ) -> Result<(), String> {
+    if record_history {
+      self.flush_pending_history();
+    }
     let before = self.doc.clone();
     if is_empty_node_override(&next) {
       self.doc.overrides.nodes.remove(node_id);
@@ -696,6 +765,7 @@ impl StudioWorkspace {
 
   /// Resets a single node's override back to pure semantic layout.
   pub fn reset_node_override(&mut self, node_id: &str) -> Result<bool, String> {
+    self.flush_pending_history();
     if !self.doc.overrides.nodes.contains_key(node_id) {
       return Ok(false);
     }
@@ -728,6 +798,37 @@ impl StudioWorkspace {
     Ok(next_collapsed)
   }
 
+  /// Live-previews an edge override change without pushing per-keystroke Undo entries.
+  pub fn preview_edge_override(
+    &mut self,
+    edge_key: &str,
+    next: EdgeOverride,
+  ) -> Result<(), String> {
+    self.capture_pending_history(format!("Edit edge {edge_key}"));
+    self.set_edge_override(edge_key, next, false)
+  }
+
+  /// Commits an edge override edit, recording at most one Undo snapshot back to
+  /// the pre-preview baseline.
+  pub fn commit_edge_override(&mut self, edge_key: &str, next: EdgeOverride) -> Result<(), String> {
+    let label = format!("Edit edge {edge_key}");
+    let baseline = match self.pending_history_before.take() {
+      Some((prev, prev_label)) if prev_label == label => prev,
+      Some((prev, prev_label)) => {
+        if prev != self.doc {
+          self.history.push(prev, prev_label);
+        }
+        self.doc.clone()
+      }
+      None => self.doc.clone(),
+    };
+    self.set_edge_override(edge_key, next, false)?;
+    if self.doc != baseline {
+      self.history.push(baseline, label);
+    }
+    Ok(())
+  }
+
   /// Replaces an edge's visual override entry (port sides, corridor, label offset) with Undo support.
   pub fn set_edge_override(
     &mut self,
@@ -735,6 +836,9 @@ impl StudioWorkspace {
     next: EdgeOverride,
     record_history: bool,
   ) -> Result<(), String> {
+    if record_history {
+      self.flush_pending_history();
+    }
     let before = self.doc.clone();
     if is_empty_edge_override(&next) {
       self.doc.overrides.edges.remove(edge_key);
@@ -753,6 +857,7 @@ impl StudioWorkspace {
 
   /// Resets a single edge's routing/label override back to automatic routing.
   pub fn reset_edge_override(&mut self, edge_key: &str) -> Result<bool, String> {
+    self.flush_pending_history();
     if !self.doc.overrides.edges.contains_key(edge_key) {
       return Ok(false);
     }
@@ -775,6 +880,7 @@ impl StudioWorkspace {
 
   /// Undoes the last document edit and re-renders.
   pub fn undo(&mut self) -> Result<Option<String>, String> {
+    self.flush_pending_history();
     let current = self.doc.clone();
     let Some((prev, label)) = self.history.undo(current) else {
       return Ok(None);
@@ -786,6 +892,7 @@ impl StudioWorkspace {
 
   /// Redoes the last undone edit and re-renders.
   pub fn redo(&mut self) -> Result<Option<String>, String> {
+    self.pending_history_before = None;
     let current = self.doc.clone();
     let Some((next, label)) = self.history.redo(current) else {
       return Ok(None);
@@ -798,6 +905,7 @@ impl StudioWorkspace {
   /// Updates a single whitelisted theme token (`bg`/`surface`/`border`/`ink`/`muted`/`accent`)
   /// and records an Undo snapshot.
   pub fn set_theme_token(&mut self, field: ThemeTokenField, raw_value: &str) -> Result<(), String> {
+    self.flush_pending_history();
     let trimmed = raw_value.trim();
     let next_val = if trimmed.is_empty() {
       None
@@ -826,6 +934,7 @@ impl StudioWorkspace {
 
   /// Clears all custom theme token overrides back to preset defaults.
   pub fn reset_theme_tokens(&mut self) -> Result<bool, String> {
+    self.flush_pending_history();
     if self.doc.theme.tokens.is_empty() {
       return Ok(false);
     }
@@ -1087,6 +1196,7 @@ impl StudioWorkspace {
 
   /// Removes stale `overrides` entries and re-renders.
   pub fn prune_orphan_overrides(&mut self) -> Result<Vec<String>, String> {
+    self.flush_pending_history();
     let before = self.doc.clone();
     let removed = self.doc.prune_orphan_overrides();
     if !removed.is_empty() {
@@ -1100,6 +1210,7 @@ impl StudioWorkspace {
 
   /// Clears all visual overrides and re-renders.
   pub fn reset_all_overrides(&mut self) -> Result<bool, String> {
+    self.flush_pending_history();
     if self.doc.overrides.is_empty() {
       return Ok(false);
     }
@@ -1178,6 +1289,33 @@ impl StudioWorkspace {
   pub fn engine(&self) -> &Engine {
     &self.engine
   }
+}
+
+/// Filters and ranks Command Palette actions using `dioxus-shadcn` 0.10
+/// [`command_fuzzy_score`](dioxus_shadcn::command_fuzzy_score) (RFC 0085),
+/// preserving curated ordering on empty queries and ties.
+#[must_use]
+pub fn rank_command_actions(
+  actions: Vec<CommandAction>,
+  query: &str,
+  limit: usize,
+) -> Vec<CommandAction> {
+  if query.trim().is_empty() {
+    return actions.into_iter().take(limit).collect();
+  }
+  let mut scored: Vec<(u32, usize, CommandAction)> = actions
+    .into_iter()
+    .enumerate()
+    .filter_map(|(idx, action)| {
+      dioxus_shadcn::command_fuzzy_score(&action.label, query).map(|score| (score, idx, action))
+    })
+    .collect();
+  scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+  scored
+    .into_iter()
+    .take(limit)
+    .map(|(_, _, action)| action)
+    .collect()
 }
 
 fn serialize_doc(doc: &Document, format: SourceFormat) -> Result<String, String> {
@@ -2310,5 +2448,162 @@ mod tests {
     let actions = ws.build_command_actions();
     assert!(actions.iter().any(|a| a.id == "cmd:export-dual"));
     assert!(actions.iter().any(|a| a.id == "focus:ir_codec"));
+  }
+
+  #[test]
+  fn preview_and_commit_node_override_records_single_undo_entry_and_skips_noop() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    let before = ws.entity_bounds("ir_codec").expect("ir_codec bounds");
+
+    // Simulate typing "1", "2", "0" in compact NumberInput (`on_value_change`).
+    for typed in [1.0, 12.0, 120.0] {
+      ws.preview_node_override(
+        "ir_codec",
+        NodeOverride {
+          dx: typed,
+          ..NodeOverride::default()
+        },
+      )
+      .expect("preview node override");
+    }
+    assert_eq!(
+      ws.history.undo_len(),
+      0,
+      "per-keystroke previews must not push Undo entries"
+    );
+    assert!(
+      ws.can_undo(),
+      "workspace can_undo must report true while a non-empty preview is active"
+    );
+    assert_eq!(
+      ws.doc.overrides.nodes.get("ir_codec").map(|o| o.dx),
+      Some(120.0)
+    );
+
+    // Final Enter / blur commit pushes exactly ONE Undo snapshot back to 0.0.
+    ws.commit_node_override(
+      "ir_codec",
+      NodeOverride {
+        dx: 120.0,
+        ..NodeOverride::default()
+      },
+    )
+    .expect("commit node override");
+    assert_eq!(ws.history.undo_len(), 1);
+
+    // Single Undo restores exact original coordinates (0.0, override removed).
+    ws.undo().expect("undo committed edit");
+    assert!(!ws.doc.overrides.nodes.contains_key("ir_codec"));
+    let restored = ws.entity_bounds("ir_codec").expect("restored bounds");
+    assert!((restored.x - before.x).abs() < 1e-6);
+
+    // Typing a value then returning to 0.0 before blur must produce ZERO Undo entries.
+    ws.preview_node_override(
+      "ir_codec",
+      NodeOverride {
+        dx: 16.0,
+        ..NodeOverride::default()
+      },
+    )
+    .expect("preview 16");
+    ws.preview_node_override("ir_codec", NodeOverride::default())
+      .expect("preview back to 0");
+    ws.commit_node_override("ir_codec", NodeOverride::default())
+      .expect("commit back to 0");
+    assert_eq!(ws.history.undo_len(), 0);
+
+    // Discrete stepper click (`on_value_change` + immediate `on_value_commit`) pushes 1 entry.
+    let step_ov = NodeOverride {
+      dx: 8.0,
+      ..NodeOverride::default()
+    };
+    ws.preview_node_override("ir_codec", step_ov.clone())
+      .expect("stepper preview");
+    ws.commit_node_override("ir_codec", step_ov)
+      .expect("stepper commit");
+    assert_eq!(ws.history.undo_len(), 1);
+    ws.undo().expect("undo stepper");
+    assert!(!ws.doc.overrides.nodes.contains_key("ir_codec"));
+
+    // Mid-edit Cmd+Z before blur cleanly reverts the uncommitted preview.
+    ws.preview_node_override(
+      "ir_codec",
+      NodeOverride {
+        dx: 32.0,
+        ..NodeOverride::default()
+      },
+    )
+    .expect("uncommitted preview");
+    let undone_label = ws.undo().expect("mid-edit undo");
+    assert_eq!(undone_label.as_deref(), Some("Edit node ir_codec"));
+    assert!(!ws.doc.overrides.nodes.contains_key("ir_codec"));
+    ws.redo().expect("redo mid-edit");
+    assert_eq!(
+      ws.doc.overrides.nodes.get("ir_codec").map(|o| o.dx),
+      Some(32.0)
+    );
+  }
+
+  #[test]
+  fn preview_and_commit_edge_override_records_single_undo_entry() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    for typed in [4.0, 12.0, 24.0] {
+      ws.preview_edge_override(
+        "e1",
+        EdgeOverride {
+          label_dx: typed,
+          ..EdgeOverride::default()
+        },
+      )
+      .expect("preview edge label_dx");
+    }
+    assert_eq!(ws.history.undo_len(), 0);
+
+    ws.commit_edge_override(
+      "e1",
+      EdgeOverride {
+        label_dx: 24.0,
+        ..EdgeOverride::default()
+      },
+    )
+    .expect("commit edge label_dx");
+    assert_eq!(ws.history.undo_len(), 1);
+    assert_eq!(
+      ws.doc.overrides.edges.get("e1").map(|o| o.label_dx),
+      Some(24.0)
+    );
+
+    ws.undo().expect("undo edge commit");
+    assert!(!ws.doc.overrides.edges.contains_key("e1"));
+  }
+
+  #[test]
+  fn rank_command_actions_uses_fuzzy_scoring_and_preserves_curated_order() {
+    let ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    let all = ws.build_command_actions();
+
+    // Empty query preserves curated action order up to limit.
+    let empty = rank_command_actions(all.clone(), "   ", 5);
+    assert_eq!(empty.len(), 5);
+    assert_eq!(empty[0].id, "cmd:export-dual");
+
+    // Abbreviation queries that substring `command_matches` rejected now rank #1 via fuzzy score.
+    let expng = rank_command_actions(all.clone(), "expng", 10);
+    assert!(!expng.is_empty(), "expected fuzzy match for 'expng'");
+    assert_eq!(expng[0].id, "cmd:export-dual");
+
+    let edark = rank_command_actions(all.clone(), "edark", 10);
+    assert!(!edark.is_empty(), "expected fuzzy match for 'edark'");
+    assert_eq!(edark[0].id, "cmd:theme-dark");
+
+    let bp = rank_command_actions(all.clone(), "bp", 10);
+    assert!(
+      bp.iter().any(|a| a.id == "cmd:theme-blueprint"),
+      "expected fuzzy match for 'bp' -> Blueprint"
+    );
+
+    // Negative / non-matching query returns empty.
+    let none = rank_command_actions(all, "zzzz_unmatched_query", 10);
+    assert!(none.is_empty());
   }
 }

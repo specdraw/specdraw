@@ -8,7 +8,7 @@
 //!   `transform: matrix(...)` and **zero per-frame Rust IPC**.
 //! - Live `.darch.yaml`/`.darch.json` hot-reload via `notify` parent-dir watcher
 //!   with self-write suppression and `overrides` preservation.
-//! - All floating overlays (`Popover`, `Dialog`/`Command`, `SonnerViewport`) are
+//! - All floating overlays (`ContextMenu`, `Dialog`/`Command`, `SonnerViewport`) are
 //!   strictly mounted **outside** `ResizablePanelGroup` (`overflow-hidden`) and
 //!   outside the canvas CSS Transform container.
 
@@ -22,15 +22,15 @@ use dioxus::prelude::*;
 use dioxus_shadcn::{
   Badge, BadgeSize, BadgeStyle, BadgeVariant, Button, ButtonSize, ButtonVariant, Command,
   CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandLabel, CommandList,
-  CommandShortcut, Dialog, DialogContent, DialogDescription, DialogOverlay, DialogTitle, Input,
-  InputSize, Kbd, KbdSize, LayoutOrientation, Menubar, MenubarContent, MenubarItem, MenubarMenu,
-  MenubarSeparator, MenubarShortcut, MenubarTrigger, NativeSelect, NativeSelectOption,
-  NativeSelectSize, NumberInput, Popover, PopoverContent, PopoverDescription, PopoverHeader,
-  PopoverTitle, ResizableHandle, ResizablePanel, ResizablePanelGroup, ResizablePanelState,
-  Separator, SeparatorOrientation, SonnerClose, SonnerContent, SonnerDescription, SonnerIcon,
-  SonnerPlacement, SonnerTitle, SonnerToast, SonnerVariant, SonnerViewport, Switch, SwitchSize,
-  Tabs, TabsContent, TabsList, TabsTrigger, TabsVariant, Theme, ThemeController, Tree, TreeItem,
-  command_matches, resizable_resize_pair,
+  CommandShortcut, ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel,
+  ContextMenuSeparator, Dialog, DialogContent, DialogDescription, DialogOverlay, DialogTitle,
+  Input, InputSize, Kbd, KbdSize, LayoutOrientation, Menubar, MenubarContent, MenubarItem,
+  MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarTrigger, NativeSelect, NativeSelectOption,
+  NativeSelectSize, NumberInput, NumberInputSize, ResizableHandle, ResizablePanel,
+  ResizablePanelGroup, ResizablePanelState, Separator, SeparatorOrientation, SonnerClose,
+  SonnerContent, SonnerDescription, SonnerIcon, SonnerPlacement, SonnerTitle, SonnerToast,
+  SonnerVariant, SonnerViewport, Switch, SwitchSize, Tabs, TabsContent, TabsList, TabsTrigger,
+  TabsVariant, Theme, ThemeController, Tree, TreeItem, resizable_resize_pair,
 };
 
 use crate::fonts::bundled_font_face_css;
@@ -38,6 +38,7 @@ use crate::state::{
   BuiltInSample, EntityKind, EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode,
   NoticeLevel, OutlineEntry, ReloadOutcome, StudioNotice, StudioWorkspace, ThemeTokenField,
   default_expanded_outline_ids, filter_outline, find_outline_entity, kind_badge_label,
+  rank_command_actions,
 };
 use crate::viewport::{
   ALIGN_SNAP_TOL, GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent, viewport_eval_script,
@@ -66,6 +67,7 @@ pub struct StudioLaunchConfig {
   pub initial_right_tab: Option<String>,
   pub initial_context_menu: Option<CanvasContextMenuState>,
   pub initial_command_open: bool,
+  pub initial_command_query: Option<String>,
 }
 
 impl Default for StudioLaunchConfig {
@@ -77,6 +79,7 @@ impl Default for StudioLaunchConfig {
       initial_right_tab: None,
       initial_context_menu: None,
       initial_command_open: false,
+      initial_command_query: None,
     }
   }
 }
@@ -110,7 +113,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut context_menu = use_signal(move || initial_ctx);
   let initial_cmd_open = config.initial_command_open;
   let mut command_open = use_signal(move || initial_cmd_open);
-  let mut command_query = use_signal(String::new);
+  let initial_cmd_query = config.initial_command_query.clone().unwrap_or_default();
+  let mut command_query = use_signal(move || initial_cmd_query);
 
   // Export panel configuration & last exported artifact summary.
   let mut export_dir = use_signal(move || {
@@ -352,7 +356,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let camera = ws_read.camera;
   let camera_matrix = camera.to_css_matrix();
   let zoom_pct = camera.zoom_percent();
-  let can_undo = ws_read.history.can_undo();
+  let can_undo = ws_read.can_undo();
   let can_redo = ws_read.history.can_redo();
   let undo_label = ws_read.history.undo_label().map(str::to_owned);
   let redo_label = ws_read.history.redo_label().map(str::to_owned);
@@ -604,11 +608,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
 
   let cmd_query_now = command_query();
-  let matching_commands: Vec<_> = all_commands
-    .into_iter()
-    .filter(|a| command_matches(&a.label, &cmd_query_now))
-    .take(24)
-    .collect();
+  let matching_commands = rank_command_actions(all_commands, &cmd_query_now, 24);
 
   let font_css = bundled_font_face_css();
   let stage_class = if show_grid() {
@@ -617,12 +617,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     "studio-canvas-stage"
   };
 
-  // Context menu popover coordinates & target snapshot (mounted OUTSIDE workbench & transform!).
+  // Native ContextMenu viewport anchor point (RFC 0085), mounted OUTSIDE workbench & transform!
   let ctx_snapshot = context_menu();
   let ctx_open = ctx_snapshot.is_some();
-  let ctx_anchor_rect = ctx_snapshot
-    .as_ref()
-    .map(|c| (c.client_x, c.client_y, 1.0, 1.0));
+  let ctx_anchor_point = ctx_snapshot.as_ref().map(|c| (c.client_x, c.client_y));
 
   rsx! {
     style { dangerous_inner_html: "{STUDIO_CSS}" }
@@ -828,14 +826,41 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             "Search "
             Kbd { size: KbdSize::Sm, "⌘K" }
           }
-          Badge { variant: BadgeVariant::Secondary, style: BadgeStyle::Soft, size: BadgeSize::Sm, "{doc_kind}" }
-          Badge { variant: BadgeVariant::Outline, size: BadgeSize::Sm, "{canvas_w}×{canvas_h}" }
+          Badge {
+            variant: BadgeVariant::Secondary,
+            style: BadgeStyle::Soft,
+            size: BadgeSize::Sm,
+            "data-testid": "badge-kind",
+            "{doc_kind}"
+          }
+          Badge {
+            variant: BadgeVariant::Outline,
+            size: BadgeSize::Sm,
+            "data-testid": "badge-dimensions",
+            "{canvas_w}×{canvas_h}"
+          }
           if error_count > 0 {
-            Badge { variant: BadgeVariant::Destructive, size: BadgeSize::Sm, "{error_count} errors" }
+            Badge {
+              variant: BadgeVariant::Destructive,
+              size: BadgeSize::Sm,
+              "data-testid": "badge-lint-status",
+              "{error_count} errors"
+            }
           } else if warning_count > 0 {
-            Badge { variant: BadgeVariant::Warning, size: BadgeSize::Sm, "{warning_count} warnings" }
+            Badge {
+              variant: BadgeVariant::Warning,
+              size: BadgeSize::Sm,
+              "data-testid": "badge-lint-status",
+              "{warning_count} warnings"
+            }
           } else {
-            Badge { variant: BadgeVariant::Success, style: BadgeStyle::Soft, size: BadgeSize::Sm, "0 issues" }
+            Badge {
+              variant: BadgeVariant::Success,
+              style: BadgeStyle::Soft,
+              size: BadgeSize::Sm,
+              "data-testid": "badge-lint-status",
+              "0 issues"
+            }
           }
           Button {
             variant: ButtonVariant::Outline,
@@ -1143,14 +1168,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
                           if let Some(node_ov) = &selected_node_ov {
                             {
-                              let id_dx = sel_id.clone();
-                              let id_dy = sel_id.clone();
-                              let id_w = sel_id.clone();
+                              let id_dx_change = sel_id.clone();
+                              let id_dx_commit = sel_id.clone();
+                              let id_dy_change = sel_id.clone();
+                              let id_dy_commit = sel_id.clone();
+                              let id_w_change = sel_id.clone();
+                              let id_w_commit = sel_id.clone();
                               let id_col = sel_id.clone();
                               let id_rst = sel_id.clone();
-                              let ov_dx = node_ov.clone();
-                              let ov_dy = node_ov.clone();
-                              let ov_w = node_ov.clone();
                               let cur_w = node_ov.width.unwrap_or_else(|| {
                                 selected_bounds.map_or(160.0, |r| r.w)
                               });
@@ -1163,12 +1188,37 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     NumberInput {
                                       value: node_ov.dx,
                                       step: 8.0,
-                                      class: "h-8 text-xs",
+                                      size: NumberInputSize::Sm,
                                       "aria-label": "Node offset X",
                                       on_value_change: move |next_dx| {
-                                        let mut updated = ov_dx.clone();
+                                        let mut updated = {
+                                          workspace
+                                            .read()
+                                            .doc
+                                            .overrides
+                                            .nodes
+                                            .get(&id_dx_change)
+                                            .cloned()
+                                            .unwrap_or_default()
+                                        };
                                         updated.dx = next_dx;
-                                        if workspace.write().set_node_override(&id_dx, updated, true).is_ok() {
+                                        if workspace.write().preview_node_override(&id_dx_change, updated).is_ok() {
+                                          sync_peers_to_js(&workspace.read());
+                                        }
+                                      },
+                                      on_value_commit: move |next_dx| {
+                                        let mut updated = {
+                                          workspace
+                                            .read()
+                                            .doc
+                                            .overrides
+                                            .nodes
+                                            .get(&id_dx_commit)
+                                            .cloned()
+                                            .unwrap_or_default()
+                                        };
+                                        updated.dx = next_dx;
+                                        if workspace.write().commit_node_override(&id_dx_commit, updated).is_ok() {
                                           sync_peers_to_js(&workspace.read());
                                         }
                                       },
@@ -1179,12 +1229,37 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     NumberInput {
                                       value: node_ov.dy,
                                       step: 8.0,
-                                      class: "h-8 text-xs",
+                                      size: NumberInputSize::Sm,
                                       "aria-label": "Node offset Y",
                                       on_value_change: move |next_dy| {
-                                        let mut updated = ov_dy.clone();
+                                        let mut updated = {
+                                          workspace
+                                            .read()
+                                            .doc
+                                            .overrides
+                                            .nodes
+                                            .get(&id_dy_change)
+                                            .cloned()
+                                            .unwrap_or_default()
+                                        };
                                         updated.dy = next_dy;
-                                        if workspace.write().set_node_override(&id_dy, updated, true).is_ok() {
+                                        if workspace.write().preview_node_override(&id_dy_change, updated).is_ok() {
+                                          sync_peers_to_js(&workspace.read());
+                                        }
+                                      },
+                                      on_value_commit: move |next_dy| {
+                                        let mut updated = {
+                                          workspace
+                                            .read()
+                                            .doc
+                                            .overrides
+                                            .nodes
+                                            .get(&id_dy_commit)
+                                            .cloned()
+                                            .unwrap_or_default()
+                                        };
+                                        updated.dy = next_dy;
+                                        if workspace.write().commit_node_override(&id_dy_commit, updated).is_ok() {
                                           sync_peers_to_js(&workspace.read());
                                         }
                                       },
@@ -1198,12 +1273,37 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     min: Some(88.0),
                                     max: Some(640.0),
                                     step: 8.0,
-                                    class: "h-8 text-xs",
+                                    size: NumberInputSize::Sm,
                                     "aria-label": "Node width override",
                                     on_value_change: move |next_w| {
-                                      let mut updated = ov_w.clone();
+                                      let mut updated = {
+                                        workspace
+                                          .read()
+                                          .doc
+                                          .overrides
+                                          .nodes
+                                          .get(&id_w_change)
+                                          .cloned()
+                                          .unwrap_or_default()
+                                      };
                                       updated.width = Some(next_w);
-                                      if workspace.write().set_node_override(&id_w, updated, true).is_ok() {
+                                      if workspace.write().preview_node_override(&id_w_change, updated).is_ok() {
+                                        sync_peers_to_js(&workspace.read());
+                                      }
+                                    },
+                                    on_value_commit: move |next_w| {
+                                      let mut updated = {
+                                        workspace
+                                          .read()
+                                          .doc
+                                          .overrides
+                                          .nodes
+                                          .get(&id_w_commit)
+                                          .cloned()
+                                          .unwrap_or_default()
+                                      };
+                                      updated.width = Some(next_w);
+                                      if workspace.write().commit_node_override(&id_w_commit, updated).is_ok() {
                                         sync_peers_to_js(&workspace.read());
                                       }
                                     },
@@ -1252,14 +1352,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               let id_from = sel_id.clone();
                               let id_to = sel_id.clone();
                               let id_cor = sel_id.clone();
-                              let id_ldx = sel_id.clone();
-                              let id_ldy = sel_id.clone();
+                              let id_ldx_change = sel_id.clone();
+                              let id_ldx_commit = sel_id.clone();
+                              let id_ldy_change = sel_id.clone();
+                              let id_ldy_commit = sel_id.clone();
                               let id_rst = sel_id.clone();
                               let ov_from = edge_ov.clone();
                               let ov_to = edge_ov.clone();
                               let ov_cor = edge_ov.clone();
-                              let ov_ldx = edge_ov.clone();
-                              let ov_ldy = edge_ov.clone();
                               rsx! {
                                 div {
                                   class: "studio-field-grid",
@@ -1322,12 +1422,35 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     NumberInput {
                                       value: edge_ov.label_dx,
                                       step: 4.0,
-                                      class: "h-8 text-xs",
+                                      size: NumberInputSize::Sm,
                                       "aria-label": "Edge label offset X",
                                       on_value_change: move |v| {
-                                        let mut updated = ov_ldx.clone();
+                                        let mut updated = {
+                                          workspace
+                                            .read()
+                                            .doc
+                                            .overrides
+                                            .edges
+                                            .get(&id_ldx_change)
+                                            .cloned()
+                                            .unwrap_or_default()
+                                        };
                                         updated.label_dx = v;
-                                        let _ = workspace.write().set_edge_override(&id_ldx, updated, true);
+                                        let _ = workspace.write().preview_edge_override(&id_ldx_change, updated);
+                                      },
+                                      on_value_commit: move |v| {
+                                        let mut updated = {
+                                          workspace
+                                            .read()
+                                            .doc
+                                            .overrides
+                                            .edges
+                                            .get(&id_ldx_commit)
+                                            .cloned()
+                                            .unwrap_or_default()
+                                        };
+                                        updated.label_dx = v;
+                                        let _ = workspace.write().commit_edge_override(&id_ldx_commit, updated);
                                       },
                                     }
                                   }
@@ -1336,12 +1459,35 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     NumberInput {
                                       value: edge_ov.label_dy,
                                       step: 4.0,
-                                      class: "h-8 text-xs",
+                                      size: NumberInputSize::Sm,
                                       "aria-label": "Edge label offset Y",
                                       on_value_change: move |v| {
-                                        let mut updated = ov_ldy.clone();
+                                        let mut updated = {
+                                          workspace
+                                            .read()
+                                            .doc
+                                            .overrides
+                                            .edges
+                                            .get(&id_ldy_change)
+                                            .cloned()
+                                            .unwrap_or_default()
+                                        };
                                         updated.label_dy = v;
-                                        let _ = workspace.write().set_edge_override(&id_ldy, updated, true);
+                                        let _ = workspace.write().preview_edge_override(&id_ldy_change, updated);
+                                      },
+                                      on_value_commit: move |v| {
+                                        let mut updated = {
+                                          workspace
+                                            .read()
+                                            .doc
+                                            .overrides
+                                            .edges
+                                            .get(&id_ldy_commit)
+                                            .cloned()
+                                            .unwrap_or_default()
+                                        };
+                                        updated.label_dy = v;
+                                        let _ = workspace.write().commit_edge_override(&id_ldy_commit, updated);
                                       },
                                     }
                                   }
@@ -1677,138 +1823,134 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     // and OUTSIDE the CSS Transform canvas container!
     // =========================================================================
 
-    // 1. Viewport-anchored canvas context Popover (uses RFC 0084 virtual `anchor_rect`).
-    Popover {
+    // 1. Viewport-anchored native canvas ContextMenu (RFC 0085 `anchor_point` + `..attributes`).
+    ContextMenu {
       open: Some(ctx_open),
       on_open_change: move |next: bool| {
         if !next {
           context_menu.set(None);
         }
       },
-      PopoverContent {
-        anchor_rect: ctx_anchor_rect,
-        class: "w-56 p-2",
-        "data-studio-context-popover": "true",
-        PopoverHeader {
-          PopoverTitle {
-            class: "text-xs",
-            if let Some(sel) = ctx_snapshot.as_ref().and_then(|c| c.entity.as_ref()) {
-              "{sel.kind.label()}: {sel.id}"
-            } else {
-              "Canvas Actions"
-            }
-          }
-          PopoverDescription {
-            class: "text-xs",
-            "Quick overrides & viewport actions"
+      ContextMenuContent {
+        anchor_point: ctx_anchor_point,
+        class: "w-56",
+        "data-studio-context-menu": "true",
+        "data-testid": "canvas-context-menu",
+        ContextMenuLabel {
+          if let Some(sel) = ctx_snapshot.as_ref().and_then(|c| c.entity.as_ref()) {
+            "{sel.kind.label()}: {sel.id}"
+          } else {
+            "Canvas Actions"
           }
         }
-        div {
-          class: "mt-2 flex flex-col gap-1",
-          if let Some(sel) = ctx_snapshot.as_ref().and_then(|c| c.entity.clone()) {
-            {
-              let sel_focus = sel.id.clone();
-              let sel_reset = sel.id.clone();
-              let sel_kind = sel.kind;
-              let sel_col = sel.id.clone();
-              let sel_cor_r = sel.id.clone();
-              let sel_cor_l = sel.id.clone();
-              rsx! {
-                Button {
-                  variant: ButtonVariant::Ghost,
-                  size: ButtonSize::Xs,
-                  class: "justify-start",
+        if let Some(sel) = ctx_snapshot.as_ref().and_then(|c| c.entity.clone()) {
+          {
+            let sel_focus = sel.id.clone();
+            let sel_reset = sel.id.clone();
+            let sel_kind = sel.kind;
+            let sel_col = sel.id.clone();
+            let sel_cor_r = sel.id.clone();
+            let sel_cor_l = sel.id.clone();
+            rsx! {
+              ContextMenuItem {
+                "data-testid": "ctx-focus",
+                onclick: move |_| {
+                  context_menu.set(None);
+                  focus_and_sync(&sel_focus);
+                },
+                "Focus & Center"
+              }
+              if sel_kind == EntityKind::Node && doc_kind_enum == DiagramKind::Mindmap {
+                ContextMenuItem {
+                  "data-testid": "ctx-toggle-collapse",
                   onclick: move |_| {
                     context_menu.set(None);
-                    focus_and_sync(&sel_focus);
-                  },
-                  "Focus & Center"
-                }
-                if sel_kind == EntityKind::Node && doc_kind_enum == DiagramKind::Mindmap {
-                  Button {
-                    variant: ButtonVariant::Ghost,
-                    size: ButtonSize::Xs,
-                    class: "justify-start",
-                    onclick: move |_| {
-                      context_menu.set(None);
-                      if workspace.write().toggle_node_collapsed(&sel_col).is_ok() {
-                        sync_peers_to_js(&workspace.read());
-                      }
-                    },
-                    "Toggle Subtree Collapse"
-                  }
-                }
-                if sel_kind == EntityKind::Edge {
-                  Button {
-                    variant: ButtonVariant::Ghost,
-                    size: ButtonSize::Xs,
-                    class: "justify-start",
-                    onclick: move |_| {
-                      context_menu.set(None);
-                      let mut ov = workspace.read().doc.overrides.edges.get(&sel_cor_r).cloned().unwrap_or_default();
-                      ov.corridor = Some(Corridor::Right);
-                      let _ = workspace.write().set_edge_override(&sel_cor_r, ov, true);
-                    },
-                    "Route via Right Corridor"
-                  }
-                  Button {
-                    variant: ButtonVariant::Ghost,
-                    size: ButtonSize::Xs,
-                    class: "justify-start",
-                    onclick: move |_| {
-                      context_menu.set(None);
-                      let mut ov = workspace.read().doc.overrides.edges.get(&sel_cor_l).cloned().unwrap_or_default();
-                      ov.corridor = Some(Corridor::Left);
-                      let _ = workspace.write().set_edge_override(&sel_cor_l, ov, true);
-                    },
-                    "Route via Left Corridor"
-                  }
-                }
-                Button {
-                  variant: ButtonVariant::Ghost,
-                  size: ButtonSize::Xs,
-                  class: "justify-start",
-                  onclick: move |_| {
-                    context_menu.set(None);
-                    match sel_kind {
-                      EntityKind::Node => {
-                        if workspace.write().reset_node_override(&sel_reset).unwrap_or(false) {
-                          sync_peers_to_js(&workspace.read());
-                        }
-                      }
-                      EntityKind::Edge => {
-                        let _ = workspace.write().reset_edge_override(&sel_reset);
-                      }
-                      _ => {}
+                    if workspace.write().toggle_node_collapsed(&sel_col).is_ok() {
+                      sync_peers_to_js(&workspace.read());
                     }
                   },
-                  "Reset Override"
+                  "Toggle Subtree Collapse"
                 }
+              }
+              if sel_kind == EntityKind::Edge {
+                ContextMenuItem {
+                  "data-testid": "ctx-corridor-right",
+                  onclick: move |_| {
+                    context_menu.set(None);
+                    let mut ov = {
+                      workspace
+                        .read()
+                        .doc
+                        .overrides
+                        .edges
+                        .get(&sel_cor_r)
+                        .cloned()
+                        .unwrap_or_default()
+                    };
+                    ov.corridor = Some(Corridor::Right);
+                    let _ = workspace.write().set_edge_override(&sel_cor_r, ov, true);
+                  },
+                  "Route via Right Corridor"
+                }
+                ContextMenuItem {
+                  "data-testid": "ctx-corridor-left",
+                  onclick: move |_| {
+                    context_menu.set(None);
+                    let mut ov = {
+                      workspace
+                        .read()
+                        .doc
+                        .overrides
+                        .edges
+                        .get(&sel_cor_l)
+                        .cloned()
+                        .unwrap_or_default()
+                    };
+                    ov.corridor = Some(Corridor::Left);
+                    let _ = workspace.write().set_edge_override(&sel_cor_l, ov, true);
+                  },
+                  "Route via Left Corridor"
+                }
+              }
+              ContextMenuItem {
+                destructive: true,
+                "data-testid": "ctx-reset-override",
+                onclick: move |_| {
+                  context_menu.set(None);
+                  match sel_kind {
+                    EntityKind::Node => {
+                      if workspace.write().reset_node_override(&sel_reset).unwrap_or(false) {
+                        sync_peers_to_js(&workspace.read());
+                      }
+                    }
+                    EntityKind::Edge => {
+                      let _ = workspace.write().reset_edge_override(&sel_reset);
+                    }
+                    _ => {}
+                  }
+                },
+                "Reset Override"
               }
             }
           }
-          Separator {}
-          Button {
-            variant: ButtonVariant::Ghost,
-            size: ButtonSize::Xs,
-            class: "justify-start",
-            onclick: move |_| {
-              context_menu.set(None);
-              apply_fit();
-            },
-            "Fit Canvas"
-          }
-          Button {
-            variant: ButtonVariant::Ghost,
-            size: ButtonSize::Xs,
-            class: "justify-start",
-            onclick: move |_| {
-              context_menu.set(None);
-              right_tab.set("export".to_owned());
-              do_export_bundle();
-            },
-            "Export Dual-Theme Bundle"
-          }
+        }
+        ContextMenuSeparator {}
+        ContextMenuItem {
+          "data-testid": "ctx-fit",
+          onclick: move |_| {
+            context_menu.set(None);
+            apply_fit();
+          },
+          "Fit Canvas"
+        }
+        ContextMenuItem {
+          "data-testid": "ctx-export",
+          onclick: move |_| {
+            context_menu.set(None);
+            right_tab.set("export".to_owned());
+            do_export_bundle();
+          },
+          "Export Dual-Theme Bundle"
         }
       }
     }
@@ -1824,6 +1966,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         DialogTitle { class: "sr-only", "Studio Command Palette" }
         DialogDescription { class: "sr-only", "Search entities, themes, and export actions" }
         Command {
+          "data-testid": "studio-command-palette",
           on_select: move |action_id: String| execute_command(action_id),
           CommandInput {
             value: command_query(),
@@ -1840,6 +1983,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   CommandItem {
                     id: format!("cmd-item-{}", action.id.replace(':', "-")),
                     value: Some(action.id.clone()),
+                    "data-testid": format!("cmd-action-{}", action.id.replace(':', "-")),
                     span { "{action.label}" }
                     if let Some(sc) = action.shortcut {
                       CommandShortcut { "{sc}" }
@@ -2065,7 +2209,13 @@ mod tests {
       assert!(html.contains("font-family: 'Noto Sans SC'"));
       assert!(html.contains("0 issues"));
 
-      // Overlay isolation invariant: Context Popover, Command Dialog, and SonnerViewport
+      assert!(html.contains(r#"data-testid="badge-kind""#));
+      assert!(html.contains(r#"data-testid="badge-dimensions""#));
+      assert!(html.contains(r#"data-testid="badge-lint-status""#));
+      assert!(html.contains(r#"data-testid="canvas-context-menu""#));
+      assert!(html.contains(r#"data-testid="studio-command-palette""#));
+
+      // Overlay isolation invariant: ContextMenu, Command Dialog, and SonnerViewport
       // MUST ALL be mounted AFTER ResizablePanelGroup & Transform container.
       let workbench_pos = html
         .find(r#"data-studio-workbench="true""#)
@@ -2074,8 +2224,8 @@ mod tests {
         .find(r#"data-studio-transform="true""#)
         .expect("transform marker");
       let ctx_pos = html
-        .find(r#"data-studio-context-popover="true""#)
-        .expect("context popover marker");
+        .find(r#"data-studio-context-menu="true""#)
+        .expect("context menu marker");
       let cmd_pos = html
         .find(r#"data-studio-command-dialog="true""#)
         .expect("command dialog marker");
@@ -2094,7 +2244,8 @@ mod tests {
 
   #[test]
   fn ssr_renders_node_and_edge_inspectors_export_panel_and_open_overlays() {
-    // 1. Selected Mindmap node renders NumberInputs, highlight ring, and Collapse Switch.
+    // 1. Selected Mindmap node renders compact NumberInputSize::Sm, highlight ring,
+    // Collapse Switch, and native ContextMenuContent anchored to viewport coordinates.
     let node_html = render_with_config(StudioLaunchConfig {
       initial_sample: BuiltInSample::Mindmap,
       initial_selected: Some(EntitySelection {
@@ -2111,28 +2262,64 @@ mod tests {
       }),
       ..StudioLaunchConfig::default()
     });
-    assert!(node_html.contains(r#"data-studio-highlight="true""#));
-    assert!(node_html.contains(r#"role="spinbutton""#));
-    assert!(node_html.contains(r#"aria-label="Collapse mindmap subtree""#));
-    assert!(node_html.contains("Toggle Subtree Collapse"));
+    let node_dom = &node_html[node_html
+      .find(r#"data-studio-root="true""#)
+      .expect("studio root")..];
+    assert!(node_dom.contains(r#"data-studio-highlight="true""#));
+    assert!(node_dom.contains(r#"role="spinbutton""#));
+    assert!(
+      node_dom.contains("h-8 text-xs") && node_dom.contains("w-8"),
+      "inspector NumberInput must use compact NumberInputSize::Sm (h-8 / w-8)"
+    );
+    assert!(
+      !node_dom.contains("w-10"),
+      "compact NumberInputSize::Sm must not emit legacy w-10 step buttons"
+    );
+    assert!(node_dom.contains(r#"aria-label="Collapse mindmap subtree""#));
+    assert!(node_dom.contains(r#"role="menu""#));
+    assert!(node_dom.contains(r#"data-studio-context-menu="true""#));
+    assert!(node_dom.contains(r#"data-testid="canvas-context-menu""#));
+    assert!(node_dom.contains(r#"data-state="open""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-focus""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-toggle-collapse""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-reset-override""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-fit""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-export""#));
+    assert!(node_dom.contains("Toggle Subtree Collapse"));
 
-    // 2. Selected Arch edge renders port side & corridor NativeSelects.
+    // 2. Selected Arch edge renders port side & corridor NativeSelects + edge context menu items.
     let edge_html = render_with_config(StudioLaunchConfig {
       initial_sample: BuiltInSample::Arch,
       initial_selected: Some(EntitySelection {
         id: "e1".to_owned(),
         kind: EntityKind::Edge,
       }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 410.0,
+        client_y: 190.0,
+        entity: Some(EntitySelection {
+          id: "e1".to_owned(),
+          kind: EntityKind::Edge,
+        }),
+      }),
       ..StudioLaunchConfig::default()
     });
-    assert!(edge_html.contains(r#"aria-label="Edge source port side""#));
-    assert!(edge_html.contains(r#"aria-label="Edge outer routing corridor""#));
+    let edge_dom = &edge_html[edge_html
+      .find(r#"data-studio-root="true""#)
+      .expect("studio root")..];
+    assert!(edge_dom.contains(r#"aria-label="Edge source port side""#));
+    assert!(edge_dom.contains(r#"aria-label="Edge outer routing corridor""#));
+    assert!(edge_dom.contains(r#"data-testid="ctx-corridor-right""#));
+    assert!(edge_dom.contains(r#"data-testid="ctx-corridor-left""#));
+    assert!(edge_dom.contains("h-8 text-xs") && edge_dom.contains("w-8"));
+    assert!(!edge_dom.contains("w-10"));
 
-    // 3. Export tab + open Command Palette Dialog render cleanly.
+    // 3. Export tab + open Command Palette Dialog render cleanly with fuzzy query filtering.
     let export_cmd_html = render_with_config(StudioLaunchConfig {
       initial_sample: BuiltInSample::Flowchart,
       initial_right_tab: Some("export".to_owned()),
       initial_command_open: true,
+      initial_command_query: Some("expng".to_owned()),
       ..StudioLaunchConfig::default()
     });
     assert!(export_cmd_html.contains("Export Dual-Theme Bundle"));
@@ -2141,6 +2328,20 @@ mod tests {
     assert!(export_cmd_html.contains(r#"aria-label="Export PDF""#));
     assert!(export_cmd_html.contains(r#"role="combobox""#));
     assert!(export_cmd_html.contains(r#"role="listbox""#));
+    assert!(export_cmd_html.contains(r#"data-testid="studio-command-palette""#));
+    assert!(export_cmd_html.contains(r#"data-testid="cmd-action-cmd-export-dual""#));
+    assert!(export_cmd_html.contains("Export Dual-Theme SVG + PNG + PDF"));
+    assert!(!export_cmd_html.contains("No matching commands or entities."));
+
+    // 4. Reverse verification: unmatched Command Palette query shows CommandEmpty.
+    let empty_cmd_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_command_open: true,
+      initial_command_query: Some("zzzz_missing_action".to_owned()),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(empty_cmd_html.contains("No matching commands or entities."));
+    assert!(!empty_cmd_html.contains(r#"data-testid="cmd-action-cmd-export-dual""#));
   }
 
   #[test]

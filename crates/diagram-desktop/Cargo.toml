@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 diagram-core.workspace = true
 dioxus = { version = "0.7", features = ["desktop"] }
-dioxus-shadcn = { version = "0.9", features = [
+dioxus-shadcn = { version = "0.10", features = [
   "badge",
   "button",
   "command",
@@ -17,20 +17,15 @@ dioxus-shadcn = { version = "0.9", features = [
   "dialog",
   "input",
   "kbd",
-  "label",
   "menubar",
   "native-select",
   "number-input",
-  "popover",
   "resizable",
-  "scroll-area",
   "separator",
-  "slider",
   "sonner",
   "switch",
   "tabs",
   "theme-controller",
-  "tooltip",
   "tree",
 ] }
 notify = "8"

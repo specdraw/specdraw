@@ -64,5 +64,5 @@
 
 ## 4. 与 `dioxuspress.dev` 生态的联动分发路径
 
-1. **组件库反哺闭环**：待 `dioxus-ui` PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) 合并并发布 `dioxus-shadcn >= 0.9.1` 后，立即将 `crates/diagram-desktop/Cargo.toml` 升级至新版本，把右键菜单切换为原生 `ContextMenuContent { anchor_point }`、把检查器数值输入切换为 `NumberInputSize::Sm` + `on_value_commit`、把 `⌘K` 命令面板切换为 `command_fuzzy_matches` / `command_fuzzy_score`。
+1. **组件库反哺闭环（已完成）**：`dioxus-ui` PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) 已合入 `main` 并随 `dioxus-shadcn 0.10.0` 发布至 crates.io；`crates/diagram-desktop/Cargo.toml` 已升级至 `dioxus-shadcn = "0.10"`，全面落地原生 `ContextMenuContent { anchor_point }`、`NumberInputSize::Sm` + `on_value_commit`、`command_fuzzy_score` 模糊排序与 `..attributes` 透传。
 2. **在线体验与内容获客**：将 `playground/build-wasm.sh` 产出的纯静态包挂载至 `dioxuspress.dev` 独立演示页（零后端、无 `'unsafe-eval'` CSP 全兼容），配合 Mermaid 对比案例文章作为首批开发者流量入口。
