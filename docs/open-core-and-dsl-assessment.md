@@ -13,8 +13,8 @@
 | **图种覆盖** | 7 类核心工程图：`arch`、`mindmap`、`sequence`、`flowchart`、`class`、`er`、`state` | 7 份黄金样例 + 7 份 CLI 模板均 0 错误/0 告警/0 交叉 |
 | **视觉主题** | 5 套出版级主题：`editorial-light`、`editorial-dark`、`blueprint`、`academic`、`sketch` | 5 × 8 语义色板 × 4 连线全量通过 WCAG-AA 数学校验；35 组全量渲染通过 |
 | **存量导入入口** | 单向 `import --from mermaid`（支持主流 `flowchart`/`graph` 与 `sequenceDiagram`） | CLI + MCP + WASM 均已打通，`fixtures/mermaid/` 语料 0 质检错误 |
-| **交付形态** | 单文件 `diagram-cli`（含 stdio MCP）、Dioxus 0.7 Desktop Studio（零高频帧 IPC）、零后端 WASM Playground | 全仓 77 项自动化测试 + Node.js 零 IPC 仿真 + `wasm32` 编译门禁全绿 |
-| **上游组件反哺** | `dioxus-ui` RFC 0085 落地并提交英文 PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) | 上游 `npm run verify` + 480+ 测试 + `template_parity` 全绿 |
+| **交付形态** | 单文件 `diagram-cli`（含 stdio MCP）、Dioxus 0.7 Desktop Studio（零高频帧 IPC、内联 IR 编辑与原生文件/Mermaid 弹窗）、零后端 WASM Playground | 全仓 82 项自动化测试 + Node.js 零 IPC 仿真 + `wasm32` 编译门禁全绿 |
+| **上游组件反哺** | `dioxus-ui` RFC 0085 落地，PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) 已合入 `main` 并随 `dioxus-shadcn 0.10.0` 发版 | 上游 `npm run verify` + 480+ 测试 + `template_parity` 全绿，本仓已切回正式版 `0.10` |
 
 ---
 
@@ -57,7 +57,7 @@
 ### 3.3 启动商业化开发的量化触发门禁（避免过早分散精力）
 在以下**全部三项**可量化里程碑达成前，不开发任何付费墙、账号系统或云端存储：
 1. **开源口碑门槛**：GitHub 仓库真实星标 `>= 1,000` 或 `crates.io` (`diagram-core` / `diagram-cli`) 月下载量 `>= 3,000`，且外部社区提交过至少 5 个非作者 PR / Bug 报告；
-2. **核心稳定性门槛**：IR v0.1 在 3 个月内无破坏性 Schema 变更，CI 在 macOS/Linux/Windows 三端稳定发版且 `dioxus-ui` PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) 合入发版后桌面端已完成正式版依赖升级；
+2. **核心稳定性门槛**：IR v0.1 在 3 个月内无破坏性 Schema 变更，CI 在 macOS/Linux/Windows 三端稳定发版（上游 `dioxus-ui` PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) 已合入 `dioxus-shadcn 0.10.0` 并完成桌面端正式版依赖升级）；
 3. **付费意愿验证门槛**：通过发布页 / Playground 收集到 `>= 30` 条明确指向上述 Pro 清单（如 PPTX 导出、企业品牌主题或团队架构规范检查）的真实询盘或候补登记。
 
 ---

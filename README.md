@@ -24,8 +24,8 @@ Write **pure semantic topology** once in `.darch.yaml` or `.darch.json` — neve
 - **8px-Grid A* Orthogonal Router & 8 Geometric Lint Gates**: Automatic port spreading, rounded corners, semicircular line-jump bridges, collision-free pill labels, and machine-readable diagnostics (`TEXT_OVERFLOW`, `NODE_OVERLAP`, `EDGE_THROUGH_NODE`, `LABEL_COLLISION`, `SUBGRAPH_BOUNDARY_VIOLATION`, `FORBIDDEN_TOKEN`, `ASPECT_RATIO_OUT_OF_RANGE`, `ROUTING_FALLBACK`).
 - **One-Way Mermaid Import (`import --from mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph` and `sequenceDiagram` sources directly into `.darch.yaml` and run all 8 geometric lint gates automatically.
 - **Zero-Backend WASM & Native Dioxus 0.7 Studio**:
-  - `diagram-core` compiles cleanly to `wasm32-unknown-unknown` (zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/).
-  - `diagram-desktop` delivers a 3-pane Dioxus 0.7 + [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) Studio with live file watching, zero-IPC 60fps JS pan/zoom/drag with magnetic snap guides, Undo/Redo, lint-click camera focus, and one-click multi-theme export.
+  - `diagram-core` compiles cleanly to `wasm32-unknown-unknown` (zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/) (pan/zoom/fit preview, Copy/Download SVG, live Mermaid import modal).
+  - `diagram-desktop` delivers a 3-pane Dioxus 0.7 + [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) Studio with live file watching, zero-IPC 60fps JS pan/zoom/drag with magnetic snap guides, inline YAML/JSON IR editing, native Open/Save As dialogs, Mermaid import, Undo/Redo, lint-click camera focus, and multi-theme export (Light/Dark/Active/All 5).
 
 ---
 
