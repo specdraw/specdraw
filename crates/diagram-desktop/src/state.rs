@@ -13,7 +13,7 @@ use diagram_core::geometry::{Point, Rect};
 use diagram_core::import::{MermaidImportOptions, import_mermaid};
 use diagram_core::ir::{
   Diagram, DiagramKind, Document, EdgeOverride, FlowEdge, MindmapNode, NodeOverride, Overrides,
-  SeqEvent, ThemePreset, ThemeTokens, Tone, ViewportState, deterministic_edge_key,
+  SeqEvent, ThemePreset, ThemeTokens, Tone, ViewportState, Waypoint, deterministic_edge_key,
   normalize_hex_color,
 };
 use diagram_core::render::{Engine, RenderedDiagram, RgbaImage};
@@ -1071,6 +1071,72 @@ impl StudioWorkspace {
       self.history.push(before, format!("Edit edge {edge_key}"));
     }
     Ok(())
+  }
+
+  /// Commits explicit SVG-space edge waypoints (from `viewport.js` handle drag or
+  /// double-click delete) into `overrides.edges[edge_key].waypoints`, converting out of
+  /// the current `origin_shift` back into pre-expansion canvas coordinates with Undo support.
+  pub fn commit_edge_waypoints(
+    &mut self,
+    edge_key: &str,
+    svg_waypoints: &[(f64, f64)],
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let ox = self.rendered.scene.origin_shift_x;
+    let oy = self.rendered.scene.origin_shift_y;
+    let base_waypoints: Vec<Waypoint> = svg_waypoints
+      .iter()
+      .filter(|(x, y)| x.is_finite() && y.is_finite())
+      .map(|(x, y)| Waypoint {
+        x: (x - ox).round(),
+        y: (y - oy).round(),
+      })
+      .collect();
+
+    let before = self.doc.clone();
+    let mut ov = self
+      .doc
+      .overrides
+      .edges
+      .get(edge_key)
+      .cloned()
+      .unwrap_or_default();
+    if ov.waypoints == base_waypoints {
+      return Ok(false);
+    }
+    let cleared = base_waypoints.is_empty();
+    ov.waypoints = base_waypoints;
+    if is_empty_edge_override(&ov) {
+      self.doc.overrides.edges.remove(edge_key);
+    } else {
+      self.doc.overrides.edges.insert(edge_key.to_owned(), ov);
+    }
+    self.selected = Some(EntitySelection {
+      id: edge_key.to_owned(),
+      kind: EntityKind::Edge,
+    });
+    self.rerender_from_doc(true)?;
+    let label = if cleared {
+      format!("Clear waypoints {edge_key}")
+    } else {
+      format!("Edit waypoints {edge_key}")
+    };
+    self.history.push(before, label);
+    Ok(true)
+  }
+
+  /// Clears manual waypoints on a single edge while preserving its other overrides.
+  pub fn clear_edge_waypoints(&mut self, edge_key: &str) -> Result<bool, String> {
+    let has_wps = self
+      .doc
+      .overrides
+      .edges
+      .get(edge_key)
+      .is_some_and(|o| !o.waypoints.is_empty());
+    if !has_wps {
+      return Ok(false);
+    }
+    self.commit_edge_waypoints(edge_key, &[])
   }
 
   /// Resets a single edge's routing/label override back to automatic routing.
@@ -2438,6 +2504,7 @@ fn is_empty_edge_override(ov: &EdgeOverride) -> bool {
     && ov.tone.is_none()
     && ov.color.is_none()
     && ov.animated.is_none()
+    && ov.waypoints.is_empty()
 }
 
 /// Builds a synthetic `node_count`-node multi-layer architecture document used to
@@ -3406,5 +3473,70 @@ mod tests {
     assert!(ranked_png.iter().any(|a| a.id == "cmd:copy-png"));
     let ranked_pdf = rank_command_actions(actions, "epdf", 10);
     assert!(ranked_pdf.iter().any(|a| a.id == "cmd:export-pdf-as"));
+  }
+
+  #[test]
+  fn edge_waypoints_commit_clear_undo_and_camera_compensation_work() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Flowchart).expect("load flowchart");
+    ws.camera = ViewportCamera::new(0.8, 100.0, 50.0);
+    let edge_key = "start->auth";
+    let peer_before = ws.entity_bounds("risk").expect("risk before");
+    let peer_scr_before = ws.camera.svg_to_screen(peer_before.x, peer_before.y);
+
+    // 1. Commit a waypoint past top-left (-110, -70) so canvas expands left/top AND camera compensates.
+    assert!(
+      ws.commit_edge_waypoints(edge_key, &[(-110.0, -70.0), (240.0, 180.0)])
+        .expect("commit waypoints")
+    );
+    assert_eq!(
+      ws.doc
+        .overrides
+        .edges
+        .get(edge_key)
+        .map(|o| o.waypoints.len()),
+      Some(2)
+    );
+    assert!(ws.rendered.svg.contains("data-edge-waypoints="));
+    assert!(ws.rendered.scene.origin_shift_x > 0.0 && ws.rendered.scene.origin_shift_y > 0.0);
+
+    // Untouched peer node must stay pixel-locked on screen despite 4-way expansion!
+    let peer_after = ws.entity_bounds("risk").expect("risk after");
+    let peer_scr_after = ws.camera.svg_to_screen(peer_after.x, peer_after.y);
+    assert!(
+      (peer_scr_after.0 - peer_scr_before.0).abs() < 0.2
+        && (peer_scr_after.1 - peer_scr_before.1).abs() < 0.2,
+      "waypoint canvas expansion drifted untouched peer on screen: before={peer_scr_before:?} after={peer_scr_after:?}"
+    );
+
+    // 2. Subsequent SVG-space edit accounts for active origin_shift cleanly (no double shift!).
+    let ox = ws.rendered.scene.origin_shift_x;
+    let oy = ws.rendered.scene.origin_shift_y;
+    assert!(
+      ws.commit_edge_waypoints(edge_key, &[(200.0 + ox, 160.0 + oy)])
+        .expect("update single waypoint")
+    );
+    assert_eq!(
+      ws.doc
+        .overrides
+        .edges
+        .get(edge_key)
+        .map(|o| o.waypoints.as_slice()),
+      Some([Waypoint { x: 200.0, y: 160.0 }].as_slice())
+    );
+
+    // 3. Clearing waypoints removes the now-empty EdgeOverride cleanly and records Undo.
+    assert!(ws.clear_edge_waypoints(edge_key).expect("clear waypoints"));
+    assert!(!ws.doc.overrides.edges.contains_key(edge_key));
+    assert!(!ws.clear_edge_waypoints(edge_key).expect("noop clear"));
+
+    ws.undo().expect("undo clear");
+    assert_eq!(
+      ws.doc
+        .overrides
+        .edges
+        .get(edge_key)
+        .map(|o| o.waypoints.len()),
+      Some(1)
+    );
   }
 }

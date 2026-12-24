@@ -31,6 +31,7 @@ overrides: {}               # optional desktop interactive tweaks (nodes / edges
 - **`Tone`**: `blue | green | purple | amber | red | teal | slate | neutral`
 - **`EdgeKind`**: `main | normal | dashed | error` (default `normal`)
 - **Per-Edge Visuals (all 7 kinds + `overrides.edges`)**: `tone?: Tone`, `color?: "#RRGGBB"`, `animated?: bool` (`flowchart` & `class` flow automatically in browser SVG; `animated: false` disables per edge; static PNG/PDF export strips animation cleanly)
+- **Manual Edge Waypoints (`overrides.edges.<key>`)**: `waypoints?: [{ x, y }, ...]` (explicit orthogonal bend points in pre-expansion canvas coordinates; interactive drag handles in Desktop Studio)
 - **`Side`**: `top | bottom | left | right`
 - **`Corridor`**: `left | right | top | bottom`
 

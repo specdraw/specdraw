@@ -413,6 +413,16 @@ pub fn render_arch(
     max_x = max_x.max(pn.rect.right());
     max_y = max_y.max(pn.rect.bottom());
   }
+  for ov in overrides.edges.values() {
+    for wp in &ov.waypoints {
+      if wp.x.is_finite() && wp.y.is_finite() {
+        min_x = min_x.min(wp.x - 12.0);
+        min_y = min_y.min(wp.y - 12.0);
+        max_x = max_x.max(wp.x + 12.0);
+        max_y = max_y.max(wp.y + 12.0);
+      }
+    }
+  }
 
   let safe_left = padding;
   let safe_top = snap_to_grid(header_bottom);
@@ -541,6 +551,15 @@ pub fn render_arch(
       to_side: edge_ov.and_then(|o| o.to_side).or(edge.to_side),
       corridor: edge_ov.and_then(|o| o.corridor).or(edge.corridor),
       via_rect,
+      waypoints: edge_ov
+        .map(|o| {
+          o.waypoints
+            .iter()
+            .filter(|wp| wp.x.is_finite() && wp.y.is_finite())
+            .map(|wp| crate::geometry::Point::new(wp.x + expand_left, wp.y + expand_top))
+            .collect()
+        })
+        .unwrap_or_default(),
       label_size,
       label_dx: edge_ov.map_or(0.0, |o| o.label_dx),
       label_dy: edge_ov.map_or(0.0, |o| o.label_dy),

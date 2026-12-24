@@ -371,6 +371,10 @@ pub enum ViewportEvent {
     dx: f64,
     dy: f64,
   },
+  EdgeWaypointsCommit {
+    edge_key: String,
+    waypoints: Vec<(f64, f64)>,
+  },
   ContextMenuRequest {
     client_x: f64,
     client_y: f64,
@@ -574,6 +578,18 @@ mod tests {
     let ev_fit: ViewportEvent =
       serde_json::from_str(r#"{"type":"fit_request"}"#).expect("parse fit request");
     assert_eq!(ev_fit, ViewportEvent::FitRequest);
+
+    let ev_wp: ViewportEvent = serde_json::from_str(
+      r#"{"type":"edge_waypoints_commit","edge_key":"e1","waypoints":[[120.0,240.0],[260.0,240.0]]}"#,
+    )
+    .expect("parse edge waypoints commit");
+    assert_eq!(
+      ev_wp,
+      ViewportEvent::EdgeWaypointsCommit {
+        edge_key: "e1".to_owned(),
+        waypoints: vec![(120.0, 240.0), (260.0, 240.0)],
+      }
+    );
   }
 
   #[test]

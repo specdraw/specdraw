@@ -160,6 +160,16 @@ fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
       ov.color.as_deref(),
       out,
     );
+    for (idx, wp) in ov.waypoints.iter().enumerate() {
+      if !wp.x.is_finite() || !wp.y.is_finite() {
+        out.push(Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          Some(key.clone()),
+          format!("overrides.edges.{key}.waypoints[{idx}] has non-finite x/y coordinates"),
+          "Use finite numeric coordinates for every edge waypoint.",
+        ));
+      }
+    }
   }
 
   if let Some(vp) = &doc.overrides.viewport
@@ -1747,6 +1757,7 @@ diagram:
         tone: Some(crate::ir::Tone::Purple),
         color: Some("#7C3AED".to_owned()),
         animated: Some(true),
+        waypoints: vec![crate::ir::Waypoint { x: 320.0, y: 180.0 }],
       },
     );
     // Implicit deterministic edge key override (`from->to`)

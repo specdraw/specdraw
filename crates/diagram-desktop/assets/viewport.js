@@ -690,13 +690,192 @@ export async function run(dioxus) {
     }
   }
 
+  function parsePointList(raw) {
+    if (!raw) return [];
+    const pts = [];
+    for (const part of String(raw).split(";")) {
+      const pieces = part.split(",");
+      if (pieces.length !== 2) continue;
+      const x = Number(pieces[0]);
+      const y = Number(pieces[1]);
+      if (Number.isFinite(x) && Number.isFinite(y)) pts.push({ x, y });
+    }
+    return pts;
+  }
+
+  function buildLiveWaypointPath(fromPt, fromSide, toPt, toSide, waypoints) {
+    if (!waypoints || waypoints.length === 0) {
+      return roundedOrthogonalSvgPath([fromPt, toPt]);
+    }
+    const raw = [fromPt];
+    const first = waypoints[0];
+    if (fromSide === "top" || fromSide === "bottom") {
+      raw.push({ x: fromPt.x, y: first.y });
+    } else {
+      raw.push({ x: first.x, y: fromPt.y });
+    }
+    raw.push(first);
+
+    let lastHoriz = fromSide === "top" || fromSide === "bottom";
+    for (let i = 1; i < waypoints.length; i++) {
+      const prev = waypoints[i - 1];
+      const cur = waypoints[i];
+      if (lastHoriz) {
+        raw.push({ x: prev.x, y: cur.y });
+      } else {
+        raw.push({ x: cur.x, y: prev.y });
+      }
+      raw.push(cur);
+      lastHoriz = !lastHoriz;
+    }
+
+    const lastWp = waypoints[waypoints.length - 1];
+    if (toSide === "top" || toSide === "bottom") {
+      raw.push({ x: toPt.x, y: lastWp.y });
+    } else {
+      raw.push({ x: lastWp.x, y: toPt.y });
+    }
+    raw.push(toPt);
+    return roundedOrthogonalSvgPath(raw);
+  }
+
+  function pointToSegmentDist(pt, a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return Math.hypot(pt.x - a.x, pt.y - a.y);
+    const t = clamp(((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq, 0, 1);
+    return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
+  }
+
+  function computeInsertIndex(routedPts, userWaypoints, segIndex) {
+    if (!userWaypoints.length || routedPts.length < 2) return 0;
+    let insertIdx = 0;
+    for (const wp of userWaypoints) {
+      let bestSeg = 0;
+      let bestDist = Infinity;
+      for (let s = 0; s < routedPts.length - 1; s++) {
+        const d = pointToSegmentDist(wp, routedPts[s], routedPts[s + 1]);
+        if (d < bestDist) {
+          bestDist = d;
+          bestSeg = s;
+        }
+      }
+      if (bestSeg < segIndex) insertIdx += 1;
+    }
+    return insertIdx;
+  }
+
+  function clearEdgeHandles() {
+    const svg = getSvg();
+    if (!svg) return;
+    const layer = svg.querySelector("[data-studio-edge-handles]");
+    if (layer && layer.parent) layer.parent.removeChild(layer);
+    else if (layer && typeof layer.remove === "function") layer.remove();
+  }
+
+  function renderEdgeWaypointHandles() {
+    clearEdgeHandles();
+    if (selectedEntity.kind !== "edge" || !selectedEntity.id) return;
+    const svg = getSvg();
+    if (!svg) return;
+    const edgeEl = queryAll(svg, ".darch-edge").find(
+      (el) => el.getAttribute("data-edge") === selectedEntity.id
+    );
+    if (!edgeEl) return;
+    const routedPts = parsePointList(edgeEl.getAttribute("data-edge-points"));
+    if (routedPts.length < 2) return;
+    const userWaypoints = parsePointList(edgeEl.getAttribute("data-edge-waypoints"));
+
+    const layer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    layer.setAttribute("data-studio-edge-handles", "true");
+    layer.setAttribute("data-edge-key", selectedEntity.id);
+
+    // Midpoint insert handles on every straight segment long enough to bend cleanly.
+    for (let i = 0; i < routedPts.length - 1; i++) {
+      const a = routedPts[i];
+      const b = routedPts[i + 1];
+      if (Math.hypot(b.x - a.x, b.y - a.y) < 28) continue;
+      const mx = (a.x + b.x) * 0.5;
+      const my = (a.y + b.y) * 0.5;
+      if (userWaypoints.some((wp) => Math.hypot(wp.x - mx, wp.y - my) < 14)) continue;
+      const insertIdx = computeInsertIndex(routedPts, userWaypoints, i);
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("class", "darch-wp-insert");
+      circle.setAttribute("data-edge-handle", "insert");
+      circle.setAttribute("data-edge-key", selectedEntity.id);
+      circle.setAttribute("data-insert-idx", String(insertIdx));
+      circle.setAttribute("cx", mx.toFixed(1));
+      circle.setAttribute("cy", my.toFixed(1));
+      circle.setAttribute("r", "5.5");
+      layer.appendChild(circle);
+    }
+
+    // Solid draggable handles for each explicit user waypoint (double-click to remove).
+    for (let i = 0; i < userWaypoints.length; i++) {
+      const wp = userWaypoints[i];
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("class", "darch-wp-handle");
+      circle.setAttribute("data-edge-handle", "waypoint");
+      circle.setAttribute("data-edge-key", selectedEntity.id);
+      circle.setAttribute("data-wp-idx", String(i));
+      circle.setAttribute("cx", wp.x.toFixed(1));
+      circle.setAttribute("cy", wp.y.toFixed(1));
+      circle.setAttribute("r", "6");
+      layer.appendChild(circle);
+    }
+
+    svg.appendChild(layer);
+  }
+
+  function collectEdgeWaypointTarget(svg, edgeKey) {
+    const edgeEl = queryAll(svg, ".darch-edge").find((el) => el.getAttribute("data-edge") === edgeKey);
+    if (!edgeEl) return null;
+    const routedPts = parsePointList(edgeEl.getAttribute("data-edge-points"));
+    if (routedPts.length < 2) return null;
+    const origWaypoints = parsePointList(edgeEl.getAttribute("data-edge-waypoints"));
+    const paths = [];
+    for (const el of queryAll(svg, ".darch-edge, .darch-pulse, [data-edge-halo], .darch-edge-hit")) {
+      const key =
+        el.getAttribute("data-edge") ||
+        el.getAttribute("data-edge-pulse") ||
+        el.getAttribute("data-edge-halo");
+      if (key === edgeKey) {
+        paths.push({ el, origD: el.getAttribute("d") || "" });
+      }
+    }
+    const labels = [];
+    for (const el of queryAll(svg, "[data-edge-label]")) {
+      if (el.getAttribute("data-edge-label") === edgeKey) {
+        labels.push({
+          el,
+          origCx: Number(el.getAttribute("data-label-cx")) || 0,
+          origCy: Number(el.getAttribute("data-label-cy")) || 0,
+          origTransform: el.getAttribute("transform"),
+        });
+      }
+    }
+    return {
+      fromPt: routedPts[0],
+      toPt: routedPts[routedPts.length - 1],
+      fromSide: edgeEl.getAttribute("data-from-side") || "bottom",
+      toSide: edgeEl.getAttribute("data-to-side") || "top",
+      origWaypoints,
+      paths,
+      labels,
+    };
+  }
+
   function applySelectionHighlight() {
     const svg = getSvg();
     if (!svg) return;
     for (const el of queryAll(svg, ".darch-edge-selected")) removeClass(el, "darch-edge-selected");
     for (const el of queryAll(svg, ".darch-label-selected")) removeClass(el, "darch-label-selected");
 
-    if (selectedEntity.kind !== "edge" || !selectedEntity.id) return;
+    if (selectedEntity.kind !== "edge" || !selectedEntity.id) {
+      clearEdgeHandles();
+      return;
+    }
     for (const el of queryAll(svg, ".darch-edge")) {
       if (el.getAttribute("data-edge") === selectedEntity.id) {
         addClass(el, "darch-edge-selected");
@@ -707,6 +886,7 @@ export async function run(dioxus) {
         addClass(el, "darch-label-selected");
       }
     }
+    renderEdgeWaypointHandles();
   }
 
   function findHitEntity(target) {
@@ -773,6 +953,25 @@ export async function run(dioxus) {
           ring.style.transform = `translate(${active.snappedDx}px, ${active.snappedDy}px)`;
         }
         renderGuides(active.guides);
+      } else if (active && active.mode === "waypoint") {
+        const curWp = active.waypoints[active.dragWpIdx];
+        if (active.handleEl && curWp) {
+          active.handleEl.setAttribute("cx", curWp.x.toFixed(1));
+          active.handleEl.setAttribute("cy", curWp.y.toFixed(1));
+        }
+        const { d, midX, midY } = buildLiveWaypointPath(
+          active.fromPt,
+          active.fromSide,
+          active.toPt,
+          active.toSide,
+          active.waypoints
+        );
+        for (const p of active.paths) p.el.setAttribute("d", d);
+        for (const l of active.labels) {
+          const ldx = midX - l.origCx;
+          const ldy = midY - l.origCy;
+          l.el.setAttribute("transform", `translate(${ldx.toFixed(1)}, ${ldy.toFixed(1)})`);
+        }
       } else {
         applyTransform();
       }
@@ -786,6 +985,59 @@ export async function run(dioxus) {
     }
 
     clearHoverFocus();
+    const wpHandleEl =
+      event.button === 0 &&
+      !spaceHeld &&
+      event.target &&
+      typeof event.target.closest === "function"
+        ? event.target.closest("[data-edge-handle]")
+        : null;
+    if (wpHandleEl && transformEl.contains(wpHandleEl)) {
+      const svg = getSvg();
+      const edgeKey = wpHandleEl.getAttribute("data-edge-key") || "";
+      const handleKind = wpHandleEl.getAttribute("data-edge-handle") || "";
+      const target = collectEdgeWaypointTarget(svg, edgeKey);
+      if (target) {
+        event.preventDefault();
+        if (typeof stage.setPointerCapture === "function") {
+          try {
+            stage.setPointerCapture(event.pointerId);
+          } catch {}
+        }
+        const startWpX = Number(wpHandleEl.getAttribute("cx")) || 0;
+        const startWpY = Number(wpHandleEl.getAttribute("cy")) || 0;
+        const waypoints = target.origWaypoints.map((p) => ({ x: p.x, y: p.y }));
+        let dragWpIdx;
+        if (handleKind === "insert") {
+          const idx = clamp(Number(wpHandleEl.getAttribute("data-insert-idx")) || 0, 0, waypoints.length);
+          waypoints.splice(idx, 0, { x: startWpX, y: startWpY });
+          dragWpIdx = idx;
+        } else {
+          dragWpIdx = clamp(Number(wpHandleEl.getAttribute("data-wp-idx")) || 0, 0, Math.max(0, waypoints.length - 1));
+        }
+        active = {
+          mode: "waypoint",
+          pointerId: event.pointerId,
+          edgeKey,
+          startX: event.clientX,
+          startY: event.clientY,
+          moved: false,
+          startWpX,
+          startWpY,
+          dragWpIdx,
+          handleEl: wpHandleEl,
+          waypoints,
+          fromPt: target.fromPt,
+          toPt: target.toPt,
+          fromSide: target.fromSide,
+          toSide: target.toSide,
+          paths: target.paths,
+          labels: target.labels,
+        };
+        return;
+      }
+    }
+
     const hit = findHitEntity(event.target);
     const shouldDragNode = event.button === 0 && !spaceHeld && hit && hit.kind === "node";
 
@@ -872,6 +1124,13 @@ export async function run(dioxus) {
       active.snappedDx = snapped.dx;
       active.snappedDy = snapped.dy;
       active.guides = snapped.guides;
+    } else if (active.mode === "waypoint") {
+      const svgDx = screenDx / camera.zoom;
+      const svgDy = screenDy / camera.zoom;
+      const step = event.shiftKey ? SHIFT_GRID_STEP : gridStep;
+      const nextX = snapGrid(active.startWpX + svgDx, step);
+      const nextY = snapGrid(active.startWpY + svgDy, step);
+      active.waypoints[active.dragWpIdx] = { x: nextX, y: nextY };
     }
     scheduleFrame();
   }
@@ -895,6 +1154,21 @@ export async function run(dioxus) {
     }
 
     clearGuides();
+
+    if (state.mode === "waypoint") {
+      if (cancelled || !state.moved) {
+        for (const p of state.paths) p.el.setAttribute("d", p.origD);
+        for (const l of state.labels) restoreAttr(l.el, "transform", l.origTransform);
+        renderEdgeWaypointHandles();
+        return;
+      }
+      dioxus.send({
+        type: "edge_waypoints_commit",
+        edge_key: state.edgeKey,
+        waypoints: state.waypoints.map((p) => [p.x, p.y]),
+      });
+      return;
+    }
 
     if (state.mode === "drag") {
       const ring = getHighlightRing();
@@ -979,6 +1253,59 @@ export async function run(dioxus) {
   function onContextMenu(event) {
     event.preventDefault();
     clearHoverFocus();
+    const wpHandleEl =
+      event.button === 0 &&
+      !spaceHeld &&
+      event.target &&
+      typeof event.target.closest === "function"
+        ? event.target.closest("[data-edge-handle]")
+        : null;
+    if (wpHandleEl && transformEl.contains(wpHandleEl)) {
+      const svg = getSvg();
+      const edgeKey = wpHandleEl.getAttribute("data-edge-key") || "";
+      const handleKind = wpHandleEl.getAttribute("data-edge-handle") || "";
+      const target = collectEdgeWaypointTarget(svg, edgeKey);
+      if (target) {
+        event.preventDefault();
+        if (typeof stage.setPointerCapture === "function") {
+          try {
+            stage.setPointerCapture(event.pointerId);
+          } catch {}
+        }
+        const startWpX = Number(wpHandleEl.getAttribute("cx")) || 0;
+        const startWpY = Number(wpHandleEl.getAttribute("cy")) || 0;
+        const waypoints = target.origWaypoints.map((p) => ({ x: p.x, y: p.y }));
+        let dragWpIdx;
+        if (handleKind === "insert") {
+          const idx = clamp(Number(wpHandleEl.getAttribute("data-insert-idx")) || 0, 0, waypoints.length);
+          waypoints.splice(idx, 0, { x: startWpX, y: startWpY });
+          dragWpIdx = idx;
+        } else {
+          dragWpIdx = clamp(Number(wpHandleEl.getAttribute("data-wp-idx")) || 0, 0, Math.max(0, waypoints.length - 1));
+        }
+        active = {
+          mode: "waypoint",
+          pointerId: event.pointerId,
+          edgeKey,
+          startX: event.clientX,
+          startY: event.clientY,
+          moved: false,
+          startWpX,
+          startWpY,
+          dragWpIdx,
+          handleEl: wpHandleEl,
+          waypoints,
+          fromPt: target.fromPt,
+          toPt: target.toPt,
+          fromSide: target.fromSide,
+          toSide: target.toSide,
+          paths: target.paths,
+          labels: target.labels,
+        };
+        return;
+      }
+    }
+
     const hit = findHitEntity(event.target);
     dioxus.send({
       type: "context_menu_request",
@@ -993,6 +1320,24 @@ export async function run(dioxus) {
     if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-studio-no-pan]")) {
       return;
     }
+    const wpEl =
+      event.target && typeof event.target.closest === "function"
+        ? event.target.closest('[data-edge-handle="waypoint"]')
+        : null;
+    if (wpEl && transformEl.contains(wpEl)) {
+      const edgeKey = wpEl.getAttribute("data-edge-key") || "";
+      const wpIdx = Number(wpEl.getAttribute("data-wp-idx"));
+      const target = collectEdgeWaypointTarget(getSvg(), edgeKey);
+      if (target && Number.isInteger(wpIdx) && wpIdx >= 0 && wpIdx < target.origWaypoints.length) {
+        const remaining = target.origWaypoints.filter((_, idx) => idx !== wpIdx);
+        dioxus.send({
+          type: "edge_waypoints_commit",
+          edge_key: edgeKey,
+          waypoints: remaining.map((p) => [p.x, p.y]),
+        });
+      }
+      return;
+    }
     const hit = findHitEntity(event.target);
     if (!hit) {
       dioxus.send({ type: "fit_request" });
@@ -1000,7 +1345,7 @@ export async function run(dioxus) {
   }
 
   function onKeyDown(event) {
-    if (event.code === "Escape" && active && active.mode === "drag") {
+    if (event.code === "Escape" && active && (active.mode === "drag" || active.mode === "waypoint")) {
       event.preventDefault();
       finishPointer({ pointerId: active.pointerId }, true);
       return;

@@ -140,6 +140,9 @@ impl Document {
       if ov.animated.is_some() {
         entry.animated = ov.animated;
       }
+      if !ov.waypoints.is_empty() {
+        entry.waypoints = ov.waypoints;
+      }
     }
     if incoming.viewport.is_some() {
       self.overrides.viewport = incoming.viewport;
@@ -671,7 +674,15 @@ pub struct NodeOverride {
   pub tone: Option<Tone>,
 }
 
-/// Per-edge routing, color, flow animation, and label offset override.
+/// Explicit orthogonal bend point in pre-expansion canvas coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Waypoint {
+  pub x: f64,
+  pub y: f64,
+}
+
+/// Per-edge routing, waypoints, color, flow animation, and label offset override.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EdgeOverride {
@@ -691,6 +702,8 @@ pub struct EdgeOverride {
   pub color: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub waypoints: Vec<Waypoint>,
 }
 
 /// Saved Desktop Studio viewport zoom and pan state (ignored by headless CLI export).

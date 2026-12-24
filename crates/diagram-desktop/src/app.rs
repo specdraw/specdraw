@@ -289,6 +289,31 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 Err(err) => push_notice("Drag Commit Failed", err, NoticeLevel::Error),
               }
             }
+            ViewportEvent::EdgeWaypointsCommit {
+              edge_key,
+              waypoints,
+            } => {
+              context_menu.set(None);
+              let wp_count = waypoints.len();
+              let res = workspace
+                .write()
+                .commit_edge_waypoints(&edge_key, &waypoints);
+              match res {
+                Ok(true) => {
+                  sync_peers_to_js(&workspace.peek());
+                  let msg = if wp_count == 0 {
+                    format!("Cleared manual bends on {edge_key} (restored auto routing).")
+                  } else {
+                    format!("Saved {wp_count} bend point(s) on {edge_key}.")
+                  };
+                  push_notice("Edge Route Updated", msg, NoticeLevel::Info);
+                }
+                Ok(false) => {
+                  sync_peers_to_js(&workspace.peek());
+                }
+                Err(err) => push_notice("Waypoint Update Failed", err, NoticeLevel::Error),
+              }
+            }
             ViewportEvent::ContextMenuRequest {
               client_x,
               client_y,
@@ -2286,6 +2311,37 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     }
                                   }
                                 }
+                                {
+                                  let id_wp_clear = sel_id.clone();
+                                  let wp_count = edge_ov.waypoints.len();
+                                  rsx! {
+                                    div {
+                                      class: "studio-kv",
+                                      div {
+                                        class: "studio-field-row",
+                                        span { class: "studio-kv-label", "Manual Bend Waypoints: {wp_count}" }
+                                        if wp_count > 0 {
+                                          Button {
+                                            variant: ButtonVariant::Ghost,
+                                            size: ButtonSize::Xs,
+                                            "data-testid": "btn-clear-waypoints",
+                                            onclick: move |_| {
+                                              if workspace.write().clear_edge_waypoints(&id_wp_clear).unwrap_or(false) {
+                                                sync_peers_to_js(&workspace.read());
+                                                push_notice("Waypoints Cleared", format!("Restored automatic routing for {id_wp_clear}."), NoticeLevel::Info);
+                                              }
+                                            },
+                                            "Clear"
+                                          }
+                                        }
+                                      }
+                                      span {
+                                        class: "studio-kv-label",
+                                        "Drag any dashed segment midpoint on canvas to bend; double-click a solid handle to delete."
+                                      }
+                                    }
+                                  }
+                                }
                                 div {
                                   class: "studio-field-grid",
                                   Button {
@@ -2843,6 +2899,30 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     let _ = workspace.write().set_edge_override(&sel_cor_l, ov, true);
                   },
                   "Route via Left Corridor"
+                }
+                {
+                  let sel_wp_clr = sel.id.clone();
+                  let has_wps = workspace
+                    .read()
+                    .doc
+                    .overrides
+                    .edges
+                    .get(&sel.id)
+                    .is_some_and(|o| !o.waypoints.is_empty());
+                  rsx! {
+                    ContextMenuItem {
+                      disabled: !has_wps,
+                      "data-testid": "ctx-clear-waypoints",
+                      onclick: move |_| {
+                        context_menu.set(None);
+                        if workspace.write().clear_edge_waypoints(&sel_wp_clr).unwrap_or(false) {
+                          sync_peers_to_js(&workspace.read());
+                          push_notice("Waypoints Cleared", format!("Restored auto routing for {sel_wp_clr}."), NoticeLevel::Info);
+                        }
+                      },
+                      "Clear Manual Waypoints"
+                    }
+                  }
                 }
               }
               ContextMenuItem {
@@ -3418,6 +3498,8 @@ mod tests {
     assert!(edge_dom.contains(r#"data-testid="ctx-color-blue""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-corridor-right""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-corridor-left""#));
+    assert!(edge_dom.contains(r#"data-testid="ctx-clear-waypoints""#));
+    assert!(edge_dom.contains("Manual Bend Waypoints:"));
     assert!(
       !edge_dom.contains(r#"data-studio-highlight="true""#),
       "selected edges should use path-hugging glow rather than rectangular bounding box"

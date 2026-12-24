@@ -424,9 +424,16 @@ pub fn render_flowchart(
     enclose_nested_flow_groups(&mut raw_groups);
   }
 
-  // 4c. Uniform 4-direction canvas expansion when dragged nodes/groups go past base bounds.
+  // 4c. Uniform 4-direction canvas expansion when dragged nodes/groups/waypoints go past base bounds.
   let mut post_rects: Vec<Rect> = raw_nodes.iter().map(|n| n.rect).collect();
   post_rects.extend(raw_groups.iter().map(|g| g.rect));
+  for ov in overrides.edges.values() {
+    for wp in &ov.waypoints {
+      if wp.x.is_finite() && wp.y.is_finite() {
+        post_rects.push(Rect::new(wp.x - 12.0, wp.y - 12.0, 24.0, 24.0));
+      }
+    }
+  }
   let post_bounds = Rect::union_all(&post_rects).unwrap_or(Rect::new(
     padding + corridor_margin,
     header_bottom + 8.0,
@@ -516,6 +523,15 @@ pub fn render_flowchart(
       to_side: edge_ov.and_then(|o| o.to_side).or(edge.to_side),
       corridor: edge_ov.and_then(|o| o.corridor).or(edge.corridor),
       via_rect: None,
+      waypoints: edge_ov
+        .map(|o| {
+          o.waypoints
+            .iter()
+            .filter(|wp| wp.x.is_finite() && wp.y.is_finite())
+            .map(|wp| crate::geometry::Point::new(wp.x + expand_left, wp.y + expand_top))
+            .collect()
+        })
+        .unwrap_or_default(),
       label_size: edge_label_sizes[i],
       label_dx: edge_ov.map_or(0.0, |o| o.label_dx),
       label_dy: edge_ov.map_or(0.0, |o| o.label_dy),

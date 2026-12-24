@@ -410,9 +410,16 @@ pub fn solve_layered_layout(
     enclose_nested_layered_groups(&mut raw_groups, &group_map, config.group_header_h);
   }
 
-  // 4c. Uniform 4-direction canvas expansion when dragged nodes/groups extend beyond bounds.
+  // 4c. Uniform 4-direction canvas expansion when dragged nodes/groups/waypoints extend beyond bounds.
   let mut post_boxes: Vec<Rect> = raw_rects.values().copied().collect();
   post_boxes.extend(raw_groups.iter().map(|gr| gr.rect));
+  for ov in overrides.edges.values() {
+    for wp in &ov.waypoints {
+      if wp.x.is_finite() && wp.y.is_finite() {
+        post_boxes.push(Rect::new(wp.x - 12.0, wp.y - 12.0, 24.0, 24.0));
+      }
+    }
+  }
   let post_bounds = Rect::union_all(&post_boxes)
     .unwrap_or_else(|| Rect::new(padding + corridor_margin, body_top + 8.0, 400.0, 300.0));
 
@@ -508,6 +515,15 @@ pub fn solve_layered_layout(
       to_side,
       corridor,
       via_rect: None,
+      waypoints: ov
+        .map(|o| {
+          o.waypoints
+            .iter()
+            .filter(|wp| wp.x.is_finite() && wp.y.is_finite())
+            .map(|wp| Point::new(wp.x + expand_left, wp.y + expand_top))
+            .collect()
+        })
+        .unwrap_or_default(),
       label_size: edge_label_sizes[i],
       label_dx: ov.map_or(0.0, |o| o.label_dx),
       label_dy: ov.map_or(0.0, |o| o.label_dy),
@@ -592,6 +608,7 @@ pub fn solve_layered_layout(
         from_side: Side::Right,
         to_side: Side::Right,
         points: pts,
+        user_waypoints: Vec::new(),
         svg_path,
         label_rect,
         badge_center: None,

@@ -290,6 +290,30 @@ body,
   cursor: grabbing;
 }
 
+.studio-canvas-svg-host .darch-wp-handle {
+  fill: #2563eb;
+  stroke: #ffffff;
+  stroke-width: 2;
+  cursor: move;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.35));
+}
+
+.studio-canvas-svg-host .darch-wp-handle:hover {
+  fill: #1d4ed8;
+}
+
+.studio-canvas-svg-host .darch-wp-insert {
+  fill: rgba(37, 99, 235, 0.16);
+  stroke: #2563eb;
+  stroke-width: 1.5;
+  stroke-dasharray: 2 2;
+  cursor: crosshair;
+}
+
+.studio-canvas-svg-host .darch-wp-insert:hover {
+  fill: rgba(37, 99, 235, 0.36);
+}
+
 .studio-error-banner {
   position: absolute;
   top: 12px;

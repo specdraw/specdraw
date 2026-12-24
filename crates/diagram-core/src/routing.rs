@@ -31,6 +31,8 @@ pub struct RouteRequest {
   pub to_side: Option<Side>,
   pub corridor: Option<Corridor>,
   pub via_rect: Option<Rect>,
+  /// Optional explicit intermediate bend points (post-expansion canvas coordinates).
+  pub waypoints: Vec<Point>,
   pub label_size: Option<(f64, f64)>,
   pub label_dx: f64,
   pub label_dy: f64,
@@ -65,6 +67,8 @@ pub struct RoutedEdge {
   pub from_side: Side,
   pub to_side: Side,
   pub points: Vec<Point>,
+  /// Explicit user waypoints echoed back in post-expansion SVG coordinates for interactive handles.
+  pub user_waypoints: Vec<Point>,
   pub svg_path: String,
   pub label_rect: Option<Rect>,
   pub badge_center: Option<Point>,
@@ -124,12 +128,24 @@ struct Grid {
 }
 
 impl Grid {
-  fn new(canvas_w: f64, canvas_h: f64, obstacles: &[Obstacle]) -> Self {
+  fn new(canvas_w: f64, canvas_h: f64, obstacles: &[Obstacle], edges: &[RouteRequest]) -> Self {
     let margin_px = f64::from(GRID_MARGIN_CELLS) * GRID_STEP;
-    let min_x = -margin_px;
-    let min_y = -margin_px;
-    let cols = ((canvas_w + margin_px * 2.0) / GRID_STEP).ceil() as i32 + 1;
-    let rows = ((canvas_h + margin_px * 2.0) / GRID_STEP).ceil() as i32 + 1;
+    let mut min_x = -margin_px;
+    let mut min_y = -margin_px;
+    let mut max_x = canvas_w + margin_px;
+    let mut max_y = canvas_h + margin_px;
+    for req in edges {
+      for wp in &req.waypoints {
+        if wp.x.is_finite() && wp.y.is_finite() {
+          min_x = min_x.min(wp.x - margin_px);
+          min_y = min_y.min(wp.y - margin_px);
+          max_x = max_x.max(wp.x + margin_px);
+          max_y = max_y.max(wp.y + margin_px);
+        }
+      }
+    }
+    let cols = ((max_x - min_x) / GRID_STEP).ceil() as i32 + 1;
+    let rows = ((max_y - min_y) / GRID_STEP).ceil() as i32 + 1;
     let total = (cols * rows).max(1) as usize;
 
     let mut grid = Self {
@@ -254,7 +270,12 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
   });
 
   // 4. Route each edge on the 8px obstacle grid.
-  let mut grid = Grid::new(input.canvas_width, input.canvas_height, &input.obstacles);
+  let mut grid = Grid::new(
+    input.canvas_width,
+    input.canvas_height,
+    &input.obstacles,
+    &input.edges,
+  );
   let mut routed_points: Vec<Vec<Point>> = vec![Vec::new(); input.edges.len()];
   let mut fallbacks: Vec<bool> = vec![false; input.edges.len()];
 
@@ -264,7 +285,22 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
     let p_start = from_ports[idx];
     let p_end = to_ports[idx];
 
-    let (pts, used_fb) = if let Some(via_rect) = req.via_rect {
+    let (pts, used_fb) = if !req.waypoints.is_empty() {
+      route_via_waypoints(
+        &grid,
+        p_start,
+        fs,
+        p_end,
+        ts,
+        &req.waypoints,
+        req.from_rect,
+        req.to_rect,
+        req.corridor,
+        &input.obstacles,
+        &req.from_id,
+        &req.to_id,
+      )
+    } else if let Some(via_rect) = req.via_rect {
       let via_in = via_rect.center();
       let (seg1, fb1) = route_single(
         &grid,
@@ -378,6 +414,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
       from_side: sides[idx].0,
       to_side: sides[idx].1,
       points: pts.clone(),
+      user_waypoints: req.waypoints.clone(),
       svg_path,
       label_rect: label_rects[idx],
       badge_center: badge_centers[idx],
@@ -406,6 +443,21 @@ const fn opposite_side(side: Side) -> Side {
   }
 }
 
+fn side_toward_point(rect: Rect, target: Point) -> Side {
+  let c = rect.center();
+  let dx = target.x - c.x;
+  let dy = target.y - c.y;
+  let norm_x = dx.abs() / (rect.w * 0.5).max(1.0);
+  let norm_y = dy.abs() / (rect.h * 0.5).max(1.0);
+  if norm_y >= norm_x {
+    if dy >= 0.0 { Side::Bottom } else { Side::Top }
+  } else if dx >= 0.0 {
+    Side::Right
+  } else {
+    Side::Left
+  }
+}
+
 fn choose_sides(req: &RouteRequest) -> (Side, Side) {
   let (auto_from, auto_to) = if req.from_id == req.to_id {
     (Side::Right, Side::Top)
@@ -416,6 +468,11 @@ fn choose_sides(req: &RouteRequest) -> (Side, Side) {
       Corridor::Top => (Side::Top, Side::Top),
       Corridor::Bottom => (Side::Bottom, Side::Bottom),
     }
+  } else if let (Some(&first_wp), Some(&last_wp)) = (req.waypoints.first(), req.waypoints.last()) {
+    (
+      side_toward_point(req.from_rect, first_wp),
+      side_toward_point(req.to_rect, last_wp),
+    )
   } else {
     let fc = req.from_rect.center();
     let tc = req.to_rect.center();
@@ -453,16 +510,24 @@ fn allocate_ports(edges: &[RouteRequest], sides: &[(Side, Side)]) -> (Vec<Point>
 
   for (idx, req) in edges.iter().enumerate() {
     let (fs, ts) = sides[idx];
-    let fc = req.from_rect.center();
-    let tc = req.to_rect.center();
+    let from_target = req
+      .waypoints
+      .first()
+      .copied()
+      .unwrap_or_else(|| req.to_rect.center());
+    let to_target = req
+      .waypoints
+      .last()
+      .copied()
+      .unwrap_or_else(|| req.from_rect.center());
 
     let from_sort = match fs {
-      Side::Top | Side::Bottom => tc.x,
-      Side::Left | Side::Right => tc.y,
+      Side::Top | Side::Bottom => from_target.x,
+      Side::Left | Side::Right => from_target.y,
     };
     let to_sort = match ts {
-      Side::Top | Side::Bottom => fc.x,
-      Side::Left | Side::Right => fc.y,
+      Side::Top | Side::Bottom => to_target.x,
+      Side::Left | Side::Right => to_target.y,
     };
 
     slots
@@ -523,6 +588,265 @@ fn stub_point(port: Point, side: Side, dist: f64) -> Point {
     Side::Left => Point::new(port.x - dist, port.y),
     Side::Right => Point::new(port.x + dist, port.y),
   }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_via_waypoints(
+  grid: &Grid,
+  from_port: Point,
+  from_side: Side,
+  to_port: Point,
+  to_side: Side,
+  waypoints: &[Point],
+  from_rect: Rect,
+  to_rect: Rect,
+  corridor: Option<Corridor>,
+  obstacles: &[Obstacle],
+  from_id: &str,
+  to_id: &str,
+) -> (Vec<Point>, bool) {
+  let Some(&first_wp) = waypoints.first() else {
+    return route_single(
+      grid, from_port, from_side, to_port, to_side, from_rect, to_rect, corridor, obstacles,
+      from_id, to_id,
+    );
+  };
+
+  let mut merged: Vec<Point> = Vec::new();
+  let mut used_fallback = false;
+
+  // Leg 0: `from_port` (exiting `from_side`) -> `first_wp`.
+  let (leg0, fb0) = route_port_to_waypoint(
+    grid, from_port, from_side, first_wp, from_rect, corridor, obstacles, from_id, to_id,
+  );
+  used_fallback |= fb0;
+  merged.extend(leg0);
+
+  // Intermediate legs: `waypoints[i]` -> `waypoints[i + 1]`.
+  for pair in waypoints.windows(2) {
+    let a = pair[0];
+    let b = pair[1];
+    let prefer_horiz = merged
+      .len()
+      .checked_sub(2)
+      .and_then(|i| merged.get(i).zip(merged.last()))
+      .is_none_or(|(p, c)| (p.y - c.y).abs() < 0.5);
+    let (leg, fb) = route_waypoint_to_waypoint(
+      grid,
+      a,
+      b,
+      prefer_horiz,
+      corridor,
+      obstacles,
+      from_id,
+      to_id,
+    );
+    used_fallback |= fb;
+    merged.extend(leg.into_iter().skip(1));
+  }
+
+  // Final leg: `last_wp` -> `to_port` (entering `to_side`).
+  if let Some(&last_wp) = waypoints.last() {
+    let (leg_end, fb_end) = route_waypoint_to_port(
+      grid, last_wp, to_port, to_side, to_rect, corridor, obstacles, from_id, to_id,
+    );
+    used_fallback |= fb_end;
+    merged.extend(leg_end.into_iter().skip(1));
+  }
+
+  (simplify_polyline(&merged), used_fallback)
+}
+
+fn is_polyline_obstacle_free(
+  pts: &[Point],
+  obstacles: &[Obstacle],
+  from_id: &str,
+  to_id: &str,
+) -> bool {
+  for seg in pts.windows(2) {
+    for obs in obstacles {
+      if obs.is_container || obs.id == from_id || obs.id == to_id {
+        continue;
+      }
+      if segment_intersects_rect_interior(seg[0], seg[1], obs.rect.inflate(4.0), 0.5) {
+        return false;
+      }
+    }
+  }
+  true
+}
+
+fn clean_port_leg_candidates(port: Point, side: Side, wp: Point) -> [Vec<Point>; 2] {
+  let stub = stub_point(port, side, PORT_STUB_PX);
+  match side {
+    Side::Bottom => {
+      let direct = if wp.y >= port.y + 4.0 {
+        vec![port, Point::new(port.x, wp.y), wp]
+      } else {
+        vec![port, stub, Point::new(wp.x, stub.y), wp]
+      };
+      let alt = vec![port, stub, Point::new(wp.x, stub.y), wp];
+      [simplify_polyline(&direct), simplify_polyline(&alt)]
+    }
+    Side::Top => {
+      let direct = if wp.y <= port.y - 4.0 {
+        vec![port, Point::new(port.x, wp.y), wp]
+      } else {
+        vec![port, stub, Point::new(wp.x, stub.y), wp]
+      };
+      let alt = vec![port, stub, Point::new(wp.x, stub.y), wp];
+      [simplify_polyline(&direct), simplify_polyline(&alt)]
+    }
+    Side::Right => {
+      let direct = if wp.x >= port.x + 4.0 {
+        vec![port, Point::new(wp.x, port.y), wp]
+      } else {
+        vec![port, stub, Point::new(stub.x, wp.y), wp]
+      };
+      let alt = vec![port, stub, Point::new(stub.x, wp.y), wp];
+      [simplify_polyline(&direct), simplify_polyline(&alt)]
+    }
+    Side::Left => {
+      let direct = if wp.x <= port.x - 4.0 {
+        vec![port, Point::new(wp.x, port.y), wp]
+      } else {
+        vec![port, stub, Point::new(stub.x, wp.y), wp]
+      };
+      let alt = vec![port, stub, Point::new(stub.x, wp.y), wp];
+      [simplify_polyline(&direct), simplify_polyline(&alt)]
+    }
+  }
+}
+
+fn stitch_grid_to_exact_end(grid_pts: &[Point], end: Point) -> Vec<Point> {
+  let mut pts = grid_pts.to_vec();
+  if let Some(&last) = pts.last() {
+    if (last.x - end.x).abs() >= 0.5 && (last.y - end.y).abs() >= 0.5 {
+      pts.push(Point::new(end.x, last.y));
+    }
+    pts.push(end);
+  } else {
+    pts.push(end);
+  }
+  pts
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_port_to_waypoint(
+  grid: &Grid,
+  from_port: Point,
+  from_side: Side,
+  wp: Point,
+  from_rect: Rect,
+  corridor: Option<Corridor>,
+  obstacles: &[Obstacle],
+  from_id: &str,
+  to_id: &str,
+) -> (Vec<Point>, bool) {
+  for cand in clean_port_leg_candidates(from_port, from_side, wp) {
+    if is_polyline_obstacle_free(&cand, obstacles, from_id, to_id) {
+      return (cand, false);
+    }
+  }
+
+  let start_stub = stub_point(from_port, from_side, PORT_STUB_PX);
+  let sgx = grid.to_gx(start_stub.x);
+  let sgy = grid.to_gy(start_stub.y);
+  let egx = grid.to_gx(wp.x);
+  let egy = grid.to_gy(wp.y);
+  let wp_box = Rect::new(wp.x - 4.0, wp.y - 4.0, 8.0, 8.0);
+
+  for relax in [false, true] {
+    if let Some(grid_pts) = astar_search(
+      grid,
+      (sgx, sgy),
+      (egx, egy),
+      from_rect,
+      wp_box,
+      corridor,
+      relax,
+    ) {
+      let mut pts = Vec::with_capacity(grid_pts.len() + 4);
+      pts.push(from_port);
+      if let Some(&first) = grid_pts.first() {
+        match from_side {
+          Side::Top | Side::Bottom => pts.push(Point::new(from_port.x, first.y)),
+          Side::Left | Side::Right => pts.push(Point::new(first.x, from_port.y)),
+        }
+      }
+      pts.extend(stitch_grid_to_exact_end(&grid_pts, wp));
+      return (simplify_polyline(&pts), false);
+    }
+  }
+
+  let [fallback, _] = clean_port_leg_candidates(from_port, from_side, wp);
+  (fallback, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_waypoint_to_port(
+  grid: &Grid,
+  wp: Point,
+  to_port: Point,
+  to_side: Side,
+  to_rect: Rect,
+  corridor: Option<Corridor>,
+  obstacles: &[Obstacle],
+  from_id: &str,
+  to_id: &str,
+) -> (Vec<Point>, bool) {
+  let (mut rev, fb) = route_port_to_waypoint(
+    grid, to_port, to_side, wp, to_rect, corridor, obstacles, to_id, from_id,
+  );
+  rev.reverse();
+  (simplify_polyline(&rev), fb)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_waypoint_to_waypoint(
+  grid: &Grid,
+  a: Point,
+  b: Point,
+  prefer_horiz: bool,
+  corridor: Option<Corridor>,
+  obstacles: &[Obstacle],
+  from_id: &str,
+  to_id: &str,
+) -> (Vec<Point>, bool) {
+  let hv = simplify_polyline(&[a, Point::new(b.x, a.y), b]);
+  let vh = simplify_polyline(&[a, Point::new(a.x, b.y), b]);
+  let ordered = if prefer_horiz { [hv, vh] } else { [vh, hv] };
+  for cand in &ordered {
+    if is_polyline_obstacle_free(cand, obstacles, from_id, to_id) {
+      return (cand.clone(), false);
+    }
+  }
+
+  let sgx = grid.to_gx(a.x);
+  let sgy = grid.to_gy(a.y);
+  let egx = grid.to_gx(b.x);
+  let egy = grid.to_gy(b.y);
+  let a_box = Rect::new(a.x - 4.0, a.y - 4.0, 8.0, 8.0);
+  let b_box = Rect::new(b.x - 4.0, b.y - 4.0, 8.0, 8.0);
+
+  for relax in [false, true] {
+    if let Some(grid_pts) =
+      astar_search(grid, (sgx, sgy), (egx, egy), a_box, b_box, corridor, relax)
+    {
+      let mut pts = Vec::with_capacity(grid_pts.len() + 4);
+      pts.push(a);
+      if let Some(&first) = grid_pts.first()
+        && (a.x - first.x).abs() >= 0.5
+        && (a.y - first.y).abs() >= 0.5
+      {
+        pts.push(Point::new(first.x, a.y));
+      }
+      pts.extend(stitch_grid_to_exact_end(&grid_pts, b));
+      return (simplify_polyline(&pts), false);
+    }
+  }
+
+  (ordered[0].clone(), true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1196,6 +1520,7 @@ mod tests {
         to_side: None,
         corridor: None,
         via_rect: None,
+        waypoints: Vec::new(),
         label_size: Some((84.0, 22.0)),
         label_dx: 0.0,
         label_dy: 0.0,
@@ -1281,6 +1606,7 @@ mod tests {
           to_side: Some(Side::Left),
           corridor: None,
           via_rect: None,
+          waypoints: Vec::new(),
           label_size: None,
           label_dx: 0.0,
           label_dy: 0.0,
@@ -1297,6 +1623,7 @@ mod tests {
           to_side: Some(Side::Top),
           corridor: None,
           via_rect: None,
+          waypoints: Vec::new(),
           label_size: None,
           label_dx: 0.0,
           label_dy: 0.0,
@@ -1313,6 +1640,7 @@ mod tests {
           to_side: Some(Side::Top),
           corridor: None,
           via_rect: None,
+          waypoints: Vec::new(),
           label_size: None,
           label_dx: 0.0,
           label_dy: 0.0,
@@ -1396,6 +1724,7 @@ mod tests {
         to_side: None,
         corridor: None,
         via_rect: None,
+        waypoints: Vec::new(),
         label_size: None,
         label_dx: 0.0,
         label_dy: 0.0,
@@ -1405,5 +1734,97 @@ mod tests {
 
     let out = route_edges(&input);
     assert!(out.edges[0].used_fallback);
+  }
+
+  #[test]
+  fn routes_orthogonally_through_explicit_waypoints_and_avoids_obstacles() {
+    let a = Rect::new(40.0, 60.0, 100.0, 48.0);
+    let b = Rect::new(40.0, 320.0, 100.0, 48.0);
+    let blocker = Rect::new(200.0, 170.0, 100.0, 56.0);
+    let wp1 = Point::new(250.0, 110.0);
+    let wp2 = Point::new(250.0, 280.0);
+
+    let input = RouteInput {
+      canvas_width: 420.0,
+      canvas_height: 420.0,
+      obstacles: vec![
+        Obstacle {
+          id: "a".into(),
+          rect: a,
+          is_container: false,
+        },
+        Obstacle {
+          id: "b".into(),
+          rect: b,
+          is_container: false,
+        },
+        Obstacle {
+          id: "blocker".into(),
+          rect: blocker,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![RouteRequest {
+        key: "a->b".into(),
+        from_id: "a".into(),
+        to_id: "b".into(),
+        from_rect: a,
+        to_rect: b,
+        kind: EdgeKind::Main,
+        from_side: None,
+        to_side: None,
+        corridor: None,
+        via_rect: None,
+        waypoints: vec![wp1, wp2],
+        label_size: None,
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: None,
+      }],
+    };
+
+    let out = route_edges(&input);
+    let edge = &out.edges[0];
+    assert!(!edge.used_fallback);
+    assert_eq!(edge.user_waypoints, vec![wp1, wp2]);
+
+    // Every segment must be orthogonal and never penetrate the blocker sitting between wp1 and wp2.
+    for seg in edge.points.windows(2) {
+      let horiz = (seg[0].y - seg[1].y).abs() < 0.5;
+      let vert = (seg[0].x - seg[1].x).abs() < 0.5;
+      assert!(
+        horiz || vert,
+        "non-orthogonal segment {:?} -> {:?}",
+        seg[0],
+        seg[1]
+      );
+      assert!(
+        !segment_intersects_rect_interior(seg[0], seg[1], blocker, 1.0),
+        "waypoint-routed edge penetrated blocker: {:?} -> {:?}",
+        seg[0],
+        seg[1]
+      );
+    }
+
+    // Both user waypoints must lie directly on the routed polyline.
+    for wp in [wp1, wp2] {
+      let on_path = edge.points.windows(2).any(|seg| {
+        let on_h = (seg[0].y - seg[1].y).abs() < 0.5
+          && (wp.y - seg[0].y).abs() < 1.0
+          && wp.x >= seg[0].x.min(seg[1].x) - 1.0
+          && wp.x <= seg[0].x.max(seg[1].x) + 1.0;
+        let on_v = (seg[0].x - seg[1].x).abs() < 0.5
+          && (wp.x - seg[0].x).abs() < 1.0
+          && wp.y >= seg[0].y.min(seg[1].y) - 1.0
+          && wp.y <= seg[0].y.max(seg[1].y) + 1.0;
+        on_h || on_v
+      });
+      assert!(
+        on_path,
+        "expected routed polyline {:?} to pass through waypoint {wp:?}",
+        edge.points
+      );
+    }
   }
 }

@@ -160,6 +160,9 @@ const edgeE1 = new MockElement("path", {
   "data-edge": "e1",
   "data-from": "ir_codec",
   "data-to": "desktop",
+  "data-from-side": "right",
+  "data-to-side": "left",
+  "data-edge-points": "220.0,130.0;260.0,130.0;260.0,180.0;300.0,180.0",
   d: "M 220.0 130.0 L 300.0 180.0",
 });
 const edgeE1Pulse = new MockElement("path", {
@@ -660,6 +663,80 @@ stage.dispatch("pointermove", { pointerId: 23, clientX: 173, clientY: 178, altKe
 flushRaf();
 stage.dispatch("pointerup", { pointerId: 23, clientX: 173, clientY: 178, altKey: true });
 assert.deepEqual(sent2, [{ type: "node_drag_commit", node_id: "ir_codec", dx: 23, dy: 48 }]);
+sent2.length = 0;
+
+// 11d. Interactive edge waypoint handles: select edge -> insert midpoint drag (zero per-frame IPC) -> Escape cancel -> move & double-click remove.
+pushCommand2({ type: "set_selection", entity_id: "e1", entity_kind: "edge" });
+await new Promise((r) => setTimeout(r, 10));
+const handlesLayer = svg.querySelector("[data-studio-edge-handles]");
+assert.ok(handlesLayer, "selecting orthogonal edge must render waypoint handles layer");
+const insertHandles = handlesLayer.querySelectorAll('[data-edge-handle="insert"]');
+assert.ok(insertHandles.length >= 2, `expected >= 2 midpoint insert handles, got ${insertHandles.length}`);
+
+// Drag first midpoint handle across 30 frames with ZERO per-frame IPC!
+const firstMid = insertHandles[0];
+const midCx = Number(firstMid.getAttribute("cx"));
+const midCy = Number(firstMid.getAttribute("cy"));
+const origWpEdgeD = edgeE1.getAttribute("d");
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 30,
+  clientX: midCx,
+  clientY: midCy,
+  target: firstMid,
+  preventDefault() {},
+});
+for (let f = 1; f <= 30; f++) {
+  stage.dispatch("pointermove", { pointerId: 30, clientX: midCx + f, clientY: midCy - f });
+}
+flushRaf();
+assert.equal(sent2.length, 0, "MUST emit ZERO IPC during 30 waypoint drag frames");
+assert.notEqual(edgeE1.getAttribute("d"), origWpEdgeD, "live waypoint preview must update SVG path d");
+
+// Escape cancels waypoint drag cleanly and restores original path!
+window.dispatch("keydown", { code: "Escape", preventDefault() {} });
+assert.equal(sent2.length, 0, "Escape cancel must emit ZERO commit");
+assert.equal(edgeE1.getAttribute("d"), origWpEdgeD, "Escape cancel must restore original edge d");
+
+// Re-drag midpoint handle and release to commit exact inserted waypoint.
+const freshInsert = svg.querySelector('[data-edge-handle="insert"]');
+const insX = Number(freshInsert.getAttribute("cx"));
+const insY = Number(freshInsert.getAttribute("cy"));
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 31,
+  clientX: insX,
+  clientY: insY,
+  target: freshInsert,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 31, clientX: insX + 18, clientY: insY - 22 });
+flushRaf();
+stage.dispatch("pointerup", { pointerId: 31, clientX: insX + 18, clientY: insY - 22 });
+assert.deepEqual(sent2, [
+  {
+    type: "edge_waypoints_commit",
+    edge_key: "e1",
+    waypoints: [[Math.round(insX + 18), Math.round(insY - 22)]],
+  },
+]);
+sent2.length = 0;
+
+// Simulate Rust re-render with persisted `data-edge-waypoints`, verify solid handle renders, Shift-snaps to 8px, and dblclick deletes!
+edgeE1.setAttribute("data-edge-waypoints", "258.0,108.0;280.0,160.0");
+pushCommand2({ type: "update_peers", peers: [{ id: "ir_codec", x: 100, y: 100, w: 120, h: 60 }, { id: "desktop", x: 300, y: 150, w: 120, h: 60 }] });
+await new Promise((r) => setTimeout(r, 10));
+flushRaf();
+const solidHandles = svg.querySelectorAll('[data-edge-handle="waypoint"]');
+assert.equal(solidHandles.length, 2, "must render 2 solid waypoint handles");
+stage.dispatch("dblclick", { target: solidHandles[0] });
+assert.deepEqual(sent2, [
+  {
+    type: "edge_waypoints_commit",
+    edge_key: "e1",
+    waypoints: [[280, 160]],
+  },
+]);
 sent2.length = 0;
 
 // 12. Unmount cleanup via guarded MutationObserver.

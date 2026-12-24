@@ -576,4 +576,122 @@ mod tests {
       }
     }
   }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn edge_waypoints_round_trip_expand_canvas_four_ways_and_stay_browser_clean_only() {
+    use crate::ir::{EdgeOverride, Waypoint};
+
+    let fixtures = [
+      (
+        "arch",
+        include_str!("../../../../fixtures/arch-engine.darch.yaml"),
+        "e1",
+        "svg_gen",
+      ),
+      (
+        "flowchart",
+        include_str!("../../../../fixtures/flowchart-ecommerce.darch.yaml"),
+        "start->auth",
+        "risk",
+      ),
+      (
+        "class",
+        include_str!("../../../../fixtures/class-order-domain.darch.yaml"),
+        "stripe_adapter->payment_gateway",
+        "order",
+      ),
+      (
+        "er",
+        include_str!("../../../../fixtures/er-saas-billing.darch.yaml"),
+        "organizations->subscriptions",
+        "invoices",
+      ),
+      (
+        "state",
+        include_str!("../../../../fixtures/state-order-lifecycle.darch.yaml"),
+        "init->created",
+        "authorizing",
+      ),
+    ];
+
+    let mut engine = Engine::bundled();
+    for (name, raw, edge_key, peer_id) in fixtures {
+      let mut doc = Document::parse(raw).expect("parse fixture");
+      let base = engine.render(&doc).expect("render base");
+      let base_peer = base
+        .scene
+        .nodes
+        .iter()
+        .find(|n| n.id == peer_id)
+        .expect("base peer")
+        .rect;
+
+      // Waypoints extending past left/top (-90, -60) AND far right/bottom (+160 beyond base).
+      let wps = vec![
+        Waypoint { x: -90.0, y: -60.0 },
+        Waypoint {
+          x: f64::from(base.width) + 160.0,
+          y: f64::from(base.height) + 120.0,
+        },
+      ];
+      doc.overrides.edges.insert(
+        edge_key.to_owned(),
+        EdgeOverride {
+          waypoints: wps.clone(),
+          ..EdgeOverride::default()
+        },
+      );
+
+      // YAML + JSON lossless round-trip & validation pass.
+      let yaml = doc.to_yaml().expect("to_yaml");
+      assert_eq!(Document::from_yaml(&yaml).expect("from_yaml"), doc);
+      let json = doc.to_json_pretty().expect("to_json");
+      assert_eq!(Document::from_json(&json).expect("from_json"), doc);
+      assert!(doc.validate().ok, "{name}: waypoint doc failed validation");
+
+      let moved = engine.render(&doc).expect("render waypoints");
+      assert!(
+        moved.scene.origin_shift_x > 0.0 && moved.scene.origin_shift_y > 0.0,
+        "{name}: negative waypoint must expand canvas left & top"
+      );
+      assert!(
+        moved.width > base.width && moved.height > base.height,
+        "{name}: far waypoint must expand canvas right & bottom"
+      );
+      let moved_peer = moved
+        .scene
+        .nodes
+        .iter()
+        .find(|n| n.id == peer_id)
+        .expect("moved peer")
+        .rect;
+      assert!(
+        ((moved_peer.x - base_peer.x) - moved.scene.origin_shift_x).abs() < 0.05
+          && ((moved_peer.y - base_peer.y) - moved.scene.origin_shift_y).abs() < 0.05,
+        "{name}: untouched peer drifted beyond origin_shift"
+      );
+
+      // BrowserClean emits interactive point metadata; UsvgExact keeps static export clean.
+      assert!(moved.svg.contains("data-edge-points="));
+      assert!(moved.svg.contains("data-edge-waypoints="));
+      assert!(!moved.svg_usvg.contains("data-edge-points="));
+      assert!(!moved.svg_usvg.contains("data-edge-waypoints="));
+    }
+
+    // Reverse validation: non-finite waypoint coordinates must fail IR validation.
+    let mut bad_doc =
+      Document::parse(include_str!("../../../../fixtures/arch-engine.darch.yaml")).expect("arch");
+    bad_doc.overrides.edges.insert(
+      "e1".to_owned(),
+      EdgeOverride {
+        waypoints: vec![Waypoint {
+          x: f64::NAN,
+          y: 120.0,
+        }],
+        ..EdgeOverride::default()
+      },
+    );
+    assert!(!bad_doc.validate().ok);
+  }
 }

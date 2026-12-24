@@ -591,6 +591,18 @@ impl SvgCanvas {
       let to_side_str = side_str(edge.to_side);
       let flow_attr = vis.flow.flow_attr();
       let explicit_attr = vis.flow.explicit_attr();
+      let points_attr = if self.mode == TextRenderMode::BrowserClean && edge.from_id != edge.to_id {
+        let mut s = format!(r#" data-edge-points="{}""#, encode_point_list(&edge.points));
+        if !edge.user_waypoints.is_empty() {
+          s.push_str(&format!(
+            r#" data-edge-waypoints="{}""#,
+            encode_point_list(&edge.user_waypoints)
+          ));
+        }
+        s
+      } else {
+        String::new()
+      };
 
       // Subtle halo behind main edges so crossings read unmistakably cleanly.
       if vis.kind == EdgeKind::Main {
@@ -604,7 +616,7 @@ impl SvgCanvas {
       }
 
       self.body_buf.push_str(&format!(
-        r#"    <path class="darch-edge" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-from-side="{from_side_str}" data-to-side="{to_side_str}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round"{dash_attr}{period_style}{start_marker}{end_marker}/>"#,
+        r#"    <path class="darch-edge" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-from-side="{from_side_str}" data-to-side="{to_side_str}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}"{points_attr} d="{}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round"{dash_attr}{period_style}{start_marker}{end_marker}/>"#,
         edge.svg_path,
         paint.stroke_width
       ));
@@ -960,6 +972,17 @@ const fn side_str(side: Side) -> &'static str {
     Side::Left => "left",
     Side::Right => "right",
   }
+}
+
+fn encode_point_list(points: &[crate::geometry::Point]) -> String {
+  let mut out = String::with_capacity(points.len() * 12);
+  for (i, pt) in points.iter().enumerate() {
+    if i > 0 {
+      out.push(';');
+    }
+    out.push_str(&format!("{:.1},{:.1}", pt.x, pt.y));
+  }
+  out
 }
 
 const fn edge_marker_id(kind: EdgeKind) -> &'static str {

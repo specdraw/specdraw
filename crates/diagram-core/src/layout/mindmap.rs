@@ -272,8 +272,15 @@ pub fn render_mindmap(
     }
   }
 
-  // 4c. Uniform 4-direction canvas expansion whenever dragged nodes extend beyond bounds.
-  let post_rects: Vec<Rect> = placed.iter().map(|p| p.rect).collect();
+  // 4c. Uniform 4-direction canvas expansion whenever dragged nodes or relation waypoints extend beyond bounds.
+  let mut post_rects: Vec<Rect> = placed.iter().map(|p| p.rect).collect();
+  for ov in overrides.edges.values() {
+    for wp in &ov.waypoints {
+      if wp.x.is_finite() && wp.y.is_finite() {
+        post_rects.push(Rect::new(wp.x - 12.0, wp.y - 12.0, 24.0, 24.0));
+      }
+    }
+  }
   let post_bounds = Rect::union_all(&post_rects).unwrap_or(root_rect);
 
   let safe_left = padding + rel_side_pad;
@@ -312,6 +319,8 @@ pub fn render_mindmap(
     &placed,
     canvas_w,
     canvas_h,
+    expand_left,
+    expand_top,
     theme,
     overrides,
     text_engine,
@@ -651,11 +660,14 @@ fn level_v_gap(depth: usize) -> f64 {
   }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn route_mindmap_relations<'a>(
   mindmap: &'a MindmapDiagram,
   placed: &[PlacedMindNode<'a>],
   canvas_w: f64,
   canvas_h: f64,
+  expand_left: f64,
+  expand_top: f64,
   theme: &ResolvedTheme,
   overrides: &'a ResolvedOverrides,
   text_engine: &mut TextEngine,
@@ -742,6 +754,15 @@ fn route_mindmap_relations<'a>(
       to_side: edge_ov.and_then(|o| o.to_side).or(Some(default_to_side)),
       corridor: edge_ov.and_then(|o| o.corridor).or(Some(Corridor::Bottom)),
       via_rect: None,
+      waypoints: edge_ov
+        .map(|o| {
+          o.waypoints
+            .iter()
+            .filter(|wp| wp.x.is_finite() && wp.y.is_finite())
+            .map(|wp| crate::geometry::Point::new(wp.x + expand_left, wp.y + expand_top))
+            .collect()
+        })
+        .unwrap_or_default(),
       label_size,
       label_dx: edge_ov.map_or(0.0, |o| o.label_dx),
       label_dy: edge_ov.map_or(0.0, |o| o.label_dy),
