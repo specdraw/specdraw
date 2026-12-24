@@ -10,18 +10,20 @@ const here = dirname(fileURLToPath(import.meta.url));
 const viewportPath = join(here, "../assets/viewport.js");
 const source = readFileSync(viewportPath, "utf8");
 
-// Static safety checks: zero eval/new Function; no dioxus.send inside pointermove/wheel body.
+// Static safety checks: zero eval/new Function; uses Pointer Capture + rAF + matrix transform.
 assert.ok(source.includes("setPointerCapture"), "must use setPointerCapture");
+assert.ok(source.includes("lostpointercapture"), "must handle lostpointercapture");
 assert.ok(source.includes("requestAnimationFrame"), "must use requestAnimationFrame");
 assert.ok(!source.includes("eval("), "must never call eval()");
 assert.ok(!source.includes("new Function"), "must never use new Function");
 
 const { run } = await import(viewportPath);
 
-// Lightweight DOM & window mock implementing Pointer Capture, rAF, SVG guides, and MutationObserver.
+// Lightweight DOM & window mock implementing Pointer Capture, rAF, classList, querySelectorAll, and MutationObserver.
 class MockElement {
   constructor(tag, attrs = {}) {
     this.tag = tag;
+    this.tagName = tag.toUpperCase();
     this.attrs = new Map(Object.entries(attrs));
     this.style = {};
     this.children = [];
@@ -29,6 +31,23 @@ class MockElement {
     this.listeners = new Map();
     this.capturedPointers = new Set();
     this.isConnected = true;
+    const self = this;
+    this.classList = {
+      add(cls) {
+        const set = new Set((self.attrs.get("class") || "").split(/\s+/).filter(Boolean));
+        set.add(cls);
+        self.attrs.set("class", [...set].join(" "));
+      },
+      remove(cls) {
+        const set = new Set((self.attrs.get("class") || "").split(/\s+/).filter(Boolean));
+        set.delete(cls);
+        if (set.size === 0) self.attrs.delete("class");
+        else self.attrs.set("class", [...set].join(" "));
+      },
+      contains(cls) {
+        return (self.attrs.get("class") || "").split(/\s+/).includes(cls);
+      },
+    };
   }
   get firstChild() {
     return this.children[0] || null;
@@ -75,12 +94,18 @@ class MockElement {
     return null;
   }
   querySelector(selector) {
-    for (const child of this.children) {
-      if (matchesSelector(child, selector)) return child;
-      const deep = child.querySelector(selector);
-      if (deep) return deep;
-    }
-    return null;
+    return this.querySelectorAll(selector)[0] || null;
+  }
+  querySelectorAll(selector) {
+    const results = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (matchesSelector(child, selector)) results.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return results;
   }
   getBoundingClientRect() {
     return { left: 100, top: 50, width: 1000, height: 700, right: 1100, bottom: 750 };
@@ -108,28 +133,68 @@ class MockElement {
   }
 }
 
-function matchesSelector(el, selector) {
-  if (selector === "svg") return el.tag === "svg";
-  const eq = selector.match(/^\[([a-z0-9-]+)="([^"]+)"\]$/i);
+function matchesSingle(el, sel) {
+  const s = sel.trim();
+  if (!s) return false;
+  if (s.startsWith(".")) return el.classList.contains(s.slice(1));
+  if (/^[a-z]+$/i.test(s)) return el.tag.toLowerCase() === s.toLowerCase();
+  const eq = s.match(/^\[([a-z0-9-]+)="([^"]+)"\]$/i);
   if (eq) return el.getAttribute(eq[1]) === eq[2];
-  const bare = selector.match(/^\[([a-z0-9-]+)\]$/i);
+  const bare = s.match(/^\[([a-z0-9-]+)\]$/i);
   if (bare) return el.hasAttribute(bare[1]);
   return false;
 }
 
+function matchesSelector(el, selector) {
+  return selector.split(",").some((part) => matchesSingle(el, part));
+}
+
 const stage = new MockElement("div", { "data-studio-stage": "stage-test" });
 const transformEl = new MockElement("div", { "data-studio-transform": "true" });
-const svg = new MockElement("svg");
+const svg = new MockElement("svg", { "data-diagram-kind": "flowchart" });
 const nodeA = new MockElement("g", { "data-node": "ir_codec" });
 const nodeB = new MockElement("g", { "data-node": "desktop" });
-const edgeE1 = new MockElement("path", { "data-edge": "e1" });
+const nodeC = new MockElement("g", { "data-node": "isolated" });
+const edgeE1 = new MockElement("path", {
+  class: "darch-edge",
+  "data-edge": "e1",
+  "data-from": "ir_codec",
+  "data-to": "desktop",
+  d: "M 220.0 130.0 L 300.0 180.0",
+});
+const edgeE1Pulse = new MockElement("path", {
+  class: "darch-pulse",
+  "data-edge-pulse": "e1",
+  "data-from": "ir_codec",
+  "data-to": "desktop",
+  d: "M 220.0 130.0 L 300.0 180.0",
+});
+const edgeE1Label = new MockElement("g", {
+  "data-edge-label": "e1",
+  "data-edge": "e1",
+  "data-from": "ir_codec",
+  "data-to": "desktop",
+  "data-label-cx": "260.0",
+  "data-label-cy": "155.0",
+});
+const edgeSelf = new MockElement("path", {
+  class: "darch-edge",
+  "data-edge": "e_self",
+  "data-from": "ir_codec",
+  "data-to": "ir_codec",
+  d: "M 220.0 115.0 L 248.0 115.0 L 248.0 145.0 L 220.0 145.0",
+});
 const highlightRing = new MockElement("div", {
   "data-studio-highlight": "true",
   "data-studio-highlight-id": "ir_codec",
 });
 svg.appendChild(nodeA);
 svg.appendChild(nodeB);
+svg.appendChild(nodeC);
 svg.appendChild(edgeE1);
+svg.appendChild(edgeE1Pulse);
+svg.appendChild(edgeE1Label);
+svg.appendChild(edgeSelf);
 transformEl.appendChild(svg);
 transformEl.appendChild(highlightRing);
 stage.appendChild(transformEl);
@@ -192,7 +257,7 @@ const dioxus = {
 
 const runPromise = run(dioxus);
 
-// 1. Send Init command with 2 peer boxes.
+// 1. Send Init command with 3 peer boxes.
 pushCommand({
   type: "init",
   stage_id: "stage-test",
@@ -202,6 +267,7 @@ pushCommand({
   peers: [
     { id: "ir_codec", x: 100, y: 100, w: 120, h: 60 },
     { id: "desktop", x: 300, y: 150, w: 120, h: 60 },
+    { id: "isolated", x: 600, y: 100, w: 100, h: 60 },
   ],
 });
 await new Promise((r) => setTimeout(r, 10));
@@ -209,7 +275,15 @@ assert.equal(transformEl.style.transform, "matrix(1.0000, 0, 0, 1.0000, 20.00, 3
 assert.deepEqual(sent, [{ type: "stage_resized", width: 1000, height: 700 }]);
 sent.length = 0;
 
-// 2. Pan test: 100 pointermove frames -> ZERO IPC during move, 1 viewport_commit on pointerup.
+// 2. Hover dependency highlighting: hovering ir_codec dims isolated node while keeping desktop + e1 bright.
+stage.dispatch("pointermove", { pointerId: 9, target: nodeA });
+assert.equal(nodeC.classList.contains("darch-dimmed"), true, "unrelated node must dim on hover");
+assert.equal(nodeB.classList.contains("darch-dimmed"), false, "connected neighbor must remain bright");
+assert.equal(edgeE1.classList.contains("darch-edge-related"), true, "incident edge must highlight");
+stage.dispatch("pointerleave", {});
+assert.equal(nodeC.classList.contains("darch-dimmed"), false, "hover dimming must clear on pointerleave");
+
+// 3. Pan test: 100 pointermove frames -> ZERO IPC during move, 1 viewport_commit on pointerup.
 stage.dispatch("pointerdown", {
   button: 0,
   pointerId: 1,
@@ -232,7 +306,7 @@ assert.equal(sent.length, 1, "MUST emit exactly 1 commit on pan pointerup");
 assert.deepEqual(sent[0], { type: "viewport_commit", zoom: 1.0, pan_x: 120, pan_y: 80 });
 sent.length = 0;
 
-// 3. Wheel zoom test: 25 rapid wheel events -> ZERO sync IPC, 1 debounced commit.
+// 4. Wheel zoom test: 25 rapid wheel events -> ZERO sync IPC, 1 debounced commit.
 for (let i = 0; i < 25; i++) {
   stage.dispatch("wheel", {
     clientX: 600,
@@ -255,7 +329,8 @@ pushCommand({ type: "set_camera", camera: { zoom: 1.0, pan_x: 0, pan_y: 0 } });
 await new Promise((r) => setTimeout(r, 10));
 assert.equal(transformEl.style.transform, "matrix(1.0000, 0, 0, 1.0000, 0.00, 0.00)");
 
-// 4. Node drag test: 50 pointermove frames -> ZERO IPC during drag, peer magnetic align + guide line, 1 commit on pointerup.
+// 5. Node drag with LIVE edge rubber-banding: 50 frames -> ZERO IPC, edges & pulse & label follow live!
+const origEdgeD = edgeE1.getAttribute("d");
 stage.dispatch("pointerdown", {
   button: 0,
   pointerId: 2,
@@ -277,6 +352,11 @@ assert.equal(sent.length, 0, "MUST emit zero IPC messages during 50 node drag fr
 flushRaf();
 assert.equal(nodeA.getAttribute("transform"), "translate(24, 50)");
 assert.equal(highlightRing.style.transform, "translate(24px, 50px)", "highlight ring must follow dragged node at 60fps");
+assert.notEqual(edgeE1.getAttribute("d"), origEdgeD, "connected orthogonal edge path MUST rubber-band live during drag");
+assert.equal(edgeE1Pulse.getAttribute("d"), edgeE1.getAttribute("d"), "flow pulse overlay MUST stay synchronized with live edge");
+assert.ok(edgeE1Label.getAttribute("transform")?.startsWith("translate("), "edge label pill MUST move with live edge");
+assert.equal(edgeSelf.getAttribute("transform"), "translate(24, 50)", "self-loop MUST translate cleanly with node");
+
 const guidesLayer = svg.querySelector("[data-studio-guides]");
 assert.ok(guidesLayer && guidesLayer.children.length === 1, "must render 1 horizontal alignment guide line");
 assert.equal(guidesLayer.children[0].getAttribute("y1"), "150.0");
@@ -288,7 +368,143 @@ assert.equal(sent.length, 1, "MUST emit exactly 1 node_drag_commit on pointerup"
 assert.deepEqual(sent[0], { type: "node_drag_commit", node_id: "ir_codec", dx: 24, dy: 50 });
 sent.length = 0;
 
-// 5. Click without drag selects node/edge without emitting drag commit.
+// 5b. Escape mid-drag cancels cleanly, restores original edge path & node transform, and emits ZERO IPC!
+edgeE1.setAttribute("d", origEdgeD);
+edgeE1Pulse.setAttribute("d", origEdgeD);
+edgeE1Label.removeAttribute("transform");
+nodeA.removeAttribute("transform");
+edgeSelf.removeAttribute("transform");
+
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 10,
+  clientX: 150,
+  clientY: 130,
+  target: nodeA,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 10, clientX: 190, clientY: 170 });
+flushRaf();
+assert.notEqual(edgeE1.getAttribute("d"), origEdgeD);
+window.dispatch("keydown", { code: "Escape", preventDefault() {} });
+assert.equal(nodeA.getAttribute("transform"), null, "Escape must restore node transform");
+assert.equal(edgeE1.getAttribute("d"), origEdgeD, "Escape must restore original edge path");
+assert.equal(edgeE1Label.getAttribute("transform"), null, "Escape must restore edge label transform");
+assert.equal(sent.length, 0, "Escape cancel must emit ZERO IPC");
+
+// 6. SetSelection on edge applies .darch-edge-selected & .darch-label-selected.
+pushCommand({ type: "set_selection", entity_id: "e1", entity_kind: "edge" });
+await new Promise((r) => setTimeout(r, 10));
+assert.equal(edgeE1.classList.contains("darch-edge-selected"), true);
+assert.equal(edgeE1Label.classList.contains("darch-label-selected"), true);
+pushCommand({ type: "set_selection", entity_id: null, entity_kind: null });
+await new Promise((r) => setTimeout(r, 10));
+assert.equal(edgeE1.classList.contains("darch-edge-selected"), false);
+
+// 7. Sequence diagram participant drag locks Y axis (dy=0) and stretches horizontal message arrow live.
+svg.setAttribute("data-diagram-kind", "sequence");
+const p1Head = new MockElement("g", { "data-node": "p1" });
+const p1Foot = new MockElement("g", { "data-node": "p1_footer" });
+const p1Life = new MockElement("line", { "data-seq-lifeline": "p1" });
+const seqMsg = new MockElement("path", {
+  class: "darch-edge",
+  "data-edge": "p1->p2",
+  "data-seq-msg": "true",
+  "data-from": "p1",
+  "data-to": "p2",
+  d: "M 160.0 200.0 L 357.0 200.0",
+});
+const seqArrow = new MockElement("polygon", {
+  "data-seq-arrow": "p1->p2",
+  "data-from": "p1",
+  "data-to": "p2",
+  points: "360.0,200.0 351.0,195.5 351.0,204.5",
+});
+svg.appendChild(p1Head);
+svg.appendChild(p1Foot);
+svg.appendChild(p1Life);
+svg.appendChild(seqMsg);
+svg.appendChild(seqArrow);
+pushCommand({
+  type: "update_peers",
+  peers: [
+    { id: "p1", x: 100, y: 80, w: 120, h: 48 },
+    { id: "p2", x: 300, y: 80, w: 120, h: 48 },
+  ],
+});
+await new Promise((r) => setTimeout(r, 10));
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 11,
+  clientX: 160,
+  clientY: 100,
+  target: p1Head,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 11, clientX: 200, clientY: 180 });
+flushRaf();
+assert.equal(p1Head.getAttribute("transform"), "translate(40, 0)", "sequence participant must lock dy=0");
+assert.equal(p1Foot.getAttribute("transform"), "translate(40, 0)", "sequence footer must follow header");
+assert.equal(p1Life.getAttribute("transform"), "translate(40, 0)", "sequence lifeline must follow header");
+assert.equal(seqMsg.getAttribute("d"), "M 200.0 200.0 L 357.0 200.0", "sequence message start must stretch live");
+stage.dispatch("pointerup", { pointerId: 11, clientX: 200, clientY: 180 });
+assert.deepEqual(sent, [{ type: "node_drag_commit", node_id: "p1", dx: 40, dy: 0 }]);
+sent.length = 0;
+
+// 7b. Mindmap drag redraws depth-1 tapered Bezier ribbon and depth-2 curve live at 60fps.
+svg.setAttribute("data-diagram-kind", "mindmap");
+const mmRoot = new MockElement("g", { "data-node": "root" });
+const mmChild = new MockElement("g", { "data-node": "b_ir" });
+const mmLeaf = new MockElement("g", { "data-node": "k_arch" });
+const mmRibbon = new MockElement("path", {
+  "data-branch-from": "root",
+  "data-branch-to": "b_ir",
+  "data-branch-depth": "1",
+  "data-branch-dir": "right",
+  d: "M 200.0 196.8 C 248.0 196.8, 256.0 198.8, 300.0 198.8 L 300.0 201.2 C 256.0 201.2, 248.0 203.2, 200.0 203.2 Z",
+});
+const mmCurve = new MockElement("path", {
+  "data-branch-from": "b_ir",
+  "data-branch-to": "k_arch",
+  "data-branch-depth": "2",
+  "data-branch-dir": "right",
+  d: "M 420.0 200.0 C 468.0 200.0, 476.0 200.0, 520.0 200.0",
+});
+svg.appendChild(mmRoot);
+svg.appendChild(mmChild);
+svg.appendChild(mmLeaf);
+svg.appendChild(mmRibbon);
+svg.appendChild(mmCurve);
+pushCommand({
+  type: "update_peers",
+  peers: [
+    { id: "root", x: 60, y: 170, w: 140, h: 60 },
+    { id: "b_ir", x: 300, y: 175, w: 120, h: 50 },
+    { id: "k_arch", x: 520, y: 180, w: 110, h: 40 },
+  ],
+});
+await new Promise((r) => setTimeout(r, 10));
+const origRibbonD = mmRibbon.getAttribute("d");
+const origCurveD = mmCurve.getAttribute("d");
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 12,
+  clientX: 350,
+  clientY: 200,
+  target: mmChild,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 12, clientX: 374, clientY: 232 });
+flushRaf();
+assert.notEqual(mmRibbon.getAttribute("d"), origRibbonD, "depth-1 mindmap ribbon must follow dragged child live");
+assert.ok(mmRibbon.getAttribute("d").endsWith(" Z"), "depth-1 ribbon must preserve closed tapered path");
+assert.notEqual(mmCurve.getAttribute("d"), origCurveD, "depth-2 mindmap curve must follow dragged parent live");
+window.dispatch("keydown", { code: "Escape", preventDefault() {} });
+assert.equal(mmRibbon.getAttribute("d"), origRibbonD, "Escape must restore mindmap ribbon");
+assert.equal(mmCurve.getAttribute("d"), origCurveD, "Escape must restore mindmap curve");
+assert.equal(sent.length, 0);
+
+// 8. Click without drag selects edge without emitting drag commit.
 stage.dispatch("pointerdown", {
   button: 0,
   pointerId: 3,
@@ -301,7 +517,7 @@ stage.dispatch("pointerup", { pointerId: 3, clientX: 201, clientY: 200 });
 assert.deepEqual(sent, [{ type: "select_entity", entity_id: "e1", entity_kind: "edge" }]);
 sent.length = 0;
 
-// 6. Right-click contextmenu forwards exact viewport coordinates and hit target.
+// 9. Right-click contextmenu forwards exact viewport coordinates and hit target.
 let prevented = false;
 stage.dispatch("contextmenu", {
   clientX: 432,
@@ -322,7 +538,7 @@ assert.deepEqual(sent, [
   },
 ]);
 
-// 6b. Space inside an input must NOT activate pan-mode, and double-click on empty background emits fit_request.
+// 10. Space inside an input must NOT activate pan-mode, and double-click on empty background emits fit_request.
 const fakeInput = new MockElement("input");
 window.dispatch("keydown", { code: "Space", target: fakeInput });
 stage.dispatch("pointerdown", {
@@ -341,10 +557,10 @@ stage.dispatch("dblclick", { target: stage });
 assert.deepEqual(sent, [{ type: "fit_request" }]);
 sent.length = 0;
 
-// 7. Unmount cleanup via guarded MutationObserver.
+// 11. Unmount cleanup via guarded MutationObserver.
 stage.isConnected = false;
 observerCb([{ removedNodes: [stage] }]);
 await runPromise;
 assert.equal(stage.listeners.get("pointermove")?.size || 0, 0, "must remove pointermove listener on unmount");
 
-console.log("PASS: viewport.js zero-IPC pan/zoom/drag/guides/contextmenu/cleanup verified.");
+console.log("PASS: viewport.js 60fps live-edge drag, Escape cancel, hover dependency focus, sequence lock, and zero-IPC verified.");

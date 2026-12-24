@@ -339,6 +339,10 @@ pub enum ViewportCommand {
   UpdatePeers {
     peers: Vec<PeerNodeBox>,
   },
+  SetSelection {
+    entity_id: Option<String>,
+    entity_kind: Option<String>,
+  },
 }
 
 /// Discrete semantic events sent from `viewport.js` back to Rust.
@@ -529,6 +533,14 @@ mod tests {
         height: 684.0,
       }
     );
+
+    let sel_cmd = ViewportCommand::SetSelection {
+      entity_id: Some("e1".to_owned()),
+      entity_kind: Some("edge".to_owned()),
+    };
+    let sel_json = serde_json::to_string(&sel_cmd).expect("serialize sel");
+    let sel_back: ViewportCommand = serde_json::from_str(&sel_json).expect("deserialize sel");
+    assert_eq!(sel_cmd, sel_back);
 
     let ev_fit: ViewportEvent =
       serde_json::from_str(r#"{"type":"fit_request"}"#).expect("parse fit request");
