@@ -351,60 +351,62 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   });
 
-  // Live filesystem watcher polling loop.
+  // Event-driven filesystem watcher (0 polling timers, cancels cleanly on file switch).
+  let mut watcher_task: Signal<Option<dioxus::core::Task>> = use_signal(|| None);
   let active_file = workspace.read().file_path.clone();
   use_effect(use_reactive((&active_file,), move |(watched_file,)| {
+    if let Some(prev) = watcher_task.write().take() {
+      prev.cancel();
+    }
     let Some(path) = watched_file else {
       return;
     };
     let Ok(watcher) = FileWatcher::start(&path, Duration::from_millis(120)) else {
       return;
     };
-    spawn(async move {
-      let _keep_alive = watcher;
-      loop {
-        if let Some(ev) = _keep_alive.try_recv() {
-          match ev {
-            WatchEvent::Changed(_) => {
-              let outcome = workspace.write().reload_from_disk();
-              match outcome {
-                ReloadOutcome::Reloaded {
-                  preserved_overrides,
-                  orphan_warnings,
-                } => {
-                  let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
-                  expanded_outline.set(next_expanded);
-                  sync_peers_to_js(&workspace.read());
-                  let mut desc = String::from("Reloaded updated IR from disk.");
-                  if preserved_overrides {
-                    desc.push_str(" Preserved active visual overrides.");
-                  }
-                  if orphan_warnings > 0 {
-                    desc.push_str(&format!(" {orphan_warnings} orphan override warning(s)."));
-                  }
-                  push_notice("Hot Reloaded", desc, NoticeLevel::Success);
+    let task = spawn(async move {
+      let watcher = watcher;
+      while let Some(ev) = watcher.next_event().await {
+        match ev {
+          WatchEvent::Changed(_) => {
+            let outcome = workspace.write().reload_from_disk();
+            match outcome {
+              ReloadOutcome::Reloaded {
+                preserved_overrides,
+                orphan_warnings,
+              } => {
+                let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+                expanded_outline.set(next_expanded);
+                sync_peers_to_js(&workspace.read());
+                let mut desc = String::from("Reloaded updated IR from disk.");
+                if preserved_overrides {
+                  desc.push_str(" Preserved active visual overrides.");
                 }
-                ReloadOutcome::Error(err) => {
-                  push_notice("Reload Parse Error", err, NoticeLevel::Error);
+                if orphan_warnings > 0 {
+                  desc.push_str(&format!(" {orphan_warnings} orphan override warning(s)."));
                 }
-                ReloadOutcome::SkippedSelfWrite | ReloadOutcome::NoFileAttached => {}
+                push_notice("Hot Reloaded", desc, NoticeLevel::Success);
               }
-            }
-            WatchEvent::Removed(p) => {
-              push_notice(
-                "File Removed",
-                format!("Watched file no longer exists: {}", p.display()),
-                NoticeLevel::Warning,
-              );
-            }
-            WatchEvent::Error(err) => {
-              push_notice("File Watcher Error", err, NoticeLevel::Error);
+              ReloadOutcome::Error(err) => {
+                push_notice("Reload Parse Error", err, NoticeLevel::Error);
+              }
+              ReloadOutcome::SkippedSelfWrite | ReloadOutcome::NoFileAttached => {}
             }
           }
+          WatchEvent::Removed(p) => {
+            push_notice(
+              "File Removed",
+              format!("Watched file no longer exists: {}", p.display()),
+              NoticeLevel::Warning,
+            );
+          }
+          WatchEvent::Error(err) => {
+            push_notice("File Watcher Error", err, NoticeLevel::Error);
+          }
         }
-        async_sleep_ms(120).await;
       }
     });
+    watcher_task.set(Some(task));
   }));
 
   // Snapshot view data for this render pass.
@@ -1062,7 +1064,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let cmd_query_now = command_query();
   let matching_commands = rank_command_actions(all_commands, &cmd_query_now, 24);
 
-  let font_css = bundled_font_face_css();
   let stage_class = if show_grid() {
     "studio-canvas-stage has-grid"
   } else {
@@ -1075,8 +1076,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let ctx_anchor_point = ctx_snapshot.as_ref().map(|c| (c.client_x, c.client_y));
 
   rsx! {
-    style { dangerous_inner_html: "{STUDIO_CSS}" }
-    style { dangerous_inner_html: "{font_css}" }
+    StaticStudioStyles {}
 
     ThemeController {
       theme: ui_theme(),
@@ -3310,54 +3310,15 @@ const fn notice_to_sonner(level: NoticeLevel) -> SonnerVariant {
   }
 }
 
-async fn async_sleep_ms(ms: u64) {
-  use std::future::Future;
-  use std::pin::Pin;
-  use std::sync::{Arc, Mutex};
-  use std::task::{Context, Poll, Waker};
-
-  struct SleepState {
-    done: bool,
-    waker: Option<Waker>,
+/// Zero-prop static stylesheet + bundled SIL OFL `@font-face` wrapper so Dioxus
+/// skips re-diffing multi-MB Base64 font CSS when interactive Studio signals mutate.
+#[component]
+fn StaticStudioStyles() -> Element {
+  let font_css = bundled_font_face_css();
+  rsx! {
+    style { dangerous_inner_html: "{STUDIO_CSS}" }
+    style { dangerous_inner_html: "{font_css}" }
   }
-
-  struct SleepFuture {
-    state: Arc<Mutex<SleepState>>,
-  }
-
-  impl Future for SleepFuture {
-    type Output = ();
-
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-      let Ok(mut guard) = self.state.lock() else {
-        return Poll::Ready(());
-      };
-      if guard.done {
-        Poll::Ready(())
-      } else {
-        guard.waker = Some(cx.waker().clone());
-        Poll::Pending
-      }
-    }
-  }
-
-  let state = Arc::new(Mutex::new(SleepState {
-    done: false,
-    waker: None,
-  }));
-  let state_bg = Arc::clone(&state);
-  let _ = std::thread::Builder::new()
-    .name("studio-watch-tick".to_owned())
-    .spawn(move || {
-      std::thread::sleep(Duration::from_millis(ms));
-      if let Ok(mut guard) = state_bg.lock() {
-        guard.done = true;
-        if let Some(waker) = guard.waker.take() {
-          waker.wake();
-        }
-      }
-    });
-  SleepFuture { state }.await;
 }
 
 #[cfg(test)]

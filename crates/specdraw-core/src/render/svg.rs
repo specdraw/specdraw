@@ -214,20 +214,22 @@ const BROWSER_FLOW_STYLE: &str = r#"    <style>
       .specdraw-edge-hit { cursor: pointer; }
       [data-edge-label] { cursor: pointer; }
       @media (prefers-reduced-motion: no-preference) {
-        .specdraw-edge[data-flow="on"][data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        .specdraw-edge[data-flow="on"][data-dashed="true"] { animation: specdraw-dash-flow 1.45s steps(14, end) infinite; }
         .specdraw-edge[data-flow="on"][data-dashed="false"] { stroke-opacity: 0.44; }
-        .specdraw-pulse[data-flow="on"] { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
-        [data-flow-mode="all"] .specdraw-edge[data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        .specdraw-pulse[data-flow="on"] { opacity: 0.96; animation: specdraw-pulse-flow 1.9s steps(18, end) infinite; }
+        [data-flow-mode="all"] .specdraw-edge[data-dashed="true"] { animation: specdraw-dash-flow 1.45s steps(14, end) infinite; }
         [data-flow-mode="all"] .specdraw-edge[data-dashed="false"] { stroke-opacity: 0.44; }
-        [data-flow-mode="all"] .specdraw-pulse { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="all"] .specdraw-pulse { opacity: 0.96; animation: specdraw-pulse-flow 1.9s steps(18, end) infinite; }
         [data-flow-mode="marked"] .specdraw-edge[data-dashed="true"] { animation: none; }
         [data-flow-mode="marked"] .specdraw-edge[data-dashed="false"] { stroke-opacity: 1; }
         [data-flow-mode="marked"] .specdraw-pulse { opacity: 0; animation: none; }
-        [data-flow-mode="marked"] .specdraw-edge[data-flow-explicit="true"][data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="marked"] .specdraw-edge[data-flow-explicit="true"][data-dashed="true"] { animation: specdraw-dash-flow 1.45s steps(14, end) infinite; }
         [data-flow-mode="marked"] .specdraw-edge[data-flow-explicit="true"][data-dashed="false"] { stroke-opacity: 0.44; }
-        [data-flow-mode="marked"] .specdraw-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="marked"] .specdraw-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: specdraw-pulse-flow 1.9s steps(18, end) infinite; }
         [data-flow-mode="off"] .specdraw-edge { animation: none; stroke-opacity: 1; }
         [data-flow-mode="off"] .specdraw-pulse { opacity: 0; animation: none; }
+        [data-studio-paused="true"] .specdraw-edge,
+        [data-studio-paused="true"] .specdraw-pulse { animation-play-state: paused !important; }
       }
       .specdraw-dimmed { opacity: 0.22; transition: opacity 140ms ease; }
       .specdraw-edge-selected { stroke-width: 3.1px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.72)); }

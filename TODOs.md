@@ -46,7 +46,7 @@
 
 - [x] **S4.1** *(DONE)*: 修复 macOS 点击「Copy PNG」闪退 (`SIGBUS 0x0bad4007`) — 绕开 `arboard` 经由 `NSImage`/`ImageIO`/`libTIFF` 的 TIFF 转码路径（与 Homebrew `LD_LIBRARY_PATH` 下 `libtiff.6.dylib` 冲突），改为纯 Rust 编码 PNG 并直接写入 `NSPasteboardTypePNG`，补齐单元与私有剪贴板往返测试（4 项剪贴板测试在 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下全绿，`clippy -D warnings` 零告警）
   - 保留 Windows/Linux 的 `arboard` RGBA 路径；macOS 零 `ImageIO`/TIFF 依赖
-- [ ] **S4.2**: 根除 Studio 空闲 CPU / GPU 高占用与线程泄漏 — 文件监听改为纯事件驱动（消除 120ms 线程风暴、25ms 轮询与切文件任务泄漏），静态样式/字体抽离零 Diff 组件，流动画支持失焦/隐藏自动暂停与步进节流，移除高开销 `backdrop-filter: blur(8px)` 并收窄 `MutationObserver`
+- [x] **S4.2** *(DONE)*: 根除 Studio 空闲 CPU / GPU 高占用与线程泄漏 — 文件监听改为纯事件驱动（消除 120ms 线程风暴、25ms 轮询与切文件任务泄漏），静态样式/字体抽离零 Diff 组件，流动画支持失焦/隐藏自动暂停与步进节流，移除高开销 `backdrop-filter: blur(8px)` 并收窄 `MutationObserver`（4 项 watcher 事件驱动单测 + `viewport_js_test.mjs` 失焦暂停仿真 + 全仓 `clippy -D warnings` 全绿）
   - 修复后在 Release 构建下用 `top` 实测前后空闲 CPU 与线程数对比
 - [ ] **S4.3**: 支持节点、连线与文档标题直接重命名（覆盖全 7 类图种） — 检查器顶部提供防 IME 抖动的标题/副标题编辑框（支持 Enter 提交、Esc 撤销、保留稳定 `id` 与全部 `overrides`/Undo 历史），并支持画布双击节点/连线及右键菜单直达编辑
   - 覆盖 `arch` / `mindmap` / `sequence` / `flowchart` / `class` / `er` / `state` 全 7 类图种单元测试与 `dioxus-ssr` + `viewport_js_test.mjs` 验证

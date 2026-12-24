@@ -1359,10 +1359,35 @@ export async function run(dioxus) {
     if (event.code === "Space") spaceHeld = false;
   }
 
+  function setAnimationPaused(paused) {
+    if (paused) stage.setAttribute("data-studio-paused", "true");
+    else stage.removeAttribute("data-studio-paused");
+  }
+
+  function syncAnimationPause() {
+    const hidden = Boolean(typeof document !== "undefined" && document.hidden);
+    const unfocused = Boolean(
+      typeof document !== "undefined" &&
+      typeof document.hasFocus === "function" &&
+      !document.hasFocus(),
+    );
+    setAnimationPaused(hidden || unfocused);
+  }
+
   function onWindowBlur() {
     spaceHeld = false;
     clearHoverFocus();
     if (active) finishPointer({ pointerId: active.pointerId }, true);
+    setAnimationPaused(true);
+  }
+
+  function onWindowFocus() {
+    const hidden = Boolean(typeof document !== "undefined" && document.hidden);
+    setAnimationPaused(hidden);
+  }
+
+  function onVisibilityChange() {
+    syncAnimationPause();
   }
 
   function onPointerLeave() {
@@ -1379,6 +1404,7 @@ export async function run(dioxus) {
 
   applyTransform();
   reportStageSize(true);
+  syncAnimationPause();
   stage.addEventListener("pointerdown", onPointerDown);
   stage.addEventListener("pointermove", onPointerMove);
   stage.addEventListener("pointerup", onPointerUp);
@@ -1391,6 +1417,10 @@ export async function run(dioxus) {
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", onWindowBlur);
+  window.addEventListener("focus", onWindowFocus);
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
 
   let resizeObserver = null;
   if (typeof ResizeObserver === "function") {
@@ -1476,6 +1506,10 @@ export async function run(dioxus) {
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", onWindowBlur);
+    window.removeEventListener("focus", onWindowFocus);
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
     if (resolveLifecycle) {
       const r = resolveLifecycle;
       resolveLifecycle = null;
@@ -1491,7 +1525,11 @@ export async function run(dioxus) {
         cleanup();
       }
     });
-    observer.observe(document.documentElement, { subtree: true, childList: true });
+    const observeTarget = stage.parentElement || document.documentElement;
+    observer.observe(observeTarget, {
+      subtree: !stage.parentElement,
+      childList: true,
+    });
   });
 
   cleanup();

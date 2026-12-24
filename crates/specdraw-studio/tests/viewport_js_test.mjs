@@ -226,8 +226,27 @@ globalThis.requestAnimationFrame = (cb) => {
 globalThis.cancelAnimationFrame = (id) => {
   rafQueue.delete(id);
 };
+const docListeners = new Map();
+let docHidden = false;
+let docFocused = true;
 globalThis.document = {
   documentElement: new MockElement("html"),
+  get hidden() {
+    return docHidden;
+  },
+  hasFocus() {
+    return docFocused;
+  },
+  addEventListener(type, fn) {
+    if (!docListeners.has(type)) docListeners.set(type, new Set());
+    docListeners.get(type).add(fn);
+  },
+  removeEventListener(type, fn) {
+    docListeners.get(type)?.delete(fn);
+  },
+  dispatch(type, event) {
+    for (const fn of docListeners.get(type) || []) fn(event);
+  },
   querySelector: (sel) => (matchesSelector(stage, sel) ? stage : stage.querySelector(sel)),
   createElementNS: (_ns, tag) => new MockElement(tag),
 };
@@ -739,10 +758,27 @@ assert.deepEqual(sent2, [
 ]);
 sent2.length = 0;
 
+// 11e. Window blur / focus / visibilitychange pause & resume CSS flow animations cleanly.
+assert.equal(stage.getAttribute("data-studio-paused"), null, "focused visible stage must not be paused");
+docFocused = false;
+window.dispatch("blur", {});
+assert.equal(stage.getAttribute("data-studio-paused"), "true", "window blur must pause SVG flow animations");
+docFocused = true;
+window.dispatch("focus", {});
+assert.equal(stage.getAttribute("data-studio-paused"), null, "window focus must resume SVG flow animations");
+docHidden = true;
+document.dispatch("visibilitychange", {});
+assert.equal(stage.getAttribute("data-studio-paused"), "true", "hidden document must pause SVG flow animations");
+docHidden = false;
+document.dispatch("visibilitychange", {});
+assert.equal(stage.getAttribute("data-studio-paused"), null, "visible focused document must resume SVG flow animations");
+
 // 12. Unmount cleanup via guarded MutationObserver.
 stage.isConnected = false;
 observerCb([{ removedNodes: [stage] }]);
 await runPromise2;
 assert.equal(stage.listeners.get("pointermove")?.size || 0, 0, "must remove pointermove listener on unmount");
+assert.equal(window.listeners.get("focus")?.size || 0, 0, "must remove window focus listener on unmount");
+assert.equal(docListeners.get("visibilitychange")?.size || 0, 0, "must remove visibilitychange listener on unmount");
 
 console.log("PASS: viewport.js singleton guard, free 1px drag, same-edge guides, live-edge rubber-band, Escape cancel, hover focus, sequence lock, and zero-IPC verified.");

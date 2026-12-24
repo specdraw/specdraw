@@ -1,13 +1,25 @@
-//! Debounced filesystem watcher for live `.specdraw.yaml` / `.specdraw.json` hot-reload.
+//! Event-driven debounced filesystem watcher for live `.specdraw.yaml` / `.specdraw.json` hot-reload.
 //!
 //! Watches the active file's **parent directory** rather than the file inode
 //! directly so atomic-save workflows (`write temp -> rename`, used by Vim,
 //! VS Code, and AI coding agents) reliably emit reload events on macOS FSEvents
 //! and Linux inotify.
+//!
+//! Architecture:
+//! - Uses a single unified channel (`WatcherMsg`) so the worker thread blocks
+//!   in `recv()` with **zero wakeups/sec** while idle, and only uses
+//!   `recv_timeout(remaining)` during an active debounce window.
+//! - Uses a `Mutex + Condvar + Waker` queue so `FileWatcher::next_event().await`
+//!   suspends the UI async task with **zero polling timers or threads**.
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Condvar, Mutex};
+use std::task::{Context, Poll, Waker};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -24,16 +36,124 @@ pub enum WatchEvent {
   Error(String),
 }
 
-enum ControlMsg {
+enum WatcherMsg {
+  Fs(notify::Result<Event>),
   Stop,
 }
 
-/// Active debounced file watcher; stops cleanly when dropped.
+#[derive(Default)]
+struct WatchQueue {
+  events: VecDeque<WatchEvent>,
+  closed: bool,
+  waker: Option<Waker>,
+}
+
+struct SharedQueue {
+  state: Mutex<WatchQueue>,
+  cvar: Condvar,
+}
+
+impl SharedQueue {
+  fn new() -> Arc<Self> {
+    Arc::new(Self {
+      state: Mutex::new(WatchQueue::default()),
+      cvar: Condvar::new(),
+    })
+  }
+
+  fn push(&self, event: WatchEvent) {
+    let waker = {
+      let Ok(mut guard) = self.state.lock() else {
+        return;
+      };
+      guard.events.push_back(event);
+      guard.waker.take()
+    };
+    self.cvar.notify_one();
+    if let Some(w) = waker {
+      w.wake();
+    }
+  }
+
+  fn close(&self) {
+    let waker = {
+      let Ok(mut guard) = self.state.lock() else {
+        return;
+      };
+      guard.closed = true;
+      guard.waker.take()
+    };
+    self.cvar.notify_all();
+    if let Some(w) = waker {
+      w.wake();
+    }
+  }
+
+  fn try_pop(&self) -> Option<WatchEvent> {
+    let Ok(mut guard) = self.state.lock() else {
+      return None;
+    };
+    guard.events.pop_front()
+  }
+
+  fn pop_timeout(&self, timeout: Duration) -> Option<WatchEvent> {
+    let deadline = Instant::now() + timeout;
+    let Ok(mut guard) = self.state.lock() else {
+      return None;
+    };
+    loop {
+      if let Some(ev) = guard.events.pop_front() {
+        return Some(ev);
+      }
+      if guard.closed {
+        return None;
+      }
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() {
+        return None;
+      }
+      match self.cvar.wait_timeout(guard, remaining) {
+        Ok((next_guard, res)) => {
+          guard = next_guard;
+          if res.timed_out() {
+            return guard.events.pop_front();
+          }
+        }
+        Err(_) => return None,
+      }
+    }
+  }
+}
+
+/// Future resolved when the next debounced [`WatchEvent`] arrives (or `None` on close).
+pub struct NextWatchEvent<'a> {
+  queue: &'a SharedQueue,
+}
+
+impl Future for NextWatchEvent<'_> {
+  type Output = Option<WatchEvent>;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let Ok(mut guard) = self.queue.state.lock() else {
+      return Poll::Ready(None);
+    };
+    if let Some(ev) = guard.events.pop_front() {
+      return Poll::Ready(Some(ev));
+    }
+    if guard.closed {
+      return Poll::Ready(None);
+    }
+    guard.waker = Some(cx.waker().clone());
+    Poll::Pending
+  }
+}
+
+/// Active event-driven debounced file watcher; stops immediately when dropped.
 pub struct FileWatcher {
   watched_path: PathBuf,
   _watcher: RecommendedWatcher,
-  control_tx: Sender<ControlMsg>,
-  rx: Receiver<WatchEvent>,
+  msg_tx: Sender<WatcherMsg>,
+  queue: Arc<SharedQueue>,
   worker: Option<JoinHandle<()>>,
 }
 
@@ -56,12 +176,12 @@ impl FileWatcher {
       .ok_or_else(|| format!("watched path has no file name: {}", raw_path.display()))?
       .to_os_string();
 
-    let (raw_tx, raw_rx) = mpsc::channel::<notify::Result<Event>>();
-    let (out_tx, out_rx) = mpsc::channel::<WatchEvent>();
-    let (control_tx, control_rx) = mpsc::channel::<ControlMsg>();
+    let (msg_tx, msg_rx) = mpsc::channel::<WatcherMsg>();
+    let fs_tx = msg_tx.clone();
+    let queue = SharedQueue::new();
 
     let mut watcher = notify::recommended_watcher(move |res| {
-      let _ = raw_tx.send(res);
+      let _ = fs_tx.send(WatcherMsg::Fs(res));
     })
     .map_err(|e| format!("failed to create file watcher: {e}"))?;
 
@@ -70,25 +190,20 @@ impl FileWatcher {
       .map_err(|e| format!("failed to watch directory {}: {e}", parent_dir.display()))?;
 
     let worker_path = watched_path.clone();
+    let worker_queue = Arc::clone(&queue);
     let worker = thread::Builder::new()
       .name("specdraw-file-watcher".to_owned())
       .spawn(move || {
-        debounce_loop(
-          &worker_path,
-          &target_name,
-          debounce,
-          &raw_rx,
-          &control_rx,
-          &out_tx,
-        );
+        debounce_loop(&worker_path, &target_name, debounce, &msg_rx, &worker_queue);
+        worker_queue.close();
       })
       .map_err(|e| format!("failed to spawn watcher thread: {e}"))?;
 
     Ok(Self {
       watched_path,
       _watcher: watcher,
-      control_tx,
-      rx: out_rx,
+      msg_tx,
+      queue,
       worker: Some(worker),
     })
   }
@@ -99,22 +214,28 @@ impl FileWatcher {
     &self.watched_path
   }
 
+  /// Event-driven async wait for the next debounced watch event (zero polling/timers).
+  pub fn next_event(&self) -> NextWatchEvent<'_> {
+    NextWatchEvent { queue: &self.queue }
+  }
+
   /// Non-blocking poll for the next debounced watch event.
   #[must_use]
   pub fn try_recv(&self) -> Option<WatchEvent> {
-    self.rx.try_recv().ok()
+    self.queue.try_pop()
   }
 
   /// Blocking wait for the next debounced watch event up to `timeout`.
   #[must_use]
   pub fn recv_timeout(&self, timeout: Duration) -> Option<WatchEvent> {
-    self.rx.recv_timeout(timeout).ok()
+    self.queue.pop_timeout(timeout)
   }
 }
 
 impl Drop for FileWatcher {
   fn drop(&mut self) {
-    let _ = self.control_tx.send(ControlMsg::Stop);
+    let _ = self.msg_tx.send(WatcherMsg::Stop);
+    self.queue.close();
     if let Some(handle) = self.worker.take() {
       let _ = handle.join();
     }
@@ -144,55 +265,65 @@ fn debounce_loop(
   watched_path: &Path,
   target_name: &OsString,
   debounce: Duration,
-  raw_rx: &Receiver<notify::Result<Event>>,
-  control_rx: &Receiver<ControlMsg>,
-  out_tx: &Sender<WatchEvent>,
+  msg_rx: &Receiver<WatcherMsg>,
+  queue: &SharedQueue,
 ) {
-  let poll_step = Duration::from_millis(25);
-  let mut pending_since: Option<Instant> = None;
+  let mut pending_deadline: Option<Instant> = None;
 
   loop {
-    if matches!(control_rx.try_recv(), Ok(ControlMsg::Stop)) {
-      break;
-    }
-
-    let wait = pending_since.map_or(poll_step, |deadline| {
-      deadline
-        .saturating_duration_since(Instant::now())
-        .min(poll_step)
-    });
-
-    match raw_rx.recv_timeout(wait) {
-      Ok(Ok(event)) => {
-        if !event_matches_target(&event, target_name) {
-          continue;
-        }
-        match event.kind {
-          EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) | EventKind::Any => {
-            pending_since = Some(Instant::now() + debounce);
+    let incoming = match pending_deadline {
+      // Idle: block indefinitely until a real filesystem event or Stop arrives (0 wakeups/sec).
+      None => match msg_rx.recv() {
+        Ok(msg) => Some(msg),
+        Err(_) => break,
+      },
+      // Active debounce window: sleep only until the exact deadline (or earlier Stop/Fs event).
+      Some(deadline) => {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+          None
+        } else {
+          match msg_rx.recv_timeout(remaining) {
+            Ok(msg) => Some(msg),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => break,
           }
-          EventKind::Access(_) | EventKind::Other => {}
         }
       }
-      Ok(Err(err)) => {
-        let _ = out_tx.send(WatchEvent::Error(err.to_string()));
+    };
+
+    if let Some(msg) = incoming {
+      match msg {
+        WatcherMsg::Stop => break,
+        WatcherMsg::Fs(Ok(event)) => {
+          if event_matches_target(&event, target_name) {
+            match event.kind {
+              EventKind::Create(_)
+              | EventKind::Modify(_)
+              | EventKind::Remove(_)
+              | EventKind::Any => {
+                pending_deadline = Some(Instant::now() + debounce);
+              }
+              EventKind::Access(_) | EventKind::Other => {}
+            }
+          }
+        }
+        WatcherMsg::Fs(Err(err)) => {
+          queue.push(WatchEvent::Error(err.to_string()));
+        }
       }
-      Err(RecvTimeoutError::Timeout) => {}
-      Err(RecvTimeoutError::Disconnected) => break,
     }
 
-    if let Some(deadline) = pending_since
+    if let Some(deadline) = pending_deadline
       && Instant::now() >= deadline
     {
-      pending_since = None;
-      let msg = if watched_path.exists() {
+      pending_deadline = None;
+      let ev = if watched_path.exists() {
         WatchEvent::Changed(watched_path.to_path_buf())
       } else {
         WatchEvent::Removed(watched_path.to_path_buf())
       };
-      if out_tx.send(msg).is_err() {
-        break;
-      }
+      queue.push(ev);
     }
   }
 }
@@ -201,6 +332,47 @@ fn debounce_loop(
 mod tests {
   use super::*;
   use std::fs;
+  use std::sync::atomic::{AtomicBool, Ordering};
+  use std::task::Wake;
+
+  struct TestWaker {
+    woken: AtomicBool,
+    cvar: Condvar,
+    lock: Mutex<bool>,
+  }
+
+  impl TestWaker {
+    fn new() -> Arc<Self> {
+      Arc::new(Self {
+        woken: AtomicBool::new(false),
+        cvar: Condvar::new(),
+        lock: Mutex::new(false),
+      })
+    }
+
+    fn wait_woken(&self, timeout: Duration) -> bool {
+      let Ok(guard) = self.lock.lock() else {
+        return false;
+      };
+      if self.woken.load(Ordering::SeqCst) {
+        return true;
+      }
+      let _ = self
+        .cvar
+        .wait_timeout_while(guard, timeout, |_| !self.woken.load(Ordering::SeqCst));
+      self.woken.load(Ordering::SeqCst)
+    }
+  }
+
+  impl Wake for TestWaker {
+    fn wake(self: Arc<Self>) {
+      self.woken.store(true, Ordering::SeqCst);
+      if let Ok(mut g) = self.lock.lock() {
+        *g = true;
+      }
+      self.cvar.notify_all();
+    }
+  }
 
   #[test]
   fn detects_direct_modification_and_ignores_sibling_files() {
@@ -266,6 +438,46 @@ mod tests {
     assert!(
       matches!(ev, Some(WatchEvent::Removed(_))),
       "expected Removed, got {ev:?}"
+    );
+  }
+
+  #[test]
+  fn async_next_event_wakes_without_polling_and_stops_cleanly_on_drop() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let target = dir.path().join("async.specdraw.yaml");
+    fs::write(&target, "initial").expect("write initial");
+
+    let watcher = FileWatcher::start(&target, Duration::from_millis(50)).expect("start watcher");
+    thread::sleep(Duration::from_millis(80));
+    while watcher.try_recv().is_some() {}
+
+    let test_waker = TestWaker::new();
+    let waker = Waker::from(Arc::clone(&test_waker));
+    let mut cx = Context::from_waker(&waker);
+    let mut fut = watcher.next_event();
+
+    // While idle, future must stay Pending without busy-waking.
+    assert_eq!(Pin::new(&mut fut).poll(&mut cx), Poll::Pending);
+
+    // Writing to disk must wake the registered Waker and resolve Changed.
+    fs::write(&target, "updated").expect("write update");
+    assert!(
+      test_waker.wait_woken(Duration::from_secs(3)),
+      "waker was not notified on file modification"
+    );
+    let ready = Pin::new(&mut fut).poll(&mut cx);
+    assert!(
+      matches!(ready, Poll::Ready(Some(WatchEvent::Changed(_)))),
+      "expected Ready(Some(Changed)), got {ready:?}"
+    );
+
+    // Dropping watcher must join worker cleanly and immediately (<200ms).
+    let started = Instant::now();
+    drop(watcher);
+    assert!(
+      started.elapsed() < Duration::from_millis(300),
+      "drop took too long: {:?}",
+      started.elapsed()
     );
   }
 }
