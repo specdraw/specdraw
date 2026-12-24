@@ -10,14 +10,14 @@ use std::collections::HashMap;
 use crate::geometry::{Rect, snap_to_grid};
 use crate::ir::{
   ClassDiagram, ClassMember, ClassNode, ClassRelation, ClassRelationKind, ClassStereotype,
-  Document, EdgeKind, ResolvedOverrides, Tone, Visibility,
+  DiagramKind, Document, EdgeKind, ResolvedOverrides, Tone, Visibility,
 };
 use crate::layout::layered::{
   LayeredConfig, LayeredEdgeInput, LayeredGroupInput, LayeredLayout, LayeredNodeInput,
   build_layered_lint_scene, solve_layered_layout,
 };
 use crate::lint::{LintScene, TextBoxCheck};
-use crate::render::svg::{CustomEdgeVisual, SvgCanvas};
+use crate::render::svg::{CustomEdgeVisual, EdgeFlowState, SvgCanvas};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
 };
@@ -74,8 +74,11 @@ pub fn render_class(
   let mut node_inputs: Vec<LayeredNodeInput> = Vec::with_capacity(class_diag.classes.len());
 
   for cls in &class_diag.classes {
-    let tone = cls
-      .tone
+    let tone = overrides
+      .nodes
+      .get(&cls.id)
+      .and_then(|o| o.tone)
+      .or(cls.tone)
       .or_else(|| stereotype_default_tone(cls.stereotype))
       .or_else(|| {
         cls
@@ -241,6 +244,7 @@ pub fn render_class(
     &layout,
     padding,
     theme,
+    overrides,
     text_engine,
     TextRenderMode::BrowserClean,
   );
@@ -252,6 +256,7 @@ pub fn render_class(
     &layout,
     padding,
     theme,
+    overrides,
     text_engine,
     TextRenderMode::UsvgExact,
   );
@@ -268,6 +273,7 @@ fn render_class_svg(
   layout: &LayeredLayout,
   padding: f64,
   theme: &ResolvedTheme,
+  overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
   mode: TextRenderMode,
 ) -> String {
@@ -276,7 +282,9 @@ fn render_class_svg(
     layout.canvas_h,
     &doc.meta.title,
     &doc.effective_alt(),
+    DiagramKind::Class,
     theme,
+    mode,
   );
   let _ = canvas.render_header(&doc.meta, padding, theme, text_engine, mode);
 
@@ -359,14 +367,29 @@ fn render_class_svg(
         ClassRelationKind::Association => (None, Some("uml-open-arrow"), false),
         ClassRelationKind::Dependency => (None, Some("uml-open-arrow"), true),
       };
+      let edge_ov = layout
+        .routed_edges
+        .get(i)
+        .and_then(|re| overrides.edges.get(&re.key));
+      let tone = edge_ov.and_then(|o| o.tone).or(rel.tone);
+      let color = edge_ov
+        .and_then(|o| o.color.as_deref())
+        .or(rel.color.as_deref());
+      let flow = EdgeFlowState::resolve(
+        edge_ov.and_then(|o| o.animated),
+        rel.animated,
+        DiagramKind::Class.default_flow_animated(),
+      );
       CustomEdgeVisual {
         kind: relation_edge_kind(rel.kind),
         label: formatted_labels[i].as_deref(),
         step: None,
         start_marker,
         end_marker,
-        stroke_override: None,
+        tone,
+        color,
         dashed_override: Some(dashed),
+        flow,
       }
     })
     .collect();

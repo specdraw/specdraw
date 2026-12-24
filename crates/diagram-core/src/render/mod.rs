@@ -264,4 +264,99 @@ mod tests {
       assert!(asset.weight == 400 || asset.weight == 700);
     }
   }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn custom_edge_colors_tones_markers_and_flow_animation_render_and_export_cleanly() {
+    use crate::ir::{EdgeOverride, NodeOverride, Tone};
+
+    let mut engine = Engine::bundled();
+
+    // 1. Flowchart & Class default to `data-flow="on"`, while Arch defaults to `data-flow="off"`.
+    let flow_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/flowchart-ecommerce.darch.yaml"
+    ))
+    .expect("parse flowchart");
+    let flow_rendered = engine.render(&flow_doc).expect("render flowchart");
+    assert!(flow_rendered.report.ok);
+    assert!(
+      flow_rendered
+        .svg
+        .contains(r#"data-diagram-kind="flowchart""#)
+    );
+    assert!(flow_rendered.svg.contains(r#"data-flow="on""#));
+    assert!(flow_rendered.svg.contains("darch-pulse"));
+    assert!(flow_rendered.svg.contains("darch-edge-hit"));
+    assert!(flow_rendered.svg.contains("data-from="));
+    assert!(flow_rendered.svg.contains("data-to="));
+    // UsvgExact must stay strictly static without browser CSS, pulse overlays, or hit targets.
+    assert!(!flow_rendered.svg_usvg.contains("<style>"));
+    assert!(!flow_rendered.svg_usvg.contains("darch-pulse"));
+    assert!(!flow_rendered.svg_usvg.contains("darch-edge-hit"));
+
+    // 2. UML Class diagram with custom hex color, semantic tone, node tone override, and explicit animated=false.
+    let mut class_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/class-order-domain.darch.yaml"
+    ))
+    .expect("parse class");
+    class_doc.overrides.nodes.insert(
+      "order".into(),
+      NodeOverride {
+        tone: Some(Tone::Purple),
+        ..NodeOverride::default()
+      },
+    );
+    class_doc.overrides.edges.insert(
+      "order->order_item".into(),
+      EdgeOverride {
+        color: Some("#ec4899".into()),
+        animated: Some(false),
+        ..EdgeOverride::default()
+      },
+    );
+    class_doc.overrides.edges.insert(
+      "stripe_adapter->payment_gateway".into(),
+      EdgeOverride {
+        tone: Some(Tone::Teal),
+        animated: Some(true),
+        ..EdgeOverride::default()
+      },
+    );
+    assert!(class_doc.validate().ok);
+    let class_rendered = engine.render(&class_doc).expect("render colored class");
+    assert!(class_rendered.report.ok);
+    assert!(class_rendered.svg.contains("#EC4899"));
+    assert!(class_rendered.svg.contains("uml-filled-diamond-cec4899"));
+    assert!(class_rendered.svg.contains("uml-hollow-triangle-c0d9488"));
+    assert!(class_rendered.svg.contains(r#"data-flow="disabled""#));
+    assert!(class_rendered.svg.contains(r#"data-flow-explicit="true""#));
+
+    // Verify colored markers export cleanly through resvg PNG and svg2pdf PDF!
+    #[cfg(all(feature = "export-raster", feature = "export-pdf"))]
+    {
+      let (png, pdf) = engine
+        .export_png_and_pdf(&class_rendered, 1.5)
+        .expect("export colored class png+pdf");
+      assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+      assert!(pdf.starts_with(b"%PDF-"));
+    }
+
+    // 3. Invalid edge hex color must fail structural validation cleanly.
+    let mut bad_doc = flow_doc;
+    bad_doc.overrides.edges.insert(
+      "start->auth".into(),
+      EdgeOverride {
+        color: Some("not-a-hex".into()),
+        ..EdgeOverride::default()
+      },
+    );
+    let bad_report = bad_doc.validate();
+    assert!(!bad_report.ok);
+    assert!(
+      bad_report
+        .diagnostics
+        .iter()
+        .any(|d| d.message.contains("invalid hex color"))
+    );
+  }
 }

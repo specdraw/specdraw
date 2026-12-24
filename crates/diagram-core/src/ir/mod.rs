@@ -114,6 +114,9 @@ impl Document {
       if ov.collapsed.is_some() {
         entry.collapsed = ov.collapsed;
       }
+      if ov.tone.is_some() {
+        entry.tone = ov.tone;
+      }
     }
     for (edge_key, ov) in incoming.edges {
       let entry = self.overrides.edges.entry(edge_key).or_default();
@@ -128,6 +131,15 @@ impl Document {
       }
       entry.label_dx += ov.label_dx;
       entry.label_dy += ov.label_dy;
+      if ov.tone.is_some() {
+        entry.tone = ov.tone;
+      }
+      if ov.color.is_some() {
+        entry.color = ov.color;
+      }
+      if ov.animated.is_some() {
+        entry.animated = ov.animated;
+      }
     }
     if incoming.viewport.is_some() {
       self.overrides.viewport = incoming.viewport;
@@ -488,6 +500,32 @@ impl Default for CanvasConfig {
   }
 }
 
+/// Normalizes a CSS hex color (`#RGB` or `#RRGGBB`) to canonical uppercase `#RRGGBB`.
+///
+/// Returns `None` if `raw` is not a valid 3- or 6-digit hex color string.
+#[must_use]
+pub fn normalize_hex_color(raw: &str) -> Option<String> {
+  let trimmed = raw.trim();
+  let hex = trimmed.strip_prefix('#')?;
+  if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    return None;
+  }
+  match hex.len() {
+    3 => {
+      let mut out = String::with_capacity(7);
+      out.push('#');
+      for ch in hex.chars() {
+        let up = ch.to_ascii_uppercase();
+        out.push(up);
+        out.push(up);
+      }
+      Some(out)
+    }
+    6 => Some(format!("#{}", hex.to_ascii_uppercase())),
+    _ => None,
+  }
+}
+
 /// Shared cross-diagram semantic color tone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -500,6 +538,66 @@ pub enum Tone {
   Teal,
   Slate,
   Neutral,
+}
+
+impl Tone {
+  /// All 8 built-in WCAG-AA semantic tones in display order.
+  pub const ALL: [Self; 8] = [
+    Self::Blue,
+    Self::Green,
+    Self::Purple,
+    Self::Amber,
+    Self::Red,
+    Self::Teal,
+    Self::Slate,
+    Self::Neutral,
+  ];
+
+  /// Canonical snake_case identifier used in IR YAML/JSON.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Blue => "blue",
+      Self::Green => "green",
+      Self::Purple => "purple",
+      Self::Amber => "amber",
+      Self::Red => "red",
+      Self::Teal => "teal",
+      Self::Slate => "slate",
+      Self::Neutral => "neutral",
+    }
+  }
+
+  /// Human-readable display label for Studio Inspector swatches.
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Blue => "Blue",
+      Self::Green => "Green",
+      Self::Purple => "Purple",
+      Self::Amber => "Amber",
+      Self::Red => "Red",
+      Self::Teal => "Teal",
+      Self::Slate => "Slate",
+      Self::Neutral => "Neutral",
+    }
+  }
+
+  /// Parses a case-insensitive tone name.
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "blue" => Some(Self::Blue),
+      "green" => Some(Self::Green),
+      "purple" => Some(Self::Purple),
+      "amber" => Some(Self::Amber),
+      "red" => Some(Self::Red),
+      "teal" => Some(Self::Teal),
+      "slate" => Some(Self::Slate),
+      "neutral" => Some(Self::Neutral),
+      _ => None,
+    }
+  }
 }
 
 /// Shared connector line semantics.
@@ -569,9 +667,11 @@ pub struct NodeOverride {
   pub width: Option<f64>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub collapsed: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
 }
 
-/// Per-edge routing and label offset override.
+/// Per-edge routing, color, flow animation, and label offset override.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EdgeOverride {
@@ -585,6 +685,12 @@ pub struct EdgeOverride {
   pub label_dx: f64,
   #[serde(default, skip_serializing_if = "is_zero_f64")]
   pub label_dy: f64,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
 }
 
 /// Saved Desktop Studio viewport zoom and pan state (ignored by headless CLI export).
@@ -620,6 +726,28 @@ pub enum DiagramKind {
   Class,
   Er,
   State,
+}
+
+impl DiagramKind {
+  /// Canonical snake_case identifier used in IR and SVG `data-diagram-kind`.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Arch => "arch",
+      Self::Mindmap => "mindmap",
+      Self::Sequence => "sequence",
+      Self::Flowchart => "flowchart",
+      Self::Class => "class",
+      Self::Er => "er",
+      Self::State => "state",
+    }
+  }
+
+  /// Whether this diagram family enables lightweight directional flow animation by default.
+  #[must_use]
+  pub const fn default_flow_animated(self) -> bool {
+    matches!(self, Self::Flowchart | Self::Class)
+  }
 }
 
 /// Tagged union of all declarative diagram payloads.
@@ -747,6 +875,12 @@ pub struct ArchEdge {
   pub to_side: Option<Side>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub corridor: Option<Corridor>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
 }
 
 /// Legend entry displayed at the bottom-right corner of an architecture diagram.
@@ -824,6 +958,12 @@ pub struct MindmapRelation {
   pub to: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub label: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
 }
 
 // ============================================================================
@@ -911,6 +1051,12 @@ pub struct SeqMessage {
   pub activate: bool,
   #[serde(default, skip_serializing_if = "is_false")]
   pub deactivate: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
 }
 
 /// Combined fragment operator kind.
@@ -1074,6 +1220,12 @@ pub struct FlowEdge {
   pub to_side: Option<Side>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub corridor: Option<Corridor>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
 }
 
 // ============================================================================
@@ -1220,6 +1372,12 @@ pub struct ClassRelation {
   pub to_side: Option<Side>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub corridor: Option<Corridor>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
 }
 
 // ============================================================================
@@ -1370,6 +1528,12 @@ pub struct ErRelation {
   pub to_side: Option<Side>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub corridor: Option<Corridor>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
 }
 
 // ============================================================================
@@ -1457,6 +1621,12 @@ pub struct StateTransition {
   pub to_side: Option<Side>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub corridor: Option<Corridor>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
 }
 
 impl StateTransition {

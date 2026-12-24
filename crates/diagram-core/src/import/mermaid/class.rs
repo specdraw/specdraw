@@ -837,6 +837,9 @@ fn parse_class_relation(
     from_side: None,
     to_side: None,
     corridor: None,
+    tone: None,
+    color: None,
+    animated: None,
   })
 }
 

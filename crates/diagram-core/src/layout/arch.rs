@@ -9,11 +9,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::geometry::{Rect, snap_to_grid};
 use crate::ir::{
-  ArchDiagram, ArchEdge, ArchLayer, ArchNode, ArchShape, Document, ResolvedOverrides, Tone,
-  deterministic_edge_key,
+  ArchDiagram, ArchEdge, ArchLayer, ArchNode, ArchShape, DiagramKind, Document, ResolvedOverrides,
+  Tone, deterministic_edge_key,
 };
 use crate::lint::{LintEdge, LintLabel, LintNode, LintScene, TextBoxCheck};
-use crate::render::svg::{EdgeVisual, SvgCanvas, measure_header_height};
+use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height};
 use crate::routing::{Obstacle, RouteInput, RouteRequest, RoutedEdge, route_edges};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
@@ -339,9 +339,11 @@ pub fn render_arch(
         // Suppress unused warnings on col/span (kept for debuggability).
         let _ = (dn.col, dn.span, enclosed_set.contains(dn.node.id.as_str()));
 
+        let node_tone = ov.and_then(|o| o.tone).unwrap_or(dl.layer.tone);
+
         placed_nodes.push(PlacedNode {
           node: dn.node,
-          tone: dl.layer.tone,
+          tone: node_tone,
           shape: resolved_shape,
           rect,
           is_container: dn.is_container,
@@ -476,11 +478,23 @@ pub fn render_arch(
       label_dy: edge_ov.map_or(0.0, |o| o.label_dy),
       step: edge.step,
     });
+    let tone = edge_ov.and_then(|o| o.tone).or(edge.tone);
+    let color = edge_ov
+      .and_then(|o| o.color.as_deref())
+      .or(edge.color.as_deref());
+    let flow = EdgeFlowState::resolve(
+      edge_ov.and_then(|o| o.animated),
+      edge.animated,
+      DiagramKind::Arch.default_flow_animated(),
+    );
     edge_visuals.push(EdgeVisual {
       kind: edge.kind,
       label: edge.label.as_deref().filter(|s| !s.trim().is_empty()),
       step: edge.step,
       bidirectional: edge.bidirectional,
+      tone,
+      color,
+      flow,
     });
   }
 
@@ -636,7 +650,9 @@ fn emit_arch_svg(
     height,
     &doc.effective_caption(),
     &doc.effective_alt(),
+    DiagramKind::Arch,
     theme,
+    mode,
   );
   let _ = canvas.render_header(&doc.meta, padding, theme, text_engine, mode);
 

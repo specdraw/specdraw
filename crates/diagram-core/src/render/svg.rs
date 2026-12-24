@@ -4,11 +4,164 @@
 //! `<circle>`, `<polygon>`, `<ellipse>`, `<text>`, `<tspan>`) — **never**
 //! `<foreignObject>`.
 
+use std::collections::HashSet;
+
 use crate::geometry::Rect;
-use crate::ir::{EdgeKind, LegendItem, Meta};
+use crate::ir::{DiagramKind, EdgeKind, LegendItem, Meta, Side, Tone, normalize_hex_color};
 use crate::routing::RoutedEdge;
 use crate::text::{FontWeight, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape};
 use crate::theme::{CanvasStyle, ResolvedTheme};
+
+/// Resolved directional flow-animation state for an individual edge.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EdgeFlowState {
+  /// Static by default (`data-flow="off"`), animates only when global preview is `all`.
+  #[default]
+  Off,
+  /// Flows automatically for diagram kinds with default flow (`flowchart`, `class`).
+  Auto,
+  /// Explicitly enabled via IR or override (`animated: true`).
+  ExplicitOn,
+  /// Explicitly disabled via IR or override (`animated: false`).
+  ExplicitOff,
+}
+
+impl EdgeFlowState {
+  /// Computes effective flow state from override > semantic edge > diagram-kind default.
+  #[must_use]
+  pub const fn resolve(
+    override_animated: Option<bool>,
+    edge_animated: Option<bool>,
+    kind_default: bool,
+  ) -> Self {
+    match override_animated {
+      Some(true) => Self::ExplicitOn,
+      Some(false) => Self::ExplicitOff,
+      None => match edge_animated {
+        Some(true) => Self::ExplicitOn,
+        Some(false) => Self::ExplicitOff,
+        None => {
+          if kind_default {
+            Self::Auto
+          } else {
+            Self::Off
+          }
+        }
+      },
+    }
+  }
+
+  /// Value emitted in `data-flow="..."`.
+  #[must_use]
+  pub const fn flow_attr(self) -> &'static str {
+    match self {
+      Self::Auto | Self::ExplicitOn => "on",
+      Self::Off => "off",
+      Self::ExplicitOff => "disabled",
+    }
+  }
+
+  /// Value emitted in `data-flow-explicit="..."`.
+  #[must_use]
+  pub const fn explicit_attr(self) -> &'static str {
+    match self {
+      Self::ExplicitOn => "true",
+      _ => "false",
+    }
+  }
+}
+
+/// Resolved stroke, pill, and badge colors for an edge (honoring custom tone / hex color).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedEdgePaint {
+  pub stroke: String,
+  pub stroke_width: f32,
+  pub dash_array: Option<&'static str>,
+  pub pill_bg: String,
+  pub pill_border: String,
+  pub pill_ink: String,
+  pub badge_bg: String,
+  pub badge_ink: String,
+  pub is_custom_color: bool,
+}
+
+/// Resolves edge paint with precedence: custom hex `color` > semantic `tone` > `EdgeKind` default.
+#[must_use]
+pub fn resolve_edge_paint(
+  kind: EdgeKind,
+  tone: Option<Tone>,
+  color: Option<&str>,
+  theme: &ResolvedTheme,
+) -> ResolvedEdgePaint {
+  let base = theme.edge(kind);
+  if let Some(hex) = color.and_then(normalize_hex_color) {
+    let badge_ink = auto_contrast_ink(&hex).to_owned();
+    return ResolvedEdgePaint {
+      stroke: hex.clone(),
+      stroke_width: base.stroke_width,
+      dash_array: base.dash_array,
+      pill_bg: theme.surface.clone(),
+      pill_border: hex.clone(),
+      pill_ink: theme.ink.clone(),
+      badge_bg: hex,
+      badge_ink,
+      is_custom_color: true,
+    };
+  }
+  if let Some(t) = tone {
+    let pal = theme.tone(t);
+    return ResolvedEdgePaint {
+      stroke: pal.accent.clone(),
+      stroke_width: base.stroke_width,
+      dash_array: base.dash_array,
+      pill_bg: pal.fill.clone(),
+      pill_border: pal.border.clone(),
+      pill_ink: pal.ink.clone(),
+      badge_bg: pal.badge_bg.clone(),
+      badge_ink: pal.badge_ink.clone(),
+      is_custom_color: true,
+    };
+  }
+  ResolvedEdgePaint {
+    stroke: base.stroke.clone(),
+    stroke_width: base.stroke_width,
+    dash_array: base.dash_array,
+    pill_bg: base.pill_bg.clone(),
+    pill_border: base.pill_border.clone(),
+    pill_ink: base.pill_ink.clone(),
+    badge_bg: base.badge_bg.clone(),
+    badge_ink: base.badge_ink.clone(),
+    is_custom_color: false,
+  }
+}
+
+/// Picks `#FFFFFF` or `#0F172A` to maximize WCAG contrast against a `#RRGGBB` fill.
+#[must_use]
+pub fn auto_contrast_ink(hex: &str) -> &'static str {
+  let h = hex.trim_start_matches('#');
+  if h.len() != 6 {
+    return "#FFFFFF";
+  }
+  let Ok(r) = u8::from_str_radix(&h[0..2], 16) else {
+    return "#FFFFFF";
+  };
+  let Ok(g) = u8::from_str_radix(&h[2..4], 16) else {
+    return "#FFFFFF";
+  };
+  let Ok(b) = u8::from_str_radix(&h[4..6], 16) else {
+    return "#FFFFFF";
+  };
+  let lin = |c: u8| {
+    let v = f64::from(c) / 255.0;
+    if v <= 0.03928 {
+      v / 12.92
+    } else {
+      ((v + 0.055) / 1.055).powf(2.4)
+    }
+  };
+  let lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  if lum > 0.36 { "#0F172A" } else { "#FFFFFF" }
+}
 
 /// Metadata associated with a routed edge for SVG rendering.
 #[derive(Debug, Clone)]
@@ -17,6 +170,9 @@ pub struct EdgeVisual<'a> {
   pub label: Option<&'a str>,
   pub step: Option<u8>,
   pub bidirectional: bool,
+  pub tone: Option<Tone>,
+  pub color: Option<&'a str>,
+  pub flow: EdgeFlowState,
 }
 
 /// Extended edge visual supporting custom UML / ER start and end SVG marker IDs.
@@ -27,36 +183,90 @@ pub struct CustomEdgeVisual<'a> {
   pub step: Option<u8>,
   pub start_marker: Option<&'a str>,
   pub end_marker: Option<&'a str>,
-  pub stroke_override: Option<&'a str>,
+  pub tone: Option<Tone>,
+  pub color: Option<&'a str>,
   pub dashed_override: Option<bool>,
+  pub flow: EdgeFlowState,
 }
 
-/// Shared pure-SVG builder with pre-registered shadow filters and directional markers.
+/// Shared pure-SVG builder with pre-registered shadow filters, on-demand colored
+/// directional markers, and dual-mode browser animation CSS.
 pub struct SvgCanvas {
-  buf: String,
+  head_buf: String,
+  extra_defs: String,
+  registered_markers: HashSet<String>,
+  body_buf: String,
+  mode: TextRenderMode,
   pub width: u32,
   pub height: u32,
 }
 
+const BROWSER_FLOW_STYLE: &str = r#"    <style>
+      @keyframes darch-dash-flow {
+        from { stroke-dashoffset: var(--darch-period, 20); }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes darch-pulse-flow {
+        from { stroke-dashoffset: 56; }
+        to { stroke-dashoffset: 0; }
+      }
+      .darch-pulse { opacity: 0; pointer-events: none; }
+      .darch-edge-hit { cursor: pointer; }
+      [data-edge-label] { cursor: pointer; }
+      @media (prefers-reduced-motion: no-preference) {
+        .darch-edge[data-flow="on"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        .darch-edge[data-flow="on"][data-dashed="false"] { stroke-opacity: 0.44; }
+        .darch-pulse[data-flow="on"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="all"] .darch-edge[data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="all"] .darch-pulse { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="true"] { animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-dashed="false"] { stroke-opacity: 1; }
+        [data-flow-mode="marked"] .darch-pulse { opacity: 0; animation: none; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="true"] { animation: darch-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="marked"] .darch-edge[data-flow-explicit="true"][data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="marked"] .darch-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: darch-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="off"] .darch-edge { animation: none; stroke-opacity: 1; }
+        [data-flow-mode="off"] .darch-pulse { opacity: 0; animation: none; }
+      }
+      .darch-dimmed { opacity: 0.22; transition: opacity 140ms ease; }
+      .darch-edge-selected { stroke-width: 3.1px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.72)); }
+      .darch-label-selected rect { stroke: #2563eb !important; stroke-width: 1.8 !important; }
+      .darch-edge-related { stroke-opacity: 1 !important; }
+    </style>
+"#;
+
 impl SvgCanvas {
   /// Opens a new `<svg>` canvas with accessibility metadata, defs, and background.
   #[must_use]
-  pub fn new(width: u32, height: u32, title: &str, desc: &str, theme: &ResolvedTheme) -> Self {
-    let mut buf = String::with_capacity(16_384);
-    buf.push_str(&format!(
-      r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="{aria}">"#,
-      aria = xml_escape(title)
+  pub fn new(
+    width: u32,
+    height: u32,
+    title: &str,
+    desc: &str,
+    kind: DiagramKind,
+    theme: &ResolvedTheme,
+    mode: TextRenderMode,
+  ) -> Self {
+    let mut head_buf = String::with_capacity(4_096);
+    head_buf.push_str(&format!(
+      r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="{aria}" data-diagram-kind="{kind_str}">"#,
+      aria = xml_escape(title),
+      kind_str = kind.as_str(),
     ));
-    buf.push('\n');
-    buf.push_str(&format!("  <title>{}</title>\n", xml_escape(title)));
-    buf.push_str(&format!("  <desc>{}</desc>\n", xml_escape(desc)));
+    head_buf.push('\n');
+    head_buf.push_str(&format!("  <title>{}</title>\n", xml_escape(title)));
+    head_buf.push_str(&format!("  <desc>{}</desc>\n", xml_escape(desc)));
 
-    // Defs: theme-appropriate card shadow, optional backdrop patterns, and directional markers.
-    buf.push_str("  <defs>\n");
+    // Defs: optional browser CSS, theme card shadow, backdrop patterns, and base markers.
+    head_buf.push_str("  <defs>\n");
+    if mode == TextRenderMode::BrowserClean {
+      head_buf.push_str(BROWSER_FLOW_STYLE);
+    }
+
     match theme.canvas_style {
       CanvasStyle::SketchPaper => {
-        // Crisp notebook offset shadow (zero blur for sharp vector ink look).
-        buf.push_str(&format!(
+        head_buf.push_str(&format!(
           r#"    <filter id="card-shadow" x="-6%" y="-6%" width="118%" height="122%">
       <feDropShadow dx="3" dy="3" stdDeviation="0" flood-color="{}" flood-opacity="{:.2}"/>
     </filter>
@@ -68,7 +278,7 @@ impl SvgCanvas {
         ));
       }
       CanvasStyle::BlueprintGrid => {
-        buf.push_str(&format!(
+        head_buf.push_str(&format!(
           r#"    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
       <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="{}" flood-opacity="{:.2}"/>
     </filter>
@@ -84,8 +294,7 @@ impl SvgCanvas {
         ));
       }
       CanvasStyle::AcademicPaper => {
-        // Zero-opacity shadow filter keeps `filter="url(#card-shadow)"` valid while staying razor-sharp for print.
-        buf.push_str(
+        head_buf.push_str(
           r##"    <filter id="card-shadow" x="0%" y="0%" width="100%" height="100%">
       <feDropShadow dx="0" dy="0" stdDeviation="0" flood-color="#000000" flood-opacity="0"/>
     </filter>
@@ -93,7 +302,7 @@ impl SvgCanvas {
         );
       }
       CanvasStyle::Editorial => {
-        buf.push_str(&format!(
+        head_buf.push_str(&format!(
           r#"    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
       <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="{}" flood-opacity="{:.2}"/>
     </filter>
@@ -103,67 +312,42 @@ impl SvgCanvas {
       }
     }
 
-    for (id, kind) in [
-      ("main", EdgeKind::Main),
-      ("normal", EdgeKind::Normal),
-      ("dashed", EdgeKind::Dashed),
-      ("error", EdgeKind::Error),
+    for (id, edge_kind) in [
+      ("arrow-main", EdgeKind::Main),
+      ("arrow-normal", EdgeKind::Normal),
+      ("arrow-dashed", EdgeKind::Dashed),
+      ("arrow-error", EdgeKind::Error),
     ] {
-      let color = &theme.edge(kind).stroke;
-      buf.push_str(&format!(
-        r#"    <marker id="arrow-{id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="{color}"/>
-    </marker>
-"#
-      ));
+      let color = &theme.edge(edge_kind).stroke;
+      head_buf.push_str(&format_marker_def(id, id, color, &theme.bg));
     }
 
-    // UML Class & ER Crow's-Foot markers.
     let uml_stroke = &theme.edge(EdgeKind::Normal).stroke;
     let uml_fill = &theme.bg;
     let accent_stroke = &theme.edge(EdgeKind::Main).stroke;
-    buf.push_str(&format!(
-      r#"    <marker id="uml-hollow-triangle" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 11 6 L 1 10.5 Z" fill="{uml_fill}" stroke="{uml_stroke}" stroke-width="1.4" stroke-linejoin="round"/>
-    </marker>
-    <marker id="uml-filled-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
-      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="{accent_stroke}" stroke="{accent_stroke}" stroke-width="1.2" stroke-linejoin="round"/>
-    </marker>
-    <marker id="uml-hollow-diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
-      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="{uml_fill}" stroke="{uml_stroke}" stroke-width="1.3" stroke-linejoin="round"/>
-    </marker>
-    <marker id="uml-open-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-      <path d="M 1.5 1.8 L 8.8 5 L 1.5 8.2" fill="none" stroke="{uml_stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </marker>
-    <marker id="er-one" viewBox="0 0 14 12" refX="12" refY="6" markerWidth="12" markerHeight="10" orient="auto-start-reverse">
-      <line x1="6" y1="1.5" x2="6" y2="10.5" stroke="{uml_stroke}" stroke-width="1.6" stroke-linecap="round"/>
-      <line x1="10" y1="1.5" x2="10" y2="10.5" stroke="{uml_stroke}" stroke-width="1.6" stroke-linecap="round"/>
-    </marker>
-    <marker id="er-zero-one" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
-      <circle cx="5" cy="6" r="3.1" fill="{uml_fill}" stroke="{uml_stroke}" stroke-width="1.5"/>
-      <line x1="11.5" y1="1.5" x2="11.5" y2="10.5" stroke="{uml_stroke}" stroke-width="1.6" stroke-linecap="round"/>
-    </marker>
-    <marker id="er-one-more" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
-      <line x1="4" y1="1.5" x2="4" y2="10.5" stroke="{uml_stroke}" stroke-width="1.6" stroke-linecap="round"/>
-      <path d="M 14 1.5 L 5.5 6 L 14 10.5 M 5.5 6 L 14 6" fill="none" stroke="{uml_stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </marker>
-    <marker id="er-zero-more" viewBox="0 0 18 12" refX="16" refY="6" markerWidth="15" markerHeight="10" orient="auto-start-reverse">
-      <circle cx="4.5" cy="6" r="3.0" fill="{uml_fill}" stroke="{uml_stroke}" stroke-width="1.5"/>
-      <path d="M 16 1.5 L 8 6 L 16 10.5 M 8 6 L 16 6" fill="none" stroke="{uml_stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </marker>
-"#
-    ));
-    buf.push_str("  </defs>\n");
+    for (id, color) in [
+      ("uml-hollow-triangle", uml_stroke.as_str()),
+      ("uml-filled-diamond", accent_stroke.as_str()),
+      ("uml-hollow-diamond", uml_stroke.as_str()),
+      ("uml-open-arrow", uml_stroke.as_str()),
+      ("er-one", uml_stroke.as_str()),
+      ("er-zero-one", uml_stroke.as_str()),
+      ("er-one-more", uml_stroke.as_str()),
+      ("er-zero-more", uml_stroke.as_str()),
+    ] {
+      head_buf.push_str(&format_marker_def(id, id, color, uml_fill));
+    }
 
     // Canvas backdrop (+ optional theme drafting pattern / technical frame).
-    buf.push_str(&format!(
+    let mut body_buf = String::with_capacity(16_384);
+    body_buf.push_str(&format!(
       r#"  <rect x="0" y="0" width="{width}" height="{height}" fill="{}"/>"#,
       theme.bg
     ));
-    buf.push('\n');
+    body_buf.push('\n');
     match theme.canvas_style {
       CanvasStyle::BlueprintGrid => {
-        buf.push_str(&format!(
+        body_buf.push_str(&format!(
           r#"  <rect x="0" y="0" width="{width}" height="{height}" fill="url(#bp-major)"/>
   <rect x="10" y="10" width="{w1}" height="{h1}" fill="none" stroke="{bd}" stroke-width="1.4" opacity="0.7"/>
   <rect x="14" y="14" width="{w2}" height="{h2}" fill="none" stroke="{bd}" stroke-width="0.6" opacity="0.45"/>
@@ -176,7 +360,7 @@ impl SvgCanvas {
         ));
       }
       CanvasStyle::SketchPaper => {
-        buf.push_str(&format!(
+        body_buf.push_str(&format!(
           r#"  <rect x="0" y="0" width="{width}" height="{height}" fill="url(#sketch-dots)"/>
   <rect x="12" y="12" width="{w1}" height="{h1}" rx="12" fill="none" stroke="{bd}" stroke-width="1.2" stroke-dasharray="10 4 3 4" opacity="0.35"/>
 "#,
@@ -186,7 +370,7 @@ impl SvgCanvas {
         ));
       }
       CanvasStyle::AcademicPaper => {
-        buf.push_str(&format!(
+        body_buf.push_str(&format!(
           r#"  <rect x="8" y="8" width="{w1}" height="{h1}" fill="none" stroke="{bd}" stroke-width="0.9"/>
 "#,
           w1 = width.saturating_sub(16),
@@ -197,12 +381,45 @@ impl SvgCanvas {
       CanvasStyle::Editorial => {}
     }
 
-    Self { buf, width, height }
+    Self {
+      head_buf,
+      extra_defs: String::new(),
+      registered_markers: HashSet::new(),
+      body_buf,
+      mode,
+      width,
+      height,
+    }
   }
 
-  /// Appends raw SVG markup inside the document.
+  /// Ensures a colored variant of `base_marker` exists in `<defs>` and returns its ID.
+  ///
+  /// Explicitly instantiates per-color `<marker>` definitions instead of relying on
+  /// SVG 2 `context-stroke`, guaranteeing 100% identical markers across browsers,
+  /// `WKWebView`, `resvg` PNG, and `svg2pdf` PDF exports.
+  pub fn ensure_colored_marker(
+    &mut self,
+    base_marker: &str,
+    color: &str,
+    bg_fill: &str,
+    is_custom_color: bool,
+  ) -> String {
+    if !is_custom_color {
+      return base_marker.to_owned();
+    }
+    let suffix = sanitize_color_suffix(color);
+    let custom_id = format!("{base_marker}-c{suffix}");
+    if self.registered_markers.insert(custom_id.clone()) {
+      self
+        .extra_defs
+        .push_str(&format_marker_def(&custom_id, base_marker, color, bg_fill));
+    }
+    custom_id
+  }
+
+  /// Appends raw SVG markup inside the document body.
   pub fn push_raw(&mut self, fragment: &str) {
-    self.buf.push_str(fragment);
+    self.body_buf.push_str(fragment);
   }
 
   /// Renders the editorial document header (`meta.title` + optional `meta.subtitle`)
@@ -223,8 +440,8 @@ impl SvgCanvas {
     );
     let shaped_title = text_engine.shape(&meta.title, title_style, Some(inner_w));
     let title_top = padding - 4.0;
-    self.buf.push_str("  <g class=\"doc-header\">\n");
-    self.buf.push_str(&shaped_title.render_svg_text(
+    self.body_buf.push_str("  <g class=\"doc-header\">\n");
+    self.body_buf.push_str(&shaped_title.render_svg_text(
       padding as f32,
       title_top as f32,
       inner_w,
@@ -243,7 +460,7 @@ impl SvgCanvas {
       );
       let shaped_sub = text_engine.shape(sub, sub_style, Some(inner_w));
       cur_y += 2.0;
-      self.buf.push_str(&shaped_sub.render_svg_text(
+      self.body_buf.push_str(&shaped_sub.render_svg_text(
         padding as f32,
         cur_y as f32,
         inner_w,
@@ -256,19 +473,19 @@ impl SvgCanvas {
 
     // Subtle hairline separator + accent bar below header.
     let rule_y = cur_y + 10.0;
-    self.buf.push_str(&format!(
+    self.body_buf.push_str(&format!(
       r#"    <line x1="{padding:.1}" y1="{rule_y:.1}" x2="{:.1}" y2="{rule_y:.1}" stroke="{}" stroke-width="1"/>"#,
       f64::from(self.width) - padding,
       theme.border_subtle
     ));
-    buf_nl(&mut self.buf);
-    self.buf.push_str(&format!(
+    buf_nl(&mut self.body_buf);
+    self.body_buf.push_str(&format!(
       r#"    <rect x="{padding:.1}" y="{:.1}" width="56" height="3" rx="1.5" fill="{}"/>"#,
       rule_y - 1.5,
       theme.accent
     ));
-    buf_nl(&mut self.buf);
-    self.buf.push_str("  </g>\n");
+    buf_nl(&mut self.body_buf);
+    self.body_buf.push_str("  </g>\n");
 
     rule_y + 18.0
   }
@@ -292,15 +509,18 @@ impl SvgCanvas {
           step: v.step,
           start_marker: v.bidirectional.then_some(marker),
           end_marker: Some(marker),
-          stroke_override: None,
+          tone: v.tone,
+          color: v.color,
           dashed_override: None,
+          flow: v.flow,
         }
       })
       .collect();
     self.render_routed_edges_custom(routed, &custom, theme, text_engine, mode);
   }
 
-  /// Renders routed orthogonal edges with custom SVG start/end markers (e.g. UML & Crow's-Foot).
+  /// Renders routed orthogonal edges with custom SVG start/end markers (e.g. UML & Crow's-Foot),
+  /// per-edge semantic tones or hex colors, flow-pulse overlays, and wide browser hit targets.
   pub fn render_routed_edges_custom(
     &mut self,
     routed: &[RoutedEdge],
@@ -317,54 +537,101 @@ impl SvgCanvas {
       _ => 0u8,
     });
 
-    self.buf.push_str("  <g class=\"edges\">\n");
+    let paints: Vec<Option<ResolvedEdgePaint>> = (0..routed.len())
+      .map(|i| {
+        visuals
+          .get(i)
+          .map(|vis| resolve_edge_paint(vis.kind, vis.tone, vis.color, theme))
+      })
+      .collect();
+
+    self.body_buf.push_str("  <g class=\"edges\">\n");
     for &i in &order {
       let edge = &routed[i];
-      let Some(vis) = visuals.get(i) else {
+      let (Some(vis), Some(paint)) = (visuals.get(i), paints.get(i).and_then(|p| p.as_ref()))
+      else {
         continue;
       };
-      let style = theme.edge(vis.kind);
-      let stroke = vis.stroke_override.unwrap_or(style.stroke.as_str());
+      let stroke = paint.stroke.as_str();
       let dash_opt = match vis.dashed_override {
         Some(true) => Some("6 4"),
         Some(false) => None,
-        None => style.dash_array,
+        None => paint.dash_array,
       };
+      let is_dashed = dash_opt.is_some();
       let dash_attr = dash_opt
         .map(|d| format!(r#" stroke-dasharray="{d}""#))
         .unwrap_or_default();
-      let start_marker = vis
+      let period_style = dash_opt
+        .and_then(dash_period_px)
+        .filter(|&p| p != 20)
+        .map(|p| format!(r#" style="--darch-period:{p}""#))
+        .unwrap_or_default();
+
+      let start_marker_id = vis
         .start_marker
+        .map(|m| self.ensure_colored_marker(m, stroke, &theme.bg, paint.is_custom_color));
+      let end_marker_id = vis
+        .end_marker
+        .map(|m| self.ensure_colored_marker(m, stroke, &theme.bg, paint.is_custom_color));
+
+      let start_marker = start_marker_id
+        .as_deref()
         .map(|m| format!(r#" marker-start="url(#{m})""#))
         .unwrap_or_default();
-      let end_marker = vis
-        .end_marker
+      let end_marker = end_marker_id
+        .as_deref()
         .map(|m| format!(r#" marker-end="url(#{m})""#))
         .unwrap_or_default();
 
+      let key_esc = xml_escape(&edge.key);
+      let from_esc = xml_escape(&edge.from_id);
+      let to_esc = xml_escape(&edge.to_id);
+      let from_side_str = side_str(edge.from_side);
+      let to_side_str = side_str(edge.to_side);
+      let flow_attr = vis.flow.flow_attr();
+      let explicit_attr = vis.flow.explicit_attr();
+
       // Subtle halo behind main edges so crossings read unmistakably cleanly.
       if vis.kind == EdgeKind::Main {
-        self.buf.push_str(&format!(
-          r#"    <path d="{}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>"#,
+        self.body_buf.push_str(&format!(
+          r#"    <path data-edge-halo="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" d="{}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>"#,
           edge.svg_path,
           theme.bg,
-          style.stroke_width + 3.0
+          paint.stroke_width + 3.0
         ));
-        buf_nl(&mut self.buf);
+        buf_nl(&mut self.body_buf);
       }
 
-      self.buf.push_str(&format!(
-        r#"    <path data-edge="{}" d="{}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round"{dash_attr}{start_marker}{end_marker}/>"#,
-        xml_escape(&edge.key),
+      self.body_buf.push_str(&format!(
+        r#"    <path class="darch-edge" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-from-side="{from_side_str}" data-to-side="{to_side_str}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round"{dash_attr}{period_style}{start_marker}{end_marker}/>"#,
         edge.svg_path,
-        style.stroke_width
+        paint.stroke_width
       ));
-      buf_nl(&mut self.buf);
+      buf_nl(&mut self.body_buf);
+
+      // BrowserClean-only flowing pulse overlay for solid edges + 12px invisible click hit target.
+      if self.mode == TextRenderMode::BrowserClean {
+        if !is_dashed {
+          self.body_buf.push_str(&format!(
+            r#"    <path class="darch-pulse" data-edge-pulse="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>"#,
+            edge.svg_path,
+            paint.stroke_width + 0.85
+          ));
+          buf_nl(&mut self.body_buf);
+        }
+
+        self.body_buf.push_str(&format!(
+          r#"    <path class="darch-edge-hit" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" d="{}" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>"#,
+          edge.svg_path,
+        ));
+        buf_nl(&mut self.body_buf);
+      }
     }
-    self.buf.push_str("  </g>\n");
+    self.body_buf.push_str("  </g>\n");
 
     // Draw pill labels & step badges on top of all wires.
-    self.buf.push_str("  <g class=\"edge-labels\">\n");
+    self.body_buf.push_str("  <g class=\"edge-labels\">\n");
     let label_style = TextStyle::sans(
       theme.typography.edge_label_size,
       theme.typography.edge_label_line_height,
@@ -378,20 +645,30 @@ impl SvgCanvas {
 
     for &i in &order {
       let edge = &routed[i];
-      let Some(vis) = visuals.get(i) else {
+      let (Some(vis), Some(paint)) = (visuals.get(i), paints.get(i).and_then(|p| p.as_ref()))
+      else {
         continue;
       };
-      let style = theme.edge(vis.kind);
+      let key_esc = xml_escape(&edge.key);
+      let from_esc = xml_escape(&edge.from_id);
+      let to_esc = xml_escape(&edge.to_id);
 
       if let Some(rect) = edge.label_rect
         && let Some(label_text) = vis.label
       {
-        let rx = (rect.h * 0.5).min(11.0);
-        self.buf.push_str(&format!(
-          r#"    <rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" rx="{rx:.1}" fill="{}" stroke="{}" stroke-width="1"/>"#,
-          rect.x, rect.y, rect.w, rect.h, style.pill_bg, style.pill_border
+        self.body_buf.push_str(&format!(
+          r#"    <g data-edge-label="{key_esc}" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-label-cx="{:.1}" data-label-cy="{:.1}">"#,
+          rect.center_x(),
+          rect.center_y(),
         ));
-        buf_nl(&mut self.buf);
+        buf_nl(&mut self.body_buf);
+
+        let rx = (rect.h * 0.5).min(11.0);
+        self.body_buf.push_str(&format!(
+          r#"      <rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" rx="{rx:.1}" fill="{}" stroke="{}" stroke-width="1"/>"#,
+          rect.x, rect.y, rect.w, rect.h, paint.pill_bg, paint.pill_border
+        ));
+        buf_nl(&mut self.body_buf);
 
         let text_offset_x = if let Some(step_num) = vis.step {
           let cx = rect.x + 11.0;
@@ -400,8 +677,8 @@ impl SvgCanvas {
             cx,
             cy,
             step_num,
-            style.badge_bg.as_str(),
-            style.badge_ink.as_str(),
+            paint.badge_bg.as_str(),
+            paint.badge_ink.as_str(),
             badge_style,
             text_engine,
             mode,
@@ -415,28 +692,35 @@ impl SvgCanvas {
         let text_area_x = rect.x + text_offset_x;
         let text_area_w = (rect.w - text_offset_x).max(1.0);
         let text_top = rect.y + (rect.h - f64::from(shaped.total_height)) * 0.5;
-        self.buf.push_str(&shaped.render_svg_text(
+        self.body_buf.push_str(&shaped.render_svg_text(
           text_area_x as f32,
           text_top as f32,
           text_area_w as f32,
           TextAlign::Center,
-          &style.pill_ink,
+          &paint.pill_ink,
           mode,
         ));
+        self.body_buf.push_str("    </g>\n");
       } else if let (Some(step_num), Some(center)) = (vis.step, edge.badge_center) {
+        self.body_buf.push_str(&format!(
+          r#"    <g data-edge-label="{key_esc}" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-label-cx="{:.1}" data-label-cy="{:.1}">"#,
+          center.x, center.y
+        ));
+        buf_nl(&mut self.body_buf);
         self.render_step_badge(
           center.x,
           center.y,
           step_num,
-          style.badge_bg.as_str(),
-          style.badge_ink.as_str(),
+          paint.badge_bg.as_str(),
+          paint.badge_ink.as_str(),
           badge_style,
           text_engine,
           mode,
         );
+        self.body_buf.push_str("    </g>\n");
       }
     }
-    self.buf.push_str("  </g>\n");
+    self.body_buf.push_str("  </g>\n");
   }
 
   #[allow(clippy::too_many_arguments)]
@@ -451,14 +735,14 @@ impl SvgCanvas {
     text_engine: &mut TextEngine,
     mode: TextRenderMode,
   ) {
-    self.buf.push_str(&format!(
-      r#"    <circle cx="{cx:.2}" cy="{cy:.2}" r="8.0" fill="{bg}"/>"#
+    self.body_buf.push_str(&format!(
+      r#"      <circle cx="{cx:.2}" cy="{cy:.2}" r="8.0" fill="{bg}"/>"#
     ));
-    buf_nl(&mut self.buf);
+    buf_nl(&mut self.body_buf);
     let num_str = step_num.to_string();
     let shaped = text_engine.shape(&num_str, badge_style, None);
     let top_y = cy - f64::from(shaped.total_height) * 0.5;
-    self.buf.push_str(&shaped.render_svg_text(
+    self.body_buf.push_str(&shaped.render_svg_text(
       (cx - 8.0) as f32,
       top_y as f32,
       16.0,
@@ -501,12 +785,12 @@ impl SvgCanvas {
     let bar_x = (f64::from(self.width) - padding - total_w).max(padding);
     let bar_rect = Rect::new(bar_x, y, total_w, bar_h);
 
-    self.buf.push_str("  <g class=\"legend\">\n");
-    self.buf.push_str(&format!(
+    self.body_buf.push_str("  <g class=\"legend\">\n");
+    self.body_buf.push_str(&format!(
       r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="{}" stroke="{}" stroke-width="1"/>"#,
       bar_rect.x, bar_rect.y, bar_rect.w, bar_rect.h, theme.surface, theme.border_subtle
     ));
-    buf_nl(&mut self.buf);
+    buf_nl(&mut self.body_buf);
 
     let mut cur_x = bar_rect.x + 14.0;
     let mid_y = bar_rect.center_y();
@@ -516,17 +800,17 @@ impl SvgCanvas {
         .dash_array
         .map(|d| format!(r#" stroke-dasharray="{d}""#))
         .unwrap_or_default();
-      self.buf.push_str(&format!(
+      self.body_buf.push_str(&format!(
         r#"    <line x1="{cur_x:.1}" y1="{mid_y:.1}" x2="{:.1}" y2="{mid_y:.1}" stroke="{}" stroke-width="{:.1}" stroke-linecap="round"{dash_attr}/>"#,
         cur_x + 22.0,
         es.stroke,
         es.stroke_width
       ));
-      buf_nl(&mut self.buf);
+      buf_nl(&mut self.body_buf);
 
       let shaped = text_engine.shape(&item.label, style, None);
       let text_top = bar_rect.y + (bar_h - f64::from(shaped.total_height)) * 0.5;
-      self.buf.push_str(&shaped.render_svg_text(
+      self.body_buf.push_str(&shaped.render_svg_text(
         (cur_x + 28.0) as f32,
         text_top as f32,
         200.0,
@@ -537,14 +821,20 @@ impl SvgCanvas {
       cur_x += item_w;
     }
 
-    self.buf.push_str("  </g>\n");
+    self.body_buf.push_str("  </g>\n");
   }
 
   /// Finishes and returns the complete SVG document string.
   #[must_use]
-  pub fn finish(mut self) -> String {
-    self.buf.push_str("</svg>\n");
-    self.buf
+  pub fn finish(self) -> String {
+    let total_cap = self.head_buf.len() + self.extra_defs.len() + self.body_buf.len() + 24;
+    let mut out = String::with_capacity(total_cap);
+    out.push_str(&self.head_buf);
+    out.push_str(&self.extra_defs);
+    out.push_str("  </defs>\n");
+    out.push_str(&self.body_buf);
+    out.push_str("</svg>\n");
+    out
   }
 }
 
@@ -576,6 +866,100 @@ pub fn measure_header_height(
   }
 
   cur_y + 10.0 + 18.0
+}
+
+fn format_marker_def(id: &str, template: &str, color: &str, bg_fill: &str) -> String {
+  match template {
+    "arrow-main" | "arrow-normal" | "arrow-dashed" | "arrow-error" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="{color}"/>
+    </marker>
+"#
+    ),
+    "uml-hollow-triangle" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 11 6 L 1 10.5 Z" fill="{bg_fill}" stroke="{color}" stroke-width="1.4" stroke-linejoin="round"/>
+    </marker>
+"#
+    ),
+    "uml-filled-diamond" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="{color}" stroke="{color}" stroke-width="1.2" stroke-linejoin="round"/>
+    </marker>
+"#
+    ),
+    "uml-hollow-diamond" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="{bg_fill}" stroke="{color}" stroke-width="1.3" stroke-linejoin="round"/>
+    </marker>
+"#
+    ),
+    "uml-open-arrow" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1.5 1.8 L 8.8 5 L 1.5 8.2" fill="none" stroke="{color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+"#
+    ),
+    "er-one" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 14 12" refX="12" refY="6" markerWidth="12" markerHeight="10" orient="auto-start-reverse">
+      <line x1="6" y1="1.5" x2="6" y2="10.5" stroke="{color}" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="10" y1="1.5" x2="10" y2="10.5" stroke="{color}" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+"#
+    ),
+    "er-zero-one" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="5" cy="6" r="3.1" fill="{bg_fill}" stroke="{color}" stroke-width="1.5"/>
+      <line x1="11.5" y1="1.5" x2="11.5" y2="10.5" stroke="{color}" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+"#
+    ),
+    "er-one-more" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <line x1="4" y1="1.5" x2="4" y2="10.5" stroke="{color}" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M 14 1.5 L 5.5 6 L 14 10.5 M 5.5 6 L 14 6" fill="none" stroke="{color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+"#
+    ),
+    "er-zero-more" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 18 12" refX="16" refY="6" markerWidth="15" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="4.5" cy="6" r="3.0" fill="{bg_fill}" stroke="{color}" stroke-width="1.5"/>
+      <path d="M 16 1.5 L 8 6 L 16 10.5 M 8 6 L 16 6" fill="none" stroke="{color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+"#
+    ),
+    _ => format!(
+      r#"    <marker id="{id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="{color}"/>
+    </marker>
+"#
+    ),
+  }
+}
+
+fn sanitize_color_suffix(color: &str) -> String {
+  color
+    .chars()
+    .filter(char::is_ascii_alphanumeric)
+    .map(|c| c.to_ascii_lowercase())
+    .collect()
+}
+
+fn dash_period_px(dash_array: &str) -> Option<u32> {
+  let sum: u32 = dash_array
+    .split_whitespace()
+    .filter_map(|tok| tok.parse::<u32>().ok())
+    .sum();
+  if sum == 0 { None } else { Some(sum * 2) }
+}
+
+const fn side_str(side: Side) -> &'static str {
+  match side {
+    Side::Top => "top",
+    Side::Bottom => "bottom",
+    Side::Left => "left",
+    Side::Right => "right",
+  }
 }
 
 const fn edge_marker_id(kind: EdgeKind) -> &'static str {

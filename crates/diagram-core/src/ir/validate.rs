@@ -7,7 +7,7 @@ use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, Validati
 use crate::ir::{
   ArchDiagram, ClassDiagram, Diagram, Document, EdgeOverride, ErDiagram, FlowchartDiagram,
   MindmapDiagram, MindmapNode, NodeOverride, SeqEvent, SequenceDiagram, StateDiagram,
-  ViewportState, deterministic_edge_key,
+  ViewportState, deterministic_edge_key, normalize_hex_color,
 };
 
 /// Active overrides matched against the current `diagram` plus orphan warnings.
@@ -154,6 +154,12 @@ fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
         "Use finite numeric label offsets.",
       ));
     }
+    validate_optional_hex_color(
+      Some(key.clone()),
+      &format!("overrides.edges.{key}.color"),
+      ov.color.as_deref(),
+      out,
+    );
   }
 
   if let Some(vp) = &doc.overrides.viewport
@@ -164,6 +170,24 @@ fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
       None,
       "overrides.viewport must have finite pan_x/pan_y and zoom > 0",
       "Reset viewport zoom to 1.0 and pan_x/pan_y to 0.0.",
+    ));
+  }
+}
+
+fn validate_optional_hex_color(
+  target_id: Option<String>,
+  field_path: &str,
+  color: Option<&str>,
+  out: &mut Vec<Diagnostic>,
+) {
+  if let Some(raw) = color
+    && normalize_hex_color(raw).is_none()
+  {
+    out.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      target_id,
+      format!("{field_path} has invalid hex color '{raw}'"),
+      "Use a valid 3- or 6-digit CSS hex color such as '#2563EB', or set a semantic `tone`.",
     ));
   }
 }
@@ -375,11 +399,12 @@ fn validate_arch(arch: &ArchDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize
     {
       out.push(Diagnostic::error(
         DiagnosticCode::IrSyntaxError,
-        edge_target,
+        edge_target.clone(),
         format!("Edge `step` value {step} is outside supported range 1..=20"),
         "Set `step` between 1 and 20 or omit it.",
       ));
     }
+    validate_optional_hex_color(edge_target, "edge.color", edge.color.as_deref(), out);
   }
 
   (node_count, arch.edges.len())
@@ -427,11 +452,12 @@ fn validate_mindmap(mindmap: &MindmapDiagram, out: &mut Vec<Diagnostic>) -> (usi
     if !node_ids.contains(rel.to.as_str()) {
       out.push(Diagnostic::error(
         DiagnosticCode::UnknownRef,
-        rel_target,
+        rel_target.clone(),
         format!("Relation `to` references unknown node '{}'", rel.to),
         "Reference an existing mindmap node id.",
       ));
     }
+    validate_optional_hex_color(rel_target, "relation.color", rel.color.as_deref(), out);
   }
 
   let tree_edges = node_count.saturating_sub(1);
@@ -554,11 +580,12 @@ fn validate_seq_events<'a>(
         if !participant_ids.contains(msg.to.as_str()) {
           out.push(Diagnostic::error(
             DiagnosticCode::UnknownRef,
-            target,
+            target.clone(),
             format!("Message `to` references unknown participant '{}'", msg.to),
             "Add the participant to `diagram.participants` or fix the id.",
           ));
         }
+        validate_optional_hex_color(target, "message.color", msg.color.as_deref(), out);
       }
       SeqEvent::Group(group) => {
         if let Some(id) = group.id.as_deref()
@@ -757,11 +784,12 @@ fn validate_flowchart(flow: &FlowchartDiagram, out: &mut Vec<Diagnostic>) -> (us
     if !node_ids.contains(edge.to.as_str()) {
       out.push(Diagnostic::error(
         DiagnosticCode::UnknownRef,
-        target,
+        target.clone(),
         format!("Flowchart edge `to` references unknown node '{}'", edge.to),
         "Reference an existing node id in `diagram.nodes`.",
       ));
     }
+    validate_optional_hex_color(target, "edge.color", edge.color.as_deref(), out);
   }
 
   (flow.nodes.len(), flow.edges.len())
@@ -939,6 +967,13 @@ fn validate_class(class: &ClassDiagram, out: &mut Vec<Diagnostic>) -> (usize, us
     .iter()
     .map(|r| (r.id.as_deref(), r.from.as_str(), r.to.as_str()))
     .collect();
+  for rel in &class.relations {
+    let target = rel
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", rel.from, rel.to)));
+    validate_optional_hex_color(target, "relation.color", rel.color.as_deref(), out);
+  }
   validate_compound_graph(
     "Class", "package", "class", "relation", &groups, &nodes, &edges, out,
   )
@@ -960,6 +995,13 @@ fn validate_er(er: &ErDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
     .iter()
     .map(|r| (r.id.as_deref(), r.from.as_str(), r.to.as_str()))
     .collect();
+  for rel in &er.relations {
+    let target = rel
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", rel.from, rel.to)));
+    validate_optional_hex_color(target, "relation.color", rel.color.as_deref(), out);
+  }
   validate_compound_graph(
     "ER", "group", "entity", "relation", &groups, &nodes, &edges, out,
   )
@@ -981,6 +1023,13 @@ fn validate_state(state: &StateDiagram, out: &mut Vec<Diagnostic>) -> (usize, us
     .iter()
     .map(|t| (t.id.as_deref(), t.from.as_str(), t.to.as_str()))
     .collect();
+  for tr in &state.transitions {
+    let target = tr
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", tr.from, tr.to)));
+    validate_optional_hex_color(target, "transition.color", tr.color.as_deref(), out);
+  }
   validate_compound_graph(
     "State",
     "region",
@@ -1673,6 +1722,7 @@ diagram:
         dy: -8.0,
         width: Some(240.0),
         collapsed: None,
+        tone: None,
       },
     );
     incoming.nodes.insert(
@@ -1682,6 +1732,7 @@ diagram:
         dy: 0.0,
         width: None,
         collapsed: None,
+        tone: None,
       },
     );
     // Explicit edge id override
@@ -1693,6 +1744,9 @@ diagram:
         corridor: Some(Corridor::Right),
         label_dx: 8.0,
         label_dy: -12.0,
+        tone: Some(crate::ir::Tone::Purple),
+        color: Some("#7C3AED".to_owned()),
+        animated: Some(true),
       },
     );
     // Implicit deterministic edge key override (`from->to`)
@@ -1733,8 +1787,7 @@ diagram:
       NodeOverride {
         dx: 8.0,
         dy: 16.0,
-        width: None,
-        collapsed: None,
+        ..NodeOverride::default()
       },
     );
     let _ = doc.merge_overrides(second);

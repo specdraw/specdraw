@@ -1858,11 +1858,16 @@ fn collect_seq_messages<'a>(
   for ev in events {
     match ev {
       SeqEvent::Message(m) => {
-        let count = pair_counts
-          .entry((m.from.as_str(), m.to.as_str()))
-          .or_insert(0);
-        let occ = *count;
-        *count += 1;
+        let occ = if m.id.is_some() {
+          0
+        } else {
+          let count = pair_counts
+            .entry((m.from.as_str(), m.to.as_str()))
+            .or_insert(0);
+          let cur = *count;
+          *count += 1;
+          cur
+        };
         let key = deterministic_edge_key(m.id.as_deref(), &m.from, &m.to, occ);
         out.push(OutlineEntry {
           id: key.clone(),
@@ -2064,7 +2069,7 @@ fn camera_from_doc(doc: &Document) -> ViewportCamera {
 }
 
 fn is_empty_node_override(ov: &NodeOverride) -> bool {
-  ov.dx == 0.0 && ov.dy == 0.0 && ov.width.is_none() && ov.collapsed.is_none()
+  ov.dx == 0.0 && ov.dy == 0.0 && ov.width.is_none() && ov.collapsed.is_none() && ov.tone.is_none()
 }
 
 fn is_empty_edge_override(ov: &EdgeOverride) -> bool {
@@ -2073,6 +2078,9 @@ fn is_empty_edge_override(ov: &EdgeOverride) -> bool {
     && ov.corridor.is_none()
     && ov.label_dx == 0.0
     && ov.label_dy == 0.0
+    && ov.tone.is_none()
+    && ov.color.is_none()
+    && ov.animated.is_none()
 }
 
 /// Builds a synthetic `node_count`-node multi-layer architecture document used to
@@ -2133,6 +2141,9 @@ pub fn build_stress_arch_document(node_count: usize) -> Document {
             from_side: None,
             to_side: None,
             corridor: None,
+            tone: None,
+            color: None,
+            animated: None,
           });
         }
         created += 1;
@@ -2418,6 +2429,7 @@ mod tests {
           corridor: Some(Corridor::Right),
           label_dx: 8.0,
           label_dy: -8.0,
+          ..EdgeOverride::default()
         },
         true,
       )

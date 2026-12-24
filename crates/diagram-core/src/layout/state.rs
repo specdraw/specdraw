@@ -8,13 +8,15 @@
 use std::collections::HashMap;
 
 use crate::geometry::{Rect, snap_to_grid};
-use crate::ir::{Document, ResolvedOverrides, StateDiagram, StateKind, StateNode, Tone};
+use crate::ir::{
+  DiagramKind, Document, ResolvedOverrides, StateDiagram, StateKind, StateNode, Tone,
+};
 use crate::layout::layered::{
   LayeredConfig, LayeredEdgeInput, LayeredGroupInput, LayeredLayout, LayeredNodeInput,
   build_layered_lint_scene, solve_layered_layout,
 };
 use crate::lint::{LintScene, TextBoxCheck};
-use crate::render::svg::{EdgeVisual, SvgCanvas};
+use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
 };
@@ -59,8 +61,11 @@ pub fn render_state(
   let mut node_inputs: Vec<LayeredNodeInput> = Vec::with_capacity(state_diag.states.len());
 
   for st in &state_diag.states {
-    let tone = st
-      .tone
+    let tone = overrides
+      .nodes
+      .get(&st.id)
+      .and_then(|o| o.tone)
+      .or(st.tone)
       .or_else(|| match st.kind {
         StateKind::Initial => Some(Tone::Green),
         StateKind::Final => Some(Tone::Slate),
@@ -249,6 +254,7 @@ pub fn render_state(
     &layout,
     padding,
     theme,
+    overrides,
     text_engine,
     TextRenderMode::BrowserClean,
   );
@@ -260,6 +266,7 @@ pub fn render_state(
     &layout,
     padding,
     theme,
+    overrides,
     text_engine,
     TextRenderMode::UsvgExact,
   );
@@ -276,6 +283,7 @@ fn render_state_svg(
   layout: &LayeredLayout,
   padding: f64,
   theme: &ResolvedTheme,
+  overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
   mode: TextRenderMode,
 ) -> String {
@@ -284,7 +292,9 @@ fn render_state_svg(
     layout.canvas_h,
     &doc.meta.title,
     &doc.effective_alt(),
+    DiagramKind::State,
     theme,
+    mode,
   );
   let _ = canvas.render_header(&doc.meta, padding, theme, text_engine, mode);
 
@@ -343,11 +353,29 @@ fn render_state_svg(
     .transitions
     .iter()
     .enumerate()
-    .map(|(i, tr)| EdgeVisual {
-      kind: tr.kind,
-      label: formatted_labels[i].as_deref(),
-      step: None,
-      bidirectional: false,
+    .map(|(i, tr)| {
+      let edge_ov = layout
+        .routed_edges
+        .get(i)
+        .and_then(|re| overrides.edges.get(&re.key));
+      let tone = edge_ov.and_then(|o| o.tone).or(tr.tone);
+      let color = edge_ov
+        .and_then(|o| o.color.as_deref())
+        .or(tr.color.as_deref());
+      let flow = EdgeFlowState::resolve(
+        edge_ov.and_then(|o| o.animated),
+        tr.animated,
+        DiagramKind::State.default_flow_animated(),
+      );
+      EdgeVisual {
+        kind: tr.kind,
+        label: formatted_labels[i].as_deref(),
+        step: None,
+        bidirectional: false,
+        tone,
+        color,
+        flow,
+      }
     })
     .collect();
 

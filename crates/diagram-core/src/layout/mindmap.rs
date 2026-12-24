@@ -9,11 +9,11 @@ use std::collections::HashMap;
 
 use crate::geometry::{Point, Rect, snap_to_grid};
 use crate::ir::{
-  Corridor, Document, EdgeKind, MindmapDiagram, MindmapLayout, MindmapNode, MindmapSide,
-  ResolvedOverrides, Side, Tone, deterministic_edge_key,
+  Corridor, DiagramKind, Document, EdgeKind, MindmapDiagram, MindmapLayout, MindmapNode,
+  MindmapSide, ResolvedOverrides, Side, Tone, deterministic_edge_key,
 };
 use crate::lint::{LintEdge, LintLabel, LintNode, LintScene, TextBoxCheck};
-use crate::render::svg::{EdgeVisual, SvgCanvas, measure_header_height};
+use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height};
 use crate::routing::{Obstacle, RouteInput, RouteRequest, RoutedEdge, route_edges};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
@@ -84,7 +84,12 @@ pub fn render_mindmap(
   let padding = f64::from(doc.canvas.padding);
 
   // 1. Assign tones & left/right branch sides for root's immediate children.
-  let root_tone = mindmap.root.tone.unwrap_or(Tone::Slate);
+  let root_tone = overrides
+    .nodes
+    .get(&mindmap.root.id)
+    .and_then(|o| o.tone)
+    .or(mindmap.root.tone)
+    .unwrap_or(Tone::Slate);
   let root_collapsed = is_node_collapsed(&mindmap.root, overrides);
 
   let mut left_children = Vec::new();
@@ -96,8 +101,11 @@ pub fn render_mindmap(
       Vec::with_capacity(mindmap.root.children.len());
 
     for (idx, child) in mindmap.root.children.iter().enumerate() {
-      let branch_tone = child
-        .tone
+      let branch_tone = overrides
+        .nodes
+        .get(&child.id)
+        .and_then(|o| o.tone)
+        .or(child.tone)
         .unwrap_or_else(|| ResolvedTheme::auto_mindmap_tone(idx));
       let provisional_dir = match mindmap.layout {
         MindmapLayout::Left => BranchDir::Left,
@@ -337,7 +345,12 @@ fn measure_tree<'a>(
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
 ) -> MeasuredTree<'a> {
-  let tone = node.tone.unwrap_or(parent_tone);
+  let tone = overrides
+    .nodes
+    .get(&node.id)
+    .and_then(|o| o.tone)
+    .or(node.tone)
+    .unwrap_or(parent_tone);
   let collapsed = is_node_collapsed(node, overrides);
   let hidden_descendants = if collapsed {
     count_descendants(node)
@@ -597,7 +610,7 @@ fn route_mindmap_relations<'a>(
   canvas_w: f64,
   canvas_h: f64,
   theme: &ResolvedTheme,
-  overrides: &ResolvedOverrides,
+  overrides: &'a ResolvedOverrides,
   text_engine: &mut TextEngine,
 ) -> (Vec<RoutedEdge>, Vec<EdgeVisual<'a>>) {
   if mindmap.relations.is_empty() {
@@ -687,11 +700,23 @@ fn route_mindmap_relations<'a>(
       label_dy: edge_ov.map_or(0.0, |o| o.label_dy),
       step: None,
     });
+    let tone = edge_ov.and_then(|o| o.tone).or(rel.tone);
+    let color = edge_ov
+      .and_then(|o| o.color.as_deref())
+      .or(rel.color.as_deref());
+    let flow = EdgeFlowState::resolve(
+      edge_ov.and_then(|o| o.animated),
+      rel.animated,
+      DiagramKind::Mindmap.default_flow_animated(),
+    );
     visuals.push(EdgeVisual {
       kind: EdgeKind::Dashed,
       label: rel.label.as_deref().filter(|s| !s.trim().is_empty()),
       step: None,
       bidirectional: false,
+      tone,
+      color,
+      flow,
     });
   }
 
@@ -816,7 +841,9 @@ fn emit_mindmap_svg(
     height,
     &doc.effective_caption(),
     &doc.effective_alt(),
+    DiagramKind::Mindmap,
     theme,
+    mode,
   );
   let _ = canvas.render_header(&doc.meta, padding, theme, text_engine, mode);
 
@@ -832,13 +859,19 @@ fn emit_mindmap_svg(
     let dx = p1.x - p0.x;
     let cx1 = p0.x + dx * 0.48;
     let cx2 = p0.x + dx * 0.56;
+    let from_esc = xml_escape(&parent.node.id);
+    let to_esc = xml_escape(&child.node.id);
+    let dir_str = match child.dir {
+      BranchDir::Left => "left",
+      BranchDir::Right | BranchDir::Center => "right",
+    };
 
     if child.depth == 1 {
       // Tapered organic filled cubic Bezier ribbon from root (6.4px) to Depth-1 branch (2.4px).
       let half_start = 3.2;
       let half_end = 1.2;
       canvas.push_raw(&format!(
-        r#"    <path d="M {x0:.1} {y0a:.1} C {cx1:.1} {y0a:.1}, {cx2:.1} {y1a:.1}, {x1:.1} {y1a:.1} L {x1:.1} {y1b:.1} C {cx2:.1} {y1b:.1}, {cx1:.1} {y0b:.1}, {x0:.1} {y0b:.1} Z" fill="{accent}" opacity="0.9"/>"#,
+        r#"    <path data-branch-from="{from_esc}" data-branch-to="{to_esc}" data-branch-depth="1" data-branch-dir="{dir_str}" d="M {x0:.1} {y0a:.1} C {cx1:.1} {y0a:.1}, {cx2:.1} {y1a:.1}, {x1:.1} {y1a:.1} L {x1:.1} {y1b:.1} C {cx2:.1} {y1b:.1}, {cx1:.1} {y0b:.1}, {x0:.1} {y0b:.1} Z" fill="{accent}" opacity="0.9"/>"#,
         x0 = p0.x,
         y0a = p0.y - half_start,
         y0b = p0.y + half_start,
@@ -855,8 +888,8 @@ fn emit_mindmap_svg(
         (1.5, 0.72)
       };
       canvas.push_raw(&format!(
-        r#"    <path d="M {:.1} {:.1} C {cx1:.1} {:.1}, {cx2:.1} {:.1}, {:.1} {:.1}" fill="none" stroke="{}" stroke-width="{stroke_w:.1}" stroke-linecap="round" opacity="{opacity:.2}"/>"#,
-        p0.x, p0.y, p0.y, p1.y, p1.x, p1.y, palette.accent
+        r#"    <path data-branch-from="{from_esc}" data-branch-to="{to_esc}" data-branch-depth="{}" data-branch-dir="{dir_str}" d="M {:.1} {:.1} C {cx1:.1} {:.1}, {cx2:.1} {:.1}, {:.1} {:.1}" fill="none" stroke="{}" stroke-width="{stroke_w:.1}" stroke-linecap="round" opacity="{opacity:.2}"/>"#,
+        child.depth, p0.x, p0.y, p0.y, p1.y, p1.x, p1.y, palette.accent
       ));
       canvas.push_raw("\n");
     }

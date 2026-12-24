@@ -10,11 +10,12 @@ use std::collections::HashMap;
 
 use crate::geometry::{Point, Rect, snap_to_grid};
 use crate::ir::{
-  Document, EdgeKind, MessageKind, NotePosition, Participant, ParticipantKind, ResolvedOverrides,
-  SeqEvent, SeqGroup, SeqGroupKind, SequenceDiagram, Tone,
+  DiagramKind, Document, EdgeKind, MessageKind, NotePosition, Participant, ParticipantKind,
+  ResolvedOverrides, SeqEvent, SeqGroup, SeqGroupKind, SequenceDiagram, Tone,
+  deterministic_edge_key,
 };
 use crate::lint::{LintLabel, LintNode, LintScene, TextBoxCheck};
-use crate::render::svg::{SvgCanvas, measure_header_height};
+use crate::render::svg::{EdgeFlowState, SvgCanvas, measure_header_height, resolve_edge_paint};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
 };
@@ -56,6 +57,8 @@ struct ActivationBar {
 
 struct PlacedMessage {
   key: String,
+  from_id: String,
+  to_id: String,
   from_idx: usize,
   to_idx: usize,
   kind: MessageKind,
@@ -66,6 +69,9 @@ struct PlacedMessage {
   label_shaped: ShapedText,
   label_rect: Rect,
   is_self: bool,
+  tone: Option<Tone>,
+  color: Option<String>,
+  flow: EdgeFlowState,
 }
 
 struct PlacedGroup {
@@ -95,6 +101,7 @@ struct PlacedDivider {
 struct LayoutAcc {
   cursor_y: f64,
   next_msg_num: usize,
+  pair_counts: HashMap<(String, String), usize>,
   active_stacks: Vec<Vec<f64>>,
   activations: Vec<ActivationBar>,
   messages: Vec<PlacedMessage>,
@@ -250,6 +257,7 @@ pub fn render_sequence(
   let mut acc = LayoutAcc {
     cursor_y: lifeline_start_y + 24.0,
     next_msg_num: 1,
+    pair_counts: HashMap::new(),
     active_stacks: vec![Vec::new(); p_count],
     activations: Vec::new(),
     messages: Vec::new(),
@@ -262,7 +270,14 @@ pub fn render_sequence(
   let p_tones: Vec<Tone> = seq
     .participants
     .iter()
-    .map(|p| p.tone.unwrap_or(Tone::Slate))
+    .map(|p| {
+      overrides
+        .nodes
+        .get(&p.id)
+        .and_then(|o| o.tone)
+        .or(p.tone)
+        .unwrap_or(Tone::Slate)
+    })
     .collect();
 
   layout_events(
@@ -275,6 +290,7 @@ pub fn render_sequence(
     canvas_w,
     padding,
     theme,
+    overrides,
     text_engine,
     &mut acc,
   );
@@ -491,6 +507,7 @@ fn layout_events(
   canvas_w: f64,
   padding: f64,
   theme: &ResolvedTheme,
+  overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
   acc: &mut LayoutAcc,
 ) {
@@ -581,12 +598,38 @@ fn layout_events(
           });
         }
 
-        let key = msg
-          .id
-          .clone()
-          .unwrap_or_else(|| format!("msg-{}", acc.messages.len() + 1));
+        let occ = if msg.id.is_some() {
+          0
+        } else {
+          let entry = acc
+            .pair_counts
+            .entry((msg.from.clone(), msg.to.clone()))
+            .or_insert(0);
+          let cur = *entry;
+          *entry += 1;
+          cur
+        };
+        let key = deterministic_edge_key(msg.id.as_deref(), &msg.from, &msg.to, occ);
+        let edge_ov = overrides.edges.get(&key);
+        let label_rect = Rect::new(
+          label_rect.x + edge_ov.map_or(0.0, |o| o.label_dx),
+          label_rect.y + edge_ov.map_or(0.0, |o| o.label_dy),
+          label_rect.w,
+          label_rect.h,
+        );
+        let tone = edge_ov.and_then(|o| o.tone).or(msg.tone);
+        let color = edge_ov
+          .and_then(|o| o.color.clone())
+          .or_else(|| msg.color.clone());
+        let flow = EdgeFlowState::resolve(
+          edge_ov.and_then(|o| o.animated),
+          msg.animated,
+          DiagramKind::Sequence.default_flow_animated(),
+        );
         acc.messages.push(PlacedMessage {
           key,
+          from_id: msg.from.clone(),
+          to_id: msg.to.clone(),
           from_idx: fi,
           to_idx: ti,
           kind: msg.kind,
@@ -597,6 +640,9 @@ fn layout_events(
           label_shaped,
           label_rect,
           is_self,
+          tone,
+          color,
+          flow,
         });
 
         acc.cursor_y += if is_self { SELF_MSG_ROW_H } else { MSG_ROW_H };
@@ -623,6 +669,7 @@ fn layout_events(
           canvas_w,
           padding,
           theme,
+          overrides,
           text_engine,
           acc,
         );
@@ -643,6 +690,7 @@ fn layout_events(
             canvas_w,
             padding,
             theme,
+            overrides,
             text_engine,
             acc,
           );
@@ -907,7 +955,9 @@ fn emit_sequence_svg(
     height,
     &doc.effective_caption(),
     &doc.effective_alt(),
+    DiagramKind::Sequence,
     theme,
+    mode,
   );
   let _ = canvas.render_header(&doc.meta, padding, theme, text_engine, mode);
 
@@ -995,8 +1045,9 @@ fn emit_sequence_svg(
   // 2. Vertical dashed lifelines.
   canvas.push_raw("  <g class=\"seq-lifelines\">\n");
   for p in participants {
+    let pid_esc = xml_escape(&p.participant.id);
     canvas.push_raw(&format!(
-      r#"    <line x1="{:.1}" y1="{lifeline_start_y:.1}" x2="{:.1}" y2="{lifeline_end_y:.1}" stroke="{}" stroke-width="1.5" stroke-dasharray="5 5"/>"#,
+      r#"    <line data-seq-lifeline="{pid_esc}" x1="{:.1}" y1="{lifeline_start_y:.1}" x2="{:.1}" y2="{lifeline_end_y:.1}" stroke="{}" stroke-width="1.5" stroke-dasharray="5 5"/>"#,
       p.center_x, p.center_x, theme.border
     ));
     canvas.push_raw("\n");
@@ -1010,10 +1061,11 @@ fn emit_sequence_svg(
   for &ai in &act_order {
     let act = &acc.activations[ai];
     let pal = theme.tone(act.tone);
+    let pid_esc = xml_escape(&participants[act.participant_idx].participant.id);
     let cx = participants[act.participant_idx].center_x + (act.depth as f64) * 4.0;
     let h = (act.y_end - act.y_start).max(16.0);
     canvas.push_raw(&format!(
-      r#"    <rect x="{:.1}" y="{:.1}" width="{ACTIVATION_W:.1}" height="{h:.1}" rx="3" fill="{}" stroke="{}" stroke-width="1.3"/>"#,
+      r#"    <rect data-seq-activation="{pid_esc}" x="{:.1}" y="{:.1}" width="{ACTIVATION_W:.1}" height="{h:.1}" rx="3" fill="{}" stroke="{}" stroke-width="1.3"/>"#,
       cx - ACTIVATION_W * 0.5,
       act.y_start,
       pal.fill,
@@ -1068,61 +1120,102 @@ fn emit_sequence_svg(
   );
   canvas.push_raw("  <g class=\"seq-messages\">\n");
   for msg in &acc.messages {
-    let (stroke, dash, marker_id, pill_bg, pill_border, pill_ink, badge_bg, badge_ink) =
-      match msg.kind {
-        MessageKind::Sync => {
-          let p = theme.tone(Tone::Blue);
-          (
-            p.accent.as_str(),
-            "",
-            "main",
-            theme.surface.as_str(),
-            theme.border_subtle.as_str(),
-            theme.ink.as_str(),
-            p.badge_bg.as_str(),
-            p.badge_ink.as_str(),
-          )
-        }
-        MessageKind::Async => {
-          let p = theme.tone(Tone::Teal);
-          (
-            p.accent.as_str(),
-            "",
-            "normal",
-            theme.surface.as_str(),
-            p.border.as_str(),
-            theme.ink.as_str(),
-            p.badge_bg.as_str(),
-            p.badge_ink.as_str(),
-          )
-        }
-        MessageKind::Return => {
-          let es = theme.edge(EdgeKind::Dashed);
-          (
-            es.stroke.as_str(),
-            r#" stroke-dasharray="6 4""#,
-            "dashed",
-            es.pill_bg.as_str(),
-            es.pill_border.as_str(),
-            es.pill_ink.as_str(),
-            es.badge_bg.as_str(),
-            es.badge_ink.as_str(),
-          )
-        }
-        MessageKind::Error => {
-          let es = theme.edge(EdgeKind::Error);
-          (
-            es.stroke.as_str(),
-            r#" stroke-dasharray="5 3""#,
-            "error",
-            es.pill_bg.as_str(),
-            es.pill_border.as_str(),
-            es.pill_ink.as_str(),
-            es.badge_bg.as_str(),
-            es.badge_ink.as_str(),
-          )
+    let base_kind = match msg.kind {
+      MessageKind::Sync => EdgeKind::Normal,
+      MessageKind::Async => EdgeKind::Normal,
+      MessageKind::Return => EdgeKind::Dashed,
+      MessageKind::Error => EdgeKind::Error,
+    };
+    let custom_paint = if msg.tone.is_some() || msg.color.is_some() {
+      Some(resolve_edge_paint(
+        base_kind,
+        msg.tone,
+        msg.color.as_deref(),
+        theme,
+      ))
+    } else {
+      None
+    };
+
+    let (stroke, dash, is_dashed, pill_bg, pill_border, pill_ink, badge_bg, badge_ink) =
+      if let Some(cp) = &custom_paint {
+        let (dash_str, dashed_flag) = match msg.kind {
+          MessageKind::Return => (r#" stroke-dasharray="6 4""#, true),
+          MessageKind::Error => (r#" stroke-dasharray="5 3""#, true),
+          _ => ("", false),
+        };
+        (
+          cp.stroke.as_str(),
+          dash_str,
+          dashed_flag,
+          cp.pill_bg.as_str(),
+          cp.pill_border.as_str(),
+          cp.pill_ink.as_str(),
+          cp.badge_bg.as_str(),
+          cp.badge_ink.as_str(),
+        )
+      } else {
+        match msg.kind {
+          MessageKind::Sync => {
+            let p = theme.tone(Tone::Blue);
+            (
+              p.accent.as_str(),
+              "",
+              false,
+              theme.surface.as_str(),
+              theme.border_subtle.as_str(),
+              theme.ink.as_str(),
+              p.badge_bg.as_str(),
+              p.badge_ink.as_str(),
+            )
+          }
+          MessageKind::Async => {
+            let p = theme.tone(Tone::Teal);
+            (
+              p.accent.as_str(),
+              "",
+              false,
+              theme.surface.as_str(),
+              p.border.as_str(),
+              theme.ink.as_str(),
+              p.badge_bg.as_str(),
+              p.badge_ink.as_str(),
+            )
+          }
+          MessageKind::Return => {
+            let es = theme.edge(EdgeKind::Dashed);
+            (
+              es.stroke.as_str(),
+              r#" stroke-dasharray="6 4""#,
+              true,
+              es.pill_bg.as_str(),
+              es.pill_border.as_str(),
+              es.pill_ink.as_str(),
+              es.badge_bg.as_str(),
+              es.badge_ink.as_str(),
+            )
+          }
+          MessageKind::Error => {
+            let es = theme.edge(EdgeKind::Error);
+            (
+              es.stroke.as_str(),
+              r#" stroke-dasharray="5 3""#,
+              true,
+              es.pill_bg.as_str(),
+              es.pill_border.as_str(),
+              es.pill_ink.as_str(),
+              es.badge_bg.as_str(),
+              es.badge_ink.as_str(),
+            )
+          }
         }
       };
+
+    let key_esc = xml_escape(&msg.key);
+    let from_esc = xml_escape(&msg.from_id);
+    let to_esc = xml_escape(&msg.to_id);
+    let flow_attr = msg.flow.flow_attr();
+    let explicit_attr = msg.flow.explicit_attr();
 
     if msg.is_self {
       let x0 = msg.x_start;
@@ -1130,50 +1223,82 @@ fn emit_sequence_svg(
       let x_out = x0 + SELF_LOOP_W;
       let y1 = y0 + SELF_LOOP_H;
       let r = 6.0;
-      canvas.push_raw(&format!(
-        r#"    <path data-edge="{}" d="M {x0:.1} {y0:.1} L {:.1} {y0:.1} Q {x_out:.1} {y0:.1} {x_out:.1} {:.1} L {x_out:.1} {:.1} Q {x_out:.1} {y1:.1} {:.1} {y1:.1} L {:.1} {y1:.1}" fill="none" stroke="{stroke}" stroke-width="1.8"{dash}/>"#,
-        xml_escape(&msg.key),
+      let d = format!(
+        "M {x0:.1} {y0:.1} L {:.1} {y0:.1} Q {x_out:.1} {y0:.1} {x_out:.1} {:.1} L {x_out:.1} {:.1} Q {x_out:.1} {y1:.1} {:.1} {y1:.1} L {:.1} {y1:.1}",
         x_out - r,
         y0 + r,
         y1 - r,
         x_out - r,
         x0 + 3.0,
+      );
+      canvas.push_raw(&format!(
+        r#"    <path class="darch-edge" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="1.8"{dash}/>"#
       ));
       canvas.push_raw("\n");
-      // Explicit left-pointing arrowhead for self-call return.
+      if mode == TextRenderMode::BrowserClean {
+        if !is_dashed {
+          canvas.push_raw(&format!(
+            r#"    <path class="darch-pulse" data-edge-pulse="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 42"/>"#
+          ));
+          canvas.push_raw("\n");
+        }
+        canvas.push_raw(&format!(
+          r#"    <path class="darch-edge-hit" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" d="{d}" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>"#
+        ));
+        canvas.push_raw("\n");
+      }
       draw_arrowhead(
         &mut canvas,
         Point::new(x0 + 1.0, y1),
         -1.0,
         stroke,
         msg.kind == MessageKind::Async,
+        Some((&key_esc, &from_esc, &to_esc)),
       );
     } else {
       let dir = if msg.x_end >= msg.x_start { 1.0 } else { -1.0 };
       let line_end_x = msg.x_end - dir * 3.0;
+      let d = format!(
+        "M {:.1} {:.1} L {line_end_x:.1} {:.1}",
+        msg.x_start, msg.y, msg.y
+      );
       canvas.push_raw(&format!(
-        r#"    <line data-edge="{}" x1="{:.1}" y1="{:.1}" x2="{line_end_x:.1}" y2="{:.1}" stroke="{stroke}" stroke-width="1.8"{dash}/>"#,
-        xml_escape(&msg.key),
-        msg.x_start,
-        msg.y,
-        msg.y,
+        r#"    <path class="darch-edge" data-edge="{key_esc}" data-seq-msg="true" data-from="{from_esc}" data-to="{to_esc}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="1.8"{dash}/>"#
       ));
       canvas.push_raw("\n");
+      if mode == TextRenderMode::BrowserClean {
+        if !is_dashed {
+          canvas.push_raw(&format!(
+            r#"    <path class="darch-pulse" data-edge-pulse="{key_esc}" data-seq-msg="true" data-from="{from_esc}" data-to="{to_esc}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 42"/>"#
+          ));
+          canvas.push_raw("\n");
+        }
+        canvas.push_raw(&format!(
+          r#"    <path class="darch-edge-hit" data-edge="{key_esc}" data-seq-msg="true" data-from="{from_esc}" data-to="{to_esc}" d="{d}" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>"#
+        ));
+        canvas.push_raw("\n");
+      }
       draw_arrowhead(
         &mut canvas,
         Point::new(msg.x_end, msg.y),
         dir,
         stroke,
         msg.kind == MessageKind::Async,
+        Some((&key_esc, &from_esc, &to_esc)),
       );
-      let _ = marker_id;
     }
 
     // Crisp message pill label with optional autonumber badge.
     let lr = msg.label_rect;
     let rx = (lr.h * 0.5).min(10.0);
     canvas.push_raw(&format!(
-      r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{pill_bg}" stroke="{pill_border}" stroke-width="1"/>"#,
+      r#"    <g data-edge-label="{key_esc}" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-label-cx="{:.1}" data-label-cy="{:.1}">"#,
+      lr.center_x(),
+      lr.center_y(),
+    ));
+    canvas.push_raw("\n");
+    canvas.push_raw(&format!(
+      r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{pill_bg}" stroke="{pill_border}" stroke-width="1"/>"#,
       lr.x, lr.y, lr.w, lr.h
     ));
     canvas.push_raw("\n");
@@ -1182,7 +1307,7 @@ fn emit_sequence_svg(
       let cx = lr.x + 11.0;
       let cy = lr.center_y();
       canvas.push_raw(&format!(
-        r#"    <circle cx="{cx:.1}" cy="{cy:.1}" r="8.0" fill="{badge_bg}"/>"#
+        r#"      <circle cx="{cx:.1}" cy="{cy:.1}" r="8.0" fill="{badge_bg}"/>"#
       ));
       canvas.push_raw("\n");
       let n_str = n.to_string();
@@ -1210,6 +1335,7 @@ fn emit_sequence_svg(
       pill_ink,
       mode,
     ));
+    canvas.push_raw("    </g>\n");
     let _ = (msg.from_idx, msg.to_idx);
   }
   canvas.push_raw("  </g>\n");
@@ -1259,11 +1385,21 @@ fn emit_sequence_svg(
   canvas.finish()
 }
 
-fn draw_arrowhead(canvas: &mut SvgCanvas, tip: Point, dir: f64, color: &str, open_chevron: bool) {
+fn draw_arrowhead(
+  canvas: &mut SvgCanvas,
+  tip: Point,
+  dir: f64,
+  color: &str,
+  open_chevron: bool,
+  meta: Option<(&str, &str, &str)>,
+) {
   let bx = tip.x - dir * 9.0;
+  let data_attrs = meta
+    .map(|(k, f, t)| format!(r#" data-seq-arrow="{k}" data-from="{f}" data-to="{t}""#))
+    .unwrap_or_default();
   if open_chevron {
     canvas.push_raw(&format!(
-      r#"    <polyline points="{bx:.1},{:.1} {:.1},{:.1} {bx:.1},{:.1}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
+      r#"    <polyline{data_attrs} points="{bx:.1},{:.1} {:.1},{:.1} {bx:.1},{:.1}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
       tip.y - 4.5,
       tip.x,
       tip.y,
@@ -1271,7 +1407,7 @@ fn draw_arrowhead(canvas: &mut SvgCanvas, tip: Point, dir: f64, color: &str, ope
     ));
   } else {
     canvas.push_raw(&format!(
-      r#"    <polygon points="{:.1},{:.1} {bx:.1},{:.1} {bx:.1},{:.1}" fill="{color}"/>"#,
+      r#"    <polygon{data_attrs} points="{:.1},{:.1} {bx:.1},{:.1} {bx:.1},{:.1}" fill="{color}"/>"#,
       tip.x,
       tip.y,
       tip.y - 4.5,

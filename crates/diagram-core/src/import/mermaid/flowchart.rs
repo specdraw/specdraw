@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ir::{
   CanvasConfig, Diagram, Document, EdgeKind, FlowDirection, FlowEdge, FlowGroup, FlowNode,
   FlowShape, FlowchartDiagram, Meta, Overrides, ThemeConfig, Tone, default_ir_version,
+  normalize_hex_color,
 };
 
 use super::{
@@ -85,6 +86,8 @@ pub(super) fn parse_flowchart(
   let mut raw_edges: Vec<(usize, String, String, Option<String>, EdgeKind)> = Vec::new();
   let mut class_tones: HashMap<String, Tone> = HashMap::new();
   let mut pending_class_assigns: Vec<(Vec<String>, String)> = Vec::new();
+  let mut default_link_color: Option<String> = None;
+  let mut link_colors: HashMap<usize, String> = HashMap::new();
 
   for src_line in body {
     for stmt in split_statements(&src_line.text) {
@@ -170,8 +173,26 @@ pub(super) fn parse_flowchart(
         }
         continue;
       }
+      if let Some(rest) = strip_prefix_ci(trimmed, "linkstyle ") {
+        if let Some((targets, color)) = parse_link_style_stroke(rest) {
+          match targets {
+            LinkStyleTargets::Default => default_link_color = Some(color),
+            LinkStyleTargets::Indices(indices) => {
+              for idx in indices {
+                link_colors.insert(idx, color.clone());
+              }
+            }
+          }
+        } else {
+          warnings.push(ImportWarning::new(
+            src_line.line_no,
+            "DIRECTIVE_SKIPPED",
+            "Skipped `linkStyle` directive with no parseable hex `stroke` color.",
+          ));
+        }
+        continue;
+      }
       if strip_prefix_ci(trimmed, "style ").is_some()
-        || strip_prefix_ci(trimmed, "linkstyle ").is_some()
         || strip_prefix_ci(trimmed, "click ").is_some()
       {
         warnings.push(ImportWarning::new(
@@ -371,7 +392,7 @@ pub(super) fn parse_flowchart(
   }
 
   let mut edges = Vec::new();
-  for (line_no, raw_from, raw_to, label, kind) in raw_edges {
+  for (edge_idx, (line_no, raw_from, raw_to, label, kind)) in raw_edges.into_iter().enumerate() {
     let from = resolve_flow_endpoint(
       &raw_from,
       false,
@@ -393,6 +414,10 @@ pub(super) fn parse_flowchart(
       &mut warnings,
     );
     if let (Some(from_id), Some(to_id)) = (from, to) {
+      let color = link_colors
+        .get(&edge_idx)
+        .cloned()
+        .or_else(|| default_link_color.clone());
       edges.push(FlowEdge {
         id: None,
         from: from_id,
@@ -402,6 +427,9 @@ pub(super) fn parse_flowchart(
         from_side: None,
         to_side: None,
         corridor: None,
+        tone: None,
+        color,
+        animated: None,
       });
     }
   }
@@ -953,5 +981,43 @@ fn match_edge_operator(cur: &str) -> Option<(RawEdgeStyle, usize)> {
     }
   }
 
+  None
+}
+
+enum LinkStyleTargets {
+  Default,
+  Indices(Vec<usize>),
+}
+
+/// Parses Mermaid `linkStyle <idx[,idx...]|default> stroke:#hex,...` into target indices and normalized `#RRGGBB`.
+fn parse_link_style_stroke(rest: &str) -> Option<(LinkStyleTargets, String)> {
+  let trimmed = rest.trim();
+  let mut parts = trimmed.splitn(2, char::is_whitespace);
+  let target_tok = parts.next()?.trim();
+  let props = parts.next()?.trim();
+
+  let targets = if target_tok.eq_ignore_ascii_case("default") {
+    LinkStyleTargets::Default
+  } else {
+    let mut indices = Vec::new();
+    for piece in target_tok.split(',') {
+      let idx = piece.trim().parse::<usize>().ok()?;
+      indices.push(idx);
+    }
+    if indices.is_empty() {
+      return None;
+    }
+    LinkStyleTargets::Indices(indices)
+  };
+
+  for prop in props.split(',') {
+    let p = prop.trim();
+    if let Some((k, v)) = p.split_once(':')
+      && k.trim().eq_ignore_ascii_case("stroke")
+      && let Some(hex) = normalize_hex_color(v.trim())
+    {
+      return Some((targets, hex));
+    }
+  }
   None
 }

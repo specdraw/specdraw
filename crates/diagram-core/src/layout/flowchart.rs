@@ -15,11 +15,11 @@ use dagre::{EdgeLabel, LayoutOptions, NodeLabel, RankDir, layout as dagre_layout
 
 use crate::geometry::{Rect, snap_to_grid};
 use crate::ir::{
-  Document, FlowDirection, FlowGroup, FlowNode, FlowShape, FlowchartDiagram, ResolvedOverrides,
-  Tone, deterministic_edge_key,
+  DiagramKind, Document, FlowDirection, FlowGroup, FlowNode, FlowShape, FlowchartDiagram,
+  ResolvedOverrides, Tone, deterministic_edge_key,
 };
 use crate::lint::{LintEdge, LintGroup, LintLabel, LintNode, LintScene, TextBoxCheck};
-use crate::render::svg::{EdgeVisual, SvgCanvas, measure_header_height};
+use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height};
 use crate::routing::{Obstacle, RouteInput, RouteRequest, RoutedEdge, route_edges};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
@@ -274,7 +274,9 @@ pub fn render_flowchart(
       w,
       h,
     );
-    let tone = resolve_flow_node_tone(node, &group_map);
+    let tone = ov
+      .and_then(|o| o.tone)
+      .unwrap_or_else(|| resolve_flow_node_tone(node, &group_map));
     raw_nodes.push(PlacedFlowNode {
       node,
       tone,
@@ -457,11 +459,23 @@ pub fn render_flowchart(
       label_dy: edge_ov.map_or(0.0, |o| o.label_dy),
       step: None,
     });
+    let tone = edge_ov.and_then(|o| o.tone).or(edge.tone);
+    let color = edge_ov
+      .and_then(|o| o.color.as_deref())
+      .or(edge.color.as_deref());
+    let flow = EdgeFlowState::resolve(
+      edge_ov.and_then(|o| o.animated),
+      edge.animated,
+      DiagramKind::Flowchart.default_flow_animated(),
+    );
     edge_visuals.push(EdgeVisual {
       kind: edge.kind,
       label: edge.label.as_deref().filter(|s| !s.trim().is_empty()),
       step: None,
       bidirectional: false,
+      tone,
+      color,
+      flow,
     });
   }
 
@@ -658,7 +672,9 @@ fn emit_flowchart_svg(
     height,
     &doc.effective_caption(),
     &doc.effective_alt(),
+    DiagramKind::Flowchart,
     theme,
+    mode,
   );
   let _ = canvas.render_header(&doc.meta, padding, theme, text_engine, mode);
 

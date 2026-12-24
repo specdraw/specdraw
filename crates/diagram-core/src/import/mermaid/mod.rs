@@ -1373,4 +1373,25 @@ stateDiagram
     assert_eq!(init_count, 3);
     assert_eq!(final_count, 3);
   }
+
+  #[test]
+  fn import_flowchart_maps_linkstyle_stroke_colors_to_edges() {
+    let mmd = r#"
+flowchart LR
+  A[Input] --> B[Validate]
+  B --> C[Store]
+  C --> D[Notify]
+  linkStyle default stroke:#2563eb
+  linkStyle 0,2 stroke:#ec4899,stroke-width:3px
+"#;
+    let res = import_mermaid(mmd, &MermaidImportOptions::default()).expect("import linkStyle");
+    let Diagram::Flowchart(fc) = &res.document.diagram else {
+      panic!("expected flowchart");
+    };
+    assert_eq!(fc.edges.len(), 3);
+    assert_eq!(fc.edges[0].color.as_deref(), Some("#EC4899"));
+    assert_eq!(fc.edges[1].color.as_deref(), Some("#2563EB"));
+    assert_eq!(fc.edges[2].color.as_deref(), Some("#EC4899"));
+    assert!(res.document.validate().ok);
+  }
 }
