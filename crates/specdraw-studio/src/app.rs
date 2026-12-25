@@ -18,20 +18,21 @@ use std::time::Duration;
 use dioxus::document::Eval;
 use dioxus::prelude::*;
 use dioxus_shadcn::{
-  Badge, BadgeSize, BadgeStyle, BadgeVariant, Button, ButtonSize, ButtonVariant, Command,
-  CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandLabel, CommandList,
-  CommandShortcut, ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel,
-  ContextMenuSeparator, Dialog, DialogContent, DialogDescription, DialogOverlay, DialogTitle,
-  Input, InputSize, Kbd, KbdSize, LayoutOrientation, Menubar, MenubarContent, MenubarItem,
-  MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarTrigger, NativeSelect, NativeSelectOption,
-  NativeSelectSize, NumberInput, NumberInputSize, ResizableHandle, ResizablePanel,
-  ResizablePanelGroup, ResizablePanelState, Separator, SeparatorOrientation, SonnerClose,
-  SonnerContent, SonnerDescription, SonnerIcon, SonnerPlacement, SonnerTitle, SonnerToast,
-  SonnerVariant, SonnerViewport, Switch, SwitchSize, Tabs, TabsContent, TabsList, TabsTrigger,
-  TabsVariant, Theme, ThemeController, Tree, TreeItem, resizable_resize_pair,
+  Badge, BadgeSize, BadgeStyle, BadgeVariant, Button, ButtonSize, ButtonVariant, ColorPicker,
+  ColorPickerSize, ColorSwatch, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem,
+  CommandLabel, CommandList, CommandShortcut, ContextMenu, ContextMenuContent, ContextMenuItem,
+  ContextMenuLabel, ContextMenuSeparator, Dialog, DialogContent, DialogDescription, DialogOverlay,
+  DialogTitle, Input, InputSize, Kbd, KbdSize, LayoutOrientation, Menubar, MenubarContent,
+  MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarTrigger, NativeSelect,
+  NativeSelectOption, NativeSelectSize, NumberInput, NumberInputSize, ResizableHandle,
+  ResizablePanel, ResizablePanelGroup, ResizablePanelState, SonnerClose, SonnerContent,
+  SonnerDescription, SonnerIcon, SonnerPlacement, SonnerTitle, SonnerToast, SonnerVariant,
+  SonnerViewport, Switch, SwitchSize, Tabs, TabsContent, TabsList, TabsTrigger, TabsVariant, Theme,
+  ThemeController, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator, ToolbarToggle, Tree,
+  TreeItem, resizable_resize_pair,
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
-use specdraw_core::ir::{Corridor, DiagramKind, Side, ThemePreset, Tone, normalize_hex_color};
+use specdraw_core::ir::{Corridor, DiagramKind, Side, ThemePreset, Tone};
 use specdraw_core::theme::ResolvedTheme;
 
 use crate::clipboard;
@@ -476,7 +477,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let doc_kind = kind_badge_label(doc_kind_enum);
   let doc_preset = ws_read.doc.theme.preset;
   let resolved_doc_theme = ResolvedTheme::resolve(&ws_read.doc.theme);
-  let theme_tokens = ws_read.doc.theme.tokens.clone();
+  let has_theme_token_overrides = !ws_read.doc.theme.tokens.is_empty();
   let canvas_w = ws_read.rendered.width;
   let canvas_h = ws_read.rendered.height;
   let svg_markup = ws_read.rendered.svg.clone();
@@ -1666,46 +1667,48 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       div {
                         class: "studio-editor-wrap",
                         div {
-                          class: "studio-editor-toolbar",
-                          div {
-                            class: "flex items-center gap-1",
-                            Button {
-                              variant: if format_enum == SourceFormat::Yaml {
-                                ButtonVariant::Primary
-                              } else {
-                                ButtonVariant::Ghost
-                              },
-                              size: ButtonSize::Xs,
-                              onclick: move |_| do_switch_format(SourceFormat::Yaml),
-                              "YAML"
-                            }
-                            Button {
-                              variant: if format_enum == SourceFormat::Json {
-                                ButtonVariant::Primary
-                              } else {
-                                ButtonVariant::Ghost
-                              },
-                              size: ButtonSize::Xs,
-                              onclick: move |_| do_switch_format(SourceFormat::Json),
-                              "JSON"
-                            }
-                          }
-                          div {
-                            class: "flex items-center gap-1",
-                            if draft_modified {
-                              Button {
-                                variant: ButtonVariant::Ghost,
-                                size: ButtonSize::Xs,
-                                onclick: move |_| editor_draft.set(raw_revert.clone()),
-                                "Revert"
+                          class: "shrink-0",
+                          onkeydown: move |e: KeyboardEvent| stop_arrow_key_bubble(&e),
+                          Toolbar {
+                            class: "w-full justify-between",
+                            "aria-label": "IR source editor actions",
+                            "data-testid": "ir-editor-toolbar",
+                            ToolbarGroup {
+                              "aria-label": "IR serialization format",
+                              ToolbarToggle {
+                                pressed: format_enum == SourceFormat::Yaml,
+                                "data-testid": "tb-format-yaml",
+                                onclick: move |_| do_switch_format(SourceFormat::Yaml),
+                                "YAML"
+                              }
+                              ToolbarToggle {
+                                pressed: format_enum == SourceFormat::Json,
+                                "data-testid": "tb-format-json",
+                                onclick: move |_| do_switch_format(SourceFormat::Json),
+                                "JSON"
                               }
                             }
-                            Button {
-                              variant: ButtonVariant::Primary,
-                              size: ButtonSize::Xs,
-                              disabled: !draft_modified && parse_error.is_none(),
-                              onclick: move |_| do_apply_editor(),
-                              "Apply ⌘↵"
+                            ToolbarSeparator {}
+                            ToolbarGroup {
+                              "aria-label": "Apply or revert source edits",
+                              if draft_modified {
+                                ToolbarButton {
+                                  "data-testid": "tb-ir-revert",
+                                  onclick: move |_| editor_draft.set(raw_revert.clone()),
+                                  "Revert"
+                                }
+                              }
+                              ToolbarButton {
+                                disabled: !draft_modified && parse_error.is_none(),
+                                "data-testid": "tb-ir-apply",
+                                class: if draft_modified || parse_error.is_some() {
+                                  "bg-primary text-primary-foreground hover:bg-primary/90"
+                                } else {
+                                  ""
+                                },
+                                onclick: move |_| do_apply_editor(),
+                                "Apply ⌘↵"
+                              }
                             }
                           }
                         }
@@ -1792,59 +1795,68 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   }
                 }
 
-                // Floating viewport control bar (`data-studio-no-pan` prevents canvas pan capture).
+                // Floating viewport control toolbar (`data-studio-no-pan` prevents canvas pan capture).
                 div {
-                  class: "studio-floating-controls",
+                  class: "studio-floating-controls-host",
                   "data-studio-no-pan": "true",
-                  Button {
-                    variant: ButtonVariant::Ghost,
-                    size: ButtonSize::Xs,
-                    disabled: !can_undo,
-                    onclick: move |_| do_undo(),
-                    "Undo"
-                  }
-                  Button {
-                    variant: ButtonVariant::Ghost,
-                    size: ButtonSize::Xs,
-                    disabled: !can_redo,
-                    onclick: move |_| do_redo(),
-                    "Redo"
-                  }
-                  Separator { orientation: SeparatorOrientation::Vertical, class: "h-4" }
-                  Button {
-                    variant: if flow_mode() == FlowPreviewMode::Off {
-                      ButtonVariant::Ghost
-                    } else {
-                      ButtonVariant::Outline
-                    },
-                    size: ButtonSize::Xs,
-                    onclick: move |_| flow_mode.set(flow_mode().next()),
-                    "{flow_mode().label()}"
-                  }
-                  Separator { orientation: SeparatorOrientation::Vertical, class: "h-4" }
-                  Button {
-                    variant: ButtonVariant::Ghost,
-                    size: ButtonSize::Xs,
-                    onclick: move |_| apply_zoom_factor(1.0 / 1.2),
-                    "−"
-                  }
-                  Button {
-                    variant: ButtonVariant::Ghost,
-                    size: ButtonSize::Xs,
-                    onclick: move |_| apply_zoom_100(),
-                    span { class: "studio-zoom-readout", "{zoom_pct}%" }
-                  }
-                  Button {
-                    variant: ButtonVariant::Ghost,
-                    size: ButtonSize::Xs,
-                    onclick: move |_| apply_zoom_factor(1.2),
-                    "+"
-                  }
-                  Button {
-                    variant: ButtonVariant::Outline,
-                    size: ButtonSize::Xs,
-                    onclick: move |_| apply_fit(),
-                    "Fit"
+                  onkeydown: move |e: KeyboardEvent| stop_arrow_key_bubble(&e),
+                  Toolbar {
+                    class: "studio-floating-controls flex-nowrap",
+                    "aria-label": "Canvas viewport controls",
+                    "data-testid": "canvas-viewport-toolbar",
+                    ToolbarGroup {
+                      "aria-label": "History",
+                      ToolbarButton {
+                        disabled: !can_undo,
+                        "data-testid": "tb-undo",
+                        onclick: move |_| do_undo(),
+                        "Undo"
+                      }
+                      ToolbarButton {
+                        disabled: !can_redo,
+                        "data-testid": "tb-redo",
+                        onclick: move |_| do_redo(),
+                        "Redo"
+                      }
+                    }
+                    ToolbarSeparator {}
+                    ToolbarGroup {
+                      "aria-label": "Flow preview",
+                      ToolbarToggle {
+                        pressed: flow_mode() != FlowPreviewMode::Off,
+                        "data-testid": "tb-flow-mode",
+                        title: "Cycle flow animation mode (Hover / Auto / All / Marked / Off)",
+                        onclick: move |_| flow_mode.set(flow_mode().next()),
+                        "{flow_mode().label()}"
+                      }
+                    }
+                    ToolbarSeparator {}
+                    ToolbarGroup {
+                      "aria-label": "Zoom and fit",
+                      ToolbarButton {
+                        "aria-label": "Zoom out",
+                        "data-testid": "tb-zoom-out",
+                        onclick: move |_| apply_zoom_factor(1.0 / 1.2),
+                        "−"
+                      }
+                      ToolbarButton {
+                        "aria-label": "Reset zoom to 100%",
+                        "data-testid": "tb-zoom-reset",
+                        onclick: move |_| apply_zoom_100(),
+                        span { class: "studio-zoom-readout", "{zoom_pct}%" }
+                      }
+                      ToolbarButton {
+                        "aria-label": "Zoom in",
+                        "data-testid": "tb-zoom-in",
+                        onclick: move |_| apply_zoom_factor(1.2),
+                        "+"
+                      }
+                      ToolbarButton {
+                        "data-testid": "tb-fit",
+                        onclick: move |_| apply_fit(),
+                        "Fit"
+                      }
+                    }
                   }
                 }
               }
@@ -2298,30 +2310,29 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     }
                                     div {
                                       class: "studio-swatch-grid",
+                                      role: "group",
+                                      "aria-label": "Node color tone",
                                       for tone in Tone::ALL {
                                         {
                                           let id_t = sel_id.clone();
                                           let dot_color = resolved_doc_theme.tone(tone).accent.clone();
                                           let is_active = active_node_tone == Some(tone);
                                           rsx! {
-                                            button {
+                                            ColorSwatch {
                                               key: "node-tone-{tone.as_str()}",
-                                              r#type: "button",
-                                              class: "studio-swatch-btn",
+                                              color: dot_color,
+                                              label: Some(tone.label().to_owned()),
+                                              selected: is_active,
+                                              class: "justify-center px-1.5 py-0.5 gap-1 text-[11px]",
                                               title: "Set node color to {tone.label()}",
                                               "aria-label": "Set node color to {tone.label()}",
-                                              "aria-pressed": "{is_active}",
+                                              "data-testid": "node-tone-{tone.as_str()}",
                                               onclick: move |_| {
                                                 let next = if is_active { None } else { Some(tone) };
                                                 if workspace.write().set_node_tone(&id_t, next).is_ok() {
                                                   sync_peers_to_js(&workspace.read());
                                                 }
                                               },
-                                              span {
-                                                class: "studio-swatch-dot",
-                                                style: "background-color: {dot_color};",
-                                              }
-                                              span { "{tone.label()}" }
                                             }
                                           }
                                         }
@@ -2499,13 +2510,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                 {
                                   let id_anim = sel_id.clone();
                                   let id_color_clear = sel_id.clone();
-                                  let id_color_pick = sel_id.clone();
-                                  let id_color_input = sel_id.clone();
+                                  let id_color_preview = sel_id.clone();
+                                  let id_color_commit = sel_id.clone();
                                   let active_edge_tone = edge_ov.tone;
                                   let active_edge_hex = edge_ov.color.clone().unwrap_or_default();
-                                  let picker_hex = normalize_hex_color(&active_edge_hex)
-                                    .or_else(|| active_edge_tone.map(|t| resolved_doc_theme.tone(t).accent.clone()))
-                                    .unwrap_or_else(|| resolved_doc_theme.accent.clone());
                                   let anim_val = match edge_ov.animated {
                                     Some(true) => "on",
                                     Some(false) => "off",
@@ -2550,70 +2558,56 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     }
                                     div {
                                       class: "studio-swatch-grid",
+                                      role: "group",
+                                      "aria-label": "Edge color tone",
                                       for tone in Tone::ALL {
                                         {
                                           let id_t = sel_id.clone();
                                           let dot_color = resolved_doc_theme.tone(tone).accent.clone();
                                           let is_active = active_edge_hex.is_empty() && active_edge_tone == Some(tone);
                                           rsx! {
-                                            button {
+                                            ColorSwatch {
                                               key: "edge-tone-{tone.as_str()}",
-                                              r#type: "button",
-                                              class: "studio-swatch-btn",
+                                              color: dot_color,
+                                              label: Some(tone.label().to_owned()),
+                                              selected: is_active,
+                                              class: "justify-center px-1.5 py-0.5 gap-1 text-[11px]",
                                               title: "Set edge color to {tone.label()}",
                                               "aria-label": "Set edge color to {tone.label()}",
-                                              "aria-pressed": "{is_active}",
+                                              "data-testid": "edge-tone-{tone.as_str()}",
                                               onclick: move |_| {
                                                 let next = if is_active { None } else { Some(tone) };
                                                 if workspace.write().set_edge_tone(&id_t, next).is_ok() {
                                                   sync_peers_to_js(&workspace.read());
                                                 }
                                               },
-                                              span {
-                                                class: "studio-swatch-dot",
-                                                style: "background-color: {dot_color};",
-                                              }
-                                              span { "{tone.label()}" }
                                             }
                                           }
                                         }
                                       }
                                     }
                                     div {
-                                      class: "studio-color-row",
                                       onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
-                                      input {
-                                        r#type: "color",
-                                        class: "studio-native-color",
-                                        "aria-label": "Pick custom edge color",
-                                        value: "{picker_hex}",
-                                        oninput: move |e: FormEvent| {
-                                          let val = e.value();
-                                          if workspace.write().set_edge_color(&id_color_pick, Some(&val)).is_ok() {
+                                      ColorPicker {
+                                        value: active_edge_hex.clone(),
+                                        placeholder: "#2563EB (custom hex)".to_owned(),
+                                        size: ColorPickerSize::Sm,
+                                        allow_empty: true,
+                                        picker_label: "Pick custom edge color".to_owned(),
+                                        "aria-label": "Custom edge hex color",
+                                        "data-testid": "edge-color-picker",
+                                        on_value_change: move |val: String| {
+                                          let hex_arg = (!val.trim().is_empty()).then_some(val.as_str());
+                                          if workspace.write().preview_edge_color(&id_color_preview, hex_arg).is_ok() {
                                             sync_peers_to_js(&workspace.read());
                                           }
                                         },
-                                      }
-                                      div {
-                                        class: "flex-1 min-w-0",
-                                        Input {
-                                          value: active_edge_hex.clone(),
-                                          placeholder: "#2563EB (custom hex)".to_owned(),
-                                          size: InputSize::Sm,
-                                          "aria-label": "Custom edge hex color",
-                                          on_value_change: move |v: String| {
-                                            let trimmed = v.trim();
-                                            if trimmed.is_empty() {
-                                              if workspace.write().set_edge_color(&id_color_input, None).is_ok() {
-                                                sync_peers_to_js(&workspace.read());
-                                              }
-                                            } else if normalize_hex_color(trimmed).is_some()
-                                              && workspace.write().set_edge_color(&id_color_input, Some(trimmed)).is_ok()
-                                            {
-                                              sync_peers_to_js(&workspace.read());
-                                            }
-                                          },
-                                        }
+                                        on_value_commit: move |val: String| {
+                                          let hex_arg = (!val.trim().is_empty()).then_some(val.as_str());
+                                          if workspace.write().commit_edge_color(&id_color_commit, hex_arg).is_ok() {
+                                            sync_peers_to_js(&workspace.read());
+                                          }
+                                        },
                                       }
                                     }
                                   }
@@ -2773,6 +2767,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       Button {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
+                        disabled: !has_theme_token_overrides,
                         onclick: move |_| {
                           if workspace.write().reset_theme_tokens().unwrap_or(false) {
                             push_notice("Tokens Reset", "Restored preset palette defaults.".to_owned(), NoticeLevel::Info);
@@ -2781,55 +2776,82 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         "Reset"
                       }
                     }
-                    div {
-                      class: "studio-field-grid",
-                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
-                      div {
-                        label { class: "studio-kv-label", "Accent" }
-                        Input {
-                          value: theme_tokens.accent.clone().unwrap_or_default(),
-                          placeholder: "#2563EB".to_owned(),
-                          size: InputSize::Sm,
-                          "aria-label": "Theme accent token",
-                          on_value_change: move |v: String| {
-                            let _ = workspace.write().set_theme_token(ThemeTokenField::Accent, &v);
-                          },
-                        }
-                      }
-                      div {
-                        label { class: "studio-kv-label", "Background" }
-                        Input {
-                          value: theme_tokens.bg.clone().unwrap_or_default(),
-                          placeholder: "#F8FAFC".to_owned(),
-                          size: InputSize::Sm,
-                          "aria-label": "Theme background token",
-                          on_value_change: move |v: String| {
-                            let _ = workspace.write().set_theme_token(ThemeTokenField::Bg, &v);
-                          },
-                        }
-                      }
-                      div {
-                        label { class: "studio-kv-label", "Surface" }
-                        Input {
-                          value: theme_tokens.surface.clone().unwrap_or_default(),
-                          placeholder: "#FFFFFF".to_owned(),
-                          size: InputSize::Sm,
-                          "aria-label": "Theme surface token",
-                          on_value_change: move |v: String| {
-                            let _ = workspace.write().set_theme_token(ThemeTokenField::Surface, &v);
-                          },
-                        }
-                      }
-                      div {
-                        label { class: "studio-kv-label", "Border" }
-                        Input {
-                          value: theme_tokens.border.clone().unwrap_or_default(),
-                          placeholder: "#CBD5E1".to_owned(),
-                          size: InputSize::Sm,
-                          "aria-label": "Theme border token",
-                          on_value_change: move |v: String| {
-                            let _ = workspace.write().set_theme_token(ThemeTokenField::Border, &v);
-                          },
+                    {
+                      let token_specs = [
+                        (
+                          ThemeTokenField::Accent,
+                          "Accent",
+                          "Theme accent token",
+                          "Pick theme accent color",
+                          "theme-token-accent",
+                          resolved_doc_theme.accent.clone(),
+                        ),
+                        (
+                          ThemeTokenField::Bg,
+                          "Background",
+                          "Theme background token",
+                          "Pick theme background color",
+                          "theme-token-bg",
+                          resolved_doc_theme.bg.clone(),
+                        ),
+                        (
+                          ThemeTokenField::Surface,
+                          "Surface",
+                          "Theme surface token",
+                          "Pick theme surface color",
+                          "theme-token-surface",
+                          resolved_doc_theme.surface.clone(),
+                        ),
+                        (
+                          ThemeTokenField::Border,
+                          "Border",
+                          "Theme border token",
+                          "Pick theme border color",
+                          "theme-token-border",
+                          resolved_doc_theme.border.clone(),
+                        ),
+                        (
+                          ThemeTokenField::Ink,
+                          "Ink",
+                          "Theme ink token",
+                          "Pick theme ink color",
+                          "theme-token-ink",
+                          resolved_doc_theme.ink.clone(),
+                        ),
+                        (
+                          ThemeTokenField::Muted,
+                          "Muted",
+                          "Theme muted token",
+                          "Pick theme muted color",
+                          "theme-token-muted",
+                          resolved_doc_theme.muted.clone(),
+                        ),
+                      ];
+                      rsx! {
+                        div {
+                          class: "studio-field-grid",
+                          onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                          for (field, label_text, aria_lbl, picker_lbl, test_id, current_hex) in token_specs {
+                            div {
+                              key: "{test_id}",
+                              label { class: "studio-kv-label", "{label_text}" }
+                              ColorPicker {
+                                value: current_hex.clone(),
+                                placeholder: current_hex,
+                                size: ColorPickerSize::Sm,
+                                allow_empty: true,
+                                picker_label: picker_lbl.to_owned(),
+                                "aria-label": aria_lbl,
+                                "data-testid": test_id,
+                                on_value_change: move |v: String| {
+                                  let _ = workspace.write().preview_theme_token(field, &v);
+                                },
+                                on_value_commit: move |v: String| {
+                                  let _ = workspace.write().commit_theme_token(field, &v);
+                                },
+                              }
+                            }
+                          }
                         }
                       }
                     }
@@ -3525,6 +3547,15 @@ fn OutlineTreeBranch(entry: OutlineEntry) -> Element {
   }
 }
 
+fn stop_arrow_key_bubble(event: &KeyboardEvent) {
+  if matches!(
+    event.key(),
+    Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
+  ) {
+    event.stop_propagation();
+  }
+}
+
 fn stop_text_input_shortcut_bubble(event: &KeyboardEvent) {
   if matches!(
     event.key(),
@@ -3743,6 +3774,13 @@ mod tests {
       "compact NumberInputSize::Sm must not emit legacy w-10 step buttons"
     );
     assert!(node_dom.contains(r#"aria-label="Collapse mindmap subtree""#));
+    assert!(node_dom.contains(r#"role="toolbar""#));
+    assert!(node_dom.contains(r#"data-testid="canvas-viewport-toolbar""#));
+    assert!(node_dom.contains(r#"data-dxui-roving-group=""#));
+    assert!(node_dom.contains(r#"data-testid="tb-undo""#));
+    assert!(node_dom.contains(r#"data-testid="tb-flow-mode""#));
+    assert!(node_dom.contains(r#"data-testid="node-tone-blue""#));
+    assert!(node_dom.contains(r#"data-color=""#));
     assert!(node_dom.contains(r#"role="menu""#));
     assert!(node_dom.contains(r#"data-studio-context-menu="true""#));
     assert!(node_dom.contains(r#"data-testid="canvas-context-menu""#));
@@ -3781,6 +3819,9 @@ mod tests {
     assert!(edge_dom.contains(r#"aria-label="Edge flow animation""#));
     assert!(edge_dom.contains(r#"aria-label="Pick custom edge color""#));
     assert!(edge_dom.contains(r#"aria-label="Custom edge hex color""#));
+    assert!(edge_dom.contains(r#"data-testid="edge-tone-blue""#));
+    assert!(edge_dom.contains(r#"data-testid="edge-color-picker""#));
+    assert!(edge_dom.contains(r#"type="color""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-toggle-flow""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-color-blue""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-corridor-right""#));
@@ -3813,6 +3854,10 @@ mod tests {
     assert!(export_cmd_html.contains(r#"data-testid="btn-save-png""#));
     assert!(export_cmd_html.contains(r#"data-testid="btn-save-pdf""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-ir-editor""#));
+    assert!(export_cmd_html.contains(r#"data-testid="ir-editor-toolbar""#));
+    assert!(export_cmd_html.contains(r#"data-testid="tb-format-yaml""#));
+    assert!(export_cmd_html.contains(r#"data-testid="tb-format-json""#));
+    assert!(export_cmd_html.contains(r#"data-testid="tb-ir-apply""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-mermaid-dialog""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-mermaid-input""#));
     assert!(export_cmd_html.contains(r#"aria-label="Export SVG""#));
@@ -3834,6 +3879,36 @@ mod tests {
     });
     assert!(empty_cmd_html.contains("No matching commands or entities."));
     assert!(!empty_cmd_html.contains(r#"data-testid="cmd-action-cmd-export-dual""#));
+
+    // 5. Theme Inspector renders native ColorPicker controls for all 6 whitelisted tokens.
+    let theme_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Arch,
+      initial_right_tab: Some("theme".to_owned()),
+      ..StudioLaunchConfig::default()
+    });
+    let theme_dom = &theme_html[theme_html
+      .find(r#"data-studio-root="true""#)
+      .expect("studio root")..];
+    for token_id in [
+      "theme-token-accent",
+      "theme-token-bg",
+      "theme-token-surface",
+      "theme-token-border",
+      "theme-token-ink",
+      "theme-token-muted",
+    ] {
+      assert!(
+        theme_dom.contains(&format!(r#"data-testid="{token_id}""#)),
+        "Theme Inspector missing native ColorPicker {token_id}"
+      );
+    }
+    assert_eq!(
+      theme_dom.matches(r#"type="color""#).count(),
+      6,
+      "Theme Inspector should render 6 native color swatch triggers"
+    );
+    assert!(theme_dom.contains(r##"value="#EA580C""##));
+    assert!(theme_dom.contains(r##"value="#FAFBFD""##));
   }
 
   #[test]

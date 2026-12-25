@@ -49,18 +49,20 @@
   - 下游 `crates/diagram-desktop/src/{state.rs, app.rs}` 新增 `rank_command_actions` 按 `command_fuzzy_score` 降序稳定排序（空查询保持策划顺序），并补齐 `expng`/`edark`/`bp` 正向及无效查询反向 SSR 与单测。
 
 ### FB-diagram-004 — 桌面工作台高频通用新原语（`ColorPicker` / `ColorSwatch` & `Toolbar`；`InlineEdit` 暂缓）
-- **状态**：`CONFIRMED` → 上游分支就绪（`dioxus-ui` 分支 `feat/color-picker-and-toolbar`，落地 RFC 0086，待确认后推送发 PR 并随下一版本回切 `specdraw-studio`）
+- **状态**：`LANDED`（上游 PR [#37](https://github.com/dioxuspress/dioxus-ui/pull/37) 已合入 `dioxus-ui` `main` @ `d8abcd87`，发版 PR [#38](https://github.com/dioxuspress/dioxus-ui/pull/38) 合入 `7ee2084b` 并随 `dioxus-shadcn 0.10.1` 发布至 crates.io，附注标签 `v0.10.1`；`specdraw-studio` 已升级至 `dioxus-shadcn = "0.10.1"` 并全面回切原生组件）
 - **上游位置**：`crates/dioxus-shadcn/src/{color_picker.rs, toolbar.rs}` 及对应 CLI 模板、注册表、双语文档与站点示例（公开组件数 100 → 102）
 - **复现证据（真实多处消费者）**：
-  - **`ColorPicker` / `ColorSwatch`**（3 处真实消费者）：`diagram-desktop` 在 Node Inspector（8 色语义色板）、Edge Inspector（8 色色板 + 原生 `<input type="color">` + Hex `Input`）与 Theme Inspector（6 个 Token 十六进制输入框目前尚无色块预览）均手写了同类色块与 `#RRGGBB` 校验样板，且需要分离 `on_value_change`（实时预览）与 `on_value_commit`（单条 Undo 快照）。
+  - **`ColorPicker` / `ColorSwatch`**（3 处真实消费者）：`specdraw-studio` 在 Node Inspector（8 色语义色板）、Edge Inspector（8 色语义色板 + 原生 `<input type="color">` + Hex `Input`）与 Theme Inspector（6 个白名单主题 Token）均手写了同类色块与 `#RRGGBB` 校验样板，且需要分离 `on_value_change`（实时预览）与 `on_value_commit`（单条 Undo 快照）。
   - **`Toolbar`**（2 处真实消费者）：画布底部悬浮视口控制条（Undo/Redo/Flow/Zoom/Fit）与左侧 IR 编辑器工具条（YAML/JSON/Revert/Apply）均需 WAI-ARIA `role="toolbar"` 单 `Tab` 停留点、方向键漫游焦点与区分动作按钮（无 `aria-pressed`）vs 开关按钮（`aria-pressed`）。
-  - **`InlineEdit`（当前版本明确暂缓）**：桌面端当前仅编辑 `overrides`、尚未开放大纲树直接改语义节点名，尚无真实消费者；待后续引入语义重命名时再独立立项。
-- **上游验证结果**：
-  - `cargo fmt --all -- --check` + `cargo clippy --workspace --all-targets --all-features -- -D warnings`（0 警告）
-  - `cargo test --workspace --all-features`（含 `ColorPicker`/`ColorSwatch`/`Toolbar` 单测、SSR 与全站双语校验全绿）
-  - `cargo test -p dioxus-shadcn-cli --test registry`（10/10）与 `--test template_parity`（2/2）
-  - 独立特性编译：`--no-default-features --features color-picker` 与 `--features toolbar` 均通过
-  - `npm run verify` + `verify:registry` + `verify:tailwind-static` + `verify:tailwind-conflicts`（800 类函数）+ `verify:class-merge-table` + `verify:class-merge` + `verify:preview-css` + `verify:site-css` + `verify:site-catalog` + `verify:rendered-component-coverage`（102 组件）+ `./scripts/generated-fixture-smoke.sh`（102 模板含 `wasm32` 全绿）
+  - **`InlineEdit`（当前版本暂缓上游抽离）**：Stage 4 已先在 Inspector 中落地防 IME 抖动重命名框；待出现第二处行内双态编辑消费者时再评估上游 RFC。
+- **落地与下游接入**：
+  - 上游 RFC 0086 在 `dioxus-shadcn 0.10.1` 交付 `ColorPicker` / `ColorSwatch`（`ColorPickerSize::Sm`、内置 `#RGB`/`#RRGGBB` 校验、草稿态红框与 `on_value_change`/`on_value_commit` 双回调）与 `Toolbar` / `ToolbarGroup` / `ToolbarButton` / `ToolbarToggle` / `ToolbarSeparator`（`role="toolbar"` 单 Tab 停留点与方向键漫游焦点）。
+  - 下游 `crates/specdraw-studio/Cargo.toml` 升级至 `dioxus-shadcn = "0.10.1"`，启用 `color-picker` 与 `toolbar` 特性，并移除已不再使用的 `separator` 特性。
+  - 下游 `crates/specdraw-studio/src/{app.rs, state.rs}` 与 `assets/studio.css`：
+    - Node Inspector 与 Edge Inspector 8 色语义色板全部替换为原生 `ColorSwatch`，删除手写 `.studio-swatch-btn*`/`.studio-swatch-dot` 样式；
+    - Edge Inspector 自定义色与 Theme Inspector 全部 6 个白名单 Token（`Accent`/`Background`/`Surface`/`Border`/`Ink`/`Muted`）切换为原生 `ColorPicker { size: ColorPickerSize::Sm }`，配套 `preview_edge_color`/`commit_edge_color` 与 `preview_theme_token`/`commit_theme_token` 保证拖拽调色实时预览、松手/确认仅落盘 1 条 Undo 快照，且聚焦失焦默认色不产生冗余脏状态；
+    - 画布底部悬浮控制条与左侧 IR 编辑器工具条全面切换为原生 `Toolbar`/`ToolbarGroup`/`ToolbarButton`/`ToolbarToggle`/`ToolbarSeparator`，并隔离工具条内方向键避免误触发画布节点微调；
+    - 补齐 `studio.css` 工具类桥接与 WebKit 控件重置规则，纳入 `ssr_emitted_base_utility_classes_are_backed_by_studio_css` 自动化防漂移测试。
 
 ### FB-diagram-005 — 部分容器组件缺少 `..attributes` 透传
 - **状态**：`LANDED`（上游 PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) 随 `dioxus-shadcn 0.10.0` 发布；`diagram-desktop` 已为上述 5 类组件透传语义化 `data-testid` / `data-studio-*` 属性）
@@ -84,4 +86,13 @@
   - `cargo test -p dioxus-shadcn-cli --test registry`（10/10）与 `--test template_parity`（2/2）
   - `./scripts/generated-fixture-smoke.sh`（100 模板源码拷贝夹具全绿）
   - `npm run verify` + `verify:tailwind-static` + `verify:tailwind-conflicts` + `verify:preview-css` + `verify:site-css` + `verify:site-catalog` + `verify:class-merge-table`（全部通过）
-- 本仓依赖状态：`crates/specdraw-studio/Cargo.toml` 已升级至可移植的 crates.io `dioxus-shadcn = "0.10"`（`Cargo.lock` 锁定 `0.10.0`），并完成全部 4 项 `LANDED` 能力的端到端接入与单测/SSR 覆盖。
+- 本仓依赖状态：`crates/specdraw-studio/Cargo.toml` 已升级至可移植的 crates.io `dioxus-shadcn = "0.10.1"`（`Cargo.lock` 锁定 `0.10.1`），并完成全部 5 项 `LANDED` 能力的端到端接入与单测/SSR 覆盖。
+
+---
+
+## `dioxus-shadcn 0.10.1` 上游发布与下游接入记录（`dioxus-ui` PR [#37](https://github.com/dioxuspress/dioxus-ui/pull/37) & PR [#38](https://github.com/dioxuspress/dioxus-ui/pull/38)）
+
+- 文档：[RFC 0086: ColorPicker and Toolbar Workbench Primitives](https://github.com/dioxuspress/dioxus-ui/blob/main/docs/rfcs/0086-color-picker-and-toolbar-workbench-primitives.md)
+- 上游合入与发版：`dioxus-ui` `main` @ `7ee2084b`（标签 `v0.10.1`）→ crates.io 全 4 个 Crate 发布就绪（`dioxus-shadcn-core 0.10.1`、`dioxus-shadcn-primitives 0.10.1`、`dioxus-shadcn 0.10.1`、`dioxus-shadcn-cli 0.10.1`）
+- 上游通过门禁：`npm run verify:release` 全绿（含 `verify:semver` 对比 `v0.10.0` `202/202` 通过、102 特性与 102 模板源码拷贝冒烟、`verify:fullstack-hydration`、`verify:csp` 59 个严格 CSP 夹具）+ `cargo publish --workspace --dry-run` 全通过
+- 下游接入范围：Node/Edge 8 色 `ColorSwatch`、Edge 自定义色 + Theme 6 Token `ColorPicker`（支持实时预览与单条 Undo 提交）、Canvas 浮动视口与左侧 IR 编辑器 `Toolbar`（`role="toolbar"` 方向键漫游焦点与单 Tab 停留点）

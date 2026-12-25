@@ -13,10 +13,11 @@ use specdraw_core::geometry::{Point, Rect};
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   Diagram, DiagramKind, Document, EdgeOverride, FlowEdge, MindmapNode, NodeOverride, Overrides,
-  SeqEvent, ThemePreset, ThemeTokens, Tone, ViewportState, Waypoint, deterministic_edge_key,
-  normalize_hex_color,
+  SeqEvent, ThemeConfig, ThemePreset, ThemeTokens, Tone, ViewportState, Waypoint,
+  deterministic_edge_key, normalize_hex_color,
 };
 use specdraw_core::render::{Engine, RenderedDiagram, RgbaImage};
+use specdraw_core::theme::ResolvedTheme;
 
 use crate::viewport::{PeerNodeBox, ViewportCamera};
 
@@ -1678,8 +1679,11 @@ impl StudioWorkspace {
     self.set_edge_override(edge_key, ov, true)
   }
 
-  /// Sets or clears an edge's custom HEX stroke color (`#RGB` / `#RRGGBB`), validating before commit.
-  pub fn set_edge_color(&mut self, edge_key: &str, raw_hex: Option<&str>) -> Result<(), String> {
+  fn build_edge_color_override(
+    &self,
+    edge_key: &str,
+    raw_hex: Option<&str>,
+  ) -> Result<EdgeOverride, String> {
     let normalized = match raw_hex.map(str::trim).filter(|s| !s.is_empty()) {
       Some(raw) => Some(normalize_hex_color(raw).ok_or_else(|| {
         format!("Invalid hex color '{raw}'. Expected #RGB or #RRGGBB (e.g. #2563EB).")
@@ -1697,6 +1701,30 @@ impl StudioWorkspace {
     if ov.color.is_some() {
       ov.tone = None;
     }
+    Ok(ov)
+  }
+
+  /// Live-previews a custom HEX stroke color on an edge without pushing per-event
+  /// Undo entries (paired with `ColorPicker::on_value_change`).
+  pub fn preview_edge_color(
+    &mut self,
+    edge_key: &str,
+    raw_hex: Option<&str>,
+  ) -> Result<(), String> {
+    let ov = self.build_edge_color_override(edge_key, raw_hex)?;
+    self.preview_edge_override(edge_key, ov)
+  }
+
+  /// Commits a custom HEX stroke color on an edge (paired with `ColorPicker::on_value_commit`),
+  /// recording at most one Undo snapshot back to the pre-preview baseline.
+  pub fn commit_edge_color(&mut self, edge_key: &str, raw_hex: Option<&str>) -> Result<(), String> {
+    let ov = self.build_edge_color_override(edge_key, raw_hex)?;
+    self.commit_edge_override(edge_key, ov)
+  }
+
+  /// Sets or clears an edge's custom HEX stroke color (`#RGB` / `#RRGGBB`), validating before commit.
+  pub fn set_edge_color(&mut self, edge_key: &str, raw_hex: Option<&str>) -> Result<(), String> {
+    let ov = self.build_edge_color_override(edge_key, raw_hex)?;
     self.set_edge_override(edge_key, ov, true)
   }
 
@@ -1781,16 +1809,47 @@ impl StudioWorkspace {
     Ok(Some(label))
   }
 
-  /// Updates a single whitelisted theme token (`bg`/`surface`/`border`/`ink`/`muted`/`accent`)
-  /// and records an Undo snapshot.
-  pub fn set_theme_token(&mut self, field: ThemeTokenField, raw_value: &str) -> Result<(), String> {
-    self.flush_pending_history();
+  fn parse_theme_token_override(
+    &self,
+    field: ThemeTokenField,
+    raw_value: &str,
+  ) -> Result<Option<String>, String> {
     let trimmed = raw_value.trim();
-    let next_val = if trimmed.is_empty() {
-      None
-    } else {
-      Some(trimmed.to_owned())
+    if trimmed.is_empty() {
+      return Ok(None);
+    }
+    let normalized = normalize_hex_color(trimmed).ok_or_else(|| {
+      format!("Invalid hex color '{trimmed}'. Expected #RGB or #RRGGBB (e.g. #2563EB).")
+    })?;
+    let defaults = ResolvedTheme::resolve(&ThemeConfig {
+      preset: self.doc.theme.preset,
+      tokens: ThemeTokens::default(),
+      ..ThemeConfig::default()
+    });
+    let preset_default = match field {
+      ThemeTokenField::Bg => defaults.bg.as_str(),
+      ThemeTokenField::Surface => defaults.surface.as_str(),
+      ThemeTokenField::Border => defaults.border.as_str(),
+      ThemeTokenField::Ink => defaults.ink.as_str(),
+      ThemeTokenField::Muted => defaults.muted.as_str(),
+      ThemeTokenField::Accent => defaults.accent.as_str(),
     };
+    if normalized.eq_ignore_ascii_case(preset_default) {
+      Ok(None)
+    } else {
+      Ok(Some(normalized))
+    }
+  }
+
+  fn apply_parsed_theme_token_override(
+    &mut self,
+    field: ThemeTokenField,
+    next_val: Option<String>,
+    record_history: bool,
+  ) -> Result<(), String> {
+    if record_history {
+      self.flush_pending_history();
+    }
     let before = self.doc.clone();
     let slot = match field {
       ThemeTokenField::Bg => &mut self.doc.theme.tokens.bg,
@@ -1805,10 +1864,57 @@ impl StudioWorkspace {
     }
     *slot = next_val;
     self.rerender_from_doc(true)?;
-    self
-      .history
-      .push(before, format!("Theme token {:?}", field));
+    if record_history {
+      self
+        .history
+        .push(before, format!("Theme token {:?}", field));
+    }
     Ok(())
+  }
+
+  /// Live-previews a whitelisted theme token edit without pushing per-event
+  /// Undo entries (paired with `ColorPicker::on_value_change`).
+  pub fn preview_theme_token(
+    &mut self,
+    field: ThemeTokenField,
+    raw_value: &str,
+  ) -> Result<(), String> {
+    let next_val = self.parse_theme_token_override(field, raw_value)?;
+    self.capture_pending_history(format!("Theme token {:?}", field));
+    self.apply_parsed_theme_token_override(field, next_val, false)
+  }
+
+  /// Commits a whitelisted theme token edit (paired with `ColorPicker::on_value_commit`),
+  /// recording at most one Undo snapshot back to the pre-preview baseline.
+  pub fn commit_theme_token(
+    &mut self,
+    field: ThemeTokenField,
+    raw_value: &str,
+  ) -> Result<(), String> {
+    let next_val = self.parse_theme_token_override(field, raw_value)?;
+    let label = format!("Theme token {:?}", field);
+    let baseline = match self.pending_history_before.take() {
+      Some((prev, prev_label)) if prev_label == label => prev,
+      Some((prev, prev_label)) => {
+        if prev != self.doc {
+          self.history.push(prev, prev_label);
+        }
+        self.doc.clone()
+      }
+      None => self.doc.clone(),
+    };
+    self.apply_parsed_theme_token_override(field, next_val, false)?;
+    if self.doc != baseline {
+      self.history.push(baseline, label);
+    }
+    Ok(())
+  }
+
+  /// Updates a single whitelisted theme token (`bg`/`surface`/`border`/`ink`/`muted`/`accent`)
+  /// and records an Undo snapshot.
+  pub fn set_theme_token(&mut self, field: ThemeTokenField, raw_value: &str) -> Result<(), String> {
+    let next_val = self.parse_theme_token_override(field, raw_value)?;
+    self.apply_parsed_theme_token_override(field, next_val, true)
   }
 
   /// Clears all custom theme token overrides back to preset defaults.
@@ -4350,5 +4456,103 @@ mod tests {
         );
       }
     }
+  }
+
+  #[test]
+  fn preview_and_commit_edge_color_records_single_undo_entry_and_skips_noop() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
+    let edge_key = "order->order_item";
+
+    // Simulate dragging native color picker through several colors before releasing.
+    for hex in ["#1d4ed8", "#7c3aed", "#ec4899"] {
+      ws.preview_edge_color(edge_key, Some(hex))
+        .expect("preview edge color");
+    }
+    assert_eq!(
+      ws.history.undo_len(),
+      0,
+      "live color preview must not spam Undo stack"
+    );
+    assert!(ws.can_undo(), "mid-preview edit should still allow Undo");
+    assert_eq!(
+      ws.doc
+        .overrides
+        .edges
+        .get(edge_key)
+        .and_then(|o| o.color.as_deref()),
+      Some("#EC4899")
+    );
+    assert!(ws.rendered.svg.contains("uml-filled-diamond-cec4899"));
+
+    // Invalid hex during preview must error without dropping pending baseline.
+    assert!(ws.preview_edge_color(edge_key, Some("not-hex")).is_err());
+
+    // Final commit records ONE atomic Undo snapshot back to pre-preview state.
+    ws.commit_edge_color(edge_key, Some("#ec4899"))
+      .expect("commit edge color");
+    assert_eq!(ws.history.undo_len(), 1);
+    ws.undo().expect("undo committed edge color");
+    assert!(!ws.doc.overrides.edges.contains_key(edge_key));
+
+    // Previewing a color and reverting back to empty before commit skips no-op Undo.
+    ws.preview_edge_color(edge_key, Some("#059669"))
+      .expect("preview temporary color");
+    ws.commit_edge_color(edge_key, None)
+      .expect("commit empty back to original");
+    assert_eq!(ws.history.undo_len(), 0);
+
+    // Mid-preview Undo before commit restores baseline cleanly.
+    ws.preview_edge_color(edge_key, Some("#dc2626"))
+      .expect("preview red");
+    assert!(ws.undo().expect("undo mid-preview").is_some());
+    assert!(!ws.doc.overrides.edges.contains_key(edge_key));
+  }
+
+  #[test]
+  fn preview_and_commit_theme_token_records_single_undo_and_normalizes_preset_default() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+
+    // Focus + blur on a ColorPicker displaying EditorialLight's default accent (#EA580C)
+    // must be a pure no-op (no dirty flag, no redundant IR token, no Undo entry).
+    ws.commit_theme_token(ThemeTokenField::Accent, "#ea580c")
+      .expect("commit preset default accent");
+    assert!(ws.doc.theme.tokens.accent.is_none());
+    assert!(!ws.dirty);
+    assert_eq!(ws.history.undo_len(), 0);
+
+    // Live drag across multiple colors + single commit produces 1 Undo snapshot.
+    for hex in ["#1d4ed8", "#7c3aed", "#dc2626"] {
+      ws.preview_theme_token(ThemeTokenField::Accent, hex)
+        .expect("preview accent");
+    }
+    assert_eq!(ws.history.undo_len(), 0);
+    assert!(ws.can_undo());
+    assert!(ws.rendered.svg.contains("#DC2626"));
+
+    assert!(
+      ws.commit_theme_token(ThemeTokenField::Accent, "bad-hex")
+        .is_err()
+    );
+    ws.commit_theme_token(ThemeTokenField::Accent, "#dc2626")
+      .expect("commit accent");
+    assert_eq!(ws.history.undo_len(), 1);
+    assert_eq!(ws.doc.theme.tokens.accent.as_deref(), Some("#DC2626"));
+
+    // Clearing to empty or setting back to preset default clears the token override.
+    ws.commit_theme_token(ThemeTokenField::Accent, "")
+      .expect("clear accent token");
+    assert!(ws.doc.theme.tokens.accent.is_none());
+    assert_eq!(ws.history.undo_len(), 2);
+
+    // Ink and Muted tokens also work end-to-end with 3-digit hex normalization.
+    ws.commit_theme_token(ThemeTokenField::Ink, "#123")
+      .expect("commit ink token");
+    assert_eq!(ws.doc.theme.tokens.ink.as_deref(), Some("#112233"));
+    ws.commit_theme_token(ThemeTokenField::Muted, "#456")
+      .expect("commit muted token");
+    assert_eq!(ws.doc.theme.tokens.muted.as_deref(), Some("#445566"));
+    assert_eq!(ResolvedTheme::resolve(&ws.doc.theme).muted, "#445566");
+    assert!(ws.rendered.svg.contains("#112233"));
+    assert!(ws.raw_source.contains("#445566"));
   }
 }

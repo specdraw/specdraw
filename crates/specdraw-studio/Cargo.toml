@@ -15,9 +15,10 @@ categories = ["gui", "visualization"]
 arboard = "3"
 specdraw-core.workspace = true
 dioxus = { version = "0.7", features = ["desktop"] }
-dioxus-shadcn = { version = "0.10", features = [
+dioxus-shadcn = { version = "0.10.1", features = [
   "badge",
   "button",
+  "color-picker",
   "command",
   "context-menu",
   "dialog",
@@ -27,11 +28,11 @@ dioxus-shadcn = { version = "0.10", features = [
   "native-select",
   "number-input",
   "resizable",
-  "separator",
   "sonner",
   "switch",
   "tabs",
   "theme-controller",
+  "toolbar",
   "tree",
 ] }
 notify = "8"

@@ -1146,9 +1146,9 @@ dependencies = [
 
 [[package]]
 name = "dioxus-shadcn"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f39152ed7a1d776625a28ccb6f3a6eb8c1c2ca00e12da264f290577f60d0cc2e"
+checksum = "bcb27045704489710d9eb1970e11170110e65af6ae0b26a2a33c580eaf8e87ef"
 dependencies = [
  "dioxus",
  "dioxus-shadcn-core",
@@ -1160,9 +1160,9 @@ dependencies = [
 
 [[package]]
 name = "dioxus-shadcn-core"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43c412271d8f9fe9a01b3039e883e9a0b082bbdc03d5c0cea0c1921426fe0dbd"
+checksum = "56992070a3699c31d3bcb975a15dc82813fc2c93aa4275773296c12a5defaf1d"
 dependencies = [
  "serde",
  "tracing",
@@ -1170,9 +1170,9 @@ dependencies = [
 
 [[package]]
 name = "dioxus-shadcn-primitives"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00c44b81b97433244b050644a0f866ae1863cf5c52d451c846480c207b0f9433"
+checksum = "2a8980a19ca015f8a3225c6ff191ef5bbd5e0a38cc9bf4cedddc008062a1493a"
 dependencies = [
  "dioxus-shadcn-core",
 ]
