@@ -9,8 +9,8 @@ use std::collections::HashMap;
 
 use crate::geometry::{Point, Rect, snap_to_grid};
 use crate::ir::{
-  Corridor, DiagramKind, Document, EdgeKind, MindmapDiagram, MindmapLayout, MindmapNode,
-  MindmapSide, ResolvedOverrides, Side, Tone, deterministic_edge_key,
+  Corridor, DiagramKind, Document, MindmapDiagram, MindmapLayout, MindmapNode, MindmapSide,
+  ResolvedOverrides, Side, Tone, deterministic_edge_key,
 };
 use crate::lint::{LintEdge, LintLabel, LintNode, LintScene, TextBoxCheck};
 use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height};
@@ -782,7 +782,7 @@ fn route_mindmap_relations<'a>(
       to_id: rel.to.clone(),
       from_rect,
       to_rect,
-      kind: EdgeKind::Dashed,
+      kind: rel.kind,
       from_side: edge_ov
         .and_then(|o| o.from_side)
         .or(Some(default_from_side)),
@@ -813,7 +813,7 @@ fn route_mindmap_relations<'a>(
       DiagramKind::Mindmap.default_flow_animated(),
     );
     visuals.push(EdgeVisual {
-      kind: EdgeKind::Dashed,
+      kind: rel.kind,
       label: rel.label.as_deref().filter(|s| !s.trim().is_empty()),
       step: None,
       bidirectional: false,

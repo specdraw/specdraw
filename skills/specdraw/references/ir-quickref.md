@@ -48,7 +48,7 @@ overrides: {}               # optional desktop interactive tweaks (nodes / edges
 ### `kind: "mindmap"` (Balanced Bi-Directional Tidy Tree)
 - `layout`: `balanced` (default) | `right` | `left`
 - `root`: recursive `MindmapNode` `{ id, title, note?, badge?, tone?, side?: left|right, collapsed?: false, children?: [] }`
-- `relations[]`: `{ id?, from, to, label?, tone?, color?, animated? }` (cross-branch A* obstacle-avoiding dashed links)
+- `relations[]`: `{ id?, from, to, label?, kind?: dashed|normal|main|error, tone?, color?, animated? }` (cross-branch A* obstacle-avoiding links; defaults to `dashed`)
 
 ### `kind: "sequence"` (UML Lifelines & Combined Fragments)
 - `autonumber`: `bool` (default `false`)
@@ -63,13 +63,13 @@ overrides: {}               # optional desktop interactive tweaks (nodes / edges
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `groups[]`: `{ id, title, parent?, tone? }` (must form an acyclic forest; IDs must not collide with node IDs)
 - `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine, group?, tone? }`
-- `edges[]`: `{ id?, from, to, label?, kind?, from_side?, to_side?, corridor?, tone?, color?, animated? }`
+- `edges[]`: `{ id?, from, to, label?, kind?, bidirectional?: false, from_side?, to_side?, corridor?, tone?, color?, animated? }`
 
 ### `kind: "class"` (UML Class & Package Diagram)
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `packages[]`: `{ id, title, parent?, tone? }`
 - `classes[]`: `{ id, name, stereotype?: class|interface|abstract|enum|struct|trait|service, package?, tone?, attributes?: [{ visibility?: public|private|protected|package, name, is_static? }], methods?: [...] }`
-- `relations[]`: `{ id?, from, to, kind?: inheritance|realization|composition|aggregation|association|dependency, label?, from_cardinality?, to_cardinality?, from_side?, to_side?, corridor?, tone?, color?, animated? }`
+- `relations[]`: `{ id?, from, to, kind?: inheritance|realization|composition|aggregation|association|link|dependency, label?, from_cardinality?, to_cardinality?, from_side?, to_side?, corridor?, tone?, color?, animated? }`
 
 ### `kind: "er"` (Entity-Relationship Schema + Crow's-Foot)
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`

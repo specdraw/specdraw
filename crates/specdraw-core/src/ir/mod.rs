@@ -620,8 +620,66 @@ pub enum EdgeKind {
   Error,
 }
 
+impl EdgeKind {
+  /// All connector line semantics in canonical Studio display order.
+  pub const ALL: [Self; 4] = [Self::Normal, Self::Main, Self::Dashed, Self::Error];
+
+  /// Canonical snake_case identifier used in IR YAML/JSON.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Main => "main",
+      Self::Normal => "normal",
+      Self::Dashed => "dashed",
+      Self::Error => "error",
+    }
+  }
+
+  /// Human-readable display label for Studio selectors.
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Main => "Main Path",
+      Self::Normal => "Normal",
+      Self::Dashed => "Dashed",
+      Self::Error => "Error",
+    }
+  }
+
+  /// Compact line glyph preview rendered inside Studio chips & menus.
+  #[must_use]
+  pub const fn symbol(self) -> &'static str {
+    match self {
+      Self::Main => "━━▶",
+      Self::Normal => "──▶",
+      Self::Dashed => "- -▶",
+      Self::Error => "- -×",
+    }
+  }
+
+  /// Parses a case-insensitive connector line kind.
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "main" => Some(Self::Main),
+      "normal" => Some(Self::Normal),
+      "dashed" => Some(Self::Dashed),
+      "error" => Some(Self::Error),
+      _ => None,
+    }
+  }
+}
+
 fn is_default_edge_kind(k: &EdgeKind) -> bool {
   *k == EdgeKind::Normal
+}
+
+fn default_dashed_edge_kind() -> EdgeKind {
+  EdgeKind::Dashed
+}
+
+fn is_dashed_edge_kind(k: &EdgeKind) -> bool {
+  *k == EdgeKind::Dashed
 }
 
 /// Node attachment port side.
@@ -902,6 +960,59 @@ pub enum ArchShape {
   Container,
 }
 
+impl ArchShape {
+  /// All architecture node shapes in canonical display order.
+  pub const ALL: [Self; 7] = [
+    Self::Auto,
+    Self::Card,
+    Self::Queue,
+    Self::Macro,
+    Self::Kernel,
+    Self::Database,
+    Self::Container,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Auto => "auto",
+      Self::Card => "card",
+      Self::Queue => "queue",
+      Self::Macro => "macro",
+      Self::Kernel => "kernel",
+      Self::Database => "database",
+      Self::Container => "container",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Auto => "Auto",
+      Self::Card => "Card",
+      Self::Queue => "Queue",
+      Self::Macro => "Macro",
+      Self::Kernel => "Kernel",
+      Self::Database => "Database",
+      Self::Container => "Container",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "auto" => Some(Self::Auto),
+      "card" => Some(Self::Card),
+      "queue" => Some(Self::Queue),
+      "macro" => Some(Self::Macro),
+      "kernel" => Some(Self::Kernel),
+      "database" => Some(Self::Database),
+      "container" => Some(Self::Container),
+      _ => None,
+    }
+  }
+}
+
 fn is_default_arch_shape(s: &ArchShape) -> bool {
   *s == ArchShape::Auto
 }
@@ -984,6 +1095,39 @@ pub enum MindmapLayout {
   Left,
 }
 
+impl MindmapLayout {
+  /// All mindmap layout modes in display order.
+  pub const ALL: [Self; 3] = [Self::Balanced, Self::Right, Self::Left];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Balanced => "balanced",
+      Self::Right => "right",
+      Self::Left => "left",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Balanced => "Balanced",
+      Self::Right => "Right",
+      Self::Left => "Left",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "balanced" => Some(Self::Balanced),
+      "right" => Some(Self::Right),
+      "left" => Some(Self::Left),
+      _ => None,
+    }
+  }
+}
+
 fn is_default_mindmap_layout(l: &MindmapLayout) -> bool {
   *l == MindmapLayout::Balanced
 }
@@ -994,6 +1138,25 @@ fn is_default_mindmap_layout(l: &MindmapLayout) -> bool {
 pub enum MindmapSide {
   Left,
   Right,
+}
+
+impl MindmapSide {
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Left => "left",
+      Self::Right => "right",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "left" => Some(Self::Left),
+      "right" => Some(Self::Right),
+      _ => None,
+    }
+  }
 }
 
 /// Recursive mindmap diagram (`kind: "mindmap"`).
@@ -1027,7 +1190,7 @@ pub struct MindmapNode {
   pub children: Vec<MindmapNode>,
 }
 
-/// Cross-branch dashed association between two mindmap nodes.
+/// Cross-branch association between two mindmap nodes (dashed by default).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MindmapRelation {
@@ -1037,6 +1200,11 @@ pub struct MindmapRelation {
   pub to: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub label: Option<String>,
+  #[serde(
+    default = "default_dashed_edge_kind",
+    skip_serializing_if = "is_dashed_edge_kind"
+  )]
+  pub kind: EdgeKind,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub tone: Option<Tone>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1070,6 +1238,55 @@ pub enum ParticipantKind {
   Database,
   Queue,
   External,
+}
+
+impl ParticipantKind {
+  /// All sequence participant role kinds in canonical display order.
+  pub const ALL: [Self; 6] = [
+    Self::Actor,
+    Self::Client,
+    Self::Service,
+    Self::Database,
+    Self::Queue,
+    Self::External,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Actor => "actor",
+      Self::Client => "client",
+      Self::Service => "service",
+      Self::Database => "database",
+      Self::Queue => "queue",
+      Self::External => "external",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Actor => "Actor",
+      Self::Client => "Client",
+      Self::Service => "Service",
+      Self::Database => "Database",
+      Self::Queue => "Queue",
+      Self::External => "External",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "actor" => Some(Self::Actor),
+      "client" => Some(Self::Client),
+      "service" => Some(Self::Service),
+      "database" => Some(Self::Database),
+      "queue" => Some(Self::Queue),
+      "external" => Some(Self::External),
+      _ => None,
+    }
+  }
 }
 
 fn is_default_participant_kind(k: &ParticipantKind) -> bool {
@@ -1109,6 +1326,52 @@ pub enum MessageKind {
   Async,
   Return,
   Error,
+}
+
+impl MessageKind {
+  /// All UML sequence message arrow styles in display order.
+  pub const ALL: [Self; 4] = [Self::Sync, Self::Async, Self::Return, Self::Error];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Sync => "sync",
+      Self::Async => "async",
+      Self::Return => "return",
+      Self::Error => "error",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Sync => "Sync Call",
+      Self::Async => "Async Msg",
+      Self::Return => "Return",
+      Self::Error => "Error",
+    }
+  }
+
+  #[must_use]
+  pub const fn symbol(self) -> &'static str {
+    match self {
+      Self::Sync => "──▶",
+      Self::Async => "──>",
+      Self::Return => "- -▶",
+      Self::Error => "- -×",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "sync" => Some(Self::Sync),
+      "async" => Some(Self::Async),
+      "return" => Some(Self::Return),
+      "error" => Some(Self::Error),
+      _ => None,
+    }
+  }
 }
 
 fn is_default_message_kind(k: &MessageKind) -> bool {
@@ -1217,6 +1480,52 @@ pub enum FlowDirection {
   Rl,
 }
 
+impl FlowDirection {
+  /// All layered diagram growth directions in canonical order.
+  pub const ALL: [Self; 4] = [Self::Tb, Self::Lr, Self::Bt, Self::Rl];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Tb => "tb",
+      Self::Lr => "lr",
+      Self::Bt => "bt",
+      Self::Rl => "rl",
+    }
+  }
+
+  #[must_use]
+  pub const fn short_label(self) -> &'static str {
+    match self {
+      Self::Tb => "TB",
+      Self::Lr => "LR",
+      Self::Bt => "BT",
+      Self::Rl => "RL",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Tb => "Top → Bottom",
+      Self::Lr => "Left → Right",
+      Self::Bt => "Bottom → Top",
+      Self::Rl => "Right → Left",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "tb" | "td" => Some(Self::Tb),
+      "lr" => Some(Self::Lr),
+      "bt" => Some(Self::Bt),
+      "rl" => Some(Self::Rl),
+      _ => None,
+    }
+  }
+}
+
 fn is_default_flow_direction(d: &FlowDirection) -> bool {
   *d == FlowDirection::Tb
 }
@@ -1261,6 +1570,63 @@ pub enum FlowShape {
   Subroutine,
 }
 
+impl FlowShape {
+  /// All flowchart node shapes in canonical display order.
+  pub const ALL: [Self; 8] = [
+    Self::Start,
+    Self::Process,
+    Self::Decision,
+    Self::Io,
+    Self::Database,
+    Self::Queue,
+    Self::Subroutine,
+    Self::End,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Start => "start",
+      Self::End => "end",
+      Self::Process => "process",
+      Self::Decision => "decision",
+      Self::Io => "io",
+      Self::Database => "database",
+      Self::Queue => "queue",
+      Self::Subroutine => "subroutine",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Start => "Start",
+      Self::End => "End",
+      Self::Process => "Process",
+      Self::Decision => "Decision",
+      Self::Io => "Input / Output",
+      Self::Database => "Database",
+      Self::Queue => "Queue",
+      Self::Subroutine => "Subroutine",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "start" => Some(Self::Start),
+      "end" => Some(Self::End),
+      "process" => Some(Self::Process),
+      "decision" => Some(Self::Decision),
+      "io" => Some(Self::Io),
+      "database" => Some(Self::Database),
+      "queue" => Some(Self::Queue),
+      "subroutine" => Some(Self::Subroutine),
+      _ => None,
+    }
+  }
+}
+
 fn is_default_flow_shape(s: &FlowShape) -> bool {
   *s == FlowShape::Process
 }
@@ -1293,6 +1659,8 @@ pub struct FlowEdge {
   pub label: Option<String>,
   #[serde(default, skip_serializing_if = "is_default_edge_kind")]
   pub kind: EdgeKind,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub bidirectional: bool,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub from_side: Option<Side>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1351,6 +1719,59 @@ pub enum ClassStereotype {
   Service,
 }
 
+impl ClassStereotype {
+  /// All UML class stereotypes in canonical display order.
+  pub const ALL: [Self; 7] = [
+    Self::Class,
+    Self::Interface,
+    Self::Abstract,
+    Self::Enum,
+    Self::Struct,
+    Self::Trait,
+    Self::Service,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Class => "class",
+      Self::Interface => "interface",
+      Self::Abstract => "abstract",
+      Self::Enum => "enum",
+      Self::Struct => "struct",
+      Self::Trait => "trait",
+      Self::Service => "service",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Class => "Class",
+      Self::Interface => "«interface»",
+      Self::Abstract => "«abstract»",
+      Self::Enum => "«enum»",
+      Self::Struct => "«struct»",
+      Self::Trait => "«trait»",
+      Self::Service => "«service»",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "class" => Some(Self::Class),
+      "interface" => Some(Self::Interface),
+      "abstract" => Some(Self::Abstract),
+      "enum" => Some(Self::Enum),
+      "struct" => Some(Self::Struct),
+      "trait" => Some(Self::Trait),
+      "service" => Some(Self::Service),
+      _ => None,
+    }
+  }
+}
+
 fn is_default_class_stereotype(s: &ClassStereotype) -> bool {
   *s == ClassStereotype::Class
 }
@@ -1371,6 +1792,9 @@ fn is_default_visibility(v: &Visibility) -> bool {
 }
 
 impl Visibility {
+  /// All UML member visibilities in display order.
+  pub const ALL: [Self; 4] = [Self::Public, Self::Private, Self::Protected, Self::Package];
+
   /// Returns the canonical UML visibility symbol.
   #[must_use]
   pub const fn symbol(self) -> &'static str {
@@ -1379,6 +1803,27 @@ impl Visibility {
       Self::Private => "-",
       Self::Protected => "#",
       Self::Package => "~",
+    }
+  }
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Public => "public",
+      Self::Private => "private",
+      Self::Protected => "protected",
+      Self::Package => "package",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "public" | "+" => Some(Self::Public),
+      "private" | "-" => Some(Self::Private),
+      "protected" | "#" => Some(Self::Protected),
+      "package" | "~" => Some(Self::Package),
+      _ => None,
     }
   }
 }
@@ -1422,7 +1867,74 @@ pub enum ClassRelationKind {
   Aggregation,
   #[default]
   Association,
+  Link,
   Dependency,
+}
+
+impl ClassRelationKind {
+  /// All 7 UML structural relationship types in Studio display order.
+  pub const ALL: [Self; 7] = [
+    Self::Association,
+    Self::Link,
+    Self::Inheritance,
+    Self::Realization,
+    Self::Composition,
+    Self::Aggregation,
+    Self::Dependency,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Inheritance => "inheritance",
+      Self::Realization => "realization",
+      Self::Composition => "composition",
+      Self::Aggregation => "aggregation",
+      Self::Association => "association",
+      Self::Link => "link",
+      Self::Dependency => "dependency",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Inheritance => "Inheritance",
+      Self::Realization => "Realization",
+      Self::Composition => "Composition",
+      Self::Aggregation => "Aggregation",
+      Self::Association => "Association",
+      Self::Link => "Solid Link",
+      Self::Dependency => "Dependency",
+    }
+  }
+
+  #[must_use]
+  pub const fn symbol(self) -> &'static str {
+    match self {
+      Self::Inheritance => "──▷",
+      Self::Realization => "- -▷",
+      Self::Composition => "◆──>",
+      Self::Aggregation => "◇──>",
+      Self::Association => "──>",
+      Self::Link => "───",
+      Self::Dependency => "- ->",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "inheritance" => Some(Self::Inheritance),
+      "realization" => Some(Self::Realization),
+      "composition" => Some(Self::Composition),
+      "aggregation" => Some(Self::Aggregation),
+      "association" => Some(Self::Association),
+      "link" => Some(Self::Link),
+      "dependency" => Some(Self::Dependency),
+      _ => None,
+    }
+  }
 }
 
 fn is_default_class_relation_kind(k: &ClassRelationKind) -> bool {
@@ -1498,12 +2010,33 @@ pub enum ErKeyKind {
 }
 
 impl ErKeyKind {
+  pub const ALL: [Self; 3] = [Self::Pk, Self::Fk, Self::Uk];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Pk => "pk",
+      Self::Fk => "fk",
+      Self::Uk => "uk",
+    }
+  }
+
   #[must_use]
   pub const fn badge(self) -> &'static str {
     match self {
       Self::Pk => "PK",
       Self::Fk => "FK",
       Self::Uk => "UK",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "pk" => Some(Self::Pk),
+      "fk" => Some(Self::Fk),
+      "uk" => Some(Self::Uk),
+      _ => None,
     }
   }
 }
@@ -1562,6 +2095,24 @@ fn is_default_cardinality_zero_or_more(c: &Cardinality) -> bool {
 }
 
 impl Cardinality {
+  /// All 4 Crow's-Foot cardinality notations in display order.
+  pub const ALL: [Self; 4] = [
+    Self::One,
+    Self::ZeroOrOne,
+    Self::OneOrMore,
+    Self::ZeroOrMore,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::One => "one",
+      Self::ZeroOrOne => "zero_or_one",
+      Self::OneOrMore => "one_or_more",
+      Self::ZeroOrMore => "zero_or_more",
+    }
+  }
+
   /// Short mathematical notation displayed in pill labels.
   #[must_use]
   pub const fn label(self) -> &'static str {
@@ -1570,6 +2121,28 @@ impl Cardinality {
       Self::ZeroOrOne => "0..1",
       Self::OneOrMore => "1..*",
       Self::ZeroOrMore => "0..*",
+    }
+  }
+
+  /// Crow's-Foot ASCII symbol shown in Studio selectors.
+  #[must_use]
+  pub const fn crow_symbol(self) -> &'static str {
+    match self {
+      Self::One => "||",
+      Self::ZeroOrOne => "o|",
+      Self::OneOrMore => "|<",
+      Self::ZeroOrMore => "o<",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "one" | "1" => Some(Self::One),
+      "zero_or_one" | "0..1" => Some(Self::ZeroOrOne),
+      "one_or_more" | "1..*" => Some(Self::OneOrMore),
+      "zero_or_more" | "0..*" => Some(Self::ZeroOrMore),
+      _ => None,
     }
   }
 }
@@ -1654,6 +2227,51 @@ pub enum StateKind {
   Normal,
   Choice,
   ForkJoin,
+}
+
+impl StateKind {
+  /// All UML state & pseudostate node kinds in display order.
+  pub const ALL: [Self; 5] = [
+    Self::Initial,
+    Self::Normal,
+    Self::Choice,
+    Self::ForkJoin,
+    Self::Final,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Initial => "initial",
+      Self::Final => "final",
+      Self::Normal => "normal",
+      Self::Choice => "choice",
+      Self::ForkJoin => "fork_join",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Initial => "Initial (●)",
+      Self::Final => "Final (◉)",
+      Self::Normal => "State",
+      Self::Choice => "Choice (◇)",
+      Self::ForkJoin => "Fork / Join (▬)",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "initial" => Some(Self::Initial),
+      "final" => Some(Self::Final),
+      "normal" => Some(Self::Normal),
+      "choice" => Some(Self::Choice),
+      "fork_join" => Some(Self::ForkJoin),
+      _ => None,
+    }
+  }
 }
 
 fn is_default_state_kind(k: &StateKind) -> bool {

@@ -593,7 +593,7 @@ pub fn render_flowchart(
       kind: edge.kind,
       label: edge.label.as_deref().filter(|s| !s.trim().is_empty()),
       step: None,
-      bidirectional: false,
+      bidirectional: edge.bidirectional,
       tone,
       color,
       flow,

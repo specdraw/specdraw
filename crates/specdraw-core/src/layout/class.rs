@@ -365,6 +365,7 @@ fn render_class_svg(
           (Some("uml-hollow-diamond"), Some("uml-open-arrow"), false)
         }
         ClassRelationKind::Association => (None, Some("uml-open-arrow"), false),
+        ClassRelationKind::Link => (None, None, false),
         ClassRelationKind::Dependency => (None, Some("uml-open-arrow"), true),
       };
       let edge_ov = layout
@@ -582,7 +583,8 @@ fn relation_edge_kind(kind: ClassRelationKind) -> EdgeKind {
     ClassRelationKind::Realization | ClassRelationKind::Dependency => EdgeKind::Dashed,
     ClassRelationKind::Inheritance
     | ClassRelationKind::Aggregation
-    | ClassRelationKind::Association => EdgeKind::Normal,
+    | ClassRelationKind::Association
+    | ClassRelationKind::Link => EdgeKind::Normal,
   }
 }
 

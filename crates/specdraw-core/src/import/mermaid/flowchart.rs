@@ -83,7 +83,7 @@ pub(super) fn parse_flowchart(
   let mut node_index: HashMap<String, usize> = HashMap::new();
   let mut bare_ref_only: HashSet<String> = HashSet::new();
   let mut terminal_candidates: HashSet<String> = HashSet::new();
-  let mut raw_edges: Vec<(usize, String, String, Option<String>, EdgeKind)> = Vec::new();
+  let mut raw_edges: Vec<(usize, String, String, Option<String>, EdgeKind, bool)> = Vec::new();
   let mut class_tones: HashMap<String, Tone> = HashMap::new();
   let mut default_node_tone: Option<Tone> = None;
   let mut pending_class_assigns: Vec<(Vec<String>, String)> = Vec::new();
@@ -276,13 +276,6 @@ pub(super) fn parse_flowchart(
         let Some(rhs) = groups_of_nodes.get(seg_idx + 1) else {
           continue;
         };
-        if edge_tok.bidirectional {
-          warnings.push(ImportWarning::new(
-            src_line.line_no,
-            "BIDIRECTIONAL_FLOW_EDGE",
-            "Bidirectional flowchart edge mapped to a directed IR edge.",
-          ));
-        }
         for src_node in lhs {
           for dst_node in rhs {
             raw_edges.push((
@@ -291,6 +284,7 @@ pub(super) fn parse_flowchart(
               dst_node.id.clone(),
               edge_tok.label.clone(),
               edge_tok.style.into(),
+              edge_tok.bidirectional,
             ));
           }
         }
@@ -443,7 +437,9 @@ pub(super) fn parse_flowchart(
   }
 
   let mut edges = Vec::new();
-  for (edge_idx, (line_no, raw_from, raw_to, label, kind)) in raw_edges.into_iter().enumerate() {
+  for (edge_idx, (line_no, raw_from, raw_to, label, kind, bidirectional)) in
+    raw_edges.into_iter().enumerate()
+  {
     let from = resolve_flow_endpoint(
       &raw_from,
       false,
@@ -475,6 +471,7 @@ pub(super) fn parse_flowchart(
         to: to_id,
         label,
         kind,
+        bidirectional,
         from_side: None,
         to_side: None,
         corridor: None,

@@ -952,4 +952,153 @@ mod tests {
         .any(|d| d.message.contains("non-finite x/y position"))
     );
   }
+
+  #[test]
+  fn stage9_edge_semantics_link_bidirectional_mindmap_kind_and_mermaid_parity() {
+    use crate::import::{MermaidImportOptions, import_mermaid};
+    use crate::ir::{
+      ArchShape, Cardinality, ClassRelationKind, ClassStereotype, Diagram, Document, EdgeKind,
+      ErKeyKind, FlowDirection, FlowShape, MessageKind, MindmapLayout, ParticipantKind, StateKind,
+      Visibility,
+    };
+
+    // 1. Verify single-source-of-truth enum metadata round-trips.
+    for v in EdgeKind::ALL {
+      assert_eq!(EdgeKind::parse(v.as_str()), Some(v));
+      assert!(!v.label().is_empty() && !v.symbol().is_empty());
+    }
+    for v in ClassRelationKind::ALL {
+      assert_eq!(ClassRelationKind::parse(v.as_str()), Some(v));
+      assert!(!v.label().is_empty() && !v.symbol().is_empty());
+    }
+    for v in Cardinality::ALL {
+      assert_eq!(Cardinality::parse(v.as_str()), Some(v));
+      assert!(!v.crow_symbol().is_empty());
+    }
+    for v in MessageKind::ALL {
+      assert_eq!(MessageKind::parse(v.as_str()), Some(v));
+    }
+    for v in FlowDirection::ALL {
+      assert_eq!(FlowDirection::parse(v.as_str()), Some(v));
+    }
+    for v in MindmapLayout::ALL {
+      assert_eq!(MindmapLayout::parse(v.as_str()), Some(v));
+    }
+    for v in ArchShape::ALL {
+      assert_eq!(ArchShape::parse(v.as_str()), Some(v));
+    }
+    for v in FlowShape::ALL {
+      assert_eq!(FlowShape::parse(v.as_str()), Some(v));
+    }
+    for v in ClassStereotype::ALL {
+      assert_eq!(ClassStereotype::parse(v.as_str()), Some(v));
+    }
+    for v in Visibility::ALL {
+      assert_eq!(Visibility::parse(v.as_str()), Some(v));
+    }
+    for v in ErKeyKind::ALL {
+      assert_eq!(ErKeyKind::parse(v.as_str()), Some(v));
+    }
+    for v in ParticipantKind::ALL {
+      assert_eq!(ParticipantKind::parse(v.as_str()), Some(v));
+    }
+    for v in StateKind::ALL {
+      assert_eq!(StateKind::parse(v.as_str()), Some(v));
+    }
+
+    let mut engine = Engine::bundled();
+
+    // 2. UML Class `link` renders solid undirected edge (no markers, not dashed) and round-trips YAML.
+    let mut class_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/class-order-domain.specdraw.yaml"
+    ))
+    .expect("parse class fixture");
+    if let Diagram::Class(ref mut cd) = class_doc.diagram {
+      cd.relations[0].kind = ClassRelationKind::Link;
+    }
+    let class_yaml = class_doc.to_yaml().expect("class to yaml");
+    assert!(class_yaml.contains("kind: link"));
+    assert_eq!(
+      Document::from_yaml(&class_yaml).expect("class reparse"),
+      class_doc
+    );
+    let class_rendered = engine.render(&class_doc).expect("render class with link");
+    assert!(class_rendered.report.ok);
+    let first_edge_line = class_rendered
+      .svg
+      .lines()
+      .find(|line| line.contains(r#"class="specdraw-edge""#))
+      .expect("class edge path");
+    assert!(first_edge_line.contains(r#"data-dashed="false""#));
+    assert!(!first_edge_line.contains("marker-start="));
+    assert!(!first_edge_line.contains("marker-end="));
+
+    // 3. Flowchart `bidirectional: true` renders start & end markers; `false` omits field in YAML.
+    let mut flow_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/flowchart-ecommerce.specdraw.yaml"
+    ))
+    .expect("parse flow fixture");
+    let default_flow_yaml = flow_doc.to_yaml().expect("default flow yaml");
+    assert!(!default_flow_yaml.contains("bidirectional:"));
+    if let Diagram::Flowchart(ref mut flow) = flow_doc.diagram {
+      flow.edges[0].bidirectional = true;
+    }
+    let bidir_yaml = flow_doc.to_yaml().expect("bidir flow yaml");
+    assert!(bidir_yaml.contains("bidirectional: true"));
+    let flow_rendered = engine.render(&flow_doc).expect("render bidir flow");
+    assert!(flow_rendered.report.ok);
+    assert!(
+      flow_rendered
+        .svg
+        .lines()
+        .any(|line| line.contains(r#"class="specdraw-edge""#)
+          && line.contains("marker-start=")
+          && line.contains("marker-end="))
+    );
+
+    // 4. MindmapRelation `kind` defaults to `dashed` (omitted in YAML) and supports `main` / `normal` / `error`.
+    let mut mm_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/mindmap-roadmap.specdraw.yaml"
+    ))
+    .expect("parse mindmap fixture");
+    let default_mm_yaml = mm_doc.to_yaml().expect("default mm yaml");
+    assert!(!default_mm_yaml.contains("kind: dashed"));
+    if let Diagram::Mindmap(ref mut mm) = mm_doc.diagram {
+      assert!(!mm.relations.is_empty());
+      assert_eq!(mm.relations[0].kind, EdgeKind::Dashed);
+      mm.relations[0].kind = EdgeKind::Main;
+    }
+    let main_mm_yaml = mm_doc.to_yaml().expect("main mm yaml");
+    assert!(main_mm_yaml.contains("kind: main"));
+    let mm_rendered = engine.render(&mm_doc).expect("render main mm relation");
+    assert!(mm_rendered.report.ok);
+    assert!(mm_rendered.svg.contains("url(#arrow-main)"));
+
+    // 5. Mermaid parity: flowchart `<-->` sets `bidirectional: true` without warning; class `--` sets `Link`.
+    let mmd_flow = import_mermaid(
+      "flowchart LR\n  A[Client] <--> B[Server]",
+      &MermaidImportOptions::default(),
+    )
+    .expect("import bidir mermaid flow");
+    assert!(
+      !mmd_flow
+        .warnings
+        .iter()
+        .any(|w| w.code == "BIDIRECTIONAL_FLOW_EDGE")
+    );
+    match &mmd_flow.document.diagram {
+      Diagram::Flowchart(flow) => assert!(flow.edges[0].bidirectional),
+      other => panic!("expected flowchart, got {other:?}"),
+    }
+
+    let mmd_class = import_mermaid(
+      "classDiagram\n  User -- Profile : owns",
+      &MermaidImportOptions::default(),
+    )
+    .expect("import solid link mermaid class");
+    match &mmd_class.document.diagram {
+      Diagram::Class(cd) => assert_eq!(cd.relations[0].kind, ClassRelationKind::Link),
+      other => panic!("expected class diagram, got {other:?}"),
+    }
+  }
 }

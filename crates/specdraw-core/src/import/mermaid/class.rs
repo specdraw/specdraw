@@ -760,7 +760,7 @@ fn parse_class_relation(
     ("<--", ClassRelationKind::Association, true, false),
     ("..>", ClassRelationKind::Dependency, false, false),
     ("<..", ClassRelationKind::Dependency, true, false),
-    ("--", ClassRelationKind::Association, false, false),
+    ("--", ClassRelationKind::Link, false, false),
     ("..", ClassRelationKind::Dependency, false, false),
   ];
 
