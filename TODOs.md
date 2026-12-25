@@ -85,3 +85,39 @@
 
 - [x] **S6.1** *(DONE)*: 增强 `import --from mermaid` 野生语法覆盖度 — 扩展 `crates/specdraw-core/src/import/mermaid/` 支持 `mindmap` 语法及 `flowchart` `classDef`/`style` 配色映射，全量语料通过 `--strict` 8 项几何质检（新增 `mindmap.rs` 缩进栈解析器支持全形状/多行 Markdown 字符串/`::icon`/`:::class`、升级 HSL 感知 CSS 色彩分类支持 hex/`rgb()`/`hsl()`/命名色及节点与子图 `default < class < style` 优先级、修复单列子图顶部标题与 16px 端口桩冲突；同步 CLI/MCP/WASM/Studio/Playground/Skill，全仓 117 项测试、双 `wasm32`、JS 仿真与 7 份语料 `--strict` 及 2x PNG 目检全绿）
 - [x] **S6.2** *(DONE)*: 完成 `specdraw-core` / `specdraw-cli` crates.io 发布校验与 `v0.4.0` GitHub Release 流水线验收 — 核查包元数据与产物瘦身、通过 `cargo publish --dry-run` 与多平台 Release 打包验证（工作区升级 `0.4.0`、补齐 `specdraw-core` 版本依赖与独立 Crate `README.md`/`include` 清单、`specdraw-studio` 标记 `publish = false`，净树 `cargo publish --dry-run --locked -p specdraw-core -p specdraw-cli` 零告警通过，`specdraw-core` 3.9 MiB / `specdraw-cli` 21.7 KiB，`RUSTDOCFLAGS="-D warnings" cargo doc` 全绿；配置 `thin` LTO + `strip = "symbols"` 将单文件 CLI 从 18 MB 瘦身至 14.2 MiB / tar.gz 8.0 MiB；加固 `.github/workflows/release.yml` 接入 `verify-crates-publish`、`macos-15-intel` 交叉编译 `aarch64-apple-darwin`、Windows 冒烟、`binaryen`/`wasm-opt` 4.3 MiB Playground 及 13 KiB Skill 归档与 `SHA256SUMS`；顺带根除 `watcher.rs` 高负载 CI sleep 抖动，全仓 117 项测试与 6 项门禁全绿）
+
+## Stage 7: 品牌视觉资产体系、Studio 轻编辑工作台与桌面分发 (v0.5)
+
+> 详细设计规格与验收口径见 [docs/stage7-brand-and-studio-plan.md](docs/stage7-brand-and-studio-plan.md)。
+
+- [ ] **S7.1**: 设计并落地 SpecDraw 统一品牌与 Logo 资产体系并接入 Studio / Playground / README — 以 Pure-SVG 为单一真相源产出多端图标、双主题横版字标与 Social Preview OG 图，绑定桌面原生窗口/Dock 图标与动态文档标题
+  - 产出 `assets/brand/{specdraw-icon.svg,specdraw-mark-mono.svg,specdraw-logo-light.svg,specdraw-logo-dark.svg,specdraw-og.svg}`（零 `<foreignObject>`，确认主视觉后经 `resvg` + `iconutil` + `.ico` 派生 `crates/specdraw-studio/assets/icons/{app-icon.icns,app-icon.ico,icon-32.png,icon-128.png,icon-256.png,icon-512.png}` 与 `assets/brand/specdraw-og.png` 并目检）
+  - 在 `crates/specdraw-studio/src/main.rs` 绑定 `WindowBuilder::with_window_icon` 与 macOS `NSApplication` Dock 图标；在 `app.rs` 替换顶栏占位 SVG 并同步动态窗口标题（`• <file> — SpecDraw Studio`）
+  - 统一 `playground/index.html` Favicon/页眉标识，并在 `README.md` 与 `README.zh-CN.md` 接入 Light/Dark `<picture>` 品牌头图
+- [ ] **S7.2**: 落地 Studio P0 视野释放与实测瑕疵修复（侧栏折叠/专注模式、Fit 避让底栏、`⌘R`、未保存保护、死代码清理） — 提升小屏画布占比并消除已验证的 3 处代码漏洞
+  - 基于 `dioxus-shadcn` 原生 `ResizablePanel { collapsed }` 实现左栏（`⌘[`）、右栏（`⌘]`）与双侧栏 Zen 专注模式（`⌘\`）折叠切换，同步顶栏、`View` 菜单与 `⌘K`
+  - 新增 `ViewportCamera::fit_canvas_insets`（`viewport.rs` + `viewport.js`）为底部悬浮 `Toolbar` 预留 `72px` 下边距，防止高图 Fit 后被底栏遮挡
+  - 补接根 `onkeydown` 遗漏的 `⌘R`（Reload from Disk）；引入 Transform 外部挂载的 `AlertDialog` 拦截 `dirty == true` 时的切图/新建/打开/导入；删除 `viewport.js` `onContextMenu` 残留死代码并补全单元/SSR/JS 回归测试
+- [ ] **S7.3**: 完善 Studio 桌面日常工作流（窗口拖拽打开/导入、持久化 Recent Files 与快捷键速查面板） — 打通原生桌面文件流转与高频快捷键可发现性
+  - 接入 `dioxus-desktop` 文件拖放（`.specdraw.yaml`/`.json` 直接打开监听，`.mmd`/`.mermaid` 自动走 Mermaid 导入，均过 `dirty` 防丢确认），挂载零 `backdrop-filter` 拖放指示遮罩
+  - 实现零外部依赖的持久化 Recent Files（最近 8 条路径原子写入 OS 配置目录），接入 `File → Open Recent` 与 `⌘K`（自动剔除失效路径 + Clear Recent）
+  - 基于 `dioxus-shadcn` `Dialog` + `Kbd` 实现分组快捷键速查弹窗（`?` / `⌘/`、`View` 菜单与 `⌘K`，严格隔离输入焦点）
+- [ ] **S7.4**: 实现画布 ↔ IR 源码双向行定位与可开关防抖 Auto-Apply — 在不引入重型 JS 编辑器的前提下实现低延迟边改边看与精准源码跳转
+  - 在 `crates/specdraw-studio/src/highlight.rs` 实现纯 Rust YAML/JSON 实体 ID 行号范围索引（覆盖全 7 类图种）与 `.hl-line.is-selected` 高亮渲染
+  - 画布/大纲选中图元或点击 Lint 告警时，通过 `viewport.js` 离散指令将左侧 IR 编辑器平滑滚动至对应定义行
+  - 左侧 IR 工具栏新增可开关 `Auto` 实时渲染（300ms 防抖、0 空闲后台线程），保留当前视口相机；语法报错时保留上次合法 SVG 不闪白并仅高亮错误行
+- [ ] **S7.5**: 补齐 Studio 最小语义「增」闭环（新增节点、快速连线与复制 `⌘D`） — 覆盖全 7 类图种纯语义增补操作并接入原子 Undo/Redo
+  - 在 `crates/specdraw-studio/src/state.rs` 实现全 7 类图种无冲突 ID 生成器与 `add_node` / `add_edge` / `duplicate_selected_node`（均保持 `diagram` 语义纯洁与 0 悬挂 `overrides`）
+  - 接入顶栏/右键菜单/Inspector/`Edit` 菜单/`⌘K` 与 `⌘D` 快捷键，支持选中节点后「Connect to…」快速建边（`sequence` 建消息、`mindmap` 建跨分支关联）
+  - 补齐全 7 图种增/连/复制单测、单步 Undo 往返测试与 8 项几何质检验证
+- [ ] **S7.6**: 实现多选、60fps 批量移动/改色与 6 向对齐/等距分布 — 支撑复杂工程图的批量精修并保持零高频帧 IPC 红线
+  - 扩展选择模型支持 `Shift+Click`、`Shift+Drag` 框选（marquee）与 `⌘A` 全选节点，保留空白拖画布平移零冲突
+  - 在 `viewport.js` 实现多节点 60fps 同步拖拽与全部关联边实时橡皮筋重绘，`pointerup` 一次性提交 `nodes_move_commit` 落盘单条原子 Undo 快照
+  - 右侧 Inspector 新增 Multi-Selection 卡片：批量 8 色 `ColorSwatch`、6 向对齐（左/水平中/右/顶/垂直中/底）、水平/垂直等距分布（`>= 3` 节点）与批量重置/删除，补齐几何数学单测与 JS 仿真测试
+- [ ] **S7.7**: 实现大图可开关纯 SVG Minimap 缩略导览图 — 解决 25+ 节点大图局部放大微调时的空间迷失问题
+  - 基于现有 `PeerNodeBox` 与画布包围盒渲染极简纯 SVG 缩略图，默认收起，支持底部工具栏图标、`View` 菜单、`⌘K` 与 `M` 键切换（节点 `>= 20` 给出轻提示）
+  - 在 `viewport.js` 同帧同步蓝框视口并支持点击/拖拽 Minimap 视口框实时平移主画布（零高频 IPC、仅释放时 `viewport_commit`、零 `backdrop-filter` 与 `0.0%` 空闲 CPU）
+- [ ] **S7.8**: 落地 Studio 原生桌面安装包打包流水线并完成 Stage 7 全量门禁与实机验收 (`v0.5.0`) — 让非 Rust 用户可从 GitHub Release 直接安装运行 Studio
+  - 新增 `crates/specdraw-studio/Dioxus.toml`、`scripts/package-studio-macos.sh`（生成含 `app-icon.icns` 与文档关联的 `SpecDraw Studio.app` + `.dmg`）、Windows `.ico` 资源嵌入与 Linux `.desktop` 归档打包
+  - 扩展 `.github/workflows/release.yml` 增加 `build-studio` 多平台桌面打包任务并纳入 `SHA256SUMS.txt`；复核 Stage 7 通用 UI 反馈更新 `docs/DIOXUS_UI_FEEDBACK.md`
+  - 跑通全仓 6 项强制门禁 + Release 实机视觉/图标/`0.0%` 空闲 CPU/Copy PNG 回归与本地 `.app`/`.dmg` 启动冒烟验收
