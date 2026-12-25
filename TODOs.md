@@ -136,7 +136,7 @@
   - 修复 macOS `Ctrl+Click` 被误当左键拖拽、`Text` 节点（`nodeType === 3`）命中失效、右键携带精确 `svg_x`/`svg_y` 及二次右键关闭竞态
   - 在悬停/选中节点渲染 4 向连接端口（拖到目标节点提交 `connect_nodes_commit`，拖到空白 `>= 48px` 提交 `connect_to_new_node_commit`，`Esc` 取消）并支持 `start_connect_mode` 点选连线模式
   - 在选中连线渲染起/止可拖拽端点（拖至新节点提交 `reconnect_edge_commit`，拖离至空白 `>= 32px` 显红提示并提交 `disconnect_edge_commit`），在 `tests/viewport_js_test.mjs` 补齐零高频帧 IPC 仿真测试
-- [ ] **S8.4**: 重构 5 类紧凑右键菜单、Inspector 关联边快断、`Auto-Layout` 入口、登记 `FB-diagram-008` 并完成全量验证与本地 `.app` 验收
+- [x] **S8.4** *(DONE)*: 重构 5 类紧凑右键菜单、Inspector 关联边快断、`Auto-Layout` 入口、登记 `FB-diagram-008` 并完成全量验证与本地 `.app` 验收（提交 `4ad068a`；落地 5 类 `<= 12` 项可滚动右键菜单含左侧大纲树右键、二次右键 180ms 竞态防护、底部 `Auto-Layout` 与 `C` 键连线、Inspector `Connected Edges` 反向/快断与边插节点，登记 `FB-diagram-008`，全仓 138 项测试 + 6 项门禁全绿，Release 本地 `dist/SpecDraw.app` 编译签名与 `codesign --verify --deep --strict` 通过）
   - 升级 `app.rs` 与 `studio.css`（零 `backdrop-filter`、全部 Overlay 置于 `ResizablePanelGroup`/Transform 外部、全量补齐 SSR utility 守卫），接入空白画布/单节点/多节点/连线/左侧大纲树 5 类紧凑（`<= 12` 项 + 可滚动）右键菜单、快捷键 `C`、顶栏/菜单/`⌘K` `Auto-Layout` 及 Inspector `Connected Edges` 反向/断线列表
   - 同步右键选中逻辑（保留多选成员不丢多选），在 `docs/DIOXUS_UI_FEEDBACK.md` 登记 `FB-diagram-008`（`anchored_overlay` 纵向 `y` 钳制与右键外部关闭竞态）
   - 补齐 `dioxus-ssr` 回归测试，跑通全仓 6 项强制门禁并重编打包本地 `dist/SpecDraw.app` 完成端到端验收
