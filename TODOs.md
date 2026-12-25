@@ -121,3 +121,22 @@
   - 新增 `crates/specdraw-studio/Dioxus.toml`、`scripts/package-studio-macos.sh`（生成含 `app-icon.icns` 与文档关联的 `SpecDraw Studio.app` + `.dmg`）、Windows `.ico` 资源嵌入与 Linux `.desktop` 归档打包
   - 扩展 `.github/workflows/release.yml` 增加 `build-studio` 多平台桌面打包任务并纳入 `SHA256SUMS.txt`；复核 Stage 7 通用 UI 反馈更新 `docs/DIOXUS_UI_FEEDBACK.md`
   - 跑通全仓 6 项强制门禁 + Release 实机视觉/图标/`0.0%` 空闲 CPU/Copy PNG 回归与本地 `.app`/`.dmg` 启动冒烟验收
+
+## Stage 8: 布局空间稳定、右键菜单修复升级与画布直连断线增强 (v0.5.1)
+
+- [ ] **S8.1**: 在 `specdraw-core` 实现向后兼容的绝对坐标锁定 (`NodeOverride.{x, y}`) 并覆盖全 7 类图种 — 解决删边/加边/加节点触发重排导致整图乱跳的根因
+  - 在 `crates/specdraw-core/src/ir/mod.rs` 为 `NodeOverride` 新增可选 `x: Option<f64>` / `y: Option<f64>`（`skip_serializing_if = "Option::is_none"`），同步 `Document::merge_overrides` 与 `ir/validate.rs` 有限数校验
+  - 在 `layout/{flowchart,layered,arch,mindmap,sequence}.rs` 统一按展开前画布左上角坐标应用 `(x, y)` 锚定 + `dx/dy` 偏移，纳入分组重算（`moved_nodes`），并避免丢弃的未锚定 Dagre 包围盒撑大最终画布尺寸
+  - 补齐全 7 类图种单元测试（含删边后剩余节点 `0.0px` 零漂移反向验证与 YAML 无损往返校验）并跑通全仓 6 项门禁
+- [ ] **S8.2**: 在 `specdraw-studio` (`state.rs`) 落地拓扑修改自动空间冻结、`Auto-Layout` 一键重排与画布编图原语 — 让增删改连线与节点 0px 跳变且一步可撤销
+  - 新增 `pin_all_node_positions` 并在 `delete_entity` / `delete_multi_nodes` / `add_node` / `add_edge` / `duplicate_selected_node` 等拓扑改动前同快照锁定当前视觉坐标，同时升级单/多节点拖拽与对齐分布逻辑对已锁定节点直接更新 `x`/`y`
+  - 实现 `auto_layout()`（清空 `x/y/dx/dy` 保留样式/色调/宽度）、`add_node_at(svg_x, svg_y, shape_hint)`、`add_connected_node`、`insert_node_on_edge`、`reconnect_edge`、`reverse_edge`、`disconnect_node_edges` 与 `incident_edges`（覆盖全 7 类图种且均为单步原子 Undo）
+  - 补齐全 7 类图种增/插/改连/反连/断线/自动重排与 Undo/Redo 单测并跑通全仓 6 项门禁
+- [ ] **S8.3**: 在 `viewport.rs` 与 `viewport.js` 落地 60fps 节点 4 向端口连线、拖空白建新节点、边端点改连/断线与右键缺陷修复 — 严守零高频帧 IPC 红线
+  - 修复 macOS `Ctrl+Click` 被误当左键拖拽、`Text` 节点（`nodeType === 3`）命中失效、右键携带精确 `svg_x`/`svg_y` 及二次右键关闭竞态
+  - 在悬停/选中节点渲染 4 向连接端口（拖到目标节点提交 `connect_nodes_commit`，拖到空白 `>= 48px` 提交 `connect_to_new_node_commit`，`Esc` 取消）并支持 `start_connect_mode` 点选连线模式
+  - 在选中连线渲染起/止可拖拽端点（拖至新节点提交 `reconnect_edge_commit`，拖离至空白 `>= 32px` 显红提示并提交 `disconnect_edge_commit`），在 `tests/viewport_js_test.mjs` 补齐零高频帧 IPC 仿真测试
+- [ ] **S8.4**: 重构 5 类紧凑右键菜单、Inspector 关联边快断、`Auto-Layout` 入口、登记 `FB-diagram-008` 并完成全量验证与本地 `.app` 验收
+  - 升级 `app.rs` 与 `studio.css`（零 `backdrop-filter`、全部 Overlay 置于 `ResizablePanelGroup`/Transform 外部、全量补齐 SSR utility 守卫），接入空白画布/单节点/多节点/连线/左侧大纲树 5 类紧凑（`<= 12` 项 + 可滚动）右键菜单、快捷键 `C`、顶栏/菜单/`⌘K` `Auto-Layout` 及 Inspector `Connected Edges` 反向/断线列表
+  - 同步右键选中逻辑（保留多选成员不丢多选），在 `docs/DIOXUS_UI_FEEDBACK.md` 登记 `FB-diagram-008`（`anchored_overlay` 纵向 `y` 钳制与右键外部关闭竞态）
+  - 补齐 `dioxus-ssr` 回归测试，跑通全仓 6 项强制门禁并重编打包本地 `dist/SpecDraw.app` 完成端到端验收
