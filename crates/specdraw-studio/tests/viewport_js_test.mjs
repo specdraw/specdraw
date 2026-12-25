@@ -974,6 +974,49 @@ assert.deepEqual(sent2, [
 ]);
 sent2.length = 0;
 
+// 11d. Toggleable Pure-SVG Minimap bidirectional sync & drag-to-pan (zero per-frame IPC!).
+const minimapSvg = new MockElement("svg", {
+  "data-studio-minimap-svg": "true",
+  "data-canvas-w": "1200",
+  "data-canvas-h": "800",
+});
+minimapSvg.getBoundingClientRect = () => ({ left: 600, top: 450, width: 180, height: 120 });
+const minimapVp = new MockElement("rect", {
+  "data-minimap-viewport": "true",
+  x: "0",
+  y: "0",
+  width: "100",
+  height: "100",
+});
+minimapSvg.appendChild(minimapVp);
+stage.appendChild(minimapSvg);
+
+// Main camera update immediately updates minimap blue viewport rect with zero IPC.
+pushCommand2({ type: "set_camera", camera: { zoom: 1.5, pan_x: -150, pan_y: -90 } });
+await new Promise((r) => setTimeout(r, 10));
+assert.equal(Number(minimapVp.getAttribute("x")), 100);
+assert.equal(Number(minimapVp.getAttribute("y")), 60);
+assert.equal(sent2.length, 0, "minimap sync from main camera must emit zero IPC");
+
+// Dragging on minimap moves main camera in rAF with zero IPC during move and commits once on release.
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 88,
+  clientX: 690,
+  clientY: 510,
+  target: minimapSvg,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 88, clientX: 735, clientY: 540 });
+flushRaf();
+assert.equal(sent2.length, 0, "minimap pointermove must emit ZERO Rust IPC");
+assert.ok(transformEl.style.transform.startsWith("matrix(1.5000,"), "minimap drag must preserve zoom");
+stage.dispatch("pointerup", { pointerId: 88, clientX: 735, clientY: 540 });
+assert.equal(sent2.length, 1, "minimap release must emit single viewport_commit");
+assert.equal(sent2[0].type, "viewport_commit");
+assert.equal(sent2[0].zoom, 1.5);
+sent2.length = 0;
+
 // 12. Unmount cleanup via guarded MutationObserver.
 stage.isConnected = false;
 observerCb([{ removedNodes: [stage] }]);

@@ -51,8 +51,46 @@ export async function run(dioxus) {
     return s > 1 ? Math.round(delta / s) * s : Math.round(delta);
   }
 
+  function syncMinimapViewport() {
+    const mmSvg = stage.querySelector("[data-studio-minimap-svg]");
+    if (!mmSvg) return;
+    const vpRect = mmSvg.querySelector("[data-minimap-viewport]");
+    if (!vpRect) return;
+    const stageRect = typeof stage.getBoundingClientRect === "function" ? stage.getBoundingClientRect() : null;
+    const stageW = stageRect && stageRect.width > 0 ? stageRect.width : lastStageW || 840;
+    const stageH = stageRect && stageRect.height > 0 ? stageRect.height : lastStageH || 680;
+    const vx = -camera.pan_x / camera.zoom;
+    const vy = -camera.pan_y / camera.zoom;
+    const vw = Math.max(8, stageW / camera.zoom);
+    const vh = Math.max(8, stageH / camera.zoom);
+    vpRect.setAttribute("x", vx.toFixed(1));
+    vpRect.setAttribute("y", vy.toFixed(1));
+    vpRect.setAttribute("width", vw.toFixed(1));
+    vpRect.setAttribute("height", vh.toFixed(1));
+  }
+
+  function applyMinimapPointer(mmSvg, clientX, clientY) {
+    const cw = Math.max(1, Number(mmSvg.getAttribute("data-canvas-w")) || 1);
+    const ch = Math.max(1, Number(mmSvg.getAttribute("data-canvas-h")) || 1);
+    const mmRect = typeof mmSvg.getBoundingClientRect === "function" ? mmSvg.getBoundingClientRect() : null;
+    if (!mmRect || mmRect.width <= 0 || mmRect.height <= 0) return;
+    const scale = Math.min(mmRect.width / cw, mmRect.height / ch);
+    const drawW = cw * scale;
+    const drawH = ch * scale;
+    const offsetX = mmRect.left + (mmRect.width - drawW) * 0.5;
+    const offsetY = mmRect.top + (mmRect.height - drawH) * 0.5;
+    const targetSvgX = clamp((clientX - offsetX) / scale, 0, cw);
+    const targetSvgY = clamp((clientY - offsetY) / scale, 0, ch);
+    const stageRect = typeof stage.getBoundingClientRect === "function" ? stage.getBoundingClientRect() : null;
+    const stageW = stageRect && stageRect.width > 0 ? stageRect.width : lastStageW || 840;
+    const stageH = stageRect && stageRect.height > 0 ? stageRect.height : lastStageH || 680;
+    camera.pan_x = stageW * 0.5 - targetSvgX * camera.zoom;
+    camera.pan_y = stageH * 0.5 - targetSvgY * camera.zoom;
+  }
+
   function applyTransform() {
     transformEl.style.transform = `matrix(${camera.zoom.toFixed(4)}, 0, 0, ${camera.zoom.toFixed(4)}, ${camera.pan_x.toFixed(2)}, ${camera.pan_y.toFixed(2)})`;
+    syncMinimapViewport();
   }
 
   function getSvg() {
@@ -936,6 +974,7 @@ export async function run(dioxus) {
     }
     lastStageW = width;
     lastStageH = height;
+    syncMinimapViewport();
     dioxus.send({ type: "stage_resized", width, height });
   }
 
@@ -1340,6 +1379,30 @@ export async function run(dioxus) {
 
   function onPointerDown(event) {
     if (event.button !== 0 && event.button !== 1) return;
+    const mmSvg =
+      event.button === 0 && event.target && typeof event.target.closest === "function"
+        ? event.target.closest("[data-studio-minimap-svg]")
+        : null;
+    if (mmSvg && stage.contains(mmSvg)) {
+      clearHoverFocus();
+      event.preventDefault();
+      if (typeof stage.setPointerCapture === "function") {
+        try {
+          stage.setPointerCapture(event.pointerId);
+        } catch {}
+      }
+      applyMinimapPointer(mmSvg, event.clientX, event.clientY);
+      active = {
+        mode: "minimap",
+        pointerId: event.pointerId,
+        mmSvg,
+        startX: event.clientX,
+        startY: event.clientY,
+        moved: true,
+      };
+      scheduleFrame();
+      return;
+    }
     if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-studio-no-pan]")) {
       return;
     }
@@ -1521,7 +1584,9 @@ export async function run(dioxus) {
     }
     if (!active.moved) return;
 
-    if (active.mode === "pan") {
+    if (active.mode === "minimap") {
+      applyMinimapPointer(active.mmSvg, event.clientX, event.clientY);
+    } else if (active.mode === "pan") {
       camera.pan_x = active.startPanX + screenDx;
       camera.pan_y = active.startPanY + screenDy;
     } else if (active.mode === "drag") {
@@ -1588,6 +1653,19 @@ export async function run(dioxus) {
 
     clearGuides();
     clearMarquee();
+
+    if (state.mode === "minimap") {
+      applyTransform();
+      if (!cancelled) {
+        dioxus.send({
+          type: "viewport_commit",
+          zoom: camera.zoom,
+          pan_x: camera.pan_x,
+          pan_y: camera.pan_y,
+        });
+      }
+      return;
+    }
 
     if (state.mode === "marquee") {
       if (cancelled || !state.moved) {
