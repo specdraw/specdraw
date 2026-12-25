@@ -14,10 +14,11 @@ use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   ArchEdge, ArchLayer, ArchNode, ArchShape, Cardinality, ClassMember, ClassNode, ClassRelation,
   ClassRelationKind, ClassStereotype, Diagram, DiagramKind, Document, EdgeKind, EdgeOverride,
-  ErColumn, ErEntity, ErKeyKind, ErRelation, FlowEdge, FlowNode, FlowShape, MessageKind,
-  MindmapNode, MindmapRelation, NodeOverride, Overrides, Participant, ParticipantKind, SeqEvent,
-  SeqMessage, Side, StateKind, StateNode, StateTransition, ThemeConfig, ThemePreset, ThemeTokens,
-  Tone, ViewportState, Visibility, Waypoint, deterministic_edge_key, normalize_hex_color,
+  ErColumn, ErEntity, ErKeyKind, ErRelation, FlowDirection, FlowEdge, FlowNode, FlowShape,
+  MessageKind, MindmapLayout, MindmapNode, MindmapRelation, MindmapSide, NodeOverride, Overrides,
+  Participant, ParticipantKind, SeqEvent, SeqMessage, Side, StateKind, StateNode, StateTransition,
+  ThemeConfig, ThemePreset, ThemeTokens, Tone, ViewportState, Visibility, Waypoint,
+  deterministic_edge_key, normalize_hex_color,
 };
 use specdraw_core::render::{Engine, RenderedDiagram, RgbaImage};
 use specdraw_core::theme::ResolvedTheme;
@@ -214,6 +215,105 @@ pub struct IncidentEdgeInfo {
   pub other_label: String,
   pub outgoing: bool,
   pub label: Option<String>,
+}
+
+/// Diagram-specific semantic properties of a selected edge / message / relation / transition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EdgeSemantics {
+  Arch {
+    kind: EdgeKind,
+    bidirectional: bool,
+    step: Option<u8>,
+  },
+  Mindmap {
+    kind: EdgeKind,
+  },
+  Sequence {
+    kind: MessageKind,
+    activate: bool,
+    deactivate: bool,
+  },
+  Flowchart {
+    kind: EdgeKind,
+    bidirectional: bool,
+  },
+  Class {
+    kind: ClassRelationKind,
+    from_cardinality: Option<String>,
+    to_cardinality: Option<String>,
+  },
+  Er {
+    from_card: Cardinality,
+    to_card: Cardinality,
+    identifying: bool,
+  },
+  State {
+    kind: EdgeKind,
+    action: Option<String>,
+  },
+}
+
+/// Optional semantic style preset when creating a new connection from Quick Connect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewEdgeStyle {
+  EdgeKind(EdgeKind),
+  Class(ClassRelationKind),
+  Er {
+    from_card: Cardinality,
+    to_card: Cardinality,
+    identifying: bool,
+  },
+  Sequence(MessageKind),
+}
+
+/// Diagram-specific semantic properties of a selected node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NodeSemantics {
+  Arch {
+    shape: ArchShape,
+    featured: bool,
+    dashed: bool,
+  },
+  Mindmap {
+    is_top_level: bool,
+    side: Option<MindmapSide>,
+    badge: Option<String>,
+  },
+  Sequence {
+    kind: ParticipantKind,
+  },
+  Flowchart {
+    shape: FlowShape,
+  },
+  Class {
+    stereotype: ClassStereotype,
+    attributes: Vec<ClassMember>,
+    methods: Vec<ClassMember>,
+  },
+  Er {
+    columns: Vec<ErColumn>,
+  },
+  State {
+    kind: StateKind,
+    entry_action: Option<String>,
+    exit_action: Option<String>,
+  },
+}
+
+/// Target compartment when adding, editing, or removing a UML class member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassMemberSlot {
+  Attribute,
+  Method,
+}
+
+/// Document-level layout control state exposed in the Studio Document Inspector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagramLayoutConfig {
+  Direction(FlowDirection),
+  MindmapLayout(MindmapLayout),
+  SequenceAutonumber(bool),
+  ArchFixed,
 }
 
 /// Hierarchical outline tree item built directly from a [`Document`].
@@ -2522,12 +2622,7 @@ impl StudioWorkspace {
       .any(|ov| !ov.waypoints.is_empty())
   }
 
-  /// Clears all positional overrides (`x`, `y`, `dx`, `dy`, and manual edge waypoints)
-  /// to re-run deterministic auto-layout while preserving semantic tones, widths,
-  /// collapsed states, and edge visual styling (single-step Undo).
-  pub fn auto_layout(&mut self) -> Result<bool, String> {
-    self.flush_pending_history();
-    let before = self.doc.clone();
+  fn clear_positional_overrides_in_place(&mut self) -> bool {
     let mut changed = false;
 
     let mut empty_nodes = Vec::new();
@@ -2565,7 +2660,16 @@ impl StudioWorkspace {
       self.doc.overrides.edges.remove(&key);
     }
 
-    if !changed {
+    changed
+  }
+
+  /// Clears all positional overrides (`x`, `y`, `dx`, `dy`, and manual edge waypoints)
+  /// to re-run deterministic auto-layout while preserving semantic tones, widths,
+  /// collapsed states, and edge visual styling (single-step Undo).
+  pub fn auto_layout(&mut self) -> Result<bool, String> {
+    self.flush_pending_history();
+    let before = self.doc.clone();
+    if !self.clear_positional_overrides_in_place() {
       return Ok(false);
     }
     if let Err(err) = self.rerender_from_doc(true) {
@@ -3206,6 +3310,28 @@ impl StudioWorkspace {
     from_side: Option<Side>,
     to_side: Option<Side>,
   ) -> Result<String, String> {
+    self.add_edge_styled(
+      from_id,
+      to_id,
+      label,
+      NewEdgeStyle::EdgeKind(kind),
+      from_side,
+      to_side,
+    )
+  }
+
+  /// Creates a semantic connection using a diagram-specific [`NewEdgeStyle`] preset
+  /// (e.g. UML relation kind, ER crow's-foot pair, or Sequence message kind), freezing
+  /// all existing nodes at 0px delta with single-step Undo.
+  pub fn add_edge_styled(
+    &mut self,
+    from_id: &str,
+    to_id: &str,
+    label: Option<String>,
+    style: NewEdgeStyle,
+    from_side: Option<Side>,
+    to_side: Option<Side>,
+  ) -> Result<String, String> {
     self.flush_pending_history();
     let from = from_id.trim();
     let to = to_id.trim();
@@ -3240,7 +3366,44 @@ impl StudioWorkspace {
 
     let before = self.doc.clone();
     self.pin_all_node_positions(false);
-    let edge_id = self.push_semantic_edge(from, to, clean_label, kind, from_side, to_side);
+    let fallback_kind = match style {
+      NewEdgeStyle::EdgeKind(k) => k,
+      _ => EdgeKind::Normal,
+    };
+    let edge_id = self.push_semantic_edge(from, to, clean_label, fallback_kind, from_side, to_side);
+
+    match (&mut self.doc.diagram, style) {
+      (Diagram::Class(cd), NewEdgeStyle::Class(rel_kind)) => {
+        if let Some(rel) = cd.relations.last_mut() {
+          rel.kind = rel_kind;
+        }
+      }
+      (
+        Diagram::Er(er),
+        NewEdgeStyle::Er {
+          from_card,
+          to_card,
+          identifying,
+        },
+      ) => {
+        if let Some(rel) = er.relations.last_mut() {
+          rel.from_card = from_card;
+          rel.to_card = to_card;
+          rel.identifying = identifying;
+        }
+      }
+      (Diagram::Sequence(seq), NewEdgeStyle::Sequence(msg_kind)) => {
+        if let Some(SeqEvent::Message(msg)) = seq.events.last_mut() {
+          msg.kind = msg_kind;
+        }
+      }
+      (Diagram::Mindmap(mm), NewEdgeStyle::EdgeKind(k)) => {
+        if let Some(rel) = mm.relations.last_mut() {
+          rel.kind = k;
+        }
+      }
+      _ => {}
+    }
 
     if let Err(err) = self.rerender_from_doc(true) {
       self.doc = before;
@@ -5282,6 +5445,1161 @@ impl StudioWorkspace {
       return Some(node.rect);
     }
     None
+  }
+
+  /// Reads the diagram-specific semantic fields of an edge across all 7 diagram kinds.
+  #[must_use]
+  pub fn edge_semantics(&self, edge_key: &str) -> Option<EdgeSemantics> {
+    let key = edge_key.trim();
+    match &self.doc.diagram {
+      Diagram::Arch(arch) => find_edge_by_key(&arch.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| EdgeSemantics::Arch {
+        kind: e.kind,
+        bidirectional: e.bidirectional,
+        step: e.step,
+      }),
+      Diagram::Mindmap(mm) => find_edge_by_key(&mm.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| EdgeSemantics::Mindmap { kind: r.kind }),
+      Diagram::Sequence(seq) => {
+        let mut pair_counts: HashMap<(&str, &str), usize> = HashMap::new();
+        find_seq_message(&seq.events, key, &mut pair_counts).map(|m| EdgeSemantics::Sequence {
+          kind: m.kind,
+          activate: m.activate,
+          deactivate: m.deactivate,
+        })
+      }
+      Diagram::Flowchart(flow) => find_edge_by_key(&flow.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| EdgeSemantics::Flowchart {
+        kind: e.kind,
+        bidirectional: e.bidirectional,
+      }),
+      Diagram::Class(cd) => find_edge_by_key(&cd.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| EdgeSemantics::Class {
+        kind: r.kind,
+        from_cardinality: r.from_cardinality.clone(),
+        to_cardinality: r.to_cardinality.clone(),
+      }),
+      Diagram::Er(er) => find_edge_by_key(&er.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| EdgeSemantics::Er {
+        from_card: r.from_card,
+        to_card: r.to_card,
+        identifying: r.identifying,
+      }),
+      Diagram::State(sd) => find_edge_by_key(&sd.transitions, key, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .map(|t| EdgeSemantics::State {
+        kind: t.kind,
+        action: t.action.clone(),
+      }),
+    }
+  }
+
+  /// Updates `kind: EdgeKind` on `arch`, `flowchart`, `state`, or `mindmap` edges with single-step Undo.
+  pub fn set_edge_kind(&mut self, edge_key: &str, kind: EdgeKind) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Arch(arch) => find_edge_by_key_mut(&mut arch.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| {
+        let changed = e.kind != kind;
+        e.kind = kind;
+        changed
+      }),
+      Diagram::Flowchart(flow) => find_edge_by_key_mut(&mut flow.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| {
+        let changed = e.kind != kind;
+        e.kind = kind;
+        changed
+      }),
+      Diagram::State(sd) => find_edge_by_key_mut(&mut sd.transitions, key, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .map(|t| {
+        let changed = t.kind != kind;
+        t.kind = kind;
+        changed
+      }),
+      Diagram::Mindmap(mm) => find_edge_by_key_mut(&mut mm.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| {
+        let changed = r.kind != kind;
+        r.kind = kind;
+        changed
+      }),
+      _ => return Err("EdgeKind is not used on this diagram kind.".to_owned()),
+    };
+
+    match updated {
+      None => Err(format!("Edge '{key}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self
+          .history
+          .push(before, format!("Edge {key} -> {}", kind.label()));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Toggles `bidirectional` on `arch` or `flowchart` edges with single-step Undo.
+  pub fn set_edge_bidirectional(
+    &mut self,
+    edge_key: &str,
+    bidirectional: bool,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Arch(arch) => find_edge_by_key_mut(&mut arch.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| {
+        let changed = e.bidirectional != bidirectional;
+        e.bidirectional = bidirectional;
+        changed
+      }),
+      Diagram::Flowchart(flow) => find_edge_by_key_mut(&mut flow.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| {
+        let changed = e.bidirectional != bidirectional;
+        e.bidirectional = bidirectional;
+        changed
+      }),
+      _ => return Err("Bidirectional toggle is only supported on arch and flowchart.".to_owned()),
+    };
+
+    match updated {
+      None => Err(format!("Edge '{key}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self.history.push(
+          before,
+          format!(
+            "Edge {key} {}",
+            if bidirectional {
+              "Bidirectional"
+            } else {
+              "Directed"
+            }
+          ),
+        );
+        Ok(true)
+      }
+    }
+  }
+
+  /// Sets or clears the numbered step badge (`1..=20`) on an `arch` edge with single-step Undo.
+  pub fn set_arch_edge_step(&mut self, edge_key: &str, step: Option<u8>) -> Result<bool, String> {
+    self.flush_pending_history();
+    if let Some(s) = step
+      && !(1..=20).contains(&s)
+    {
+      return Err("Architecture edge step badge must be between 1 and 20.".to_owned());
+    }
+    let key = edge_key.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Arch(arch) => find_edge_by_key_mut(&mut arch.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| {
+        let changed = e.step != step;
+        e.step = step;
+        changed
+      }),
+      _ => return Err("Step badges are only supported on architecture diagrams.".to_owned()),
+    };
+
+    match updated {
+      None => Err(format!("Edge '{key}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self.history.push(before, format!("Set Step Badge {key}"));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Updates the UML relationship type (`ClassRelationKind`) on a `class` edge.
+  pub fn set_class_relation_kind(
+    &mut self,
+    edge_key: &str,
+    kind: ClassRelationKind,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Class(cd) => find_edge_by_key_mut(&mut cd.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| {
+        let changed = r.kind != kind;
+        r.kind = kind;
+        changed
+      }),
+      _ => return Err("ClassRelationKind is only supported on UML class diagrams.".to_owned()),
+    };
+
+    match updated {
+      None => Err(format!("Relation '{key}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self
+          .history
+          .push(before, format!("UML Relation {key} -> {}", kind.label()));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Updates `from_cardinality` and `to_cardinality` on a UML `class` relation while
+  /// freezing node positions so pill width changes never shift class boxes.
+  pub fn set_class_relation_cardinalities(
+    &mut self,
+    edge_key: &str,
+    from_card: Option<&str>,
+    to_card: Option<&str>,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let next_from = from_card
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(str::to_owned);
+    let next_to = to_card
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(str::to_owned);
+
+    let unchanged = match &self.doc.diagram {
+      Diagram::Class(cd) => find_edge_by_key(&cd.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .ok_or_else(|| format!("Relation '{key}' was not found."))
+      .map(|r| r.from_cardinality == next_from && r.to_cardinality == next_to)?,
+      _ => return Err("Multiplicity is only supported on UML class diagrams.".to_owned()),
+    };
+    if unchanged {
+      return Ok(false);
+    }
+
+    let before = self.doc.clone();
+    self.pin_all_node_positions(false);
+    if let Diagram::Class(cd) = &mut self.doc.diagram
+      && let Some(r) = find_edge_by_key_mut(&mut cd.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+    {
+      r.from_cardinality = next_from;
+      r.to_cardinality = next_to;
+    }
+
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self
+      .history
+      .push(before, format!("Edit Multiplicity {key}"));
+    Ok(true)
+  }
+
+  /// Updates Crow's-Foot `(from_card, to_card)` on an ER relationship while freezing
+  /// entity positions at 0px delta.
+  pub fn set_er_relation_cardinalities(
+    &mut self,
+    edge_key: &str,
+    from_card: Cardinality,
+    to_card: Cardinality,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let unchanged = match &self.doc.diagram {
+      Diagram::Er(er) => find_edge_by_key(&er.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .ok_or_else(|| format!("ER relation '{key}' was not found."))
+      .map(|r| r.from_card == from_card && r.to_card == to_card)?,
+      _ => return Err("Crow's-Foot cardinality is only supported on ER diagrams.".to_owned()),
+    };
+    if unchanged {
+      return Ok(false);
+    }
+
+    let before = self.doc.clone();
+    self.pin_all_node_positions(false);
+    if let Diagram::Er(er) = &mut self.doc.diagram
+      && let Some(r) = find_edge_by_key_mut(&mut er.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+    {
+      r.from_card = from_card;
+      r.to_card = to_card;
+    }
+
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self.history.push(
+      before,
+      format!(
+        "ER Cardinality {key} ({}:{})",
+        from_card.label(),
+        to_card.label()
+      ),
+    );
+    Ok(true)
+  }
+
+  /// Toggles solid (`identifying: true`) vs dashed (`identifying: false`) on an ER relation.
+  pub fn set_er_relation_identifying(
+    &mut self,
+    edge_key: &str,
+    identifying: bool,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Er(er) => find_edge_by_key_mut(&mut er.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| {
+        let changed = r.identifying != identifying;
+        r.identifying = identifying;
+        changed
+      }),
+      _ => return Err("Identifying toggle is only supported on ER diagrams.".to_owned()),
+    };
+
+    match updated {
+      None => Err(format!("ER relation '{key}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self.history.push(
+          before,
+          format!(
+            "ER Relation {key} -> {}",
+            if identifying {
+              "Identifying"
+            } else {
+              "Non-Identifying"
+            }
+          ),
+        );
+        Ok(true)
+      }
+    }
+  }
+
+  /// Updates `MessageKind` (`sync`/`async`/`return`/`error`) on a UML `sequence` message.
+  pub fn set_seq_message_kind(
+    &mut self,
+    edge_key: &str,
+    kind: MessageKind,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Sequence(seq) => {
+        let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+        find_seq_message_mut(&mut seq.events, key, &mut pair_counts).map(|m| {
+          let changed = m.kind != kind;
+          m.kind = kind;
+          changed
+        })
+      }
+      _ => return Err("MessageKind is only supported on sequence diagrams.".to_owned()),
+    };
+
+    match updated {
+      None => Err(format!("Sequence message '{key}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self
+          .history
+          .push(before, format!("Message {key} -> {}", kind.label()));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Updates `activate` / `deactivate` lifeline activation flags on a UML `sequence` message.
+  pub fn set_seq_message_activation(
+    &mut self,
+    edge_key: &str,
+    activate: bool,
+    deactivate: bool,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Sequence(seq) => {
+        let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+        find_seq_message_mut(&mut seq.events, key, &mut pair_counts).map(|m| {
+          let changed = m.activate != activate || m.deactivate != deactivate;
+          m.activate = activate;
+          m.deactivate = deactivate;
+          changed
+        })
+      }
+      _ => return Err("Activation flags are only supported on sequence diagrams.".to_owned()),
+    };
+
+    match updated {
+      None => Err(format!("Sequence message '{key}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self
+          .history
+          .push(before, format!("Toggle Activation on {key}"));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Updates the `/ action` field on a UML `state` transition while keeping states at 0px delta.
+  pub fn set_state_transition_action(
+    &mut self,
+    edge_key: &str,
+    action: Option<&str>,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let next_action = action
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(str::to_owned);
+
+    let unchanged = match &self.doc.diagram {
+      Diagram::State(sd) => find_edge_by_key(&sd.transitions, key, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .ok_or_else(|| format!("State transition '{key}' was not found."))
+      .map(|t| t.action == next_action)?,
+      _ => return Err("Transition action is only supported on state diagrams.".to_owned()),
+    };
+    if unchanged {
+      return Ok(false);
+    }
+
+    let before = self.doc.clone();
+    self.pin_all_node_positions(false);
+    if let Diagram::State(sd) = &mut self.doc.diagram
+      && let Some(t) = find_edge_by_key_mut(&mut sd.transitions, key, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+    {
+      t.action = next_action;
+    }
+
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self
+      .history
+      .push(before, format!("Edit Transition Action {key}"));
+    Ok(true)
+  }
+
+  /// Reads the diagram-specific semantic fields of a node across all 7 diagram kinds.
+  #[must_use]
+  pub fn node_semantics(&self, node_id: &str) -> Option<NodeSemantics> {
+    let id = node_id.trim();
+    match &self.doc.diagram {
+      Diagram::Arch(arch) => {
+        for layer in &arch.layers {
+          if let Some(n) = layer.nodes.iter().find(|n| n.id == id) {
+            return Some(NodeSemantics::Arch {
+              shape: n.shape,
+              featured: n.featured,
+              dashed: n.dashed,
+            });
+          }
+        }
+        None
+      }
+      Diagram::Mindmap(mm) => find_mindmap_node(&mm.root, id).map(|n| {
+        let is_top_level = mm.root.children.iter().any(|c| c.id == id);
+        NodeSemantics::Mindmap {
+          is_top_level,
+          side: n.side,
+          badge: n.badge.clone(),
+        }
+      }),
+      Diagram::Sequence(seq) => seq
+        .participants
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| NodeSemantics::Sequence { kind: p.kind }),
+      Diagram::Flowchart(flow) => flow
+        .nodes
+        .iter()
+        .find(|n| n.id == id)
+        .map(|n| NodeSemantics::Flowchart { shape: n.shape }),
+      Diagram::Class(cd) => cd
+        .classes
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| NodeSemantics::Class {
+          stereotype: c.stereotype,
+          attributes: c.attributes.clone(),
+          methods: c.methods.clone(),
+        }),
+      Diagram::Er(er) => er
+        .entities
+        .iter()
+        .find(|e| e.id == id)
+        .map(|e| NodeSemantics::Er {
+          columns: e.columns.clone(),
+        }),
+      Diagram::State(sd) => sd
+        .states
+        .iter()
+        .find(|s| s.id == id)
+        .map(|s| NodeSemantics::State {
+          kind: s.kind,
+          entry_action: s.entry_action.clone(),
+          exit_action: s.exit_action.clone(),
+        }),
+    }
+  }
+
+  /// Changes the semantic [`FlowShape`] of a flowchart node with single-step Undo.
+  pub fn set_flow_node_shape(&mut self, node_id: &str, shape: FlowShape) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Flowchart(flow) => flow.nodes.iter_mut().find(|n| n.id == id).map(|n| {
+        let changed = n.shape != shape;
+        n.shape = shape;
+        changed
+      }),
+      _ => return Err("FlowShape is only supported on flowcharts.".to_owned()),
+    };
+    match updated {
+      None => Err(format!("Node '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self
+          .history
+          .push(before, format!("Shape {id} -> {}", shape.label()));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Updates `shape`, `featured`, and `dashed` on an `arch` node with single-step Undo.
+  pub fn set_arch_node_style(
+    &mut self,
+    node_id: &str,
+    shape: ArchShape,
+    featured: bool,
+    dashed: bool,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let before = self.doc.clone();
+    let mut found = None;
+    if let Diagram::Arch(arch) = &mut self.doc.diagram {
+      for layer in &mut arch.layers {
+        if let Some(n) = layer.nodes.iter_mut().find(|n| n.id == id) {
+          let changed = n.shape != shape || n.featured != featured || n.dashed != dashed;
+          n.shape = shape;
+          n.featured = featured;
+          n.dashed = dashed;
+          found = Some(changed);
+          break;
+        }
+      }
+    } else {
+      return Err("ArchShape is only supported on architecture diagrams.".to_owned());
+    }
+    match found {
+      None => Err(format!("Node '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self.history.push(before, format!("Style Arch Node {id}"));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Changes the [`ClassStereotype`] on a UML class card with single-step Undo.
+  pub fn set_class_stereotype(
+    &mut self,
+    node_id: &str,
+    stereotype: ClassStereotype,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Class(cd) => cd.classes.iter_mut().find(|c| c.id == id).map(|c| {
+        let changed = c.stereotype != stereotype;
+        c.stereotype = stereotype;
+        changed
+      }),
+      _ => return Err("ClassStereotype is only supported on UML class diagrams.".to_owned()),
+    };
+    match updated {
+      None => Err(format!("Class '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self
+          .history
+          .push(before, format!("Stereotype {id} -> {}", stereotype.label()));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Appends an attribute or method to a UML class card with single-step Undo.
+  pub fn add_class_member(
+    &mut self,
+    node_id: &str,
+    slot: ClassMemberSlot,
+    member: ClassMember,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let clean_name = member.name.trim().to_owned();
+    if clean_name.is_empty() {
+      return Err("Member name cannot be empty.".to_owned());
+    }
+    let id = node_id.trim();
+    let before = self.doc.clone();
+    let entry = ClassMember {
+      visibility: member.visibility,
+      name: clean_name,
+      is_static: member.is_static,
+    };
+    let ok = match &mut self.doc.diagram {
+      Diagram::Class(cd) => {
+        if let Some(c) = cd.classes.iter_mut().find(|c| c.id == id) {
+          match slot {
+            ClassMemberSlot::Attribute => c.attributes.push(entry),
+            ClassMemberSlot::Method => c.methods.push(entry),
+          }
+          true
+        } else {
+          false
+        }
+      }
+      _ => return Err("Class members are only supported on UML class diagrams.".to_owned()),
+    };
+    if !ok {
+      return Err(format!("Class '{id}' was not found."));
+    }
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    let kind_lbl = match slot {
+      ClassMemberSlot::Attribute => "Attribute",
+      ClassMemberSlot::Method => "Method",
+    };
+    self.history.push(before, format!("Add {kind_lbl} to {id}"));
+    Ok(true)
+  }
+
+  /// Updates an existing UML class attribute or method at `index` with single-step Undo.
+  pub fn update_class_member(
+    &mut self,
+    node_id: &str,
+    slot: ClassMemberSlot,
+    index: usize,
+    member: ClassMember,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let clean_name = member.name.trim().to_owned();
+    if clean_name.is_empty() {
+      return Err("Member name cannot be empty.".to_owned());
+    }
+    let id = node_id.trim();
+    let next = ClassMember {
+      visibility: member.visibility,
+      name: clean_name,
+      is_static: member.is_static,
+    };
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Class(cd) => cd.classes.iter_mut().find(|c| c.id == id).and_then(|c| {
+        let list = match slot {
+          ClassMemberSlot::Attribute => &mut c.attributes,
+          ClassMemberSlot::Method => &mut c.methods,
+        };
+        list.get_mut(index).map(|cur| {
+          let changed = *cur != next;
+          *cur = next;
+          changed
+        })
+      }),
+      _ => return Err("Class members are only supported on UML class diagrams.".to_owned()),
+    };
+    match updated {
+      None => Err(format!("Member #{index} on class '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self.history.push(before, format!("Edit Member on {id}"));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Removes a UML class attribute or method at `index` with single-step Undo.
+  pub fn remove_class_member(
+    &mut self,
+    node_id: &str,
+    slot: ClassMemberSlot,
+    index: usize,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let before = self.doc.clone();
+    let removed = match &mut self.doc.diagram {
+      Diagram::Class(cd) => {
+        if let Some(c) = cd.classes.iter_mut().find(|c| c.id == id) {
+          let list = match slot {
+            ClassMemberSlot::Attribute => &mut c.attributes,
+            ClassMemberSlot::Method => &mut c.methods,
+          };
+          if index < list.len() {
+            list.remove(index);
+            true
+          } else {
+            false
+          }
+        } else {
+          false
+        }
+      }
+      _ => return Err("Class members are only supported on UML class diagrams.".to_owned()),
+    };
+    if !removed {
+      return Err(format!("Member #{index} on class '{id}' was not found."));
+    }
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self.history.push(before, format!("Remove Member on {id}"));
+    Ok(true)
+  }
+
+  /// Appends a column to an ER entity table with single-step Undo.
+  pub fn add_er_column(&mut self, node_id: &str, col: ErColumn) -> Result<bool, String> {
+    self.flush_pending_history();
+    let clean_name = col.name.trim().to_owned();
+    let clean_type = col.data_type.trim().to_owned();
+    if clean_name.is_empty() || clean_type.is_empty() {
+      return Err("Column name and data type cannot be empty.".to_owned());
+    }
+    let id = node_id.trim();
+    let before = self.doc.clone();
+    let entry = ErColumn {
+      name: clean_name,
+      data_type: clean_type,
+      key: col.key,
+      nullable: col.nullable,
+      note: col
+        .note
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty()),
+    };
+    let ok = match &mut self.doc.diagram {
+      Diagram::Er(er) => {
+        if let Some(ent) = er.entities.iter_mut().find(|e| e.id == id) {
+          ent.columns.push(entry);
+          true
+        } else {
+          false
+        }
+      }
+      _ => return Err("ER columns are only supported on ER diagrams.".to_owned()),
+    };
+    if !ok {
+      return Err(format!("Entity '{id}' was not found."));
+    }
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self.history.push(before, format!("Add Column to {id}"));
+    Ok(true)
+  }
+
+  /// Updates an existing ER column at `index` with single-step Undo.
+  pub fn update_er_column(
+    &mut self,
+    node_id: &str,
+    index: usize,
+    col: ErColumn,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let clean_name = col.name.trim().to_owned();
+    let clean_type = col.data_type.trim().to_owned();
+    if clean_name.is_empty() || clean_type.is_empty() {
+      return Err("Column name and data type cannot be empty.".to_owned());
+    }
+    let id = node_id.trim();
+    let next = ErColumn {
+      name: clean_name,
+      data_type: clean_type,
+      key: col.key,
+      nullable: col.nullable,
+      note: col
+        .note
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty()),
+    };
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Er(er) => er
+        .entities
+        .iter_mut()
+        .find(|e| e.id == id)
+        .and_then(|ent| ent.columns.get_mut(index))
+        .map(|cur| {
+          let changed = *cur != next;
+          *cur = next;
+          changed
+        }),
+      _ => return Err("ER columns are only supported on ER diagrams.".to_owned()),
+    };
+    match updated {
+      None => Err(format!("Column #{index} on entity '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self.history.push(before, format!("Edit Column on {id}"));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Removes an ER column at `index` with single-step Undo.
+  pub fn remove_er_column(&mut self, node_id: &str, index: usize) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let before = self.doc.clone();
+    let removed = match &mut self.doc.diagram {
+      Diagram::Er(er) => {
+        if let Some(ent) = er.entities.iter_mut().find(|e| e.id == id)
+          && index < ent.columns.len()
+        {
+          ent.columns.remove(index);
+          true
+        } else {
+          false
+        }
+      }
+      _ => return Err("ER columns are only supported on ER diagrams.".to_owned()),
+    };
+    if !removed {
+      return Err(format!("Column #{index} on entity '{id}' was not found."));
+    }
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self.history.push(before, format!("Remove Column on {id}"));
+    Ok(true)
+  }
+
+  /// Changes the [`ParticipantKind`] role icon of a UML sequence participant.
+  pub fn set_participant_kind(
+    &mut self,
+    node_id: &str,
+    kind: ParticipantKind,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Sequence(seq) => seq.participants.iter_mut().find(|p| p.id == id).map(|p| {
+        let changed = p.kind != kind;
+        p.kind = kind;
+        changed
+      }),
+      _ => return Err("ParticipantKind is only supported on sequence diagrams.".to_owned()),
+    };
+    match updated {
+      None => Err(format!("Participant '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self
+          .history
+          .push(before, format!("Participant {id} -> {}", kind.label()));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Updates `StateKind` and optional `entry_action`/`exit_action` on a UML state node.
+  pub fn set_state_node_semantics(
+    &mut self,
+    node_id: &str,
+    kind: StateKind,
+    entry_action: Option<&str>,
+    exit_action: Option<&str>,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let next_entry = entry_action
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(str::to_owned);
+    let next_exit = exit_action
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(str::to_owned);
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::State(sd) => sd.states.iter_mut().find(|s| s.id == id).map(|s| {
+        let changed = s.kind != kind || s.entry_action != next_entry || s.exit_action != next_exit;
+        s.kind = kind;
+        s.entry_action = next_entry;
+        s.exit_action = next_exit;
+        changed
+      }),
+      _ => return Err("StateKind is only supported on state machine diagrams.".to_owned()),
+    };
+    match updated {
+      None => Err(format!("State '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self.history.push(before, format!("Update State {id}"));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Updates top-level branch `side` and optional micro `badge` on a mindmap node.
+  pub fn set_mindmap_node_meta(
+    &mut self,
+    node_id: &str,
+    side: Option<MindmapSide>,
+    badge: Option<&str>,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let next_badge = badge
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(str::to_owned);
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Mindmap(mm) => {
+        let is_top_level = mm.root.children.iter().any(|c| c.id == id);
+        find_mindmap_node_mut(&mut mm.root, id).map(|n| {
+          let next_side = if is_top_level { side } else { n.side };
+          let changed = n.side != next_side || n.badge != next_badge;
+          n.side = next_side;
+          n.badge = next_badge;
+          changed
+        })
+      }
+      _ => return Err("Mindmap metadata is only supported on mindmaps.".to_owned()),
+    };
+    match updated {
+      None => Err(format!("Mindmap node '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self.history.push(before, format!("Edit Mindmap Node {id}"));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Reads the document-level layout configuration for the active diagram kind.
+  #[must_use]
+  pub fn diagram_layout_config(&self) -> DiagramLayoutConfig {
+    match &self.doc.diagram {
+      Diagram::Flowchart(flow) => DiagramLayoutConfig::Direction(flow.direction),
+      Diagram::Class(cd) => DiagramLayoutConfig::Direction(cd.direction),
+      Diagram::Er(er) => DiagramLayoutConfig::Direction(er.direction),
+      Diagram::State(sd) => DiagramLayoutConfig::Direction(sd.direction),
+      Diagram::Mindmap(mm) => DiagramLayoutConfig::MindmapLayout(mm.layout),
+      Diagram::Sequence(seq) => DiagramLayoutConfig::SequenceAutonumber(seq.autonumber),
+      Diagram::Arch(_) => DiagramLayoutConfig::ArchFixed,
+    }
+  }
+
+  /// Changes the primary growth direction (`TB`/`LR`/`BT`/`RL`) on layered diagrams
+  /// (`flowchart`, `class`, `er`, `state`), clearing stale positional pins in the same
+  /// atomic Undo snapshot so the new direction takes effect immediately.
+  pub fn set_diagram_direction(&mut self, dir: FlowDirection) -> Result<bool, String> {
+    self.flush_pending_history();
+    let current = match &self.doc.diagram {
+      Diagram::Flowchart(flow) => flow.direction,
+      Diagram::Class(cd) => cd.direction,
+      Diagram::Er(er) => er.direction,
+      Diagram::State(sd) => sd.direction,
+      _ => {
+        return Err(
+          "Direction switching is only supported on flowchart, class, ER, and state diagrams."
+            .to_owned(),
+        );
+      }
+    };
+    if current == dir {
+      return Ok(false);
+    }
+    let before = self.doc.clone();
+    match &mut self.doc.diagram {
+      Diagram::Flowchart(flow) => flow.direction = dir,
+      Diagram::Class(cd) => cd.direction = dir,
+      Diagram::Er(er) => er.direction = dir,
+      Diagram::State(sd) => sd.direction = dir,
+      _ => {}
+    }
+    self.clear_positional_overrides_in_place();
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self
+      .history
+      .push(before, format!("Layout Direction -> {}", dir.short_label()));
+    Ok(true)
+  }
+
+  /// Changes the growth layout (`Balanced`/`Right`/`Left`) of a `mindmap` diagram,
+  /// clearing stale positional pins in the same atomic Undo snapshot.
+  pub fn set_mindmap_layout(&mut self, layout: MindmapLayout) -> Result<bool, String> {
+    self.flush_pending_history();
+    let current = match &self.doc.diagram {
+      Diagram::Mindmap(mm) => mm.layout,
+      _ => return Err("Mindmap layout is only supported on mindmaps.".to_owned()),
+    };
+    if current == layout {
+      return Ok(false);
+    }
+    let before = self.doc.clone();
+    if let Diagram::Mindmap(mm) = &mut self.doc.diagram {
+      mm.layout = layout;
+    }
+    self.clear_positional_overrides_in_place();
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self
+      .history
+      .push(before, format!("Mindmap Layout -> {}", layout.label()));
+    Ok(true)
+  }
+
+  /// Toggles automatic message numbering (`autonumber`) on a UML `sequence` diagram.
+  pub fn set_sequence_autonumber(&mut self, autonumber: bool) -> Result<bool, String> {
+    self.flush_pending_history();
+    let current = match &self.doc.diagram {
+      Diagram::Sequence(seq) => seq.autonumber,
+      _ => return Err("Autonumber is only supported on sequence diagrams.".to_owned()),
+    };
+    if current == autonumber {
+      return Ok(false);
+    }
+    let before = self.doc.clone();
+    if let Diagram::Sequence(seq) = &mut self.doc.diagram {
+      seq.autonumber = autonumber;
+    }
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self.history.push(
+      before,
+      format!(
+        "Sequence Autonumber {}",
+        if autonumber { "On" } else { "Off" }
+      ),
+    );
+    Ok(true)
   }
 
   /// Returns a concise display title for the window header & status bar.
@@ -8519,5 +9837,368 @@ diagram:
       ws.undo().expect("undo disconnect_node_edges");
       assert_eq!(ws.incident_edges(disc_node).len(), inc.len());
     }
+  }
+
+  #[test]
+  fn stage9_edge_and_node_semantics_members_columns_and_layout_direction_across_all_seven_kinds() {
+    // 1. UML Class: switch all 7 relation kinds, edit multiplicity with 0px node drift,
+    //    change stereotype, CRUD attributes & methods, and switch diagram direction.
+    let mut class_ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
+    let cls_edge = class_ws.rendered.scene.edges[0].key.clone();
+    let cls_node = class_ws.connectable_node_options()[0].0.clone();
+    let before_cls_box = class_ws.entity_bounds(&cls_node).expect("cls box");
+    for kind in ClassRelationKind::ALL {
+      class_ws
+        .set_class_relation_kind(&cls_edge, kind)
+        .expect("set class rel kind");
+      assert_eq!(
+        class_ws.edge_semantics(&cls_edge),
+        Some(EdgeSemantics::Class {
+          kind,
+          from_cardinality: match class_ws.edge_semantics(&cls_edge) {
+            Some(EdgeSemantics::Class {
+              from_cardinality, ..
+            }) => from_cardinality,
+            _ => None,
+          },
+          to_cardinality: match class_ws.edge_semantics(&cls_edge) {
+            Some(EdgeSemantics::Class { to_cardinality, .. }) => to_cardinality,
+            _ => None,
+          },
+        })
+      );
+      let after_box = class_ws.entity_bounds(&cls_node).expect("cls box after");
+      assert!(
+        (after_box.x - before_cls_box.x).abs() < 0.05
+          && (after_box.y - before_cls_box.y).abs() < 0.05,
+        "class box moved when switching relation kind to {kind:?}"
+      );
+    }
+    class_ws
+      .set_class_relation_cardinalities(&cls_edge, Some("1"), Some("0..*"))
+      .expect("set multiplicity");
+    let after_card_box = class_ws.entity_bounds(&cls_node).expect("cls box card");
+    assert!(
+      (after_card_box.x - before_cls_box.x).abs() < 0.05
+        && (after_card_box.y - before_cls_box.y).abs() < 0.05
+    );
+    class_ws
+      .set_class_stereotype(&cls_node, ClassStereotype::Interface)
+      .expect("set stereotype");
+    class_ws
+      .add_class_member(
+        &cls_node,
+        ClassMemberSlot::Attribute,
+        ClassMember {
+          visibility: Visibility::Private,
+          name: "trace_id: Uuid".to_owned(),
+          is_static: false,
+        },
+      )
+      .expect("add attr");
+    let attr_idx = match class_ws.node_semantics(&cls_node) {
+      Some(NodeSemantics::Class { attributes, .. }) => attributes.len() - 1,
+      other => panic!("expected class node semantics, got {other:?}"),
+    };
+    class_ws
+      .update_class_member(
+        &cls_node,
+        ClassMemberSlot::Attribute,
+        attr_idx,
+        ClassMember {
+          visibility: Visibility::Protected,
+          name: "trace_id: String".to_owned(),
+          is_static: true,
+        },
+      )
+      .expect("update attr");
+    class_ws
+      .remove_class_member(&cls_node, ClassMemberSlot::Attribute, attr_idx)
+      .expect("remove attr");
+    class_ws
+      .add_class_member(
+        &cls_node,
+        ClassMemberSlot::Method,
+        ClassMember {
+          visibility: Visibility::Public,
+          name: "validate() bool".to_owned(),
+          is_static: false,
+        },
+      )
+      .expect("add method");
+    assert!(class_ws.rendered.svg.contains("validate() bool"));
+    class_ws
+      .set_diagram_direction(FlowDirection::Lr)
+      .expect("switch class direction to LR");
+    assert_eq!(
+      class_ws.diagram_layout_config(),
+      DiagramLayoutConfig::Direction(FlowDirection::Lr)
+    );
+    assert!(!class_ws.has_positional_overrides());
+    class_ws.undo().expect("undo class direction");
+    assert_eq!(
+      class_ws.diagram_layout_config(),
+      DiagramLayoutConfig::Direction(FlowDirection::Tb)
+    );
+
+    // 2. ER Schema: switch Crow's-Foot cardinalities & identifying toggle with 0px drift,
+    //    Quick Connect styled ER relation, and CRUD table columns.
+    let mut er_ws = StudioWorkspace::from_sample(BuiltInSample::Er).expect("load er");
+    let er_edge = er_ws.rendered.scene.edges[0].key.clone();
+    let er_nodes = er_ws.connectable_node_options();
+    let er_node = er_nodes[0].0.clone();
+    let er_node2 = er_nodes[1].0.clone();
+    let before_er_box = er_ws.entity_bounds(&er_node).expect("er box");
+    er_ws
+      .set_er_relation_cardinalities(&er_edge, Cardinality::ZeroOrOne, Cardinality::OneOrMore)
+      .expect("set er cards");
+    er_ws
+      .set_er_relation_identifying(&er_edge, false)
+      .expect("set er non-identifying");
+    assert_eq!(
+      er_ws.edge_semantics(&er_edge),
+      Some(EdgeSemantics::Er {
+        from_card: Cardinality::ZeroOrOne,
+        to_card: Cardinality::OneOrMore,
+        identifying: false,
+      })
+    );
+    let after_er_box = er_ws.entity_bounds(&er_node).expect("er box after");
+    assert!(
+      (after_er_box.x - before_er_box.x).abs() < 0.05
+        && (after_er_box.y - before_er_box.y).abs() < 0.05
+    );
+    let styled_er = er_ws
+      .add_edge_styled(
+        &er_node,
+        &er_node2,
+        Some("audits".to_owned()),
+        NewEdgeStyle::Er {
+          from_card: Cardinality::One,
+          to_card: Cardinality::One,
+          identifying: false,
+        },
+        None,
+        None,
+      )
+      .expect("styled er connect");
+    assert_eq!(
+      er_ws.edge_semantics(&styled_er),
+      Some(EdgeSemantics::Er {
+        from_card: Cardinality::One,
+        to_card: Cardinality::One,
+        identifying: false,
+      })
+    );
+    er_ws
+      .add_er_column(
+        &er_node,
+        ErColumn {
+          name: "external_ref".to_owned(),
+          data_type: "varchar(64)".to_owned(),
+          key: Some(ErKeyKind::Uk),
+          nullable: true,
+          note: None,
+        },
+      )
+      .expect("add er col");
+    let col_idx = match er_ws.node_semantics(&er_node) {
+      Some(NodeSemantics::Er { columns }) => columns.len() - 1,
+      other => panic!("expected er semantics, got {other:?}"),
+    };
+    er_ws
+      .update_er_column(
+        &er_node,
+        col_idx,
+        ErColumn {
+          name: "external_id".to_owned(),
+          data_type: "uuid".to_owned(),
+          key: Some(ErKeyKind::Fk),
+          nullable: false,
+          note: None,
+        },
+      )
+      .expect("update er col");
+    assert!(er_ws.rendered.svg.contains("external_id"));
+    er_ws
+      .remove_er_column(&er_node, col_idx)
+      .expect("remove er col");
+    er_ws.undo().expect("undo remove er col");
+    assert!(er_ws.rendered.svg.contains("external_id"));
+
+    // 3. UML Sequence: switch message kinds, activation flags, participant kind, autonumber.
+    let mut seq_ws = StudioWorkspace::from_sample(BuiltInSample::Sequence).expect("load seq");
+    let seq_msg = seq_ws.rendered.scene.labels[0].target_id.clone();
+    let seq_p = seq_ws.connectable_node_options()[0].0.clone();
+    seq_ws
+      .set_seq_message_kind(&seq_msg, MessageKind::Async)
+      .expect("set async");
+    seq_ws
+      .set_seq_message_activation(&seq_msg, true, false)
+      .expect("set activate");
+    assert_eq!(
+      seq_ws.edge_semantics(&seq_msg),
+      Some(EdgeSemantics::Sequence {
+        kind: MessageKind::Async,
+        activate: true,
+        deactivate: false,
+      })
+    );
+    seq_ws
+      .set_participant_kind(&seq_p, ParticipantKind::Database)
+      .expect("set participant db");
+    assert_eq!(
+      seq_ws.node_semantics(&seq_p),
+      Some(NodeSemantics::Sequence {
+        kind: ParticipantKind::Database,
+      })
+    );
+    let orig_auto = match seq_ws.diagram_layout_config() {
+      DiagramLayoutConfig::SequenceAutonumber(v) => v,
+      other => panic!("expected sequence autonumber, got {other:?}"),
+    };
+    seq_ws
+      .set_sequence_autonumber(!orig_auto)
+      .expect("toggle autonumber");
+    assert_eq!(
+      seq_ws.diagram_layout_config(),
+      DiagramLayoutConfig::SequenceAutonumber(!orig_auto)
+    );
+
+    // 4. Flowchart: edge kind + bidirectional + node shape + direction.
+    let mut flow_ws = StudioWorkspace::from_sample(BuiltInSample::Flowchart).expect("load flow");
+    let fl_edge = flow_ws.rendered.scene.edges[0].key.clone();
+    let fl_node = flow_ws.connectable_node_options()[1].0.clone();
+    flow_ws
+      .set_edge_kind(&fl_edge, EdgeKind::Main)
+      .expect("flow edge main");
+    flow_ws
+      .set_edge_bidirectional(&fl_edge, true)
+      .expect("flow edge bidir");
+    assert_eq!(
+      flow_ws.edge_semantics(&fl_edge),
+      Some(EdgeSemantics::Flowchart {
+        kind: EdgeKind::Main,
+        bidirectional: true,
+      })
+    );
+    flow_ws
+      .set_flow_node_shape(&fl_node, FlowShape::Database)
+      .expect("flow shape db");
+    assert_eq!(
+      flow_ws.node_semantics(&fl_node),
+      Some(NodeSemantics::Flowchart {
+        shape: FlowShape::Database,
+      })
+    );
+    flow_ws
+      .set_diagram_direction(FlowDirection::Lr)
+      .expect("flow LR");
+
+    // 5. Architecture: edge kind + bidirectional + step badge + node style.
+    let mut arch_ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    let ar_edge = arch_ws.rendered.scene.edges[0].key.clone();
+    let ar_node = arch_ws.connectable_node_options()[0].0.clone();
+    arch_ws
+      .set_edge_kind(&ar_edge, EdgeKind::Error)
+      .expect("arch edge error");
+    arch_ws
+      .set_edge_bidirectional(&ar_edge, true)
+      .expect("arch edge bidir");
+    arch_ws
+      .set_arch_edge_step(&ar_edge, Some(7))
+      .expect("arch step 7");
+    assert!(arch_ws.set_arch_edge_step(&ar_edge, Some(25)).is_err());
+    assert_eq!(
+      arch_ws.edge_semantics(&ar_edge),
+      Some(EdgeSemantics::Arch {
+        kind: EdgeKind::Error,
+        bidirectional: true,
+        step: Some(7),
+      })
+    );
+    arch_ws
+      .set_arch_node_style(&ar_node, ArchShape::Database, true, true)
+      .expect("arch node style");
+    assert_eq!(
+      arch_ws.node_semantics(&ar_node),
+      Some(NodeSemantics::Arch {
+        shape: ArchShape::Database,
+        featured: true,
+        dashed: true,
+      })
+    );
+
+    // 6. State Machine: transition kind + action + state kind & entry/exit actions.
+    let mut state_ws = StudioWorkspace::from_sample(BuiltInSample::State).expect("load state");
+    let st_edge = state_ws.rendered.scene.edges[0].key.clone();
+    let st_node = state_ws.connectable_node_options()[1].0.clone();
+    state_ws
+      .set_edge_kind(&st_edge, EdgeKind::Dashed)
+      .expect("state edge dashed");
+    state_ws
+      .set_state_transition_action(&st_edge, Some("emitAudit()"))
+      .expect("state action");
+    assert_eq!(
+      state_ws.edge_semantics(&st_edge),
+      Some(EdgeSemantics::State {
+        kind: EdgeKind::Dashed,
+        action: Some("emitAudit()".to_owned()),
+      })
+    );
+    assert!(state_ws.rendered.svg.contains("/ emitAudit()"));
+    state_ws
+      .set_state_node_semantics(
+        &st_node,
+        StateKind::Normal,
+        Some("startTimer()"),
+        Some("stopTimer()"),
+      )
+      .expect("state entry/exit");
+    assert!(state_ws.rendered.svg.contains("entry / startTimer()"));
+    assert!(state_ws.rendered.svg.contains("exit / stopTimer()"));
+
+    // 7. Mindmap: relation kind + top-level side/badge + mindmap layout.
+    let mut mm_ws = StudioWorkspace::from_sample(BuiltInSample::Mindmap).expect("load mindmap");
+    let mm_rel = match &mm_ws.doc.diagram {
+      Diagram::Mindmap(mm) => deterministic_edge_key(
+        mm.relations[0].id.as_deref(),
+        &mm.relations[0].from,
+        &mm.relations[0].to,
+        0,
+      ),
+      _ => unreachable!("mindmap fixture"),
+    };
+    let top_branch = match &mm_ws.doc.diagram {
+      Diagram::Mindmap(mm) => mm.root.children[0].id.clone(),
+      _ => unreachable!("mindmap fixture"),
+    };
+    mm_ws
+      .set_edge_kind(&mm_rel, EdgeKind::Main)
+      .expect("mindmap rel main");
+    assert_eq!(
+      mm_ws.edge_semantics(&mm_rel),
+      Some(EdgeSemantics::Mindmap {
+        kind: EdgeKind::Main,
+      })
+    );
+    mm_ws
+      .set_mindmap_node_meta(&top_branch, Some(MindmapSide::Left), Some("P0"))
+      .expect("mindmap meta");
+    assert_eq!(
+      mm_ws.node_semantics(&top_branch),
+      Some(NodeSemantics::Mindmap {
+        is_top_level: true,
+        side: Some(MindmapSide::Left),
+        badge: Some("P0".to_owned()),
+      })
+    );
+    mm_ws
+      .set_mindmap_layout(MindmapLayout::Right)
+      .expect("mindmap right layout");
+    assert_eq!(
+      mm_ws.diagram_layout_config(),
+      DiagramLayoutConfig::MindmapLayout(MindmapLayout::Right)
+    );
   }
 }
