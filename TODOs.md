@@ -106,7 +106,7 @@
   - 在 `crates/specdraw-studio/src/highlight.rs` 实现纯 Rust YAML/JSON 实体 ID 行号范围索引（覆盖全 7 类图种）与 `.hl-line.is-selected` 高亮渲染
   - 画布/大纲选中图元或点击 Lint 告警时，通过 `viewport.js` 离散指令将左侧 IR 编辑器平滑滚动至对应定义行
   - 左侧 IR 工具栏新增可开关 `Auto` 实时渲染（300ms 防抖、0 空闲后台线程），保留当前视口相机；语法报错时保留上次合法 SVG 不闪白并仅高亮错误行
-- [ ] **S7.5**: 补齐 Studio 最小语义「增」闭环（新增节点、快速连线与复制 `⌘D`） — 覆盖全 7 类图种纯语义增补操作并接入原子 Undo/Redo
+- [x] **S7.5** *(DONE)*: 补齐 Studio 最小语义「增」闭环（新增节点、快速连线与复制 `⌘D`） — 覆盖全 7 类图种纯语义增补操作并接入原子 Undo/Redo（提交 `76fcadb`；在 `state.rs` 落地全 7 图种无冲突 ID 生成器与 `add_node`/`add_edge`/`duplicate_selected_node` 且全 7 图种 0 质检错误，接入底栏 `+ Node`、`Edit` 菜单、右键菜单、Inspector Quick Connect、`⌘K` 与 `⌘D`，131 项测试与 6 项门禁全绿）
   - 在 `crates/specdraw-studio/src/state.rs` 实现全 7 类图种无冲突 ID 生成器与 `add_node` / `add_edge` / `duplicate_selected_node`（均保持 `diagram` 语义纯洁与 0 悬挂 `overrides`）
   - 接入顶栏/右键菜单/Inspector/`Edit` 菜单/`⌘K` 与 `⌘D` 快捷键，支持选中节点后「Connect to…」快速建边（`sequence` 建消息、`mindmap` 建跨分支关联）
   - 补齐全 7 图种增/连/复制单测、单步 Undo 往返测试与 8 项几何质检验证
