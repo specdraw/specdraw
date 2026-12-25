@@ -653,6 +653,18 @@ mod tests {
         DiagramKind::State,
         false,
       ),
+      (
+        "mindmap",
+        include_str!("../../../fixtures/mermaid/specdraw-mindmap.mmd"),
+        DiagramKind::Mindmap,
+        true,
+      ),
+      (
+        "styled-flow",
+        include_str!("../../../fixtures/mermaid/styled-deploy-flow.mmd"),
+        DiagramKind::Flowchart,
+        false,
+      ),
     ];
 
     let mut engine = Engine::bundled();

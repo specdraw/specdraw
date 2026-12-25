@@ -5,14 +5,14 @@ use std::collections::{HashMap, HashSet};
 use crate::ir::{
   CanvasConfig, Diagram, Document, EdgeKind, FlowDirection, FlowEdge, FlowGroup, FlowNode,
   FlowShape, FlowchartDiagram, Meta, Overrides, ThemeConfig, Tone, default_ir_version,
-  normalize_hex_color,
 };
 
 use super::{
   GROUP_TONES, ImportError, ImportWarning, MermaidImportOptions, MermaidImportResult, MermaidKind,
-  SourceLine, find_closing_delim, normalize_multiline_text, parse_classdef_tone,
-  parse_direction_token, sanitize_id, skip_ws, slugify, split_label_and_subtitle, split_statements,
-  strip_prefix_ci, unquote_label,
+  SourceLine, find_closing_delim, normalize_multiline_text, parse_classdef_tones,
+  parse_css_color_hex, parse_direction_token, parse_style_tones, sanitize_id, skip_ws, slugify,
+  split_css_declarations, split_label_and_subtitle, split_statements, strip_prefix_ci,
+  unquote_label,
 };
 
 #[derive(Debug, Clone)]
@@ -85,7 +85,9 @@ pub(super) fn parse_flowchart(
   let mut terminal_candidates: HashSet<String> = HashSet::new();
   let mut raw_edges: Vec<(usize, String, String, Option<String>, EdgeKind)> = Vec::new();
   let mut class_tones: HashMap<String, Tone> = HashMap::new();
+  let mut default_node_tone: Option<Tone> = None;
   let mut pending_class_assigns: Vec<(Vec<String>, String)> = Vec::new();
+  let mut pending_style_tones: Vec<(Vec<String>, Tone)> = Vec::new();
   let mut default_link_color: Option<String> = None;
   let mut link_colors: HashMap<usize, String> = HashMap::new();
 
@@ -149,14 +151,27 @@ pub(super) fn parse_flowchart(
       }
 
       if let Some(rest) = strip_prefix_ci(trimmed, "classdef ") {
-        if let Some((cls, tone)) = parse_classdef_tone(rest) {
-          class_tones.insert(cls, tone);
+        let mapped = parse_classdef_tones(rest);
+        if mapped.is_empty() {
+          warnings.push(ImportWarning::new(
+            src_line.line_no,
+            "DIRECTIVE_SKIPPED",
+            "Skipped `classDef` directive with no parseable color properties.",
+          ));
+        } else {
+          for (cls, tone) in mapped {
+            if cls.eq_ignore_ascii_case("default") {
+              default_node_tone = Some(tone);
+            } else {
+              class_tones.insert(cls, tone);
+            }
+          }
+          warnings.push(ImportWarning::new(
+            src_line.line_no,
+            "STYLE_DIRECTIVE_SIMPLIFIED",
+            "Mermaid `classDef` styling is mapped to semantic theme tones where possible.",
+          ));
         }
-        warnings.push(ImportWarning::new(
-          src_line.line_no,
-          "STYLE_DIRECTIVE_SIMPLIFIED",
-          "Mermaid `classDef` styling is mapped to semantic theme tones where possible.",
-        ));
         continue;
       }
       if let Some(rest) = strip_prefix_ci(trimmed, "class ") {
@@ -187,21 +202,36 @@ pub(super) fn parse_flowchart(
           warnings.push(ImportWarning::new(
             src_line.line_no,
             "DIRECTIVE_SKIPPED",
-            "Skipped `linkStyle` directive with no parseable hex `stroke` color.",
+            "Skipped `linkStyle` directive with no parseable `stroke` color.",
           ));
         }
         continue;
       }
-      if strip_prefix_ci(trimmed, "style ").is_some()
-        || strip_prefix_ci(trimmed, "click ").is_some()
-      {
+      if let Some(rest) = strip_prefix_ci(trimmed, "style ") {
+        if let Some((targets, tone)) = parse_style_tones(rest) {
+          pending_style_tones.push((targets, tone));
+          warnings.push(ImportWarning::new(
+            src_line.line_no,
+            "STYLE_DIRECTIVE_SIMPLIFIED",
+            format!(
+              "Mermaid `style` directive mapped to semantic theme tone `{}`.",
+              tone.as_str()
+            ),
+          ));
+        } else {
+          warnings.push(ImportWarning::new(
+            src_line.line_no,
+            "DIRECTIVE_SKIPPED",
+            "Skipped Mermaid `style` directive with no parseable color properties.",
+          ));
+        }
+        continue;
+      }
+      if strip_prefix_ci(trimmed, "click ").is_some() {
         warnings.push(ImportWarning::new(
           src_line.line_no,
           "DIRECTIVE_SKIPPED",
-          format!(
-            "Skipped visual/interactive Mermaid directive `{}` (styling is controlled by theme tokens).",
-            trimmed.split_whitespace().next().unwrap_or("directive")
-          ),
+          "Skipped interactive Mermaid directive `click`.",
         ));
         continue;
       }
@@ -292,14 +322,35 @@ pub(super) fn parse_flowchart(
     }
   }
 
-  for (targets, cls) in pending_class_assigns {
-    if let Some(&tone) = class_tones.get(&cls) {
-      for target in targets {
-        if let Some(&idx) = node_index.get(&target) {
-          nodes[idx].tone = Some(tone);
-        }
+  // Style precedence: `classDef default` < `class` / `:::` < inline `style` (applies to nodes & subgraphs).
+  if let Some(default_tone) = default_node_tone {
+    for node in &mut nodes {
+      if node.tone.is_none() {
+        node.tone = Some(default_tone);
       }
     }
+  }
+  for (targets, cls) in pending_class_assigns {
+    if let Some(&tone) = class_tones.get(&cls) {
+      apply_flow_tone(
+        &targets,
+        tone,
+        &node_index,
+        &group_raw_to_id,
+        &mut nodes,
+        &mut groups,
+      );
+    }
+  }
+  for (targets, tone) in pending_style_tones {
+    apply_flow_tone(
+      &targets,
+      tone,
+      &node_index,
+      &group_raw_to_id,
+      &mut nodes,
+      &mut groups,
+    );
   }
 
   let mut group_id_remap: HashMap<String, String> = HashMap::new();
@@ -989,7 +1040,7 @@ enum LinkStyleTargets {
   Indices(Vec<usize>),
 }
 
-/// Parses Mermaid `linkStyle <idx[,idx...]|default> stroke:#hex,...` into target indices and normalized `#RRGGBB`.
+/// Parses Mermaid `linkStyle <idx[,idx...]|default> stroke:<color>,...` into target indices and normalized `#RRGGBB`.
 fn parse_link_style_stroke(rest: &str) -> Option<(LinkStyleTargets, String)> {
   let trimmed = rest.trim();
   let mut parts = trimmed.splitn(2, char::is_whitespace);
@@ -1010,14 +1061,32 @@ fn parse_link_style_stroke(rest: &str) -> Option<(LinkStyleTargets, String)> {
     LinkStyleTargets::Indices(indices)
   };
 
-  for prop in props.split(',') {
-    let p = prop.trim();
-    if let Some((k, v)) = p.split_once(':')
+  for prop in split_css_declarations(props) {
+    if let Some((k, v)) = prop.split_once(':')
       && k.trim().eq_ignore_ascii_case("stroke")
-      && let Some(hex) = normalize_hex_color(v.trim())
+      && let Some(hex) = parse_css_color_hex(v.trim())
     {
       return Some((targets, hex));
     }
   }
   None
+}
+
+fn apply_flow_tone(
+  targets: &[String],
+  tone: Tone,
+  node_index: &HashMap<String, usize>,
+  group_raw_to_id: &HashMap<String, String>,
+  nodes: &mut [FlowNode],
+  groups: &mut [FlowGroupBuilder],
+) {
+  for target in targets {
+    if let Some(&idx) = node_index.get(target) {
+      nodes[idx].tone = Some(tone);
+    } else if let Some(group_id) = group_raw_to_id.get(target)
+      && let Some(group) = groups.iter_mut().find(|g| &g.id == group_id)
+    {
+      group.tone = Some(tone);
+    }
+  }
 }

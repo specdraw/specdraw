@@ -244,7 +244,7 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert a Mermaid diagram (flowchart/graph, sequenceDiagram, classDiagram, erDiagram, or stateDiagram-v2) into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
+      "description": "Convert a Mermaid diagram (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, or stateDiagram-v2) into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -255,7 +255,7 @@ fn tool_definitions() -> Value {
           },
           "source": {
             "type": "string",
-            "description": "Raw Mermaid source text (flowchart/graph, sequenceDiagram, classDiagram, erDiagram, or stateDiagram-v2)."
+            "description": "Raw Mermaid source text (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, or stateDiagram-v2)."
           },
           "format": {
             "type": "string",
@@ -639,6 +639,8 @@ mod tests {
       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"specdraw_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/payment-class.mmd")}}}),
       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"specdraw_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/saas-billing-er.mmd")}}}),
       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"specdraw_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/order-state.mmd")}}}),
+      json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"specdraw_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/specdraw-mindmap.mmd")}}}),
+      json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"specdraw_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/styled-deploy-flow.mmd")}}}),
     ];
 
     let mut input = String::new();
@@ -655,8 +657,8 @@ mod tests {
       .lines()
       .map(|l| serde_json::from_str(l).expect("valid JSON-RPC response"))
       .collect();
-    // 10 requests with IDs (notification produces no response).
-    assert_eq!(lines.len(), 10);
+    // 12 requests with IDs (notification produces no response).
+    assert_eq!(lines.len(), 12);
 
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "specdraw");
     let tools = lines[1]["result"]["tools"].as_array().expect("tools array");
@@ -705,12 +707,14 @@ mod tests {
         .starts_with("<svg ")
     );
 
-    // Import converts Mermaid sequenceDiagram, classDiagram, erDiagram, and stateDiagram-v2 into zero-lint YAML.
+    // Import converts Mermaid sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, and styled flowchart into zero-lint YAML.
     for (idx, expected_kind) in [
       (6usize, "sequence"),
       (7usize, "class"),
       (8usize, "er"),
       (9usize, "state"),
+      (10usize, "mindmap"),
+      (11usize, "flowchart"),
     ] {
       assert_eq!(
         lines[idx]["result"]["isError"], false,

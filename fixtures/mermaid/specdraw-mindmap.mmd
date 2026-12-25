@@ -1,0 +1,25 @@
+---
+title: SpecDraw 声明式绘图生态全景
+---
+mindmap
+  root((SpecDraw))
+    ir[统一声明式 IR]
+      :::blue
+      YAML / JSON 无损双编码
+      schema("`JSON Schema 2020-12<br/>强类型严格校验`")
+      overrides([人机分离 overrides])
+    core{{Pure-Rust 引擎}}
+      :::teal
+      cosmic-text 精确排版
+      astar(8px 网格 A* 正交路由)
+      lint((8 项确定性几何质检))
+    agent)AI Agent 闭环(
+      :::purple
+      CLI + stdio MCP Server
+      自检 1–2 轮收敛 0 告警
+      Mermaid 单向无损导入
+    studio))多端渲染与导出((
+      :::amber
+      Dioxus 0.7 Desktop Studio
+      WASM 零后端浏览器体验
+      SVG / PNG / PDF 多主题导出

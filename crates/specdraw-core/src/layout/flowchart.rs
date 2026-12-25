@@ -314,7 +314,9 @@ pub fn render_flowchart(
       .collect();
     let base_rect = if let Some(union) = Rect::union_all(&member_rects) {
       let pad_x = 20.0;
-      let pad_top = SUBGRAPH_HEADER_H + 14.0;
+      // Reserve `>= 26px` below the 22px header pill so `PORT_STUB_PX` (16px) for
+      // top-row nodes inside narrow single-column subgraphs stays clear of the header obstacle.
+      let pad_top = SUBGRAPH_HEADER_H + 26.0;
       let pad_bot = 18.0;
       let min_x = union.x - pad_x;
       let min_y = union.y - pad_top;
@@ -410,7 +412,7 @@ pub fn render_flowchart(
           .collect();
         if let Some(union) = Rect::union_all(&member_rects) {
           let pad_x = 20.0;
-          let pad_top = SUBGRAPH_HEADER_H + 14.0;
+          let pad_top = SUBGRAPH_HEADER_H + 26.0;
           let pad_bot = 18.0;
           let min_x = union.x - pad_x;
           let min_y = union.y - pad_top;

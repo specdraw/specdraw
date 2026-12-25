@@ -7,8 +7,8 @@ description: >-
   finite state machines `state`) from a single declarative IR (`.specdraw.yaml` /
   `.specdraw.json`) using the Pure-Rust `specdraw` CLI or stdio MCP server, with
   deterministic 8-gate geometric self-checking, Mermaid one-way import
-  (`flowchart`/`graph`, `sequenceDiagram`, `classDiagram`, `erDiagram`,
-  `stateDiagram-v2`), and multi-theme SVG, PNG, and vector PDF export. Use
+  (`flowchart`/`graph`, `sequenceDiagram`, `mindmap`, `classDiagram`,
+  `erDiagram`, `stateDiagram-v2`), and multi-theme SVG, PNG, and vector PDF export. Use
   whenever the user asks to draw a system architecture diagram, mindmap, UML
   sequence/class/state diagram, ER schema, flowchart, workflow, dataflow, or
   engineering illustration.

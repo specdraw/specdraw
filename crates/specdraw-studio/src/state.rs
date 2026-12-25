@@ -731,8 +731,9 @@ impl StudioWorkspace {
     Ok(())
   }
 
-  /// Imports a Mermaid `flowchart`/`graph` or `sequenceDiagram` into the active workspace,
-  /// preserving Undo history back to the previous diagram and returning any non-fatal warning count.
+  /// Imports a supported Mermaid diagram (`flowchart`/`graph`, `sequenceDiagram`,
+  /// `mindmap`, `classDiagram`, `erDiagram`, or `stateDiagram-v2`) into the active
+  /// workspace, preserving Undo history and returning any non-fatal warning count.
   pub fn import_mermaid_source(&mut self, mermaid_src: &str) -> Result<usize, String> {
     self.flush_pending_history();
     let opts = MermaidImportOptions {
@@ -4511,6 +4512,14 @@ mod tests {
       (
         include_str!("../../../fixtures/mermaid/order-state.mmd"),
         DiagramKind::State,
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/specdraw-mindmap.mmd"),
+        DiagramKind::Mindmap,
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/styled-deploy-flow.mmd"),
+        DiagramKind::Flowchart,
       ),
     ] {
       ws.import_mermaid_source(src)

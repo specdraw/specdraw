@@ -331,12 +331,13 @@
         <div class="controls">
           <button id="mmd-sample-flow" type="button">Flow</button>
           <button id="mmd-sample-seq" type="button">Sequence</button>
+          <button id="mmd-sample-mindmap" type="button">Mindmap</button>
           <button id="mmd-sample-class" type="button">Class</button>
           <button id="mmd-sample-er" type="button">ER</button>
           <button id="mmd-sample-state" type="button">State</button>
         </div>
       </div>
-      <p class="dialog-desc">Paste Mermaid <code>flowchart</code>/<code>graph</code>, <code>sequenceDiagram</code>, <code>classDiagram</code>, <code>erDiagram</code>, or <code>stateDiagram-v2</code> to convert into canonical <code>.specdraw.yaml</code> and run all 8 geometric lint gates.</p>
+      <p class="dialog-desc">Paste Mermaid <code>flowchart</code>/<code>graph</code>, <code>sequenceDiagram</code>, <code>mindmap</code>, <code>classDiagram</code>, <code>erDiagram</code>, or <code>stateDiagram-v2</code> to convert into canonical <code>.specdraw.yaml</code> and run all 8 geometric lint gates.</p>
       <textarea id="mermaid-input" class="dialog-textarea" spellcheck="false" aria-label="Mermaid source"></textarea>
       <div id="mermaid-error" class="dialog-error" role="alert"></div>
       <div class="dialog-actions">
@@ -359,6 +360,8 @@
       'flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| pay{Risk Check}\n  pay -->|Low| db[(Orders DB)]\n  pay -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> finish([Complete])';
     const MERMAID_SEQ_SAMPLE =
       'sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  participant DB as Postgres\n  User->>API: POST /orders\n  activate API\n  API->>DB: INSERT order\n  DB-->>API: order_id\n  API-->>User: 201 Created\n  deactivate API';
+    const MERMAID_MINDMAP_SAMPLE =
+      'mindmap\n  root((SpecDraw))\n    ir[Declarative IR]\n      :::blue\n      YAML / JSON Lossless\n      JSON Schema 2020-12\n    core{{Pure-Rust Engine}}\n      :::teal\n      cosmic-text Typography\n      8px A* Orthogonal Routing\n    agent)AI Agent Loop(\n      :::purple\n      CLI + stdio MCP\n      8-Gate Geometric Lint';
     const MERMAID_CLASS_SAMPLE =
       'classDiagram\n  direction TB\n  namespace domain {\n    class Order {\n      +id: OrderId\n      -total_cents: i64\n      +mark_paid(tx_id: String)\n    }\n    class OrderItem {\n      <<struct>>\n      +sku: String\n      +qty: u32\n    }\n  }\n  class PaymentGateway {\n    <<interface>>\n    +charge(req: ChargeReq) Receipt\n  }\n  PaymentGateway <|.. StripeAdapter : implements\n  Order "1" *-- "1..*" OrderItem : owns\n  Order ..> PaymentGateway : invokes';
     const MERMAID_ER_SAMPLE =
@@ -396,6 +399,7 @@
     const mermaidConvertBtn = document.getElementById('mermaid-convert-btn');
     const mmdSampleFlowBtn = document.getElementById('mmd-sample-flow');
     const mmdSampleSeqBtn = document.getElementById('mmd-sample-seq');
+    const mmdSampleMindmapBtn = document.getElementById('mmd-sample-mindmap');
     const mmdSampleClassBtn = document.getElementById('mmd-sample-class');
     const mmdSampleErBtn = document.getElementById('mmd-sample-er');
     const mmdSampleStateBtn = document.getElementById('mmd-sample-state');
@@ -703,6 +707,10 @@
     mmdSampleSeqBtn.addEventListener('click', () => {
       mermaidError.textContent = '';
       mermaidInput.value = MERMAID_SEQ_SAMPLE;
+    });
+    mmdSampleMindmapBtn.addEventListener('click', () => {
+      mermaidError.textContent = '';
+      mermaidInput.value = MERMAID_MINDMAP_SAMPLE;
     });
     mmdSampleClassBtn.addEventListener('click', () => {
       mermaidError.textContent = '';

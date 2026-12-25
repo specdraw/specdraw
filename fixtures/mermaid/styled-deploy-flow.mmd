@@ -1,0 +1,34 @@
+---
+title: CI/CD 灰度发布与回滚流水线
+---
+flowchart TB
+  trigger([Git Tag Push]):::entry ==> build[Cargo Release Build]
+  build --> test{Unit & Strict Lint}
+  test --x|Failed| abort([Abort Release]):::danger
+  test -->|Passed| canary_deploy[Deploy 10% Canary]
+
+  subgraph sg_canary["Canary Verification"]
+    canary_deploy --> metrics[Collect P99 & Error Rate]
+    metrics --> gate{SLO Healthy?}
+    gate -.->|Degraded| rollback[[Auto Rollback]]:::warn
+  end
+
+  subgraph sg_prod["Production Rollout"]
+    gate ==>|Healthy| promote[Rollout 100% Traffic]
+    promote --> audit[(Release Audit Log<br/>SHA-256 Digest)]
+    audit --> done([Published v0.4]):::ok
+  end
+
+  rollback --> abort
+
+  classDef default fill:#f8fafc,stroke:#64748b
+  classDef entry fill:#ffffff,stroke:#2563eb
+  classDef ok fill:hsl(142, 72%, 92%),stroke:#16a34a
+  classDef warn,caution fill:rgb(254, 243, 199),stroke:darkorange
+  classDef danger fill:#fee2e2,stroke:crimson
+  class sg_canary caution
+  style build fill:#e0f2fe,stroke:#0284c7
+  style audit fill:lavender,stroke:#7c3aed
+  style sg_prod fill:#ccfbf1,stroke:#0d9488
+  linkStyle 0 stroke:#2563eb
+  linkStyle 2 stroke:crimson

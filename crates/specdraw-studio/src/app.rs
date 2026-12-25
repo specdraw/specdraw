@@ -55,6 +55,7 @@ const DEFAULT_VIEWPORT_W: f64 = 840.0;
 const DEFAULT_VIEWPORT_H: f64 = 680.0;
 const MERMAID_SAMPLE_FLOW: &str = "flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| risk{Risk Check}\n  risk -->|Low| db[(Orders DB)]\n  risk -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> done([Complete])";
 const MERMAID_SAMPLE_SEQ: &str = "sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  participant DB as Postgres\n  User->>API: POST /orders\n  activate API\n  API->>DB: INSERT order\n  DB-->>API: order_id\n  API-->>User: 201 Created\n  deactivate API";
+const MERMAID_SAMPLE_MINDMAP: &str = include_str!("../../../fixtures/mermaid/specdraw-mindmap.mmd");
 const MERMAID_SAMPLE_CLASS: &str = include_str!("../../../fixtures/mermaid/payment-class.mmd");
 const MERMAID_SAMPLE_ER: &str = include_str!("../../../fixtures/mermaid/saas-billing-er.mmd");
 const MERMAID_SAMPLE_STATE: &str = include_str!("../../../fixtures/mermaid/order-state.mmd");
@@ -3793,6 +3794,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               let presets = [
                 ("flow", "Flow", MERMAID_SAMPLE_FLOW),
                 ("seq", "Sequence", MERMAID_SAMPLE_SEQ),
+                ("mindmap", "Mindmap", MERMAID_SAMPLE_MINDMAP),
                 ("class", "Class", MERMAID_SAMPLE_CLASS),
                 ("er", "ER", MERMAID_SAMPLE_ER),
                 ("state", "State", MERMAID_SAMPLE_STATE),
@@ -3826,13 +3828,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           }
           DialogDescription {
             class: "text-xs text-muted-foreground",
-            "Paste Mermaid flowchart/graph, sequenceDiagram, classDiagram, erDiagram, or stateDiagram-v2 to convert into canonical IR v0.1 and run all 8 geometric lint gates."
+            "Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, or stateDiagram-v2 to convert into canonical IR v0.1 and run all 8 geometric lint gates."
           }
           textarea {
             class: "studio-mermaid-textarea",
             "data-testid": "studio-mermaid-input",
             "aria-label": "Mermaid diagram source",
-            placeholder: "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, classDiagram, erDiagram, stateDiagram-v2)...",
+            placeholder: "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2)...",
             spellcheck: "false",
             value: "{mermaid_draft()}",
             oninput: move |e: FormEvent| {
@@ -4384,6 +4386,7 @@ mod tests {
     assert!(export_cmd_html.contains(r#"data-testid="studio-mermaid-input""#));
     assert!(export_cmd_html.contains(r#"data-testid="btn-mermaid-clear""#));
     assert!(export_cmd_html.contains(r#"data-testid="mermaid-preset-flow""#));
+    assert!(export_cmd_html.contains(r#"data-testid="mermaid-preset-mindmap""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-new-dialog""#));
     for kind in DiagramKind::ALL {
       assert!(

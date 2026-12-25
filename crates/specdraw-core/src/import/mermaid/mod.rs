@@ -1,14 +1,15 @@
 //! One-way Mermaid importer to canonical IR v0.1.
 //!
 //! Converts mainstream real-world Mermaid sources (`flowchart` / `graph`,
-//! `sequenceDiagram`, `classDiagram`, `erDiagram`, and `stateDiagram-v2`) into
-//! clean, idiomatic `.specdraw.yaml` documents without external regex or parser
-//! crates so the importer stays fast, deterministic, and `wasm32-unknown-unknown`
-//! compatible.
+//! `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, and
+//! `stateDiagram-v2`) into clean, idiomatic `.specdraw.yaml` documents without
+//! external regex or parser crates so the importer stays fast, deterministic,
+//! and `wasm32-unknown-unknown` compatible.
 
 mod class;
 mod er;
 mod flowchart;
+mod mindmap;
 mod sequence;
 mod state;
 
@@ -25,6 +26,7 @@ use crate::ir::{Document, FlowDirection, ThemePreset, Tone};
 pub enum MermaidKind {
   Flowchart,
   Sequence,
+  Mindmap,
   Class,
   Er,
   State,
@@ -81,10 +83,11 @@ pub enum ImportError {
   ParseError { line: usize, message: String },
 }
 
-/// Logical source line retaining its original 1-based line number.
+/// Logical source line retaining its original 1-based line number and leading indent.
 #[derive(Debug, Clone)]
 pub(super) struct SourceLine {
   pub(super) line_no: usize,
+  pub(super) indent: usize,
   pub(super) text: String,
 }
 
@@ -119,6 +122,8 @@ pub fn import_mermaid(
     flowchart::parse_flowchart(header_raw, body, frontmatter_title, options)
   } else if header_lower == "sequencediagram" || header_lower.starts_with("sequencediagram ") {
     sequence::parse_sequence(body, frontmatter_title, options)
+  } else if header_lower == "mindmap" || header_lower.starts_with("mindmap ") {
+    mindmap::parse_mindmap(body, frontmatter_title, options)
   } else if header_lower == "classdiagram"
     || header_lower.starts_with("classdiagram ")
     || header_lower == "classdiagram-v2"
@@ -198,17 +203,33 @@ fn preprocess_source(input: &str) -> (Option<String>, Vec<SourceLine>) {
   let mut out = Vec::new();
   for (offset, raw) in raw_lines[start..end].iter().enumerate() {
     let line_no = start + offset + 1;
-    let cleaned = strip_mermaid_comment(raw).trim().to_owned();
+    let no_comment = strip_mermaid_comment(raw);
+    let indent = compute_leading_indent(no_comment);
+    let cleaned = no_comment.trim().to_owned();
     if cleaned.is_empty() {
       continue;
     }
     out.push(SourceLine {
       line_no,
+      indent,
       text: cleaned,
     });
   }
 
   (frontmatter_title, out)
+}
+
+/// Computes visual leading indentation (spaces = 1, tabs = 4) for indentation-sensitive diagrams.
+fn compute_leading_indent(line: &str) -> usize {
+  let mut indent = 0usize;
+  for b in line.bytes() {
+    match b {
+      b' ' => indent += 1,
+      b'\t' => indent += 4,
+      _ => break,
+    }
+  }
+  indent
 }
 
 /// Strips `%% ...` comments outside quoted strings.
@@ -390,60 +411,466 @@ pub(super) fn parse_direction_token(raw: &str) -> Option<FlowDirection> {
   }
 }
 
-pub(super) fn parse_classdef_tone(rest: &str) -> Option<(String, Tone)> {
-  let mut parts = rest.trim().splitn(2, char::is_whitespace);
-  let name = parts.next()?.trim().to_owned();
-  let props = parts.next()?.to_ascii_lowercase();
-  if name.is_empty() {
+/// Splits a directive remainder `<targets> <css-props>` right before the first CSS declaration token.
+fn split_targets_and_css_props(rest: &str) -> Option<(&str, &str)> {
+  let trimmed = rest.trim();
+  if trimmed.is_empty() {
     return None;
   }
-  let tone = if props.contains("red")
-    || props.contains("#f87")
-    || props.contains("#ef4")
-    || props.contains("#dc2")
-    || props.contains("#fee")
-    || props.contains("#fca")
+  let mut in_paren = 0i32;
+  let mut token_start: Option<usize> = None;
+  for (idx, ch) in trimmed.char_indices() {
+    match ch {
+      '(' => {
+        if token_start.is_none() {
+          token_start = Some(idx);
+        }
+        in_paren += 1;
+      }
+      ')' => {
+        in_paren = (in_paren - 1).max(0);
+      }
+      c if c.is_whitespace() && in_paren == 0 => {
+        token_start = None;
+      }
+      ':' if in_paren == 0 => {
+        let prop_start = token_start.unwrap_or(idx);
+        let head = trimmed[..prop_start].trim();
+        let props = trimmed[prop_start..].trim();
+        if !head.is_empty() && !props.is_empty() {
+          return Some((head, props));
+        }
+        return None;
+      }
+      _ => {
+        if token_start.is_none() {
+          token_start = Some(idx);
+        }
+      }
+    }
+  }
+  None
+}
+
+/// Parses Mermaid `classDef <name[,name...]> <css-props>` into `(class_name, Tone)` pairs.
+pub(super) fn parse_classdef_tones(rest: &str) -> Vec<(String, Tone)> {
+  let Some((names_part, props)) = split_targets_and_css_props(rest) else {
+    return Vec::new();
+  };
+  let Some(tone) = infer_tone_from_css_props(props) else {
+    return Vec::new();
+  };
+  names_part
+    .split(',')
+    .map(str::trim)
+    .filter(|name| !name.is_empty())
+    .map(|name| (name.to_owned(), tone))
+    .collect()
+}
+
+/// Parses Mermaid `style <target[,target...]> <css-props>` into `(targets, Tone)`.
+pub(super) fn parse_style_tones(rest: &str) -> Option<(Vec<String>, Tone)> {
+  let (targets_part, props) = split_targets_and_css_props(rest)?;
+  let tone = infer_tone_from_css_props(props)?;
+  let targets: Vec<String> = targets_part
+    .split(',')
+    .map(str::trim)
+    .filter(|t| !t.is_empty())
+    .map(ToOwned::to_owned)
+    .collect();
+  if targets.is_empty() {
+    None
+  } else {
+    Some((targets, tone))
+  }
+}
+
+/// Maps a semantic CSS class name (e.g. `blue`, `urgent`, `success`) to a built-in [`Tone`].
+pub(super) fn infer_tone_from_class_name(raw: &str) -> Option<Tone> {
+  match raw.trim().to_ascii_lowercase().as_str() {
+    "blue" | "info" | "primary" | "sky" | "navy" | "indigo" => Some(Tone::Blue),
+    "green" | "success" | "ok" | "done" | "valid" | "emerald" | "lime" => Some(Tone::Green),
+    "purple" | "violet" | "magenta" | "pink" | "accent" => Some(Tone::Purple),
+    "amber" | "warn" | "warning" | "orange" | "yellow" | "gold" => Some(Tone::Amber),
+    "red" | "danger" | "error" | "err" | "urgent" | "critical" | "alert" | "crimson" | "rose" => {
+      Some(Tone::Red)
+    }
+    "teal" | "cyan" | "aqua" | "turquoise" => Some(Tone::Teal),
+    "slate" | "muted" | "secondary" | "dark" | "gray" | "grey" => Some(Tone::Slate),
+    "neutral" | "light" | "plain" | "white" => Some(Tone::Neutral),
+    _ => None,
+  }
+}
+
+/// Splits CSS declarations on top-level `,` or `;` while keeping `rgb(...)`/`hsl(...)` intact.
+pub(super) fn split_css_declarations(props: &str) -> Vec<&str> {
+  let mut parts = Vec::new();
+  let mut start = 0usize;
+  let mut paren = 0i32;
+  for (idx, b) in props.bytes().enumerate() {
+    match b {
+      b'(' => paren += 1,
+      b')' => paren = (paren - 1).max(0),
+      b',' | b';' if paren == 0 => {
+        let seg = props[start..idx].trim();
+        if !seg.is_empty() {
+          parts.push(seg);
+        }
+        start = idx + 1;
+      }
+      _ => {}
+    }
+  }
+  let tail = props[start..].trim();
+  if !tail.is_empty() {
+    parts.push(tail);
+  }
+  parts
+}
+
+/// Infers the closest semantic [`Tone`] from a Mermaid CSS declaration list (`fill`, `stroke`, `color`).
+///
+/// Chromatic colors take precedence over near-achromatic fills (for example,
+/// `fill:#ffffff,stroke:#ef4444` resolves to [`Tone::Red`], while
+/// `fill:#fee2e2,stroke:#333333` also resolves to [`Tone::Red`]). Returns `None`
+/// when no parseable color properties exist (e.g. `stroke-width:3px`).
+pub(super) fn infer_tone_from_css_props(props: &str) -> Option<Tone> {
+  let mut fill_rgb: Option<(u8, u8, u8)> = None;
+  let mut stroke_rgb: Option<(u8, u8, u8)> = None;
+  let mut text_rgb: Option<(u8, u8, u8)> = None;
+
+  for decl in split_css_declarations(props) {
+    let Some((raw_key, raw_val)) = decl.split_once(':') else {
+      continue;
+    };
+    let key = raw_key.trim().to_ascii_lowercase();
+    let val = raw_val
+      .trim()
+      .strip_suffix("!important")
+      .map_or(raw_val.trim(), str::trim);
+    let Some(rgb) = parse_css_color_rgb(val) else {
+      continue;
+    };
+    match key.as_str() {
+      "fill" | "background" | "background-color" => fill_rgb = Some(rgb),
+      "stroke" | "border-color" => stroke_rgb = Some(rgb),
+      "color" => text_rgb = Some(rgb),
+      _ => {}
+    }
+  }
+
+  // Prefer the first clearly chromatic color across fill -> stroke -> text color.
+  for rgb in [fill_rgb, stroke_rgb, text_rgb].into_iter().flatten() {
+    if let (tone, true) = classify_rgb_to_tone(rgb) {
+      return Some(tone);
+    }
+  }
+
+  // Otherwise fall back to achromatic fill/stroke (preferring Slate when stroke provides contrast
+  // on a white/near-white fill, e.g. `fill:#f8fafc,stroke:#475569`).
+  let mut fallback: Option<Tone> = None;
+  for rgb in [fill_rgb, stroke_rgb].into_iter().flatten() {
+    let (tone, _) = classify_rgb_to_tone(rgb);
+    if tone == Tone::Slate {
+      return Some(Tone::Slate);
+    }
+    fallback.get_or_insert(tone);
+  }
+
+  fallback
+}
+
+/// Parses a CSS color value (`#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `rgb(...)`, `hsl(...)`,
+/// or common CSS named colors) into an `(r, g, b)` tuple. Returns `None` for transparent/`none`.
+pub(super) fn parse_css_color_rgb(raw: &str) -> Option<(u8, u8, u8)> {
+  let trimmed = raw.trim().trim_matches(|c| c == '"' || c == '\'');
+  if trimmed.is_empty()
+    || trimmed.eq_ignore_ascii_case("none")
+    || trimmed.eq_ignore_ascii_case("transparent")
   {
+    return None;
+  }
+
+  if let Some(hex) = trimmed.strip_prefix('#') {
+    return parse_hex_rgb(hex);
+  }
+
+  let lower = trimmed.to_ascii_lowercase();
+  if let Some(inner) = lower
+    .strip_prefix("rgb(")
+    .or_else(|| lower.strip_prefix("rgba("))
+    .and_then(|s| s.strip_suffix(')'))
+  {
+    return parse_rgb_fn(inner);
+  }
+  if let Some(inner) = lower
+    .strip_prefix("hsl(")
+    .or_else(|| lower.strip_prefix("hsla("))
+    .and_then(|s| s.strip_suffix(')'))
+  {
+    return parse_hsl_fn(inner);
+  }
+
+  parse_named_css_color(&lower)
+}
+
+/// Converts a CSS color string into canonical `#RRGGBB` hex (for edge `linkStyle` stroke colors).
+pub(super) fn parse_css_color_hex(raw: &str) -> Option<String> {
+  let (r, g, b) = parse_css_color_rgb(raw)?;
+  Some(format!("#{r:02X}{g:02X}{b:02X}"))
+}
+
+fn parse_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
+  if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    return None;
+  }
+  let expand_nibble = |ch: u8| -> Option<u8> {
+    let v = (ch as char).to_digit(16)? as u8;
+    Some(v * 17)
+  };
+  let bytes = hex.as_bytes();
+  match bytes.len() {
+    3 => Some((
+      expand_nibble(bytes[0])?,
+      expand_nibble(bytes[1])?,
+      expand_nibble(bytes[2])?,
+    )),
+    4 => {
+      if expand_nibble(bytes[3])? == 0 {
+        return None;
+      }
+      Some((
+        expand_nibble(bytes[0])?,
+        expand_nibble(bytes[1])?,
+        expand_nibble(bytes[2])?,
+      ))
+    }
+    6 => Some((
+      u8::from_str_radix(&hex[0..2], 16).ok()?,
+      u8::from_str_radix(&hex[2..4], 16).ok()?,
+      u8::from_str_radix(&hex[4..6], 16).ok()?,
+    )),
+    8 => {
+      let a = u8::from_str_radix(&hex[6..8], 16).ok()?;
+      if a == 0 {
+        return None;
+      }
+      Some((
+        u8::from_str_radix(&hex[0..2], 16).ok()?,
+        u8::from_str_radix(&hex[2..4], 16).ok()?,
+        u8::from_str_radix(&hex[4..6], 16).ok()?,
+      ))
+    }
+    _ => None,
+  }
+}
+
+fn parse_rgb_fn(inner: &str) -> Option<(u8, u8, u8)> {
+  let (channels_part, alpha_part) = match inner.split_once('/') {
+    Some((lhs, rhs)) => (lhs, Some(rhs.trim())),
+    None => (inner, None),
+  };
+  let tokens: Vec<&str> = channels_part
+    .split(|c: char| c == ',' || c.is_whitespace())
+    .filter(|t| !t.is_empty())
+    .collect();
+  if tokens.len() < 3 {
+    return None;
+  }
+  if let Some(a_tok) = alpha_part.or_else(|| tokens.get(3).copied())
+    && parse_css_alpha(a_tok) == Some(0.0)
+  {
+    return None;
+  }
+  let parse_chan = |tok: &str| -> Option<u8> {
+    if let Some(pct) = tok.strip_suffix('%') {
+      let p = pct.trim().parse::<f64>().ok()?;
+      Some((p.clamp(0.0, 100.0) * 2.55).round() as u8)
+    } else {
+      let v = tok.parse::<f64>().ok()?;
+      Some(v.clamp(0.0, 255.0).round() as u8)
+    }
+  };
+  Some((
+    parse_chan(tokens[0])?,
+    parse_chan(tokens[1])?,
+    parse_chan(tokens[2])?,
+  ))
+}
+
+fn parse_hsl_fn(inner: &str) -> Option<(u8, u8, u8)> {
+  let (channels_part, alpha_part) = match inner.split_once('/') {
+    Some((lhs, rhs)) => (lhs, Some(rhs.trim())),
+    None => (inner, None),
+  };
+  let tokens: Vec<&str> = channels_part
+    .split(|c: char| c == ',' || c.is_whitespace())
+    .filter(|t| !t.is_empty())
+    .collect();
+  if tokens.len() < 3 {
+    return None;
+  }
+  if let Some(a_tok) = alpha_part.or_else(|| tokens.get(3).copied())
+    && parse_css_alpha(a_tok) == Some(0.0)
+  {
+    return None;
+  }
+  let h_str = tokens[0].trim_end_matches("deg");
+  let h = h_str.parse::<f64>().ok()?.rem_euclid(360.0);
+  let s = tokens[1]
+    .strip_suffix('%')?
+    .parse::<f64>()
+    .ok()?
+    .clamp(0.0, 100.0)
+    / 100.0;
+  let l = tokens[2]
+    .strip_suffix('%')?
+    .parse::<f64>()
+    .ok()?
+    .clamp(0.0, 100.0)
+    / 100.0;
+  Some(hsl_to_rgb(h, s, l))
+}
+
+fn parse_css_alpha(tok: &str) -> Option<f64> {
+  if let Some(pct) = tok.strip_suffix('%') {
+    Some(pct.trim().parse::<f64>().ok()?.clamp(0.0, 100.0) / 100.0)
+  } else {
+    Some(tok.trim().parse::<f64>().ok()?.clamp(0.0, 1.0))
+  }
+}
+
+fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
+  let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+  let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+  let m = l - c * 0.5;
+  let (r1, g1, b1) = match h {
+    h if h < 60.0 => (c, x, 0.0),
+    h if h < 120.0 => (x, c, 0.0),
+    h if h < 180.0 => (0.0, c, x),
+    h if h < 240.0 => (0.0, x, c),
+    h if h < 300.0 => (x, 0.0, c),
+    _ => (c, 0.0, x),
+  };
+  (
+    ((r1 + m).clamp(0.0, 1.0) * 255.0).round() as u8,
+    ((g1 + m).clamp(0.0, 1.0) * 255.0).round() as u8,
+    ((b1 + m).clamp(0.0, 1.0) * 255.0).round() as u8,
+  )
+}
+
+fn parse_named_css_color(name: &str) -> Option<(u8, u8, u8)> {
+  match name {
+    "red" => Some((220, 38, 38)),
+    "crimson" => Some((220, 20, 60)),
+    "darkred" => Some((139, 0, 0)),
+    "firebrick" => Some((178, 34, 34)),
+    "indianred" => Some((205, 92, 92)),
+    "lightcoral" => Some((240, 128, 128)),
+    "salmon" => Some((250, 128, 114)),
+    "tomato" => Some((255, 99, 71)),
+    "coral" => Some((255, 127, 80)),
+    "rose" => Some((244, 63, 94)),
+    "orange" => Some((249, 115, 22)),
+    "darkorange" => Some((255, 140, 0)),
+    "amber" => Some((245, 158, 11)),
+    "gold" => Some((255, 215, 0)),
+    "yellow" => Some((234, 179, 8)),
+    "lightyellow" => Some((254, 249, 195)),
+    "khaki" => Some((240, 230, 140)),
+    "wheat" => Some((245, 222, 179)),
+    "peachpuff" => Some((255, 218, 185)),
+    "green" => Some((22, 163, 74)),
+    "darkgreen" => Some((0, 100, 0)),
+    "forestgreen" => Some((34, 139, 34)),
+    "seagreen" => Some((46, 139, 87)),
+    "limegreen" => Some((50, 205, 50)),
+    "lime" => Some((132, 204, 22)),
+    "lightgreen" => Some((144, 238, 144)),
+    "palegreen" => Some((152, 251, 152)),
+    "emerald" => Some((16, 185, 129)),
+    "olive" => Some((128, 128, 0)),
+    "teal" => Some((13, 148, 136)),
+    "cyan" | "aqua" => Some((6, 182, 212)),
+    "darkcyan" => Some((0, 139, 139)),
+    "lightcyan" => Some((204, 251, 241)),
+    "turquoise" => Some((64, 224, 208)),
+    "aquamarine" => Some((127, 255, 212)),
+    "blue" => Some((37, 99, 235)),
+    "royalblue" => Some((65, 105, 225)),
+    "dodgerblue" => Some((30, 144, 255)),
+    "steelblue" => Some((70, 130, 180)),
+    "skyblue" => Some((135, 206, 235)),
+    "lightblue" => Some((173, 216, 230)),
+    "aliceblue" => Some((219, 234, 254)),
+    "darkblue" => Some((0, 0, 139)),
+    "navy" => Some((0, 0, 128)),
+    "indigo" => Some((99, 102, 241)),
+    "purple" => Some((147, 51, 234)),
+    "rebeccapurple" => Some((102, 51, 153)),
+    "violet" => Some((139, 92, 246)),
+    "blueviolet" => Some((138, 43, 226)),
+    "mediumpurple" => Some((147, 112, 219)),
+    "lavender" => Some((237, 233, 254)),
+    "plum" => Some((221, 160, 221)),
+    "orchid" => Some((218, 112, 214)),
+    "magenta" | "fuchsia" => Some((217, 70, 239)),
+    "pink" | "hotpink" | "deeppink" => Some((236, 72, 153)),
+    "slate" | "slategray" | "slategrey" | "lightslategray" | "darkslategray" => {
+      Some((100, 116, 139))
+    }
+    "gray" | "grey" | "darkgray" | "darkgrey" | "dimgray" | "dimgrey" => Some((107, 114, 128)),
+    "silver" | "lightgray" | "lightgrey" => Some((203, 213, 225)),
+    "black" => Some((15, 23, 42)),
+    "white" | "ivory" | "snow" | "whitesmoke" | "beige" => Some((248, 250, 252)),
+    _ => None,
+  }
+}
+
+/// Classifies an `(r, g, b)` color into `(Tone, is_chromatic)` using HSL hue & chroma.
+fn classify_rgb_to_tone((r_u8, g_u8, b_u8): (u8, u8, u8)) -> (Tone, bool) {
+  let r = f64::from(r_u8) / 255.0;
+  let g = f64::from(g_u8) / 255.0;
+  let b = f64::from(b_u8) / 255.0;
+
+  let max = r.max(g).max(b);
+  let min = r.min(g).min(b);
+  let chroma = max - min;
+  let l = (max + min) * 0.5;
+  let s = if chroma <= 1e-6 {
+    0.0
+  } else {
+    chroma / (1.0 - (2.0 * l - 1.0).abs())
+  };
+
+  let is_chromatic = chroma >= 0.042 && if l > 0.85 { s >= 0.55 } else { s >= 0.28 };
+  if !is_chromatic {
+    let tone = if l > 0.80 { Tone::Neutral } else { Tone::Slate };
+    return (tone, false);
+  }
+
+  let h = if (max - r).abs() <= f64::EPSILON {
+    60.0 * (((g - b) / chroma).rem_euclid(6.0))
+  } else if (max - g).abs() <= f64::EPSILON {
+    60.0 * (((b - r) / chroma) + 2.0)
+  } else {
+    60.0 * (((r - g) / chroma) + 4.0)
+  };
+
+  let tone = if !(18.0..335.0).contains(&h) {
     Tone::Red
-  } else if props.contains("green")
-    || props.contains("#10b")
-    || props.contains("#22c")
-    || props.contains("#16a")
-    || props.contains("#dcf")
-    || props.contains("#d1f")
-  {
-    Tone::Green
-  } else if props.contains("amber")
-    || props.contains("orange")
-    || props.contains("yellow")
-    || props.contains("#f59")
-    || props.contains("#fef")
-  {
+  } else if h < 68.0 {
     Tone::Amber
-  } else if props.contains("purple")
-    || props.contains("violet")
-    || props.contains("#8b5")
-    || props.contains("#7c3")
-    || props.contains("#ede")
-  {
-    Tone::Purple
-  } else if props.contains("teal")
-    || props.contains("cyan")
-    || props.contains("#14b")
-    || props.contains("#0d9")
-    || props.contains("#ccf")
-  {
+  } else if h < 164.0 {
+    Tone::Green
+  } else if h < 198.0 {
     Tone::Teal
-  } else if props.contains("blue")
-    || props.contains("#256")
-    || props.contains("#3b8")
-    || props.contains("#dbe")
-  {
+  } else if h < 245.0 {
     Tone::Blue
   } else {
-    Tone::Slate
+    Tone::Purple
   };
-  Some((name, tone))
+  (tone, true)
 }
 
 pub(super) fn skip_ws(s: &str, mut pos: usize) -> usize {
@@ -535,6 +962,7 @@ flowchart TB
   classDef danger fill:#fee,stroke:#ef4444
   class retry danger
   style start fill:#dcfce7
+  click start "https://specdraw.dev"
 ```
 "#;
 
@@ -577,6 +1005,7 @@ flowchart TB
     assert_eq!(find_node("db").subtitle.as_deref(), Some("主从同步"));
     assert_eq!(find_node("mq").shape, FlowShape::Queue);
     assert_eq!(find_node("retry").tone, Some(Tone::Red));
+    assert_eq!(find_node("start").tone, Some(Tone::Green));
 
     assert!(flow.edges.iter().any(|e| e.from == "mq" && e.to == "wh"));
     assert!(
@@ -874,6 +1303,13 @@ sequenceDiagram
     assert!(matches!(
       import_mermaid(
         "stateDiagram-v2\n  %% empty state diagram",
+        &MermaidImportOptions::default()
+      ),
+      Err(ImportError::ParseError { .. })
+    ));
+    assert!(matches!(
+      import_mermaid(
+        "mindmap\n  %% empty mindmap",
         &MermaidImportOptions::default()
       ),
       Err(ImportError::ParseError { .. })
@@ -1233,6 +1669,14 @@ stateDiagram-v2
         include_str!("../../../../../fixtures/mermaid/order-state.mmd"),
         MermaidKind::State,
       ),
+      (
+        include_str!("../../../../../fixtures/mermaid/specdraw-mindmap.mmd"),
+        MermaidKind::Mindmap,
+      ),
+      (
+        include_str!("../../../../../fixtures/mermaid/styled-deploy-flow.mmd"),
+        MermaidKind::Flowchart,
+      ),
     ];
 
     #[cfg(feature = "bundled-fonts")]
@@ -1265,6 +1709,10 @@ stateDiagram-v2
           assert_eq!(st.regions.len(), 1);
           assert_eq!(st.states.len(), 8);
           assert_eq!(st.transitions.len(), 10);
+        }
+        Diagram::Mindmap(mm) => {
+          assert_eq!(mm.root.id, "root");
+          assert_eq!(mm.root.children.len(), 4);
         }
         other => panic!("unexpected diagram variant: {other:?}"),
       }
@@ -1393,5 +1841,206 @@ flowchart LR
     assert_eq!(fc.edges[1].color.as_deref(), Some("#2563EB"));
     assert_eq!(fc.edges[2].color.as_deref(), Some("#EC4899"));
     assert!(res.document.validate().ok);
+  }
+
+  #[test]
+  fn imports_flowchart_classdef_and_style_color_mapping_with_precedence() {
+    let mmd = r#"
+flowchart TB
+  a[White Fill Red Stroke]:::white_red --> b[RGB Amber]:::warm
+  b --> c[HSL Teal]:::cool
+  c --> d[Named Purple]
+  d --> e[Inline Override]:::warm
+  e --> f[Default Fallback]
+
+  subgraph sg_zone["Styled Subgraph"]
+    c
+    d
+  end
+
+  classDef default fill:#f8fafc,stroke:#475569
+  classDef white_red fill:#ffffff,stroke:#ef4444
+  classDef warm,caution fill:rgb(255, 237, 213),stroke:darkorange
+  classDef cool fill:hsl(174, 72%, 45%)
+  classDef no_color stroke-width:4px
+  class d no_color
+  class sg_zone caution
+  style d fill:lavender,stroke:#7c3aed
+  style e fill:hsl(142, 70%, 90%),stroke:#16a34a
+  style sg_zone fill:#dbeafe,stroke:#2563eb
+  style f stroke-width:3px
+  linkStyle 0 stroke:crimson
+  linkStyle 1 stroke:rgb(37, 99, 235)
+"#;
+    let res = import_mermaid(mmd, &MermaidImportOptions::default()).expect("import styled flow");
+    let Diagram::Flowchart(fc) = &res.document.diagram else {
+      panic!("expected flowchart");
+    };
+    let find_node = |id: &str| {
+      fc.nodes
+        .iter()
+        .find(|n| n.id == id)
+        .unwrap_or_else(|| panic!("missing node {id}"))
+    };
+
+    // White fill with chromatic red stroke resolves to Red (not Neutral).
+    assert_eq!(find_node("a").tone, Some(Tone::Red));
+    // RGB peach/orange resolves to Amber via comma-separated classDef `warm,caution`.
+    assert_eq!(find_node("b").tone, Some(Tone::Amber));
+    // HSL teal resolves to Teal.
+    assert_eq!(find_node("c").tone, Some(Tone::Teal));
+    // Named lavender + violet stroke resolves to Purple; `no_color` classDef was safely skipped.
+    assert_eq!(find_node("d").tone, Some(Tone::Purple));
+    // Inline `style e` overrides `:::warm` class assignment (Green beats Amber).
+    assert_eq!(find_node("e").tone, Some(Tone::Green));
+    // `classDef default` applies Slate fallback to `f`, untouched by non-color `style f stroke-width:3px`.
+    assert_eq!(find_node("f").tone, Some(Tone::Slate));
+    // Inline `style sg_zone` overrides `class sg_zone caution` on subgraph (Blue beats Amber).
+    assert_eq!(fc.groups[0].tone, Some(Tone::Blue));
+    // `linkStyle` also accepts CSS named and `rgb(...)` stroke colors.
+    assert_eq!(fc.edges[0].color.as_deref(), Some("#DC143C"));
+    assert_eq!(fc.edges[1].color.as_deref(), Some("#2563EB"));
+    assert!(res.warnings.iter().any(|w| w.code == "DIRECTIVE_SKIPPED"));
+    assert!(
+      res
+        .warnings
+        .iter()
+        .any(|w| w.code == "STYLE_DIRECTIVE_SIMPLIFIED")
+    );
+    assert!(res.document.validate().ok);
+
+    #[cfg(feature = "bundled-fonts")]
+    {
+      let mut engine = Engine::bundled();
+      let rendered = engine.render(&res.document).expect("render styled flow");
+      assert!(
+        rendered.report.ok,
+        "styled flowchart failed lint: {:?}",
+        rendered.report.diagnostics
+      );
+    }
+  }
+
+  #[test]
+  fn imports_rich_mermaid_mindmap_shapes_markdown_icons_classes_and_tabs() {
+    let mmd = "mindmap\n\
+\troot((Engineering Roadmap))\n\
+\t\tcore[Core Engine]:::blue\n\
+\t\t\t::icon(fa fa-cogs)\n\
+\t\t\tmd_node[\"`**Typographic** Layout\n\
+\t\t\twith `cosmic-text` precision`\"]\n\
+\t\t\tHTTP (REST)\n\
+\t\t\t(A) and (B)\n\
+\t\tcloud_branch)Cloud Sync(\n\
+\t\t\t:::urgent\n\
+\t\t\tbang_leaf))Zero Downtime((\n\
+\t\t\thex_leaf{{Multi-Region}}\n\
+\t\t\tdup[Same ID]\n\
+\t\t\tdup[Same ID Again]\n\
+\t\tstyle_target(Styled Leaf)\n\
+\t\t\t:::unknown_custom_css\n\
+\tclassDef custom_teal fill:#ccfbf1,stroke:#0d9488\n\
+\tstyle style_target fill:#ede9fe,stroke:#7c3aed\n";
+
+    let res = import_mermaid(mmd, &MermaidImportOptions::default()).expect("import mindmap ok");
+    assert_eq!(res.source_kind, MermaidKind::Mindmap);
+    assert_eq!(res.document.meta.title, "Engineering Roadmap");
+    assert!(
+      res
+        .warnings
+        .iter()
+        .any(|w| w.code == "MINDMAP_ICON_SKIPPED")
+    );
+    assert!(
+      res
+        .warnings
+        .iter()
+        .any(|w| w.code == "MINDMAP_CLASS_IGNORED")
+    );
+
+    let Diagram::Mindmap(mm) = &res.document.diagram else {
+      panic!("expected mindmap");
+    };
+    assert_eq!(mm.root.id, "root");
+    assert_eq!(mm.root.title, "Engineering Roadmap");
+    assert_eq!(mm.root.children.len(), 3);
+
+    let core = &mm.root.children[0];
+    assert_eq!(core.id, "core");
+    assert_eq!(core.title, "Core Engine");
+    assert_eq!(core.tone, Some(Tone::Blue));
+    assert_eq!(core.children.len(), 3);
+    assert_eq!(core.children[0].id, "md_node");
+    assert_eq!(core.children[0].title, "Typographic Layout");
+    assert_eq!(
+      core.children[0].note.as_deref(),
+      Some("with `cosmic-text` precision")
+    );
+    // Balanced-paren guard preserves plain text with parens intact.
+    assert_eq!(core.children[1].title, "HTTP (REST)");
+    assert_eq!(core.children[2].title, "(A) and (B)");
+
+    let cloud = &mm.root.children[1];
+    assert_eq!(cloud.id, "cloud_branch");
+    assert_eq!(cloud.title, "Cloud Sync");
+    assert_eq!(cloud.tone, Some(Tone::Red));
+    assert_eq!(cloud.children[0].title, "Zero Downtime");
+    assert_eq!(cloud.children[1].title, "Multi-Region");
+    // Duplicate explicit IDs are deduplicated cleanly (`dup`, `dup_2`).
+    assert_eq!(cloud.children[2].id, "dup");
+    assert_eq!(cloud.children[3].id, "dup_2");
+
+    let styled = &mm.root.children[2];
+    assert_eq!(styled.id, "style_target");
+    assert_eq!(styled.tone, Some(Tone::Purple));
+
+    assert!(res.document.validate().ok);
+    let yaml = res.document.to_yaml().expect("mindmap yaml");
+    assert_eq!(Document::from_yaml(&yaml).expect("reparse"), res.document);
+
+    #[cfg(feature = "bundled-fonts")]
+    {
+      let mut engine = Engine::bundled();
+      let rendered = engine
+        .render(&res.document)
+        .expect("render imported mindmap");
+      assert!(
+        rendered.report.ok,
+        "imported mindmap failed lint: {:?}",
+        rendered.report.diagnostics
+      );
+      assert!(rendered.svg.starts_with("<svg "));
+    }
+  }
+
+  #[test]
+  fn mindmap_handles_single_root_and_extra_peer_root_gracefully() {
+    let single = import_mermaid("mindmap\n  ((Solo Idea))", &MermaidImportOptions::default())
+      .expect("single root ok");
+    assert!(single.document.validate().ok);
+    let Diagram::Mindmap(mm_single) = &single.document.diagram else {
+      panic!("expected mindmap");
+    };
+    assert_eq!(mm_single.root.title, "Solo Idea");
+    assert!(mm_single.root.children.is_empty());
+
+    let extra_root = import_mermaid(
+      "mindmap\n  Root\n  PeerAtRootIndent\n    Sub",
+      &MermaidImportOptions::default(),
+    )
+    .expect("extra root recovered");
+    assert!(
+      extra_root
+        .warnings
+        .iter()
+        .any(|w| w.code == "MINDMAP_EXTRA_ROOT_ATTACHED")
+    );
+    let Diagram::Mindmap(mm_extra) = &extra_root.document.diagram else {
+      panic!("expected mindmap");
+    };
+    assert_eq!(mm_extra.root.children.len(), 1);
+    assert_eq!(mm_extra.root.children[0].title, "PeerAtRootIndent");
+    assert_eq!(mm_extra.root.children[0].children.len(), 1);
+    assert!(extra_root.document.validate().ok);
   }
 }

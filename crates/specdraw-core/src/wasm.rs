@@ -351,6 +351,14 @@ mod tests {
         include_str!("../../../fixtures/mermaid/order-state.mmd"),
         "state",
       ),
+      (
+        include_str!("../../../fixtures/mermaid/specdraw-mindmap.mmd"),
+        "mindmap",
+      ),
+      (
+        include_str!("../../../fixtures/mermaid/styled-deploy-flow.mmd"),
+        "flowchart",
+      ),
     ] {
       let (ok_mmd, mmd_json) = import_mermaid_json_payload(src);
       assert!(ok_mmd, "WASM import failed for {expected_kind}");

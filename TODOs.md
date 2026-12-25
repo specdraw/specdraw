@@ -83,5 +83,5 @@
 
 ## Stage 6: 核心导入增强与开源生态正式发布 (v0.4)
 
-- [ ] **S6.1**: 增强 `import --from mermaid` 野生语法覆盖度 — 扩展 `crates/specdraw-core/src/import/mermaid/` 支持 `mindmap` 语法及 `flowchart` `classDef`/`style` 配色映射，全量语料通过 `--strict` 8 项几何质检
+- [x] **S6.1** *(DONE)*: 增强 `import --from mermaid` 野生语法覆盖度 — 扩展 `crates/specdraw-core/src/import/mermaid/` 支持 `mindmap` 语法及 `flowchart` `classDef`/`style` 配色映射，全量语料通过 `--strict` 8 项几何质检（新增 `mindmap.rs` 缩进栈解析器支持全形状/多行 Markdown 字符串/`::icon`/`:::class`、升级 HSL 感知 CSS 色彩分类支持 hex/`rgb()`/`hsl()`/命名色及节点与子图 `default < class < style` 优先级、修复单列子图顶部标题与 16px 端口桩冲突；同步 CLI/MCP/WASM/Studio/Playground/Skill，全仓 117 项测试、双 `wasm32`、JS 仿真与 7 份语料 `--strict` 及 2x PNG 目检全绿）
 - [ ] **S6.2**: 完成 `specdraw-core` / `specdraw-cli` crates.io 发布校验与 `v0.4.0` GitHub Release 流水线验收 — 核查包元数据与产物瘦身、通过 `cargo publish --dry-run` 与多平台 Release 打包验证

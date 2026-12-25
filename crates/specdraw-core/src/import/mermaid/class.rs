@@ -10,8 +10,8 @@ use crate::ir::{
 
 use super::{
   GROUP_TONES, ImportError, ImportWarning, MermaidImportOptions, MermaidImportResult, MermaidKind,
-  SourceLine, parse_classdef_tone, parse_direction_token, sanitize_id, slugify, split_single_colon,
-  strip_prefix_ci, unquote_label,
+  SourceLine, parse_classdef_tones, parse_direction_token, sanitize_id, slugify,
+  split_single_colon, strip_prefix_ci, unquote_label,
 };
 
 enum ClassScope {
@@ -113,7 +113,7 @@ pub(super) fn parse_class(
 
     // Styling / note / link directives.
     if let Some(rest) = strip_prefix_ci(trimmed, "classdef ") {
-      if let Some((cls, tone)) = parse_classdef_tone(rest) {
+      for (cls, tone) in parse_classdef_tones(rest) {
         class_tones.insert(cls, tone);
       }
       warnings.push(ImportWarning::new(
