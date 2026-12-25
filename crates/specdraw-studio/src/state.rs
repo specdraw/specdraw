@@ -9,15 +9,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationReport};
-use specdraw_core::geometry::{Point, Rect};
+use specdraw_core::geometry::{Point, Rect, snap_to_grid};
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   ArchEdge, ArchLayer, ArchNode, ArchShape, Cardinality, ClassMember, ClassNode, ClassRelation,
   ClassRelationKind, ClassStereotype, Diagram, DiagramKind, Document, EdgeKind, EdgeOverride,
   ErColumn, ErEntity, ErKeyKind, ErRelation, FlowEdge, FlowNode, FlowShape, MessageKind,
   MindmapNode, MindmapRelation, NodeOverride, Overrides, Participant, ParticipantKind, SeqEvent,
-  SeqMessage, StateKind, StateNode, StateTransition, ThemeConfig, ThemePreset, ThemeTokens, Tone,
-  ViewportState, Visibility, Waypoint, deterministic_edge_key, normalize_hex_color,
+  SeqMessage, Side, StateKind, StateNode, StateTransition, ThemeConfig, ThemePreset, ThemeTokens,
+  Tone, ViewportState, Visibility, Waypoint, deterministic_edge_key, normalize_hex_color,
 };
 use specdraw_core::render::{Engine, RenderedDiagram, RgbaImage};
 use specdraw_core::theme::ResolvedTheme;
@@ -194,6 +194,26 @@ pub struct DeleteOutcome {
   pub id: String,
   pub kind: EntityKind,
   pub removed_edges: usize,
+}
+
+/// Which endpoint of a directed edge is being reconnected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeEnd {
+  From,
+  To,
+}
+
+/// Summary of a semantic edge incident to a node (used by Inspector quick-disconnect & reverse).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncidentEdgeInfo {
+  pub key: String,
+  pub from_id: String,
+  pub to_id: String,
+  pub other_id: String,
+  pub other_label: String,
+  pub outgoing: bool,
+  pub label: Option<String>,
 }
 
 /// Hierarchical outline tree item built directly from a [`Document`].
@@ -1019,14 +1039,14 @@ impl StudioWorkspace {
       return Ok(false);
     }
     let before = self.doc.clone();
+    let is_seq = self.doc.kind() == DiagramKind::Sequence;
     let entry = self
       .doc
       .overrides
       .nodes
       .entry(node_id.to_owned())
       .or_default();
-    entry.dx += clean_dx;
-    entry.dy += clean_dy;
+    apply_node_delta(entry, clean_dx, clean_dy, is_seq);
     if is_empty_node_override(entry) {
       self.doc.overrides.nodes.remove(node_id);
     }
@@ -1138,10 +1158,10 @@ impl StudioWorkspace {
       }
     }
     let before = self.doc.clone();
+    let is_seq = self.doc.kind() == DiagramKind::Sequence;
     for id in &unique {
       let entry = self.doc.overrides.nodes.entry(id.clone()).or_default();
-      entry.dx += clean_dx;
-      entry.dy += clean_dy;
+      apply_node_delta(entry, clean_dx, clean_dy, is_seq);
       if is_empty_node_override(entry) {
         self.doc.overrides.nodes.remove(id);
       }
@@ -1244,6 +1264,7 @@ impl StudioWorkspace {
     let middle_y = (min_y + max_b) * 0.5;
 
     let before = self.doc.clone();
+    let is_seq = self.doc.kind() == DiagramKind::Sequence;
     let mut changed = false;
     for (id, rect) in &items {
       let (dx, dy) = match kind {
@@ -1256,8 +1277,7 @@ impl StudioWorkspace {
       };
       if dx != 0.0 || dy != 0.0 {
         let entry = self.doc.overrides.nodes.entry(id.clone()).or_default();
-        entry.dx += dx;
-        entry.dy += dy;
+        apply_node_delta(entry, dx, dy, is_seq);
         if is_empty_node_override(entry) {
           self.doc.overrides.nodes.remove(id);
         }
@@ -1315,11 +1335,12 @@ impl StudioWorkspace {
         let total_w: f64 = items.iter().map(|(_, r)| r.w).sum();
         let gap = ((last_right - first_x) - total_w) / ((n - 1) as f64);
         let mut cursor = first_x;
+        let is_seq = self.doc.kind() == DiagramKind::Sequence;
         for (id, rect) in &items {
           let dx = (cursor - rect.x).round();
           if dx != 0.0 {
             let entry = self.doc.overrides.nodes.entry(id.clone()).or_default();
-            entry.dx += dx;
+            apply_node_delta(entry, dx, 0.0, is_seq);
             if is_empty_node_override(entry) {
               self.doc.overrides.nodes.remove(id);
             }
@@ -1338,7 +1359,7 @@ impl StudioWorkspace {
           let dy = (cursor - rect.y).round();
           if dy != 0.0 {
             let entry = self.doc.overrides.nodes.entry(id.clone()).or_default();
-            entry.dy += dy;
+            apply_node_delta(entry, 0.0, dy, false);
             if is_empty_node_override(entry) {
               self.doc.overrides.nodes.remove(id);
             }
@@ -1367,6 +1388,7 @@ impl StudioWorkspace {
       return Err("No nodes selected to delete.".to_owned());
     }
     let before = self.doc.clone();
+    self.pin_all_node_positions(true);
     let targets: Vec<String> = node_ids.to_vec();
     let mut deleted_count = 0usize;
     let saved_history_len = self.history.undo_len();
@@ -2171,12 +2193,14 @@ impl StudioWorkspace {
     let (clean_id_ref, eff_kind) = normalize_entity_target(sel);
     let clean_id = clean_id_ref.to_owned();
     let before = self.doc.clone();
+    self.pin_all_node_positions(eff_kind == EntityKind::Node);
     let mut removed_edges = 0usize;
 
     let deleted = match (&mut self.doc.diagram, eff_kind) {
       (Diagram::Arch(arch), EntityKind::Node) => {
         let total: usize = arch.layers.iter().map(|l| l.nodes.len()).sum();
         if total <= 1 {
+          self.doc = before;
           return Err("Cannot delete the last remaining node in the diagram.".to_owned());
         }
         let mut found = false;
@@ -2219,6 +2243,7 @@ impl StudioWorkspace {
       }
       (Diagram::Mindmap(mm), EntityKind::Node) => {
         if clean_id == mm.root.id {
+          self.doc = before;
           return Err("Cannot delete the root node of a mindmap.".to_owned());
         }
         let mut removed_ids = HashSet::new();
@@ -2242,6 +2267,7 @@ impl StudioWorkspace {
       }
       (Diagram::Sequence(seq), EntityKind::Node) => {
         if seq.participants.len() <= 1 {
+          self.doc = before;
           return Err("Cannot delete the last remaining participant.".to_owned());
         }
         let before_len = seq.participants.len();
@@ -2272,6 +2298,7 @@ impl StudioWorkspace {
       }
       (Diagram::Flowchart(flow), EntityKind::Node) => {
         if flow.nodes.len() <= 1 {
+          self.doc = before;
           return Err("Cannot delete the last remaining node in the flowchart.".to_owned());
         }
         let before_len = flow.nodes.len();
@@ -2297,6 +2324,7 @@ impl StudioWorkspace {
       }
       (Diagram::Class(cd), EntityKind::Node) => {
         if cd.classes.len() <= 1 {
+          self.doc = before;
           return Err("Cannot delete the last remaining class in the diagram.".to_owned());
         }
         let before_len = cd.classes.len();
@@ -2321,6 +2349,7 @@ impl StudioWorkspace {
       }
       (Diagram::Er(er), EntityKind::Node) => {
         if er.entities.len() <= 1 {
+          self.doc = before;
           return Err("Cannot delete the last remaining entity in the ER diagram.".to_owned());
         }
         let before_len = er.entities.len();
@@ -2345,6 +2374,7 @@ impl StudioWorkspace {
       }
       (Diagram::State(sd), EntityKind::Node) => {
         if sd.states.len() <= 1 {
+          self.doc = before;
           return Err("Cannot delete the last remaining state in the diagram.".to_owned());
         }
         let before_len = sd.states.len();
@@ -2439,14 +2469,306 @@ impl StudioWorkspace {
     out
   }
 
-  /// Appends a clean, lint-safe semantic node across all 7 diagram kinds, selects
-  /// the newly created node, and pushes a single atomic `HistoryStack` snapshot.
-  pub fn add_node(&mut self) -> Result<String, String> {
+  /// Snapshots every semantic node's current pre-expansion top-left canvas coordinate
+  /// into `doc.overrides.nodes` so topology edits (deleting/adding/rewiring edges or
+  /// adding/deleting nodes) leave all untouched nodes at exact 0.0px delta.
+  fn pin_all_node_positions(&mut self, preserve_arch_auto_widths: bool) {
+    let valid_ids: HashSet<String> = self
+      .connectable_node_options()
+      .into_iter()
+      .map(|(id, _)| id)
+      .collect();
+    let is_seq = self.doc.kind() == DiagramKind::Sequence;
+    let ox = self.rendered.scene.origin_shift_x;
+    let oy = self.rendered.scene.origin_shift_y;
+    let mut arch_auto_span_ids: HashSet<String> = HashSet::new();
+    if preserve_arch_auto_widths && let Diagram::Arch(arch) = &self.doc.diagram {
+      for layer in &arch.layers {
+        for n in &layer.nodes {
+          if n.span.is_none() && n.enclose.is_empty() {
+            arch_auto_span_ids.insert(n.id.clone());
+          }
+        }
+      }
+    }
+    for node in &self.rendered.scene.nodes {
+      if node.is_container || !valid_ids.contains(&node.id) {
+        continue;
+      }
+      let entry = self.doc.overrides.nodes.entry(node.id.clone()).or_default();
+      entry.x = Some(node.rect.x - ox);
+      entry.dx = 0.0;
+      if !is_seq {
+        entry.y = Some(node.rect.y - oy);
+        entry.dy = 0.0;
+      }
+      if arch_auto_span_ids.contains(&node.id) && entry.width.is_none() {
+        entry.width = Some(node.rect.w);
+      }
+    }
+  }
+
+  /// Returns `true` if any node has pinned `(x, y)` coordinates or non-zero `(dx, dy)`
+  /// drag offsets, or any edge has manual waypoints (enables `Auto-Layout`).
+  #[must_use]
+  pub fn has_positional_overrides(&self) -> bool {
+    self.doc.overrides.nodes.values().any(|ov| {
+      ov.x.is_some() || ov.y.is_some() || ov.dx.abs() > f64::EPSILON || ov.dy.abs() > f64::EPSILON
+    }) || self
+      .doc
+      .overrides
+      .edges
+      .values()
+      .any(|ov| !ov.waypoints.is_empty())
+  }
+
+  /// Clears all positional overrides (`x`, `y`, `dx`, `dy`, and manual edge waypoints)
+  /// to re-run deterministic auto-layout while preserving semantic tones, widths,
+  /// collapsed states, and edge visual styling (single-step Undo).
+  pub fn auto_layout(&mut self) -> Result<bool, String> {
     self.flush_pending_history();
     let before = self.doc.clone();
-    let selected_id = self.selected.as_ref().map(|s| s.id.clone());
-    let selected_kind = self.selected.as_ref().map(|s| s.kind);
+    let mut changed = false;
 
+    let mut empty_nodes = Vec::new();
+    for (id, ov) in &mut self.doc.overrides.nodes {
+      if ov.x.is_some()
+        || ov.y.is_some()
+        || ov.dx.abs() > f64::EPSILON
+        || ov.dy.abs() > f64::EPSILON
+      {
+        ov.x = None;
+        ov.y = None;
+        ov.dx = 0.0;
+        ov.dy = 0.0;
+        changed = true;
+      }
+      if is_empty_node_override(ov) {
+        empty_nodes.push(id.clone());
+      }
+    }
+    for id in empty_nodes {
+      self.doc.overrides.nodes.remove(&id);
+    }
+
+    let mut empty_edges = Vec::new();
+    for (key, ov) in &mut self.doc.overrides.edges {
+      if !ov.waypoints.is_empty() {
+        ov.waypoints.clear();
+        changed = true;
+      }
+      if is_empty_edge_override(ov) {
+        empty_edges.push(key.clone());
+      }
+    }
+    for key in empty_edges {
+      self.doc.overrides.edges.remove(&key);
+    }
+
+    if !changed {
+      return Ok(false);
+    }
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self.history.push(before, "Auto-Layout Diagram");
+    Ok(true)
+  }
+
+  /// Estimated rendered `(width, height)` for a newly inserted semantic node.
+  #[must_use]
+  fn estimated_new_node_size(&self, shape_hint: Option<FlowShape>) -> (f64, f64) {
+    match self.doc.kind() {
+      DiagramKind::Arch => (208.0, 64.0),
+      DiagramKind::Mindmap => (136.0, 44.0),
+      DiagramKind::Sequence => (152.0, 56.0),
+      DiagramKind::Flowchart => match shape_hint.unwrap_or(FlowShape::Process) {
+        FlowShape::Decision => (168.0, 56.0),
+        FlowShape::Database => (152.0, 64.0),
+        _ => (144.0, 48.0),
+      },
+      DiagramKind::Class => (184.0, 108.0),
+      DiagramKind::Er => (196.0, 92.0),
+      DiagramKind::State => (144.0, 48.0),
+    }
+  }
+
+  /// Finds the deepest group/package/region containing `(svg_x, svg_y)` in rendered coordinates.
+  fn find_group_at_svg_point(&self, svg_x: f64, svg_y: f64) -> Option<String> {
+    self
+      .rendered
+      .scene
+      .groups
+      .iter()
+      .filter(|g| {
+        svg_x >= g.rect.x
+          && svg_x <= g.rect.right()
+          && svg_y >= g.rect.y
+          && svg_y <= g.rect.bottom()
+      })
+      .min_by(|a, b| (a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h)))
+      .map(|g| g.id.clone())
+  }
+
+  /// Finds the best non-overlapping pre-expansion top-left `(x, y)` slot for a new node,
+  /// preferring positions adjacent to `anchor` and avoiding solid nodes and foreign groups.
+  fn find_open_node_slot(
+    &self,
+    anchor: Option<Rect>,
+    est_w: f64,
+    est_h: f64,
+    target_group: Option<&str>,
+    prefer_left: bool,
+  ) -> (f64, f64) {
+    let ox = self.rendered.scene.origin_shift_x;
+    let oy = self.rendered.scene.origin_shift_y;
+    let valid_ids: HashSet<String> = self
+      .connectable_node_options()
+      .into_iter()
+      .map(|(id, _)| id)
+      .collect();
+
+    let node_rects: Vec<(String, Rect)> = self
+      .rendered
+      .scene
+      .nodes
+      .iter()
+      .filter(|n| !n.is_container && valid_ids.contains(&n.id))
+      .map(|n| {
+        (
+          n.id.clone(),
+          Rect::new(n.rect.x - ox, n.rect.y - oy, n.rect.w, n.rect.h),
+        )
+      })
+      .collect();
+    let group_rects: Vec<(&str, Rect)> = self
+      .rendered
+      .scene
+      .groups
+      .iter()
+      .map(|g| {
+        (
+          g.id.as_str(),
+          Rect::new(g.rect.x - ox, g.rect.y - oy, g.rect.w, g.rect.h),
+        )
+      })
+      .collect();
+
+    let safe_left = f64::from(self.doc.canvas.padding) + 44.0;
+    let min_node_y = node_rects
+      .iter()
+      .map(|(_, r)| r.y)
+      .fold(f64::INFINITY, f64::min);
+    let safe_top = snap_to_grid(if min_node_y.is_finite() {
+      min_node_y.clamp(88.0, 112.0)
+    } else {
+      112.0
+    });
+
+    if self.doc.kind() == DiagramKind::Sequence {
+      let max_right = node_rects
+        .iter()
+        .map(|(_, r)| r.right())
+        .fold(safe_left, f64::max);
+      return (snap_to_grid(max_right + 64.0), safe_top);
+    }
+
+    let min_x = node_rects
+      .iter()
+      .map(|(_, r)| r.x)
+      .fold(safe_left, f64::min)
+      .max(safe_left);
+    let max_x = node_rects
+      .iter()
+      .map(|(_, r)| r.right())
+      .fold(safe_left + 160.0, f64::max);
+    let max_y = node_rects
+      .iter()
+      .map(|(_, r)| r.bottom())
+      .chain(group_rects.iter().map(|(_, r)| r.bottom()))
+      .fold(safe_top + 120.0, f64::max);
+
+    let pad = 20.0;
+    let is_free = |cand: Rect| -> bool {
+      if cand.x < safe_left - 0.5 || cand.y < safe_top - 0.5 {
+        return false;
+      }
+      let padded = Rect::new(
+        cand.x - pad,
+        cand.y - pad,
+        cand.w + pad * 2.0,
+        cand.h + pad * 2.0,
+      );
+      if node_rects.iter().any(|(_, r)| padded.intersects(r)) {
+        return false;
+      }
+      for &(gid, gr) in &group_rects {
+        if target_group != Some(gid) && padded.intersects(&gr) {
+          return false;
+        }
+      }
+      // For `arch`, avoid overlapping lane sidebar labels (`x < padding + 152`).
+      !(self.doc.kind() == DiagramKind::Arch && cand.x < f64::from(self.doc.canvas.padding) + 152.0)
+    };
+
+    let gap_x = 56.0;
+    let gap_y = 64.0;
+    let mut candidates: Vec<(f64, f64)> = Vec::new();
+    if let Some(a_post) = anchor {
+      let a = Rect::new(a_post.x - ox, a_post.y - oy, a_post.w, a_post.h);
+      if prefer_left {
+        candidates.extend([
+          (a.x - est_w - gap_x, a.y),
+          (a.x - est_w - gap_x, a.bottom() + gap_y * 0.5),
+          (a.x - est_w - gap_x, a.y - est_h - gap_y * 0.5),
+          (a.x, a.bottom() + gap_y),
+          (a.right() + gap_x, a.y),
+          (a.x, a.y - est_h - gap_y),
+        ]);
+      } else {
+        candidates.extend([
+          (a.right() + gap_x, a.y),
+          (a.x, a.bottom() + gap_y),
+          (a.right() + gap_x, a.bottom() + gap_y * 0.5),
+          (a.x - est_w - gap_x, a.y),
+          (a.x, a.y - est_h - gap_y),
+          (a.right() + gap_x * 2.0 + est_w, a.y),
+          (a.x, a.bottom() + gap_y * 2.0 + est_h),
+        ]);
+      }
+    }
+
+    // Systematic open-row sweep below the diagram and open column to the right.
+    let base_row_y = snap_to_grid(max_y + 56.0);
+    for col in 0..8 {
+      candidates.push((min_x + (col as f64) * (est_w + 48.0), base_row_y));
+    }
+    let base_col_x = snap_to_grid(max_x + 56.0);
+    for row in 0..8 {
+      candidates.push((base_col_x, safe_top + (row as f64) * (est_h + 48.0)));
+    }
+
+    for (cx, cy) in candidates {
+      let sx = snap_to_grid(cx);
+      let sy = snap_to_grid(cy);
+      let cand = Rect::new(sx, sy, est_w, est_h);
+      if is_free(cand) {
+        return (sx, sy);
+      }
+    }
+
+    (snap_to_grid(min_x), snap_to_grid(max_y + 64.0))
+  }
+
+  /// Inserts a new semantic node into `self.doc.diagram`, returning `(new_id, effective_group)`.
+  fn insert_semantic_node(
+    &mut self,
+    parent_hint_id: Option<&str>,
+    parent_hint_kind: Option<EntityKind>,
+    explicit_group: Option<String>,
+    shape_hint: Option<FlowShape>,
+  ) -> Result<String, String> {
     let prefix = match &self.doc.diagram {
       Diagram::Arch(_) => "svc",
       Diagram::Mindmap(_) => "node",
@@ -2460,10 +2782,9 @@ impl StudioWorkspace {
 
     match &mut self.doc.diagram {
       Diagram::Arch(arch) => {
-        let target_idx = selected_id
-          .as_deref()
+        let target_idx = parent_hint_id
           .and_then(|sid| {
-            if selected_kind == Some(EntityKind::Layer) {
+            if parent_hint_kind == Some(EntityKind::Layer) {
               let clean = sid.strip_prefix("layer:").unwrap_or(sid);
               arch.layers.iter().position(|l| l.id == clean)
             } else {
@@ -2502,9 +2823,8 @@ impl StudioWorkspace {
           collapsed: false,
           children: Vec::new(),
         };
-        let inserted = selected_id
-          .as_deref()
-          .is_some_and(|sid| append_mindmap_child(&mut mm.root, sid, child.clone()));
+        let inserted =
+          parent_hint_id.is_some_and(|sid| append_mindmap_child(&mut mm.root, sid, child.clone()));
         if !inserted {
           mm.root.collapsed = false;
           mm.root.children.push(child);
@@ -2520,49 +2840,30 @@ impl StudioWorkspace {
         });
       }
       Diagram::Flowchart(flow) => {
-        let group = selected_id.as_deref().and_then(|sid| {
-          if selected_kind == Some(EntityKind::Group) {
-            flow
-              .groups
-              .iter()
-              .find(|g| g.id == sid)
-              .map(|g| g.id.clone())
-          } else {
-            flow
-              .nodes
-              .iter()
-              .find(|n| n.id == sid)
-              .and_then(|n| n.group.clone())
-          }
-        });
+        let shape = shape_hint.unwrap_or(FlowShape::Process);
+        let label = match shape {
+          FlowShape::Decision => format!("Decision {ordinal}?"),
+          FlowShape::Database => format!("Store {ordinal}"),
+          FlowShape::Start => format!("Start {ordinal}"),
+          FlowShape::End => format!("End {ordinal}"),
+          FlowShape::Io => format!("Data {ordinal}"),
+          _ => format!("Step {ordinal}"),
+        };
         flow.nodes.push(FlowNode {
           id: new_id.clone(),
-          label: format!("Step {ordinal}"),
+          label,
           subtitle: None,
-          shape: FlowShape::Process,
-          group,
+          shape,
+          group: explicit_group,
           tone: None,
         });
       }
       Diagram::Class(cd) => {
-        let package = selected_id.as_deref().and_then(|sid| {
-          if selected_kind == Some(EntityKind::Group) {
-            cd.packages
-              .iter()
-              .find(|p| p.id == sid)
-              .map(|p| p.id.clone())
-          } else {
-            cd.classes
-              .iter()
-              .find(|c| c.id == sid)
-              .and_then(|c| c.package.clone())
-          }
-        });
         cd.classes.push(ClassNode {
           id: new_id.clone(),
           name: format!("Class{ordinal}"),
           stereotype: ClassStereotype::Class,
-          package,
+          package: explicit_group,
           tone: None,
           attributes: vec![ClassMember {
             visibility: Visibility::Private,
@@ -2577,21 +2878,11 @@ impl StudioWorkspace {
         });
       }
       Diagram::Er(er) => {
-        let group = selected_id.as_deref().and_then(|sid| {
-          if selected_kind == Some(EntityKind::Group) {
-            er.groups.iter().find(|g| g.id == sid).map(|g| g.id.clone())
-          } else {
-            er.entities
-              .iter()
-              .find(|e| e.id == sid)
-              .and_then(|e| e.group.clone())
-          }
-        });
         er.entities.push(ErEntity {
           id: new_id.clone(),
           name: format!("table_{ordinal}"),
           subtitle: None,
-          group,
+          group: explicit_group,
           tone: None,
           columns: vec![ErColumn {
             name: "id".to_owned(),
@@ -2603,24 +2894,11 @@ impl StudioWorkspace {
         });
       }
       Diagram::State(sd) => {
-        let region = selected_id.as_deref().and_then(|sid| {
-          if selected_kind == Some(EntityKind::Group) {
-            sd.regions
-              .iter()
-              .find(|r| r.id == sid)
-              .map(|r| r.id.clone())
-          } else {
-            sd.states
-              .iter()
-              .find(|s| s.id == sid)
-              .and_then(|s| s.region.clone())
-          }
-        });
         sd.states.push(StateNode {
           id: new_id.clone(),
           label: format!("State {ordinal}"),
           kind: StateKind::Normal,
-          region,
+          region: explicit_group,
           tone: None,
           entry_action: None,
           exit_action: None,
@@ -2628,61 +2906,19 @@ impl StudioWorkspace {
       }
     }
 
-    if let Err(err) = self.rerender_from_doc(true) {
-      self.doc = before;
-      return Err(err);
-    }
-
-    self.selected = Some(EntitySelection {
-      id: new_id.clone(),
-      kind: EntityKind::Node,
-    });
-    self.history.push(before, format!("Add Node {new_id}"));
     Ok(new_id)
   }
 
-  /// Creates a semantic connection (edge / message / relation / transition / link)
-  /// from `from_id` to `to_id` across all 7 diagram kinds with single-step Undo.
-  pub fn add_edge(
+  /// Pushes a semantic edge/message/relation/transition into `self.doc.diagram`.
+  fn push_semantic_edge(
     &mut self,
-    from_id: &str,
-    to_id: &str,
-    label: Option<String>,
+    from: &str,
+    to: &str,
+    clean_label: Option<String>,
     kind: EdgeKind,
-  ) -> Result<String, String> {
-    self.flush_pending_history();
-    let from = from_id.trim();
-    let to = to_id.trim();
-    if from.is_empty() || to.is_empty() {
-      return Err("Both source and target nodes must be selected.".to_owned());
-    }
-    let clean_label = label.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-
-    let self_loop = from == to;
-    if self_loop
-      && matches!(
-        self.doc.diagram,
-        Diagram::Arch(_) | Diagram::Mindmap(_) | Diagram::Er(_)
-      )
-    {
-      return Err(
-        "Self-loop connections are only supported in sequence, flowchart, class, and state diagrams."
-          .to_owned(),
-      );
-    }
-
-    let valid_ids: HashSet<String> = self
-      .connectable_node_options()
-      .into_iter()
-      .map(|(id, _)| id)
-      .collect();
-    if !valid_ids.contains(from) || !valid_ids.contains(to) {
-      return Err(format!(
-        "Cannot connect '{from}' -> '{to}': node does not exist."
-      ));
-    }
-
-    let before = self.doc.clone();
+    from_side: Option<Side>,
+    to_side: Option<Side>,
+  ) -> String {
     let edge_prefix = match &self.doc.diagram {
       Diagram::Sequence(_) => "msg",
       Diagram::State(_) => "tr",
@@ -2702,8 +2938,8 @@ impl StudioWorkspace {
           step: None,
           bidirectional: false,
           via: None,
-          from_side: None,
-          to_side: None,
+          from_side,
+          to_side,
           corridor: None,
           tone: None,
           color: None,
@@ -2747,8 +2983,8 @@ impl StudioWorkspace {
           to: to.to_owned(),
           label: clean_label,
           kind,
-          from_side: None,
-          to_side: None,
+          from_side,
+          to_side,
           corridor: None,
           tone: None,
           color: None,
@@ -2769,8 +3005,8 @@ impl StudioWorkspace {
           label: clean_label,
           from_cardinality: None,
           to_cardinality: None,
-          from_side: None,
-          to_side: None,
+          from_side,
+          to_side,
           corridor: None,
           tone: None,
           color: None,
@@ -2786,8 +3022,8 @@ impl StudioWorkspace {
           to_card: Cardinality::ZeroOrMore,
           label: clean_label,
           identifying: kind != EdgeKind::Dashed,
-          from_side: None,
-          to_side: None,
+          from_side,
+          to_side,
           corridor: None,
           tone: None,
           color: None,
@@ -2803,8 +3039,8 @@ impl StudioWorkspace {
           guard: None,
           action: None,
           kind,
-          from_side: None,
-          to_side: None,
+          from_side,
+          to_side,
           corridor: None,
           tone: None,
           color: None,
@@ -2813,22 +3049,1194 @@ impl StudioWorkspace {
       }
     }
 
+    edge_id
+  }
+
+  /// Appends a clean, lint-safe semantic node across all 7 diagram kinds in a
+  /// collision-free open slot while freezing existing node positions (0px jump),
+  /// selects the new node, and pushes a single atomic `HistoryStack` snapshot.
+  pub fn add_node(&mut self) -> Result<String, String> {
+    self.flush_pending_history();
+    let before = self.doc.clone();
+    let selected_id = self.selected.as_ref().map(|s| s.id.clone());
+    let selected_kind = self.selected.as_ref().map(|s| s.kind);
+    let anchor = selected_id
+      .as_deref()
+      .filter(|_| selected_kind == Some(EntityKind::Node))
+      .and_then(|id| self.entity_bounds(id));
+    let freeze_tree = self.doc.kind() != DiagramKind::Mindmap || self.has_positional_overrides();
+    let slot = if freeze_tree {
+      let (est_w, est_h) = self.estimated_new_node_size(None);
+      let prefer_left = self.doc.kind() == DiagramKind::Mindmap
+        && anchor.is_some_and(|a| {
+          self
+            .entity_bounds(match &self.doc.diagram {
+              Diagram::Mindmap(mm) => mm.root.id.as_str(),
+              _ => "",
+            })
+            .is_some_and(|root_r| a.center_x() < root_r.center_x() - 4.0)
+        });
+      // Place standalone new nodes outside foreign subgraphs so adding a node never
+      // triggers Gate 5 foreign intrusion when existing nodes are spatially frozen.
+      let pos = self.find_open_node_slot(anchor, est_w, est_h, None, prefer_left);
+      self.pin_all_node_positions(true);
+      Some(pos)
+    } else {
+      None
+    };
+
+    let new_id = match self.insert_semantic_node(selected_id.as_deref(), selected_kind, None, None)
+    {
+      Ok(id) => id,
+      Err(err) => {
+        self.doc = before;
+        return Err(err);
+      }
+    };
+
+    if let Some((slot_x, slot_y)) = slot {
+      let is_seq = self.doc.kind() == DiagramKind::Sequence;
+      self.doc.overrides.nodes.insert(
+        new_id.clone(),
+        NodeOverride {
+          x: Some(slot_x),
+          y: if is_seq { None } else { Some(slot_y) },
+          ..NodeOverride::default()
+        },
+      );
+    }
+
     if let Err(err) = self.rerender_from_doc(true) {
       self.doc = before;
       return Err(err);
     }
 
-    self.selected = Some(EntitySelection {
+    self.set_single_selection(Some(EntitySelection {
+      id: new_id.clone(),
+      kind: EntityKind::Node,
+    }));
+    self.history.push(before, format!("Add Node {new_id}"));
+    Ok(new_id)
+  }
+
+  /// Creates a new semantic node centered at explicit rendered canvas coordinates
+  /// `(svg_x, svg_y)` (e.g. right-click empty canvas -> "Add Node Here"), freezing
+  /// all existing nodes at 0px delta with single-step Undo.
+  pub fn add_node_at(
+    &mut self,
+    svg_x: f64,
+    svg_y: f64,
+    shape_hint: Option<FlowShape>,
+  ) -> Result<String, String> {
+    if !svg_x.is_finite() || !svg_y.is_finite() {
+      return self.add_node();
+    }
+    self.flush_pending_history();
+    let before = self.doc.clone();
+    let ox = self.rendered.scene.origin_shift_x;
+    let oy = self.rendered.scene.origin_shift_y;
+    let (est_w, est_h) = self.estimated_new_node_size(shape_hint);
+    let target_group = self.find_group_at_svg_point(svg_x, svg_y);
+    let selected_id = self.selected.as_ref().map(|s| s.id.clone());
+    let selected_kind = self.selected.as_ref().map(|s| s.kind);
+
+    let pre_x = snap_to_grid((svg_x - ox) - est_w * 0.5);
+    let pre_y = snap_to_grid(((svg_y - oy) - est_h * 0.5).max(88.0));
+
+    self.pin_all_node_positions(true);
+    let new_id = match self.insert_semantic_node(
+      selected_id.as_deref(),
+      selected_kind,
+      target_group,
+      shape_hint,
+    ) {
+      Ok(id) => id,
+      Err(err) => {
+        self.doc = before;
+        return Err(err);
+      }
+    };
+
+    let is_seq = self.doc.kind() == DiagramKind::Sequence;
+    self.doc.overrides.nodes.insert(
+      new_id.clone(),
+      NodeOverride {
+        x: Some(pre_x),
+        y: if is_seq { None } else { Some(pre_y) },
+        ..NodeOverride::default()
+      },
+    );
+
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+
+    self.set_single_selection(Some(EntitySelection {
+      id: new_id.clone(),
+      kind: EntityKind::Node,
+    }));
+    self.history.push(before, format!("Add Node {new_id}"));
+    Ok(new_id)
+  }
+
+  /// Creates a semantic connection (edge / message / relation / transition / link)
+  /// from `from_id` to `to_id` across all 7 diagram kinds while freezing node positions
+  /// (0px jump) and supporting single-step Undo.
+  pub fn add_edge(
+    &mut self,
+    from_id: &str,
+    to_id: &str,
+    label: Option<String>,
+    kind: EdgeKind,
+  ) -> Result<String, String> {
+    self.add_edge_with_sides(from_id, to_id, label, kind, None, None)
+  }
+
+  /// Creates a semantic connection with optional explicit `from_side` / `to_side` port
+  /// hints (used by canvas port-drag direct connection), freezing node positions at 0px.
+  pub fn add_edge_with_sides(
+    &mut self,
+    from_id: &str,
+    to_id: &str,
+    label: Option<String>,
+    kind: EdgeKind,
+    from_side: Option<Side>,
+    to_side: Option<Side>,
+  ) -> Result<String, String> {
+    self.flush_pending_history();
+    let from = from_id.trim();
+    let to = to_id.trim();
+    if from.is_empty() || to.is_empty() {
+      return Err("Both source and target nodes must be selected.".to_owned());
+    }
+    let clean_label = label.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+
+    let self_loop = from == to;
+    if self_loop
+      && matches!(
+        self.doc.diagram,
+        Diagram::Arch(_) | Diagram::Mindmap(_) | Diagram::Er(_)
+      )
+    {
+      return Err(
+        "Self-loop connections are only supported in sequence, flowchart, class, and state diagrams."
+          .to_owned(),
+      );
+    }
+
+    let valid_ids: HashSet<String> = self
+      .connectable_node_options()
+      .into_iter()
+      .map(|(id, _)| id)
+      .collect();
+    if !valid_ids.contains(from) || !valid_ids.contains(to) {
+      return Err(format!(
+        "Cannot connect '{from}' -> '{to}': node does not exist."
+      ));
+    }
+
+    let before = self.doc.clone();
+    self.pin_all_node_positions(false);
+    let edge_id = self.push_semantic_edge(from, to, clean_label, kind, from_side, to_side);
+
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+
+    self.set_single_selection(Some(EntitySelection {
       id: edge_id.clone(),
       kind: EntityKind::Edge,
-    });
+    }));
     self.history.push(before, format!("Connect {from} -> {to}"));
     Ok(edge_id)
   }
 
+  /// Creates a new semantic node AND wires `from_id -> new_node` in ONE atomic Undo
+  /// step while freezing all existing nodes at 0px delta.
+  ///
+  /// When `svg_pos` is `Some((x, y))` (port drag-to-empty-canvas), places the new node
+  /// centered there; otherwise picks an adjacent collision-free open slot.
+  pub fn add_connected_node(
+    &mut self,
+    from_id: &str,
+    svg_pos: Option<(f64, f64)>,
+    from_side: Option<Side>,
+  ) -> Result<(String, String), String> {
+    self.flush_pending_history();
+    let from = from_id.trim();
+    let valid_ids: HashSet<String> = self
+      .connectable_node_options()
+      .into_iter()
+      .map(|(id, _)| id)
+      .collect();
+    if !valid_ids.contains(from) {
+      return Err(format!("Source node '{from}' does not exist."));
+    }
+
+    let before = self.doc.clone();
+    let ox = self.rendered.scene.origin_shift_x;
+    let oy = self.rendered.scene.origin_shift_y;
+    let (est_w, est_h) = self.estimated_new_node_size(None);
+    let from_rect = self.entity_bounds(from);
+
+    let (slot_x, slot_y, target_group) = match svg_pos {
+      Some((sx, sy)) if sx.is_finite() && sy.is_finite() => (
+        snap_to_grid((sx - ox) - est_w * 0.5),
+        snap_to_grid(((sy - oy) - est_h * 0.5).max(88.0)),
+        self.find_group_at_svg_point(sx, sy),
+      ),
+      _ => {
+        let prefer_left = from_side == Some(Side::Left);
+        let (x, y) = self.find_open_node_slot(from_rect, est_w, est_h, None, prefer_left);
+        (x, y, None)
+      }
+    };
+
+    self.pin_all_node_positions(true);
+    let new_id =
+      match self.insert_semantic_node(Some(from), Some(EntityKind::Node), target_group, None) {
+        Ok(id) => id,
+        Err(err) => {
+          self.doc = before;
+          return Err(err);
+        }
+      };
+
+    let is_seq = self.doc.kind() == DiagramKind::Sequence;
+    self.doc.overrides.nodes.insert(
+      new_id.clone(),
+      NodeOverride {
+        x: Some(slot_x),
+        y: if is_seq { None } else { Some(slot_y) },
+        ..NodeOverride::default()
+      },
+    );
+
+    // Mindmap parent->child tree branch already connects `from -> new_id`; other kinds add an explicit edge.
+    let edge_id = if self.doc.kind() == DiagramKind::Mindmap {
+      format!("{from}->{new_id}")
+    } else {
+      let to_side = from_side.map(opposite_side);
+      self.push_semantic_edge(from, &new_id, None, EdgeKind::Normal, from_side, to_side)
+    };
+
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+
+    self.set_single_selection(Some(EntitySelection {
+      id: new_id.clone(),
+      kind: EntityKind::Node,
+    }));
+    self
+      .history
+      .push(before, format!("Add Connected Node {new_id}"));
+    Ok((new_id, edge_id))
+  }
+
+  /// Splits an existing edge `A -> B` into `A -> new_node -> B` in ONE atomic Undo step
+  /// while keeping all existing nodes at exact 0px delta.
+  pub fn insert_node_on_edge(
+    &mut self,
+    edge_key: &str,
+    svg_pos: Option<(f64, f64)>,
+  ) -> Result<String, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    if key.is_empty() {
+      return Err("No edge selected to insert a node on.".to_owned());
+    }
+
+    // Locate midpoint of the edge from the rendered scene before mutating.
+    let edge_midpoint = self
+      .rendered
+      .scene
+      .edges
+      .iter()
+      .find(|e| e.key == key)
+      .and_then(|e| {
+        if e.points.is_empty() {
+          None
+        } else {
+          let mid = &e.points[e.points.len() / 2];
+          Some((mid.x, mid.y))
+        }
+      });
+
+    let before = self.doc.clone();
+    let ox = self.rendered.scene.origin_shift_x;
+    let oy = self.rendered.scene.origin_shift_y;
+    let (est_w, est_h) = self.estimated_new_node_size(None);
+
+    // Inspect endpoints first so we know where to place the inserted node cleanly.
+    let endpoints = self
+      .find_edge_endpoints(key)
+      .ok_or_else(|| format!("Edge '{key}' was not found in the active diagram."))?;
+    let (from_id, to_id) = endpoints;
+
+    let (mid_svg_x, mid_svg_y) = svg_pos
+      .filter(|(x, y)| x.is_finite() && y.is_finite())
+      .or(edge_midpoint)
+      .or_else(|| {
+        let a = self.entity_bounds(&from_id)?;
+        let b = self.entity_bounds(&to_id)?;
+        Some((
+          (a.center_x() + b.center_x()) * 0.5,
+          (a.center_y() + b.center_y()) * 0.5,
+        ))
+      })
+      .unwrap_or((320.0, 220.0));
+
+    let target_group = self.find_group_at_svg_point(mid_svg_x, mid_svg_y);
+    let pre_x = snap_to_grid((mid_svg_x - ox) - est_w * 0.5);
+    let pre_y = snap_to_grid(((mid_svg_y - oy) - est_h * 0.5).max(88.0));
+
+    self.pin_all_node_positions(true);
+    let new_id =
+      match self.insert_semantic_node(Some(&from_id), Some(EntityKind::Node), target_group, None) {
+        Ok(id) => id,
+        Err(err) => {
+          self.doc = before;
+          return Err(err);
+        }
+      };
+
+    let is_seq = self.doc.kind() == DiagramKind::Sequence;
+    self.doc.overrides.nodes.insert(
+      new_id.clone(),
+      NodeOverride {
+        x: Some(pre_x),
+        y: if is_seq { None } else { Some(pre_y) },
+        ..NodeOverride::default()
+      },
+    );
+
+    let old_edge_ov = self.doc.overrides.edges.remove(key);
+    let edge_prefix = match &self.doc.diagram {
+      Diagram::Sequence(_) => "msg",
+      Diagram::State(_) => "tr",
+      Diagram::Mindmap(_) => "rel",
+      _ => "e",
+    };
+    let (id1, _) = next_unique_id(&self.doc, edge_prefix);
+    let mut temp_ids = collect_all_doc_ids(&self.doc);
+    temp_ids.insert(id1.clone());
+    let mut id2_idx = 1usize;
+    let id2 = loop {
+      let cand = format!("{edge_prefix}_{id2_idx}");
+      if !temp_ids.contains(&cand) {
+        break cand;
+      }
+      id2_idx += 1;
+    };
+
+    let split_ok = match &mut self.doc.diagram {
+      Diagram::Arch(arch) => {
+        if let Some(idx) = find_edge_index_by_key(&arch.edges, key, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        }) {
+          let orig = arch.edges.remove(idx);
+          let first = ArchEdge {
+            id: Some(id1.clone()),
+            from: orig.from,
+            to: new_id.clone(),
+            label: orig.label,
+            kind: orig.kind,
+            step: orig.step,
+            bidirectional: orig.bidirectional,
+            via: None,
+            from_side: orig.from_side,
+            to_side: None,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color.clone(),
+            animated: orig.animated,
+          };
+          let second = ArchEdge {
+            id: Some(id2.clone()),
+            from: new_id.clone(),
+            to: orig.to,
+            label: None,
+            kind: orig.kind,
+            step: None,
+            bidirectional: orig.bidirectional,
+            via: None,
+            from_side: None,
+            to_side: orig.to_side,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color,
+            animated: orig.animated,
+          };
+          arch.edges.insert(idx, second);
+          arch.edges.insert(idx, first);
+          true
+        } else {
+          false
+        }
+      }
+      Diagram::Mindmap(mm) => {
+        if let Some(idx) = find_edge_index_by_key(&mm.relations, key, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) {
+          // `new_id` was already attached as child of `from_id`, so rewire relation to `new_id -> to`.
+          mm.relations[idx].id = Some(id1.clone());
+          mm.relations[idx].from = new_id.clone();
+          true
+        } else {
+          false
+        }
+      }
+      Diagram::Sequence(seq) => {
+        let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+        split_seq_message_by_key(&mut seq.events, key, &new_id, &id1, &id2, &mut pair_counts)
+      }
+      Diagram::Flowchart(flow) => {
+        if let Some(idx) = find_edge_index_by_key(&flow.edges, key, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        }) {
+          let orig = flow.edges.remove(idx);
+          let first = FlowEdge {
+            id: Some(id1.clone()),
+            from: orig.from,
+            to: new_id.clone(),
+            label: orig.label,
+            kind: orig.kind,
+            from_side: orig.from_side,
+            to_side: None,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color.clone(),
+            animated: orig.animated,
+          };
+          let second = FlowEdge {
+            id: Some(id2.clone()),
+            from: new_id.clone(),
+            to: orig.to,
+            label: None,
+            kind: orig.kind,
+            from_side: None,
+            to_side: orig.to_side,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color,
+            animated: orig.animated,
+          };
+          flow.edges.insert(idx, second);
+          flow.edges.insert(idx, first);
+          true
+        } else {
+          false
+        }
+      }
+      Diagram::Class(cd) => {
+        if let Some(idx) = find_edge_index_by_key(&cd.relations, key, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) {
+          let orig = cd.relations.remove(idx);
+          let first = ClassRelation {
+            id: Some(id1.clone()),
+            from: orig.from,
+            to: new_id.clone(),
+            kind: orig.kind,
+            label: orig.label,
+            from_cardinality: orig.from_cardinality,
+            to_cardinality: None,
+            from_side: orig.from_side,
+            to_side: None,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color.clone(),
+            animated: orig.animated,
+          };
+          let second = ClassRelation {
+            id: Some(id2.clone()),
+            from: new_id.clone(),
+            to: orig.to,
+            kind: orig.kind,
+            label: None,
+            from_cardinality: None,
+            to_cardinality: orig.to_cardinality,
+            from_side: None,
+            to_side: orig.to_side,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color,
+            animated: orig.animated,
+          };
+          cd.relations.insert(idx, second);
+          cd.relations.insert(idx, first);
+          true
+        } else {
+          false
+        }
+      }
+      Diagram::Er(er) => {
+        if let Some(idx) = find_edge_index_by_key(&er.relations, key, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) {
+          let orig = er.relations.remove(idx);
+          let first = ErRelation {
+            id: Some(id1.clone()),
+            from: orig.from,
+            to: new_id.clone(),
+            from_card: orig.from_card,
+            to_card: orig.to_card,
+            label: orig.label,
+            identifying: orig.identifying,
+            from_side: orig.from_side,
+            to_side: None,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color.clone(),
+            animated: orig.animated,
+          };
+          let second = ErRelation {
+            id: Some(id2.clone()),
+            from: new_id.clone(),
+            to: orig.to,
+            from_card: orig.from_card,
+            to_card: orig.to_card,
+            label: None,
+            identifying: orig.identifying,
+            from_side: None,
+            to_side: orig.to_side,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color,
+            animated: orig.animated,
+          };
+          er.relations.insert(idx, second);
+          er.relations.insert(idx, first);
+          true
+        } else {
+          false
+        }
+      }
+      Diagram::State(sd) => {
+        if let Some(idx) = find_edge_index_by_key(&sd.transitions, key, |t| {
+          (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+        }) {
+          let orig = sd.transitions.remove(idx);
+          let first = StateTransition {
+            id: Some(id1.clone()),
+            from: orig.from,
+            to: new_id.clone(),
+            event: orig.event,
+            guard: orig.guard,
+            action: orig.action,
+            kind: orig.kind,
+            from_side: orig.from_side,
+            to_side: None,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color.clone(),
+            animated: orig.animated,
+          };
+          let second = StateTransition {
+            id: Some(id2.clone()),
+            from: new_id.clone(),
+            to: orig.to,
+            event: Some("next".to_owned()),
+            guard: None,
+            action: None,
+            kind: orig.kind,
+            from_side: None,
+            to_side: orig.to_side,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color,
+            animated: orig.animated,
+          };
+          sd.transitions.insert(idx, second);
+          sd.transitions.insert(idx, first);
+          true
+        } else {
+          false
+        }
+      }
+    };
+
+    if !split_ok {
+      self.doc = before;
+      return Err(format!("Edge '{key}' could not be split."));
+    }
+
+    // Carry visual style overrides (`tone`/`color`/`animated`) onto the split edges.
+    if let Some(ov) = old_edge_ov {
+      let style_only = EdgeOverride {
+        tone: ov.tone,
+        color: ov.color,
+        animated: ov.animated,
+        ..EdgeOverride::default()
+      };
+      if !is_empty_edge_override(&style_only) {
+        self.doc.overrides.edges.insert(id1, style_only.clone());
+        if self.doc.kind() != DiagramKind::Mindmap {
+          self.doc.overrides.edges.insert(id2, style_only);
+        }
+      }
+    }
+
+    let _ = self.doc.prune_orphan_overrides();
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+
+    self.set_single_selection(Some(EntitySelection {
+      id: new_id.clone(),
+      kind: EntityKind::Node,
+    }));
+    self
+      .history
+      .push(before, format!("Insert Node on Edge {key}"));
+    Ok(new_id)
+  }
+
+  /// Rewires one endpoint (`From` or `To`) of an existing edge to `new_node_id` across
+  /// all 7 diagram kinds with 0px node movement, migrating edge overrides cleanly.
+  pub fn reconnect_edge(
+    &mut self,
+    edge_key: &str,
+    end: EdgeEnd,
+    new_node_id: &str,
+  ) -> Result<String, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let target = new_node_id.trim();
+    let valid_ids: HashSet<String> = self
+      .connectable_node_options()
+      .into_iter()
+      .map(|(id, _)| id)
+      .collect();
+    if !valid_ids.contains(target) {
+      return Err(format!("Target node '{target}' does not exist."));
+    }
+
+    let (old_from, old_to) = self
+      .find_edge_endpoints(key)
+      .ok_or_else(|| format!("Edge '{key}' was not found."))?;
+    let (next_from, next_to) = match end {
+      EdgeEnd::From => (target, old_to.as_str()),
+      EdgeEnd::To => (old_from.as_str(), target),
+    };
+    if next_from == old_from && next_to == old_to {
+      return Ok(key.to_owned());
+    }
+    if next_from == next_to
+      && matches!(
+        self.doc.diagram,
+        Diagram::Arch(_) | Diagram::Mindmap(_) | Diagram::Er(_)
+      )
+    {
+      return Err(
+        "Self-loop connections are only supported in sequence, flowchart, class, and state diagrams."
+          .to_owned(),
+      );
+    }
+
+    let before = self.doc.clone();
+    self.pin_all_node_positions(false);
+
+    let new_key_opt = match &mut self.doc.diagram {
+      Diagram::Arch(arch) => find_edge_index_by_key(&arch.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|idx| {
+        match end {
+          EdgeEnd::From => {
+            arch.edges[idx].from = target.to_owned();
+            arch.edges[idx].from_side = None;
+          }
+          EdgeEnd::To => {
+            arch.edges[idx].to = target.to_owned();
+            arch.edges[idx].to_side = None;
+          }
+        }
+        compute_edge_key_at(&arch.edges, idx, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        })
+      }),
+      Diagram::Mindmap(mm) => find_edge_index_by_key(&mm.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|idx| {
+        match end {
+          EdgeEnd::From => mm.relations[idx].from = target.to_owned(),
+          EdgeEnd::To => mm.relations[idx].to = target.to_owned(),
+        }
+        compute_edge_key_at(&mm.relations, idx, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        })
+      }),
+      Diagram::Sequence(seq) => {
+        let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+        if let Some(msg) = find_seq_message_mut(&mut seq.events, key, &mut pair_counts) {
+          match end {
+            EdgeEnd::From => msg.from = target.to_owned(),
+            EdgeEnd::To => msg.to = target.to_owned(),
+          }
+          let explicit = msg.id.clone();
+          let new_from = msg.from.clone();
+          let new_to = msg.to.clone();
+          Some(explicit.unwrap_or_else(|| format!("{new_from}->{new_to}")))
+        } else {
+          None
+        }
+      }
+      Diagram::Flowchart(flow) => find_edge_index_by_key(&flow.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|idx| {
+        match end {
+          EdgeEnd::From => {
+            flow.edges[idx].from = target.to_owned();
+            flow.edges[idx].from_side = None;
+          }
+          EdgeEnd::To => {
+            flow.edges[idx].to = target.to_owned();
+            flow.edges[idx].to_side = None;
+          }
+        }
+        compute_edge_key_at(&flow.edges, idx, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        })
+      }),
+      Diagram::Class(cd) => find_edge_index_by_key(&cd.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|idx| {
+        match end {
+          EdgeEnd::From => {
+            cd.relations[idx].from = target.to_owned();
+            cd.relations[idx].from_side = None;
+          }
+          EdgeEnd::To => {
+            cd.relations[idx].to = target.to_owned();
+            cd.relations[idx].to_side = None;
+          }
+        }
+        compute_edge_key_at(&cd.relations, idx, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        })
+      }),
+      Diagram::Er(er) => find_edge_index_by_key(&er.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|idx| {
+        match end {
+          EdgeEnd::From => {
+            er.relations[idx].from = target.to_owned();
+            er.relations[idx].from_side = None;
+          }
+          EdgeEnd::To => {
+            er.relations[idx].to = target.to_owned();
+            er.relations[idx].to_side = None;
+          }
+        }
+        compute_edge_key_at(&er.relations, idx, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        })
+      }),
+      Diagram::State(sd) => find_edge_index_by_key(&sd.transitions, key, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .map(|idx| {
+        match end {
+          EdgeEnd::From => {
+            sd.transitions[idx].from = target.to_owned();
+            sd.transitions[idx].from_side = None;
+          }
+          EdgeEnd::To => {
+            sd.transitions[idx].to = target.to_owned();
+            sd.transitions[idx].to_side = None;
+          }
+        }
+        compute_edge_key_at(&sd.transitions, idx, |t| {
+          (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+        })
+      }),
+    };
+
+    let Some(new_key) = new_key_opt else {
+      self.doc = before;
+      return Err(format!("Edge '{key}' could not be reconnected."));
+    };
+
+    self.migrate_edge_override(
+      key,
+      &new_key,
+      true,
+      end == EdgeEnd::From,
+      end == EdgeEnd::To,
+      false,
+    );
+    let _ = self.doc.prune_orphan_overrides();
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+
+    self.set_single_selection(Some(EntitySelection {
+      id: new_key.clone(),
+      kind: EntityKind::Edge,
+    }));
+    self
+      .history
+      .push(before, format!("Reconnect Edge {key} -> {target}"));
+    Ok(new_key)
+  }
+
+  /// Reverses the direction (`from` <-> `to`) of an edge across all 7 diagram kinds
+  /// while keeping all nodes at 0px delta and migrating edge overrides/waypoints cleanly.
+  pub fn reverse_edge(&mut self, edge_key: &str) -> Result<String, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let (old_from, old_to) = self
+      .find_edge_endpoints(key)
+      .ok_or_else(|| format!("Edge '{key}' was not found."))?;
+    if old_from == old_to {
+      return Err("Cannot reverse a self-loop edge.".to_owned());
+    }
+
+    let before = self.doc.clone();
+    self.pin_all_node_positions(false);
+
+    let new_key_opt = match &mut self.doc.diagram {
+      Diagram::Arch(arch) => find_edge_index_by_key(&arch.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|idx| {
+        let e = &mut arch.edges[idx];
+        std::mem::swap(&mut e.from, &mut e.to);
+        std::mem::swap(&mut e.from_side, &mut e.to_side);
+        compute_edge_key_at(&arch.edges, idx, |item| {
+          (item.id.as_deref(), item.from.as_str(), item.to.as_str())
+        })
+      }),
+      Diagram::Mindmap(mm) => find_edge_index_by_key(&mm.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|idx| {
+        let r = &mut mm.relations[idx];
+        std::mem::swap(&mut r.from, &mut r.to);
+        compute_edge_key_at(&mm.relations, idx, |item| {
+          (item.id.as_deref(), item.from.as_str(), item.to.as_str())
+        })
+      }),
+      Diagram::Sequence(seq) => {
+        let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+        if let Some(msg) = find_seq_message_mut(&mut seq.events, key, &mut pair_counts) {
+          std::mem::swap(&mut msg.from, &mut msg.to);
+          let explicit = msg.id.clone();
+          let nf = msg.from.clone();
+          let nt = msg.to.clone();
+          Some(explicit.unwrap_or_else(|| format!("{nf}->{nt}")))
+        } else {
+          None
+        }
+      }
+      Diagram::Flowchart(flow) => find_edge_index_by_key(&flow.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|idx| {
+        let e = &mut flow.edges[idx];
+        std::mem::swap(&mut e.from, &mut e.to);
+        std::mem::swap(&mut e.from_side, &mut e.to_side);
+        compute_edge_key_at(&flow.edges, idx, |item| {
+          (item.id.as_deref(), item.from.as_str(), item.to.as_str())
+        })
+      }),
+      Diagram::Class(cd) => find_edge_index_by_key(&cd.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|idx| {
+        let r = &mut cd.relations[idx];
+        std::mem::swap(&mut r.from, &mut r.to);
+        std::mem::swap(&mut r.from_side, &mut r.to_side);
+        std::mem::swap(&mut r.from_cardinality, &mut r.to_cardinality);
+        compute_edge_key_at(&cd.relations, idx, |item| {
+          (item.id.as_deref(), item.from.as_str(), item.to.as_str())
+        })
+      }),
+      Diagram::Er(er) => find_edge_index_by_key(&er.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|idx| {
+        let r = &mut er.relations[idx];
+        std::mem::swap(&mut r.from, &mut r.to);
+        std::mem::swap(&mut r.from_side, &mut r.to_side);
+        std::mem::swap(&mut r.from_card, &mut r.to_card);
+        compute_edge_key_at(&er.relations, idx, |item| {
+          (item.id.as_deref(), item.from.as_str(), item.to.as_str())
+        })
+      }),
+      Diagram::State(sd) => find_edge_index_by_key(&sd.transitions, key, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .map(|idx| {
+        let t = &mut sd.transitions[idx];
+        std::mem::swap(&mut t.from, &mut t.to);
+        std::mem::swap(&mut t.from_side, &mut t.to_side);
+        compute_edge_key_at(&sd.transitions, idx, |item| {
+          (item.id.as_deref(), item.from.as_str(), item.to.as_str())
+        })
+      }),
+    };
+
+    let Some(new_key) = new_key_opt else {
+      self.doc = before;
+      return Err(format!("Edge '{key}' could not be reversed."));
+    };
+
+    self.migrate_edge_override(key, &new_key, false, false, false, true);
+    let _ = self.doc.prune_orphan_overrides();
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+
+    self.set_single_selection(Some(EntitySelection {
+      id: new_key.clone(),
+      kind: EntityKind::Edge,
+    }));
+    self.history.push(before, format!("Reverse Edge {key}"));
+    Ok(new_key)
+  }
+
+  /// Returns all semantic edges/messages/relations/transitions incident to `node_id`.
+  #[must_use]
+  pub fn incident_edges(&self, node_id: &str) -> Vec<IncidentEdgeInfo> {
+    let label_map: HashMap<String, String> = self.connectable_node_options().into_iter().collect();
+    let mut out = Vec::new();
+    let mut push_item = |key: String, from: &str, to: &str, label: Option<String>| {
+      if from != node_id && to != node_id {
+        return;
+      }
+      let outgoing = from == node_id;
+      let other_id = if outgoing { to } else { from }.to_owned();
+      let other_label = label_map
+        .get(&other_id)
+        .cloned()
+        .unwrap_or_else(|| other_id.clone());
+      out.push(IncidentEdgeInfo {
+        key,
+        from_id: from.to_owned(),
+        to_id: to.to_owned(),
+        other_id,
+        other_label,
+        outgoing,
+        label: label.filter(|s| !s.trim().is_empty()),
+      });
+    };
+
+    let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+    let mut next_key = |id: Option<&str>, from: &str, to: &str| {
+      let occ = if id.is_some() {
+        0
+      } else {
+        let entry = pair_counts
+          .entry((from.to_owned(), to.to_owned()))
+          .or_insert(0);
+        let c = *entry;
+        *entry += 1;
+        c
+      };
+      deterministic_edge_key(id, from, to, occ)
+    };
+
+    match &self.doc.diagram {
+      Diagram::Arch(arch) => {
+        for e in &arch.edges {
+          let k = next_key(e.id.as_deref(), &e.from, &e.to);
+          push_item(k, &e.from, &e.to, e.label.clone());
+        }
+      }
+      Diagram::Mindmap(mm) => {
+        for r in &mm.relations {
+          let k = next_key(r.id.as_deref(), &r.from, &r.to);
+          push_item(k, &r.from, &r.to, r.label.clone());
+        }
+      }
+      Diagram::Sequence(seq) => {
+        collect_seq_incident_edges(&seq.events, node_id, &label_map, &mut pair_counts, &mut out);
+      }
+      Diagram::Flowchart(flow) => {
+        for e in &flow.edges {
+          let k = next_key(e.id.as_deref(), &e.from, &e.to);
+          push_item(k, &e.from, &e.to, e.label.clone());
+        }
+      }
+      Diagram::Class(cd) => {
+        for r in &cd.relations {
+          let k = next_key(r.id.as_deref(), &r.from, &r.to);
+          push_item(k, &r.from, &r.to, r.label.clone());
+        }
+      }
+      Diagram::Er(er) => {
+        for r in &er.relations {
+          let k = next_key(r.id.as_deref(), &r.from, &r.to);
+          push_item(k, &r.from, &r.to, r.label.clone());
+        }
+      }
+      Diagram::State(sd) => {
+        for t in &sd.transitions {
+          let k = next_key(t.id.as_deref(), &t.from, &t.to);
+          push_item(k, &t.from, &t.to, t.formatted_label());
+        }
+      }
+    }
+
+    out
+  }
+
+  /// Disconnects (deletes) all edges/messages/relations incident to `node_id` in ONE
+  /// atomic Undo step while keeping every node at exact 0px delta.
+  pub fn disconnect_node_edges(&mut self, node_id: &str) -> Result<usize, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let before = self.doc.clone();
+    self.pin_all_node_positions(false);
+
+    let removed = match &mut self.doc.diagram {
+      Diagram::Arch(arch) => {
+        let prev = arch.edges.len();
+        arch
+          .edges
+          .retain(|e| e.from != id && e.to != id && e.via.as_deref() != Some(id));
+        prev - arch.edges.len()
+      }
+      Diagram::Mindmap(mm) => {
+        let prev = mm.relations.len();
+        mm.relations.retain(|r| r.from != id && r.to != id);
+        prev - mm.relations.len()
+      }
+      Diagram::Sequence(seq) => {
+        let count = prune_seq_messages_for_participant(&mut seq.events, id);
+        if seq.events.is_empty() {
+          self.doc = before;
+          return Err(
+            "Cannot disconnect all messages from this participant because no sequence events would remain."
+              .to_owned(),
+          );
+        }
+        count
+      }
+      Diagram::Flowchart(flow) => {
+        let prev = flow.edges.len();
+        flow.edges.retain(|e| e.from != id && e.to != id);
+        prev - flow.edges.len()
+      }
+      Diagram::Class(cd) => {
+        let prev = cd.relations.len();
+        cd.relations.retain(|r| r.from != id && r.to != id);
+        prev - cd.relations.len()
+      }
+      Diagram::Er(er) => {
+        let prev = er.relations.len();
+        er.relations.retain(|r| r.from != id && r.to != id);
+        prev - er.relations.len()
+      }
+      Diagram::State(sd) => {
+        let prev = sd.transitions.len();
+        sd.transitions.retain(|t| t.from != id && t.to != id);
+        prev - sd.transitions.len()
+      }
+    };
+
+    if removed == 0 {
+      self.doc = before;
+      return Ok(0);
+    }
+
+    let _ = self.doc.prune_orphan_overrides();
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+
+    self.set_single_selection(Some(EntitySelection {
+      id: id.to_owned(),
+      kind: EntityKind::Node,
+    }));
+    self
+      .history
+      .push(before, format!("Disconnect {removed} edge(s) from {id}"));
+    Ok(removed)
+  }
+
+  /// Resolves `(from_id, to_id)` for a semantic edge key across all 7 diagram kinds.
+  fn find_edge_endpoints(&self, edge_key: &str) -> Option<(String, String)> {
+    match &self.doc.diagram {
+      Diagram::Arch(arch) => find_edge_by_key(&arch.edges, edge_key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| (e.from.clone(), e.to.clone())),
+      Diagram::Mindmap(mm) => find_edge_by_key(&mm.relations, edge_key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| (r.from.clone(), r.to.clone())),
+      Diagram::Sequence(seq) => {
+        let mut pair_counts = HashMap::new();
+        find_seq_message(&seq.events, edge_key, &mut pair_counts)
+          .map(|m| (m.from.clone(), m.to.clone()))
+      }
+      Diagram::Flowchart(flow) => find_edge_by_key(&flow.edges, edge_key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| (e.from.clone(), e.to.clone())),
+      Diagram::Class(cd) => find_edge_by_key(&cd.relations, edge_key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| (r.from.clone(), r.to.clone())),
+      Diagram::Er(er) => find_edge_by_key(&er.relations, edge_key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| (r.from.clone(), r.to.clone())),
+      Diagram::State(sd) => find_edge_by_key(&sd.transitions, edge_key, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .map(|t| (t.from.clone(), t.to.clone())),
+    }
+  }
+
+  /// Migrates an `EdgeOverride` when an edge is reconnected or reversed.
+  fn migrate_edge_override(
+    &mut self,
+    old_key: &str,
+    new_key: &str,
+    clear_waypoints: bool,
+    clear_from_side: bool,
+    clear_to_side: bool,
+    reverse: bool,
+  ) {
+    if let Some(mut ov) = self.doc.overrides.edges.remove(old_key) {
+      if reverse {
+        std::mem::swap(&mut ov.from_side, &mut ov.to_side);
+        ov.waypoints.reverse();
+      }
+      if clear_waypoints {
+        ov.waypoints.clear();
+      }
+      if clear_from_side {
+        ov.from_side = None;
+      }
+      if clear_to_side {
+        ov.to_side = None;
+      }
+      if !is_empty_edge_override(&ov) {
+        self.doc.overrides.edges.insert(new_key.to_owned(), ov);
+      }
+    }
+  }
+
   /// Deep-clones the currently selected node with a collision-free ID and `"Copy"`
-  /// label suffix in an adjacent non-overlapping slot (never copying positional
-  /// overrides), preserving single-step Undo.
+  /// label suffix in an adjacent non-overlapping slot while freezing existing nodes
+  /// at 0px delta, preserving single-step Undo.
   pub fn duplicate_selected_node(&mut self) -> Result<String, String> {
     self.flush_pending_history();
     let Some(sel) = self.selected.clone() else {
@@ -2839,6 +4247,28 @@ impl StudioWorkspace {
     }
 
     let before = self.doc.clone();
+    let orig_bounds = self.entity_bounds(&sel.id);
+    let freeze_tree = self.doc.kind() != DiagramKind::Mindmap || self.has_positional_overrides();
+    let slot = if freeze_tree {
+      let (est_w, est_h) = orig_bounds
+        .map(|r| (r.w, r.h))
+        .unwrap_or_else(|| self.estimated_new_node_size(None));
+      let prefer_left = self.doc.kind() == DiagramKind::Mindmap
+        && orig_bounds.is_some_and(|a| {
+          self
+            .entity_bounds(match &self.doc.diagram {
+              Diagram::Mindmap(mm) => mm.root.id.as_str(),
+              _ => "",
+            })
+            .is_some_and(|root_r| a.center_x() < root_r.center_x() - 4.0)
+        });
+      let pos = self.find_open_node_slot(orig_bounds, est_w, est_h, None, prefer_left);
+      self.pin_all_node_positions(true);
+      Some(pos)
+    } else {
+      None
+    };
+
     let copy_prefix = format!("{}_copy", sel.id);
     let (new_id, _) = next_unique_id(&self.doc, &copy_prefix);
 
@@ -2864,6 +4294,7 @@ impl StudioWorkspace {
       }
       Diagram::Mindmap(mm) => {
         if sel.id == mm.root.id {
+          self.doc = before;
           return Err(
             "Cannot duplicate the mindmap root node; use Add Node to append a branch.".to_owned(),
           );
@@ -2886,6 +4317,7 @@ impl StudioWorkspace {
           let mut copy = flow.nodes[idx].clone();
           copy.id = new_id.clone();
           copy.label = format!("{} Copy", copy.label);
+          copy.group = None;
           flow.nodes.insert(idx + 1, copy);
           true
         } else {
@@ -2897,6 +4329,7 @@ impl StudioWorkspace {
           let mut copy = cd.classes[idx].clone();
           copy.id = new_id.clone();
           copy.name = format!("{}Copy", copy.name);
+          copy.package = None;
           cd.classes.insert(idx + 1, copy);
           true
         } else {
@@ -2908,6 +4341,7 @@ impl StudioWorkspace {
           let mut copy = er.entities[idx].clone();
           copy.id = new_id.clone();
           copy.name = format!("{}_copy", copy.name);
+          copy.group = None;
           er.entities.insert(idx + 1, copy);
           true
         } else {
@@ -2919,6 +4353,7 @@ impl StudioWorkspace {
           let mut copy = sd.states[idx].clone();
           copy.id = new_id.clone();
           copy.label = format!("{} Copy", copy.label);
+          copy.region = None;
           if matches!(copy.kind, StateKind::Initial | StateKind::Final) {
             copy.kind = StateKind::Normal;
           }
@@ -2938,15 +4373,27 @@ impl StudioWorkspace {
       ));
     }
 
+    if let Some((slot_x, slot_y)) = slot {
+      let is_seq = self.doc.kind() == DiagramKind::Sequence;
+      self.doc.overrides.nodes.insert(
+        new_id.clone(),
+        NodeOverride {
+          x: Some(slot_x),
+          y: if is_seq { None } else { Some(slot_y) },
+          ..NodeOverride::default()
+        },
+      );
+    }
+
     if let Err(err) = self.rerender_from_doc(true) {
       self.doc = before;
       return Err(err);
     }
 
-    self.selected = Some(EntitySelection {
+    self.set_single_selection(Some(EntitySelection {
       id: new_id.clone(),
       kind: EntityKind::Node,
-    });
+    }));
     self
       .history
       .push(before, format!("Duplicate Node {}", sel.id));
@@ -3690,9 +5137,21 @@ impl StudioWorkspace {
         shortcut: Some("⌘D"),
       },
       CommandAction {
+        id: "cmd:connect-canvas".to_owned(),
+        group: "Edit",
+        label: "Connect from Selected Node on Canvas".to_owned(),
+        shortcut: Some("C"),
+      },
+      CommandAction {
         id: "cmd:connect-node".to_owned(),
         group: "Edit",
         label: "Connect Selected Node to…".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
+        id: "cmd:auto-layout".to_owned(),
+        group: "Edit",
+        label: "Auto-Layout Diagram (Clear Pinned Positions)".to_owned(),
         shortcut: None,
       },
       CommandAction {
@@ -3937,6 +5396,233 @@ fn remove_mindmap_subtree(
     }
   }
   false
+}
+
+fn find_edge_index_by_key<T>(
+  items: &[T],
+  target_key: &str,
+  extract: impl Fn(&T) -> (Option<&str>, &str, &str),
+) -> Option<usize> {
+  let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+  for (idx, item) in items.iter().enumerate() {
+    let (id, from, to) = extract(item);
+    let occ = if id.is_some() {
+      0
+    } else {
+      let count = pair_counts
+        .entry((from.to_owned(), to.to_owned()))
+        .or_insert(0);
+      let cur = *count;
+      *count += 1;
+      cur
+    };
+    if deterministic_edge_key(id, from, to, occ) == target_key {
+      return Some(idx);
+    }
+  }
+  None
+}
+
+fn compute_edge_key_at<T>(
+  items: &[T],
+  target_idx: usize,
+  extract: impl Fn(&T) -> (Option<&str>, &str, &str),
+) -> String {
+  let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+  for (idx, item) in items.iter().enumerate() {
+    let (id, from, to) = extract(item);
+    let occ = if id.is_some() {
+      0
+    } else {
+      let count = pair_counts
+        .entry((from.to_owned(), to.to_owned()))
+        .or_insert(0);
+      let cur = *count;
+      *count += 1;
+      cur
+    };
+    if idx == target_idx {
+      return deterministic_edge_key(id, from, to, occ);
+    }
+  }
+  String::new()
+}
+
+fn opposite_side(side: Side) -> Side {
+  match side {
+    Side::Top => Side::Bottom,
+    Side::Bottom => Side::Top,
+    Side::Left => Side::Right,
+    Side::Right => Side::Left,
+  }
+}
+
+fn split_seq_message_by_key(
+  events: &mut Vec<SeqEvent>,
+  target_key: &str,
+  mid_participant: &str,
+  id1: &str,
+  id2: &str,
+  pair_counts: &mut HashMap<(String, String), usize>,
+) -> bool {
+  let mut replaced = false;
+  let mut next = Vec::with_capacity(events.len() + 1);
+  for ev in events.drain(..) {
+    match ev {
+      SeqEvent::Message(m) if !replaced => {
+        let occ = if m.id.is_some() {
+          0
+        } else {
+          let count = pair_counts
+            .entry((m.from.clone(), m.to.clone()))
+            .or_insert(0);
+          let cur = *count;
+          *count += 1;
+          cur
+        };
+        if deterministic_edge_key(m.id.as_deref(), &m.from, &m.to, occ) == target_key {
+          let first = SeqMessage {
+            id: Some(id1.to_owned()),
+            from: m.from,
+            to: mid_participant.to_owned(),
+            label: m.label,
+            kind: m.kind,
+            activate: m.activate,
+            deactivate: false,
+            tone: m.tone,
+            color: m.color.clone(),
+            animated: m.animated,
+          };
+          let second = SeqMessage {
+            id: Some(id2.to_owned()),
+            from: mid_participant.to_owned(),
+            to: m.to,
+            label: "forward()".to_owned(),
+            kind: m.kind,
+            activate: false,
+            deactivate: m.deactivate,
+            tone: m.tone,
+            color: m.color,
+            animated: m.animated,
+          };
+          next.push(SeqEvent::Message(first));
+          next.push(SeqEvent::Message(second));
+          replaced = true;
+        } else {
+          next.push(SeqEvent::Message(m));
+        }
+      }
+      SeqEvent::Group(mut g) if !replaced => {
+        if split_seq_message_by_key(
+          &mut g.events,
+          target_key,
+          mid_participant,
+          id1,
+          id2,
+          pair_counts,
+        ) {
+          replaced = true;
+        }
+        for b in &mut g.else_branches {
+          if !replaced
+            && split_seq_message_by_key(
+              &mut b.events,
+              target_key,
+              mid_participant,
+              id1,
+              id2,
+              pair_counts,
+            )
+          {
+            replaced = true;
+          }
+        }
+        next.push(SeqEvent::Group(g));
+      }
+      other => next.push(other),
+    }
+  }
+  *events = next;
+  replaced
+}
+
+fn collect_seq_incident_edges(
+  events: &[SeqEvent],
+  node_id: &str,
+  label_map: &HashMap<String, String>,
+  pair_counts: &mut HashMap<(String, String), usize>,
+  out: &mut Vec<IncidentEdgeInfo>,
+) {
+  for ev in events {
+    match ev {
+      SeqEvent::Message(m) => {
+        let occ = if m.id.is_some() {
+          0
+        } else {
+          let count = pair_counts
+            .entry((m.from.clone(), m.to.clone()))
+            .or_insert(0);
+          let cur = *count;
+          *count += 1;
+          cur
+        };
+        let key = deterministic_edge_key(m.id.as_deref(), &m.from, &m.to, occ);
+        if m.from == node_id || m.to == node_id {
+          let outgoing = m.from == node_id;
+          let other_id = if outgoing { &m.to } else { &m.from }.clone();
+          let other_label = label_map
+            .get(&other_id)
+            .cloned()
+            .unwrap_or_else(|| other_id.clone());
+          out.push(IncidentEdgeInfo {
+            key,
+            from_id: m.from.clone(),
+            to_id: m.to.clone(),
+            other_id,
+            other_label,
+            outgoing,
+            label: (!m.label.trim().is_empty()).then(|| m.label.clone()),
+          });
+        }
+      }
+      SeqEvent::Group(g) => {
+        collect_seq_incident_edges(&g.events, node_id, label_map, pair_counts, out);
+        for b in &g.else_branches {
+          collect_seq_incident_edges(&b.events, node_id, label_map, pair_counts, out);
+        }
+      }
+      SeqEvent::Note(_) | SeqEvent::Divider(_) => {}
+    }
+  }
+}
+
+fn prune_seq_messages_for_participant(events: &mut Vec<SeqEvent>, participant_id: &str) -> usize {
+  let mut removed = 0usize;
+  let mut kept = Vec::with_capacity(events.len());
+  for ev in events.drain(..) {
+    match ev {
+      SeqEvent::Message(m) => {
+        if m.from == participant_id || m.to == participant_id {
+          removed += 1;
+        } else {
+          kept.push(SeqEvent::Message(m));
+        }
+      }
+      SeqEvent::Group(mut g) => {
+        removed += prune_seq_messages_for_participant(&mut g.events, participant_id);
+        for b in &mut g.else_branches {
+          removed += prune_seq_messages_for_participant(&mut b.events, participant_id);
+        }
+        g.else_branches.retain(|b| !b.events.is_empty());
+        if !g.events.is_empty() || !g.else_branches.is_empty() {
+          kept.push(SeqEvent::Group(g));
+        }
+      }
+      other => kept.push(other),
+    }
+  }
+  *events = kept;
+  removed
 }
 
 fn remove_edge_by_key<T>(
@@ -4793,7 +6479,30 @@ fn camera_from_doc(doc: &Document) -> ViewportCamera {
 }
 
 fn is_empty_node_override(ov: &NodeOverride) -> bool {
-  ov.dx == 0.0 && ov.dy == 0.0 && ov.width.is_none() && ov.collapsed.is_none() && ov.tone.is_none()
+  ov.x.is_none()
+    && ov.y.is_none()
+    && ov.dx == 0.0
+    && ov.dy == 0.0
+    && ov.width.is_none()
+    && ov.collapsed.is_none()
+    && ov.tone.is_none()
+}
+
+fn apply_node_delta(entry: &mut NodeOverride, dx: f64, dy: f64, is_sequence: bool) {
+  if let Some(px) = entry.x {
+    entry.x = Some((px + dx).round());
+    entry.dx = 0.0;
+  } else {
+    entry.dx += dx;
+  }
+  if !is_sequence {
+    if let Some(py) = entry.y {
+      entry.y = Some((py + dy).round());
+      entry.dy = 0.0;
+    } else {
+      entry.dy += dy;
+    }
+  }
 }
 
 fn is_empty_edge_override(ov: &EdgeOverride) -> bool {
@@ -6597,5 +8306,214 @@ diagram:
     let total = ws.select_all_nodes();
     assert_eq!(total, before_del_nodes);
     assert_eq!(ws.multi_selected_nodes.len(), before_del_nodes);
+  }
+
+  #[test]
+  fn spatial_freeze_on_edge_delete_and_auto_layout_across_all_seven_kinds() {
+    let cases: &[(BuiltInSample, &str, &str)] = &[
+      (BuiltInSample::Arch, "ai_skill", "e1"),
+      (BuiltInSample::Mindmap, "b_ir", "ai_lint->c_route"),
+      (BuiltInSample::Sequence, "agent", "user->agent"),
+      (BuiltInSample::Flowchart, "risk", "start->auth"),
+      (BuiltInSample::Class, "order", "order->order_item"),
+      (BuiltInSample::Er, "invoices", "invoices->payments"),
+      (BuiltInSample::State, "authorizing", "created->authorizing"),
+    ];
+
+    for &(sample, toned_node, edge_key) in cases {
+      let mut ws = StudioWorkspace::from_sample(sample).expect("load sample");
+      ws.set_node_tone(toned_node, Some(Tone::Teal))
+        .expect("set tone");
+      assert!(!ws.has_positional_overrides());
+
+      let valid_ids: HashSet<String> = ws
+        .connectable_node_options()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+      let before_rects: HashMap<String, Rect> = ws
+        .rendered
+        .scene
+        .nodes
+        .iter()
+        .filter(|n| !n.is_container && valid_ids.contains(&n.id))
+        .map(|n| (n.id.clone(), n.rect))
+        .collect();
+
+      let edge_sel = EntitySelection {
+        id: edge_key.to_owned(),
+        kind: EntityKind::Edge,
+      };
+      ws.delete_entity(&edge_sel).expect("delete edge");
+      assert!(ws.has_positional_overrides());
+
+      // Every semantic node must remain at exact 0.0px delta after edge deletion!
+      for (nid, orig_r) in &before_rects {
+        let after_r = ws.entity_bounds(nid).expect("node rect after delete");
+        let dx = (after_r.x - orig_r.x).abs();
+        let dy = (after_r.y - orig_r.y).abs();
+        assert!(
+          dx < 0.05 && dy < 0.05,
+          "{sample:?}: node '{nid}' jumped by ({dx:.2}, {dy:.2}) after deleting edge {edge_key}"
+        );
+      }
+
+      // Dragging a pinned node updates `x`/`y` directly and keeps `dx == 0, dy == 0`.
+      ws.commit_node_drag(toned_node, 24.0, -16.0)
+        .expect("drag pinned node");
+      let pinned_ov = ws
+        .doc
+        .overrides
+        .nodes
+        .get(toned_node)
+        .expect("pinned override");
+      assert!(pinned_ov.x.is_some());
+      assert_eq!(pinned_ov.dx, 0.0);
+      assert_eq!(pinned_ov.dy, 0.0);
+
+      // Auto-Layout clears positional pins while preserving semantic tone override.
+      assert!(ws.auto_layout().expect("auto_layout"));
+      assert!(!ws.has_positional_overrides());
+      let after_auto_ov = ws
+        .doc
+        .overrides
+        .nodes
+        .get(toned_node)
+        .expect("tone preserved");
+      assert_eq!(after_auto_ov.tone, Some(Tone::Teal));
+      assert!(after_auto_ov.x.is_none() && after_auto_ov.y.is_none());
+
+      // Single Undo restores pinned state cleanly.
+      ws.undo().expect("undo auto_layout");
+      assert!(ws.has_positional_overrides());
+    }
+  }
+
+  #[test]
+  fn authoring_ops_add_at_connected_insert_reconnect_reverse_disconnect_across_all_seven_kinds() {
+    let cases: &[(BuiltInSample, &str, &str, &str)] = &[
+      (BuiltInSample::Arch, "ai_skill", "e1", "svg_gen"),
+      (BuiltInSample::Mindmap, "b_ir", "ai_lint->c_route", "b_core"),
+      (BuiltInSample::Sequence, "agent", "user->agent", "studio"),
+      (BuiltInSample::Flowchart, "auth", "start->auth", "end"),
+      (
+        BuiltInSample::Class,
+        "order",
+        "order->order_item",
+        "payment_gateway",
+      ),
+      (
+        BuiltInSample::Er,
+        "invoices",
+        "invoices->payments",
+        "organizations",
+      ),
+      (
+        BuiltInSample::State,
+        "authorizing",
+        "created->authorizing",
+        "paid",
+      ),
+    ];
+
+    for &(sample, src_node, edge_key, alt_node) in cases {
+      let mut ws = StudioWorkspace::from_sample(sample).expect("load sample");
+      let orig_nodes = ws.connectable_node_options().len();
+
+      // 1. add_node_at places node at clicked coordinates with 0px drift on existing nodes.
+      let before_src = ws.entity_bounds(src_node).expect("src rect");
+      let placed_id = ws
+        .add_node_at(520.0, 320.0, Some(FlowShape::Decision))
+        .unwrap_or_else(|e| panic!("{sample:?}: add_node_at failed: {e}"));
+      assert_eq!(ws.connectable_node_options().len(), orig_nodes + 1);
+      let after_src = ws.entity_bounds(src_node).expect("src rect after add_at");
+      assert!(
+        (after_src.x - before_src.x - ws.rendered.scene.origin_shift_x).abs() < 0.05
+          && (after_src.y - before_src.y - ws.rendered.scene.origin_shift_y).abs() < 0.05,
+        "{sample:?}: existing node drifted during add_node_at"
+      );
+      assert_eq!(
+        ws.selected.as_ref().map(|s| s.id.as_str()),
+        Some(placed_id.as_str())
+      );
+      ws.undo().expect("undo add_node_at");
+      assert_eq!(ws.connectable_node_options().len(), orig_nodes);
+
+      // 2. add_connected_node creates node + edge in ONE atomic Undo step.
+      let orig_edges = ws.rendered.report.metrics.edge_count;
+      let (conn_node, _conn_edge) = ws
+        .add_connected_node(src_node, Some((560.0, 340.0)), Some(Side::Right))
+        .unwrap_or_else(|e| panic!("{sample:?}: add_connected_node failed: {e}"));
+      assert_eq!(ws.connectable_node_options().len(), orig_nodes + 1);
+      assert!(ws.rendered.report.metrics.edge_count > orig_edges);
+      assert_eq!(
+        ws.selected.as_ref().map(|s| s.id.as_str()),
+        Some(conn_node.as_str())
+      );
+      ws.undo().expect("single undo add_connected_node");
+      assert_eq!(ws.connectable_node_options().len(), orig_nodes);
+      assert_eq!(ws.rendered.report.metrics.edge_count, orig_edges);
+
+      // 3. insert_node_on_edge splits A -> B into A -> mid -> B in ONE Undo step & preserves color.
+      ws.set_edge_tone(edge_key, Some(Tone::Purple))
+        .expect("color edge");
+      let mid_id = ws
+        .insert_node_on_edge(edge_key, None)
+        .unwrap_or_else(|e| panic!("{sample:?}: insert_node_on_edge failed: {e}"));
+      assert_eq!(ws.connectable_node_options().len(), orig_nodes + 1);
+      assert_eq!(
+        ws.selected.as_ref().map(|s| s.id.as_str()),
+        Some(mid_id.as_str())
+      );
+      ws.undo().expect("single undo insert_node_on_edge");
+      assert_eq!(ws.connectable_node_options().len(), orig_nodes);
+
+      // 4. reverse_edge flips direction with 0px node drift & migrates edge override cleanly.
+      let before_rev = ws.entity_bounds(src_node).expect("src before rev");
+      let rev_key = ws
+        .reverse_edge(edge_key)
+        .unwrap_or_else(|e| panic!("{sample:?}: reverse_edge failed: {e}"));
+      assert_eq!(
+        ws.doc.overrides.edges.get(&rev_key).and_then(|o| o.tone),
+        Some(Tone::Purple),
+        "{sample:?}: reverse_edge must migrate edge tone override"
+      );
+      let after_rev = ws.entity_bounds(src_node).expect("src after rev");
+      assert!(
+        (after_rev.x - before_rev.x).abs() < 0.05 && (after_rev.y - before_rev.y).abs() < 0.05,
+        "{sample:?}: node drifted during reverse_edge"
+      );
+
+      // 5. reconnect_edge rewires endpoint to `alt_node` with 0px drift & preserves tone.
+      let reconn_key = ws
+        .reconnect_edge(&rev_key, EdgeEnd::To, alt_node)
+        .unwrap_or_else(|e| panic!("{sample:?}: reconnect_edge failed: {e}"));
+      assert_eq!(
+        ws.doc.overrides.edges.get(&reconn_key).and_then(|o| o.tone),
+        Some(Tone::Purple),
+        "{sample:?}: reconnect_edge must migrate edge tone override"
+      );
+      ws.undo().expect("undo reconnect_edge");
+      ws.undo().expect("undo reverse_edge");
+
+      // 6. incident_edges + disconnect_node_edges removes all incident edges atomically.
+      let disc_node = if sample == BuiltInSample::Mindmap {
+        "ai_lint"
+      } else {
+        alt_node
+      };
+      let inc = ws.incident_edges(disc_node);
+      assert!(
+        !inc.is_empty(),
+        "{sample:?}: expected incident edges on {disc_node}"
+      );
+      let disconnected = ws
+        .disconnect_node_edges(disc_node)
+        .unwrap_or_else(|e| panic!("{sample:?}: disconnect_node_edges failed: {e}"));
+      assert_eq!(disconnected, inc.len());
+      assert!(ws.incident_edges(disc_node).is_empty());
+      ws.undo().expect("undo disconnect_node_edges");
+      assert_eq!(ws.incident_edges(disc_node).len(), inc.len());
+    }
   }
 }
