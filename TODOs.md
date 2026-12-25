@@ -152,7 +152,7 @@
 - [x] **S9.3** *(DONE)*: 升级 Studio Edge Inspector、边右键菜单连线类型快切与 Quick Connect 选型（P0 UI） — 按 7 类图种精准呈现专业连线控件并隐藏不适用项（提交 `fdc4bb9`；落地全 7 图种连线语义卡片、边右键紧凑类型快切、时序图隐藏无效 A* 项与 Quick Connect 预设线型，全仓 140 项测试与 6 项门禁全绿）
   - 在 Edge Inspector 顶部新增按图种定制的「Relationship / Line Type」卡片：UML 7 种符号芯片与两端多重性、ER 4×4 乌鸦脚与 `1:1`/`1:0..1`/`1:1..*`/`1:0..*`/`N:M` 一键预设及 Identifying 开关、时序 4 种箭头芯片与 Activate/Deactivate（同时隐藏时序图无效的 A* 端口/走廊/拐点项）、流程图/架构/状态/导图 4 种线型与双向/步骤徽章/Action 输入
   - 在边右键菜单新增当前图种常用连线类型快切（保持紧凑可滚动与 Transform 外部挂载），并在节点 Inspector「Quick Connect」增加建边线型预设
-- [ ] **S9.4** *(TODO)*: 升级 Studio Node Inspector（全图种形态、UML 类成员与 ER 表列可视化轻编辑）与 Document 布局方向面板（P1 UI） — 让画布编图不切 YAML 即可完成完整模型定义
+- [x] **S9.4** *(DONE)*: 升级 Studio Node Inspector（全图种形态、UML 类成员与 ER 表列可视化轻编辑）与 Document 布局方向面板（P1 UI） — 让画布编图不切 YAML 即可完成完整模型定义（提交 `d5bda69`；接入 7 图种节点形态、UML 属性/方法与 ER 表列行内 CRUD 及图级方向/导图布局/时序自动编号，全仓 140 项测试与 6 项门禁全绿）
   - 在 Document 面板增加 `Direction`（`TB`/`LR`/`BT`/`RL`）、导图布局（`Balanced`/`Right`/`Left`）与时序 `Autonumber` 开关
   - 在 Node Inspector 增加全 7 类图种语义形态切换、State `entry`/`exit` 动作、Arch `featured`/`dashed`、UML 类属性/方法行内 CRUD 卡片与 ER 表列行内 CRUD 卡片（全部严格隔离 IME 与全局快捷键，零 `backdrop-filter`）
 - [ ] **S9.5** *(TODO)*: 补齐 `dioxus-ssr` 回归测试、登记中英文 UI 切换 Backlog、跑通全仓 6 项强制门禁并重编验收本地 `dist/SpecDraw.app`
