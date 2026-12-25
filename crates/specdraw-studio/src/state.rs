@@ -755,6 +755,34 @@ impl StudioWorkspace {
     Ok(warning_count)
   }
 
+  /// Creates a fresh zero-lint starter diagram for `kind`, preserving the active
+  /// theme preset and IR serialization format (`YAML`/`JSON`) with atomic Undo support.
+  pub fn new_from_template(&mut self, kind: DiagramKind) -> Result<(), String> {
+    self.flush_pending_history();
+    let slug = format!("new-{}", kind.as_str());
+    let yaml = specdraw_core::templates::starter_yaml(kind, &slug);
+    let mut doc = Document::from_yaml(&yaml).map_err(|e| e.to_string())?;
+    doc.theme.preset = self.doc.theme.preset;
+    let rendered = self.engine.render(&doc).map_err(|e| e.to_string())?;
+    let serialized = serialize_doc(&doc, self.format)?;
+
+    let before = self.doc.clone();
+    self.outline = build_outline(&doc);
+    self.doc = doc;
+    self.rendered = rendered;
+    self.raw_source = serialized;
+    self.parse_error = None;
+    self.active_sample = None;
+    self.file_path = None;
+    self.last_saved_hash = None;
+    self.selected = None;
+    self.dirty = true;
+    self
+      .history
+      .push(before, format!("New {} Diagram", kind.label()));
+    Ok(())
+  }
+
   /// Applies an updated raw source buffer (for live external reload or source edits).
   ///
   /// When parsing fails, preserves the previous valid `doc` and `rendered` SVG
@@ -2191,6 +2219,12 @@ impl StudioWorkspace {
   pub fn build_command_actions(&self) -> Vec<CommandAction> {
     let mut actions = vec![
       CommandAction {
+        id: "cmd:new-diagram".to_owned(),
+        group: "Actions",
+        label: "New Diagram from Template...".to_owned(),
+        shortcut: Some("⌘N"),
+      },
+      CommandAction {
         id: "cmd:open-file".to_owned(),
         group: "Actions",
         label: "Open Diagram File...".to_owned(),
@@ -2206,7 +2240,7 @@ impl StudioWorkspace {
         id: "cmd:import-mermaid".to_owned(),
         group: "Actions",
         label: "Import from Mermaid...".to_owned(),
-        shortcut: None,
+        shortcut: Some("⇧⌘M"),
       },
       CommandAction {
         id: "cmd:copy-png".to_owned(),
@@ -2347,6 +2381,15 @@ impl StudioWorkspace {
         shortcut: None,
       },
     ];
+
+    for kind in DiagramKind::ALL {
+      actions.push(CommandAction {
+        id: format!("new:{}", kind.as_str()),
+        group: "Templates",
+        label: format!("New Diagram: {}", kind.label()),
+        shortcut: None,
+      });
+    }
 
     for sample in BuiltInSample::ALL {
       actions.push(CommandAction {
@@ -3941,7 +3984,8 @@ mod tests {
     // Empty query preserves curated action order up to limit.
     let empty = rank_command_actions(all.clone(), "   ", 5);
     assert_eq!(empty.len(), 5);
-    assert_eq!(empty[0].id, "cmd:open-file");
+    assert_eq!(empty[0].id, "cmd:new-diagram");
+    assert_eq!(empty[1].id, "cmd:open-file");
 
     // Abbreviation queries that substring `command_matches` rejected now rank #1 via fuzzy score.
     let expng = rank_command_actions(all.clone(), "expng", 10);
@@ -4554,5 +4598,34 @@ mod tests {
     assert_eq!(ResolvedTheme::resolve(&ws.doc.theme).muted, "#445566");
     assert!(ws.rendered.svg.contains("#112233"));
     assert!(ws.raw_source.contains("#445566"));
+  }
+
+  #[test]
+  fn new_from_template_creates_all_seven_zero_lint_kinds_with_undo() {
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    ws.set_theme_preset(ThemePreset::EditorialDark)
+      .expect("switch to dark preset");
+    ws.set_source_format(SourceFormat::Json)
+      .expect("switch to json");
+    let baseline_title = ws.doc.meta.title.clone();
+
+    for kind in DiagramKind::ALL {
+      ws.new_from_template(kind)
+        .unwrap_or_else(|e| panic!("new_from_template({kind:?}) failed: {e}"));
+      assert_eq!(ws.doc.kind(), kind);
+      assert_eq!(ws.doc.theme.preset, ThemePreset::EditorialDark);
+      assert_eq!(ws.format, SourceFormat::Json);
+      assert!(ws.raw_source.trim_start().starts_with('{'));
+      assert_eq!(ws.rendered.report.error_count, 0);
+      assert_eq!(ws.rendered.report.warning_count, 0);
+      assert!(ws.active_sample.is_none());
+      assert!(ws.file_path.is_none());
+      assert!(ws.dirty);
+
+      // Single Undo restores previous diagram cleanly.
+      let undone = ws.undo().expect("undo new template");
+      assert!(undone.is_some());
+      assert_eq!(ws.doc.meta.title, baseline_title);
+    }
   }
 }

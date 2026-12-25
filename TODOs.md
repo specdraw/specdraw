@@ -68,7 +68,7 @@
   - 重构顶栏为精致单行桌面工具栏：品牌标识 + 扁平无边框 `Menubar` + 状态文件芯片 + 带合理间距的 `Search ⌘K` + 高频动作按钮 + Light/Dark 快速切换
   - 优化三栏视觉层次：自定义细滚动条、OKLCH 表面/边框/留白密度、大纲树层级缩进与显示层剥离内联反引号装饰（保留原始值可编辑）、右侧 Inspector/Lint/Theme/Export 分组卡片与空状态提示、弹窗柔和遮罩
   - 严守红线：零 `<foreignObject>`、零高频帧 IPC、全部 Overlay 置于 Transform 与 `ResizablePanelGroup` 外部、零 `backdrop-filter` 功耗回退
-- [ ] **S5.4**: 将 Mermaid 导入升级为顶栏独立按钮并新增 `New Diagram` 7 类图起步模板 — 提升导入与新建可达性，优化弹窗分段切换体验
+- [x] **S5.4** *(DONE)*: 将 Mermaid 导入升级为顶栏独立按钮并新增 `New Diagram` 7 类图起步模板 — 提升导入与新建可达性，优化弹窗分段切换体验（将 7 类图零质检模板下沉至 `specdraw-core::templates` 与 CLI 共用，顶栏新增 `Import Mermaid` (`⇧⌘M`) 与 `+ New` (`⌘N`) 入口，升级 Mermaid 分段预设切换与 `Clear`，108 项全仓测试与 6 项门禁全绿）
   - 在顶栏快捷区新增显眼的 `Import Mermaid` 按钮（附快捷键 `⇧⌘M`），优化弹窗内 `Flow / Sequence / Class / ER / State` 分段切换与一键清空，保留 `File` 菜单与 `⌘K` 入口
   - 新增 `File → New Diagram`（及顶栏/命令面板入口）支持一键创建 7 类图干净模板，接入完整 Undo 快照与大纲/视口自动适配
 - [ ] **S5.5**: 左侧 IR 面板落地纯 Rust YAML / JSON 语法高亮编辑器 — 新增 `crates/specdraw-studio/src/highlight.rs` 零依赖词法高亮与同步滚动编辑层

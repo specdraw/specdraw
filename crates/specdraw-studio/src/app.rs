@@ -79,6 +79,7 @@ pub struct StudioLaunchConfig {
   pub initial_command_open: bool,
   pub initial_command_query: Option<String>,
   pub initial_mermaid_open: bool,
+  pub initial_new_dialog_open: bool,
 }
 
 impl Default for StudioLaunchConfig {
@@ -93,6 +94,7 @@ impl Default for StudioLaunchConfig {
       initial_command_open: false,
       initial_command_query: None,
       initial_mermaid_open: false,
+      initial_new_dialog_open: false,
     }
   }
 }
@@ -163,6 +165,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut mermaid_open = use_signal(move || initial_mmd_open);
   let mut mermaid_draft = use_signal(|| MERMAID_SAMPLE_FLOW.to_owned());
   let mut mermaid_error = use_signal(|| Option::<String>::None);
+  let initial_new_open = config.initial_new_dialog_open;
+  let mut new_dialog_open = use_signal(move || initial_new_open);
 
   // Export panel configuration & last exported artifact summary.
   let mut export_dir = use_signal(move || {
@@ -774,6 +778,37 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let mut do_new_from_template = move |kind: DiagramKind| {
+    let res = workspace.write().new_from_template(kind);
+    match res {
+      Ok(()) => {
+        new_dialog_open.set(false);
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        let (vw, vh) = *stage_size.peek();
+        let next_cam = {
+          let ws = workspace.read();
+          ViewportCamera::fit_canvas(
+            f64::from(ws.rendered.width),
+            f64::from(ws.rendered.height),
+            vw,
+            vh,
+            28.0,
+          )
+        };
+        workspace.write().camera = next_cam;
+        sync_camera_to_js(next_cam);
+        sync_peers_to_js(&workspace.read());
+        push_notice(
+          "New Diagram Created",
+          format!("Started from clean 0-lint {} template.", kind.label()),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => push_notice("New Diagram Failed", err, NoticeLevel::Error),
+    }
+  };
+
   let mut do_import_mermaid = move || {
     let src = mermaid_draft();
     let res = workspace.write().import_mermaid_source(&src);
@@ -1134,6 +1169,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut execute_command = move |action_id: String| {
     command_open.set(false);
     command_query.set(String::new());
+    if let Some(kind_id) = action_id.strip_prefix("new:")
+      && let Some(kind) = DiagramKind::parse(kind_id)
+    {
+      do_new_from_template(kind);
+      return;
+    }
     if let Some(sample_id) = action_id.strip_prefix("sample:")
       && let Some(sample) = BuiltInSample::from_id(sample_id)
     {
@@ -1146,6 +1187,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       return;
     }
     match action_id.as_str() {
+      "cmd:new-diagram" => new_dialog_open.set(true),
       "cmd:open-file" => do_open_file(),
       "cmd:save-as" => do_save_as(),
       "cmd:import-mermaid" => {
@@ -1218,6 +1260,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         if event.key() == Key::Escape {
           if context_menu.read().is_some() {
             context_menu.set(None);
+          } else if new_dialog_open() {
+            new_dialog_open.set(false);
           } else if mermaid_open() {
             mermaid_open.set(false);
           } else if command_open() {
@@ -1228,8 +1272,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           }
           return;
         }
-        let overlays_open =
-          context_menu.read().is_some() || mermaid_open() || command_open();
+        let overlays_open = context_menu.read().is_some()
+          || new_dialog_open()
+          || mermaid_open()
+          || command_open();
         let accel = mods.meta() || mods.ctrl();
         if !accel {
           if !overlays_open {
@@ -1261,6 +1307,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("k") => {
             event.prevent_default();
             command_open.set(!command_open());
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("n") && !mods.shift() => {
+            event.prevent_default();
+            new_dialog_open.set(true);
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("m") && mods.shift() => {
+            event.prevent_default();
+            mermaid_error.set(None);
+            mermaid_open.set(true);
           }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("o") => {
             event.prevent_default();
@@ -1350,6 +1405,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               MenubarTrigger { "File" }
               MenubarContent {
                 MenubarItem {
+                  onclick: move |_| new_dialog_open.set(true),
+                  "New Diagram..."
+                  MenubarShortcut { "⌘N" }
+                }
+                MenubarItem {
                   onclick: move |_| do_open_file(),
                   "Open File..."
                   MenubarShortcut { "⌘O" }
@@ -1377,6 +1437,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     mermaid_open.set(true);
                   },
                   "Import Mermaid..."
+                  MenubarShortcut { "⇧⌘M" }
                 }
                 MenubarItem {
                   onclick: move |_| do_copy_png(),
@@ -1532,6 +1593,52 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
         div {
           class: "studio-topbar-right",
+          Button {
+            variant: ButtonVariant::Outline,
+            size: ButtonSize::Xs,
+            class: "gap-1",
+            title: "Create new diagram from starter template (⌘N)",
+            "data-testid": "btn-new-diagram",
+            onclick: move |_| new_dialog_open.set(true),
+            svg {
+              class: "size-3 shrink-0",
+              "aria-hidden": "true",
+              view_box: "0 0 24 24",
+              fill: "none",
+              stroke: "currentColor",
+              stroke_width: "2.2",
+              stroke_linecap: "round",
+              stroke_linejoin: "round",
+              path { d: "M12 5v14" }
+              path { d: "M5 12h14" }
+            }
+            span { "New" }
+          }
+          Button {
+            variant: ButtonVariant::Soft,
+            size: ButtonSize::Xs,
+            class: "gap-1.5",
+            title: "Import Mermaid flowchart, sequence, class, ER, or state diagram (⇧⌘M)",
+            "data-testid": "btn-import-mermaid",
+            onclick: move |_| {
+              mermaid_error.set(None);
+              mermaid_open.set(true);
+            },
+            svg {
+              class: "size-3 shrink-0",
+              "aria-hidden": "true",
+              view_box: "0 0 24 24",
+              fill: "none",
+              stroke: "currentColor",
+              stroke_width: "2",
+              stroke_linecap: "round",
+              stroke_linejoin: "round",
+              path { d: "M12 3v12" }
+              path { d: "m8 11 4 4 4-4" }
+              path { d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" }
+            }
+            span { "Import Mermaid" }
+          }
           Button {
             variant: ButtonVariant::Outline,
             size: ButtonSize::Xs,
@@ -3535,52 +3642,39 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           div {
             class: "flex items-center justify-between gap-2",
             DialogTitle { class: "text-sm font-semibold", "Import from Mermaid" }
-            div {
-              class: "flex items-center gap-1",
-              Button {
-                variant: ButtonVariant::Ghost,
-                size: ButtonSize::Xs,
-                onclick: move |_| {
-                  mermaid_error.set(None);
-                  mermaid_draft.set(MERMAID_SAMPLE_FLOW.to_owned());
-                },
-                "Flow"
-              }
-              Button {
-                variant: ButtonVariant::Ghost,
-                size: ButtonSize::Xs,
-                onclick: move |_| {
-                  mermaid_error.set(None);
-                  mermaid_draft.set(MERMAID_SAMPLE_SEQ.to_owned());
-                },
-                "Sequence"
-              }
-              Button {
-                variant: ButtonVariant::Ghost,
-                size: ButtonSize::Xs,
-                onclick: move |_| {
-                  mermaid_error.set(None);
-                  mermaid_draft.set(MERMAID_SAMPLE_CLASS.to_owned());
-                },
-                "Class"
-              }
-              Button {
-                variant: ButtonVariant::Ghost,
-                size: ButtonSize::Xs,
-                onclick: move |_| {
-                  mermaid_error.set(None);
-                  mermaid_draft.set(MERMAID_SAMPLE_ER.to_owned());
-                },
-                "ER"
-              }
-              Button {
-                variant: ButtonVariant::Ghost,
-                size: ButtonSize::Xs,
-                onclick: move |_| {
-                  mermaid_error.set(None);
-                  mermaid_draft.set(MERMAID_SAMPLE_STATE.to_owned());
-                },
-                "State"
+            {
+              let cur_draft = mermaid_draft();
+              let presets = [
+                ("flow", "Flow", MERMAID_SAMPLE_FLOW),
+                ("seq", "Sequence", MERMAID_SAMPLE_SEQ),
+                ("class", "Class", MERMAID_SAMPLE_CLASS),
+                ("er", "ER", MERMAID_SAMPLE_ER),
+                ("state", "State", MERMAID_SAMPLE_STATE),
+              ];
+              rsx! {
+                div {
+                  class: "studio-segmented",
+                  role: "group",
+                  "aria-label": "Mermaid sample presets",
+                  for (pid, label, sample_src) in presets {
+                    {
+                      let active = cur_draft.trim() == sample_src.trim();
+                      rsx! {
+                        button {
+                          key: "{pid}",
+                          r#type: "button",
+                          class: if active { "studio-segmented-btn is-active" } else { "studio-segmented-btn" },
+                          "data-testid": "mermaid-preset-{pid}",
+                          onclick: move |_| {
+                            mermaid_error.set(None);
+                            mermaid_draft.set(sample_src.to_owned());
+                          },
+                          "{label}"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -3592,6 +3686,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             class: "studio-mermaid-textarea",
             "data-testid": "studio-mermaid-input",
             "aria-label": "Mermaid diagram source",
+            placeholder: "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, classDiagram, erDiagram, stateDiagram-v2)...",
             spellcheck: "false",
             value: "{mermaid_draft()}",
             oninput: move |e: FormEvent| {
@@ -3617,25 +3712,100 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             }
           }
           div {
-            class: "flex items-center justify-end gap-2",
+            class: "flex items-center justify-between gap-2",
             Button {
               variant: ButtonVariant::Ghost,
               size: ButtonSize::Sm,
-              onclick: move |_| mermaid_open.set(false),
-              "Cancel"
+              disabled: mermaid_draft().is_empty(),
+              "data-testid": "btn-mermaid-clear",
+              onclick: move |_| {
+                mermaid_error.set(None);
+                mermaid_draft.set(String::new());
+              },
+              "Clear"
             }
-            Button {
-              variant: ButtonVariant::Primary,
-              size: ButtonSize::Sm,
-              onclick: move |_| do_import_mermaid(),
-              "Convert & Render"
+            div {
+              class: "flex items-center gap-2",
+              Button {
+                variant: ButtonVariant::Ghost,
+                size: ButtonSize::Sm,
+                onclick: move |_| mermaid_open.set(false),
+                "Cancel"
+              }
+              Button {
+                variant: ButtonVariant::Primary,
+                size: ButtonSize::Sm,
+                "data-testid": "btn-mermaid-convert",
+                onclick: move |_| do_import_mermaid(),
+                "Convert & Render ⌘↵"
+              }
             }
           }
         }
       }
     }
 
-    // 4. Toast notification viewport (mounted outside workbench & Transform container).
+    // 4. New Diagram Template Picker Dialog (mounted outside workbench & Transform container).
+    Dialog {
+      open: Some(new_dialog_open()),
+      on_open_change: move |next| new_dialog_open.set(next),
+      DialogOverlay {}
+      DialogContent {
+        class: "p-4 overflow-hidden rounded-xl",
+        "data-studio-new-dialog": "true",
+        "data-testid": "studio-new-dialog",
+        div {
+          class: "flex flex-col gap-3",
+          div {
+            class: "flex items-center justify-between gap-2",
+            DialogTitle { class: "text-sm font-semibold", "New Diagram" }
+            Badge {
+              variant: BadgeVariant::Secondary,
+              style: BadgeStyle::Soft,
+              size: BadgeSize::Xs,
+              "7 zero-lint templates"
+            }
+          }
+          DialogDescription {
+            class: "text-xs text-muted-foreground",
+            "Start from a clean canonical IR v0.1 starter template. Your active theme and format are preserved, and ⌘Z restores the previous diagram."
+          }
+          div {
+            class: "studio-template-grid",
+            for kind in DiagramKind::ALL {
+              button {
+                key: "{kind.as_str()}",
+                r#type: "button",
+                class: "studio-template-card",
+                "data-testid": "new-template-{kind.as_str()}",
+                onclick: move |_| do_new_from_template(kind),
+                div {
+                  class: "studio-field-row w-full",
+                  span { class: "text-xs font-semibold text-foreground", "{kind.label()}" }
+                  Badge {
+                    variant: BadgeVariant::Outline,
+                    size: BadgeSize::Xs,
+                    "{kind.as_str()}"
+                  }
+                }
+                span { class: "studio-template-desc", "{kind.description()}" }
+              }
+            }
+          }
+          div {
+            class: "flex items-center justify-end gap-2",
+            Button {
+              variant: ButtonVariant::Ghost,
+              size: ButtonSize::Sm,
+              onclick: move |_| new_dialog_open.set(false),
+              "Cancel"
+            }
+          }
+        }
+      }
+    }
+
+    // 5. Toast notification viewport (mounted outside workbench & Transform container).
     SonnerViewport {
       placement: SonnerPlacement::BottomRight,
       "data-studio-overlays": "true",
@@ -3888,14 +4058,18 @@ mod tests {
       assert!(html.contains("font-family: 'Noto Sans SC'"));
       assert!(html.contains("0 issues"));
 
+      assert!(html.contains(r#"data-testid="btn-new-diagram""#));
+      assert!(html.contains(r#"data-testid="btn-import-mermaid""#));
       assert!(html.contains(r#"data-testid="badge-kind""#));
       assert!(html.contains(r#"data-testid="badge-dimensions""#));
       assert!(html.contains(r#"data-testid="badge-lint-status""#));
       assert!(html.contains(r#"data-testid="canvas-context-menu""#));
       assert!(html.contains(r#"data-testid="studio-command-palette""#));
+      assert!(html.contains(r#"data-testid="studio-new-dialog""#));
 
-      // Overlay isolation invariant: ContextMenu, Command Dialog, and SonnerViewport
-      // MUST ALL be mounted AFTER ResizablePanelGroup & Transform container.
+      // Overlay isolation invariant: ContextMenu, Command Dialog, Mermaid Dialog,
+      // New Diagram Dialog, and SonnerViewport MUST ALL be mounted AFTER
+      // ResizablePanelGroup & Transform container.
       let workbench_pos = html
         .find(r#"data-studio-workbench="true""#)
         .expect("workbench marker");
@@ -3911,6 +4085,9 @@ mod tests {
       let mmd_pos = html
         .find(r#"data-studio-mermaid-dialog="true""#)
         .expect("mermaid dialog marker");
+      let new_pos = html
+        .find(r#"data-studio-new-dialog="true""#)
+        .expect("new diagram dialog marker");
       let overlays_pos = html
         .find(r#"data-studio-overlays="true""#)
         .expect("overlays marker");
@@ -3919,7 +4096,8 @@ mod tests {
           && transform_pos < ctx_pos
           && ctx_pos < cmd_pos
           && cmd_pos < mmd_pos
-          && mmd_pos < overlays_pos,
+          && mmd_pos < new_pos
+          && new_pos < overlays_pos,
         "all floating overlays must be mounted outside workbench and transform container"
       );
     }
@@ -4020,7 +4198,7 @@ mod tests {
     assert!(edge_dom.contains("h-8 text-xs") && edge_dom.contains("w-8"));
     assert!(!edge_dom.contains("w-10"));
 
-    // 3. Export tab + open Command Palette Dialog render cleanly with fuzzy query filtering.
+    // 3. Export tab + open Command Palette, Mermaid & New Diagram Dialogs render cleanly.
     let export_cmd_html = render_with_config(StudioLaunchConfig {
       initial_sample: BuiltInSample::Flowchart,
       initial_left_tab: Some("source".to_owned()),
@@ -4028,6 +4206,7 @@ mod tests {
       initial_command_open: true,
       initial_command_query: Some("expng".to_owned()),
       initial_mermaid_open: true,
+      initial_new_dialog_open: true,
       ..StudioLaunchConfig::default()
     });
     assert!(export_cmd_html.contains("Export Light + Dark Bundle"));
@@ -4045,6 +4224,15 @@ mod tests {
     assert!(export_cmd_html.contains(r#"data-testid="tb-ir-apply""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-mermaid-dialog""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-mermaid-input""#));
+    assert!(export_cmd_html.contains(r#"data-testid="btn-mermaid-clear""#));
+    assert!(export_cmd_html.contains(r#"data-testid="mermaid-preset-flow""#));
+    assert!(export_cmd_html.contains(r#"data-testid="studio-new-dialog""#));
+    for kind in DiagramKind::ALL {
+      assert!(
+        export_cmd_html.contains(&format!(r#"data-testid="new-template-{}""#, kind.as_str())),
+        "New Diagram dialog missing template card for {kind:?}"
+      );
+    }
     assert!(export_cmd_html.contains(r#"aria-label="Export SVG""#));
     assert!(export_cmd_html.contains(r#"aria-label="Export PNG""#));
     assert!(export_cmd_html.contains(r#"aria-label="Export PDF""#));
@@ -4153,6 +4341,7 @@ mod tests {
       render_with_config(StudioLaunchConfig {
         initial_sample: BuiltInSample::Flowchart,
         initial_right_tab: Some("lint".to_owned()),
+        initial_new_dialog_open: true,
         ..StudioLaunchConfig::default()
       }),
     ];

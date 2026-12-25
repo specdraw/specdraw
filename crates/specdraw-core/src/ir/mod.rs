@@ -742,6 +742,17 @@ pub enum DiagramKind {
 }
 
 impl DiagramKind {
+  /// All 7 supported diagram kinds in canonical display order.
+  pub const ALL: [Self; 7] = [
+    Self::Arch,
+    Self::Flowchart,
+    Self::Sequence,
+    Self::Mindmap,
+    Self::Class,
+    Self::Er,
+    Self::State,
+  ];
+
   /// Canonical snake_case identifier used in IR and SVG `data-diagram-kind`.
   #[must_use]
   pub const fn as_str(self) -> &'static str {
@@ -753,6 +764,49 @@ impl DiagramKind {
       Self::Class => "class",
       Self::Er => "er",
       Self::State => "state",
+    }
+  }
+
+  /// Human-readable display label for Studio pickers and menus.
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Arch => "Architecture",
+      Self::Mindmap => "Mindmap",
+      Self::Sequence => "Sequence",
+      Self::Flowchart => "Flowchart",
+      Self::Class => "UML Class",
+      Self::Er => "ER Schema",
+      Self::State => "State Machine",
+    }
+  }
+
+  /// Short subtitle describing the diagram family in starter pickers.
+  #[must_use]
+  pub const fn description(self) -> &'static str {
+    match self {
+      Self::Arch => "12-column layered system swimlanes & orthogonal dataflows",
+      Self::Mindmap => "Balanced bidirectional tree with branch color inheritance",
+      Self::Sequence => "Lifelines, activations, alt/loop fragments & autonumbering",
+      Self::Flowchart => "Layered topology with subgraphs, decisions & retry loops",
+      Self::Class => "UML packages, stereotypes, attributes, methods & relations",
+      Self::Er => "Database tables, PK/FK/UK keys & crow's-foot cardinality",
+      Self::State => "Finite state transitions, guards, actions & self-loops",
+    }
+  }
+
+  /// Parses a canonical `DiagramKind` identifier.
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "arch" => Some(Self::Arch),
+      "mindmap" => Some(Self::Mindmap),
+      "sequence" => Some(Self::Sequence),
+      "flowchart" => Some(Self::Flowchart),
+      "class" => Some(Self::Class),
+      "er" => Some(Self::Er),
+      "state" => Some(Self::State),
+      _ => None,
     }
   }
 
