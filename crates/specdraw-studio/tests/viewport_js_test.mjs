@@ -874,6 +874,33 @@ assert.equal(codeTextarea.value, "meta:\ntitle: demo", "Shift+Tab must outdent 2
 assert.equal(codeTextarea.selectionStart, 6);
 assert.equal(inputEvents, 2);
 
+// 11b. Discrete `scroll_ir_line` synchronizes textarea, pre, and gutter scrollTop with zero IPC,
+//      and `schedule_ir_auto_apply` coalesces rapid edits into a single debounced `ir_auto_apply_due`.
+codeTextarea.clientHeight = 200;
+const origDocQuery = document.querySelector;
+document.querySelector = (sel) =>
+  sel === '[data-testid="studio-ir-editor"]' ? codeTextarea : origDocQuery(sel);
+sent2.length = 0;
+pushCommand2({ type: "scroll_ir_line", line: 25 });
+await new Promise((r) => setTimeout(r, 10));
+flushRaf();
+assert.ok(codeTextarea.scrollTop > 0, "scroll_ir_line must scroll IR textarea toward target line");
+assert.equal(codePre.scrollTop, codeTextarea.scrollTop, "scroll_ir_line must mirror scrollTop to pre");
+assert.equal(codeGutter.scrollTop, codeTextarea.scrollTop, "scroll_ir_line must mirror scrollTop to gutter");
+assert.equal(sent2.length, 0, "scroll_ir_line must emit zero IPC back to Rust");
+
+pushCommand2({ type: "schedule_ir_auto_apply", seq: 1, delay_ms: 60 });
+await new Promise((r) => setTimeout(r, 15));
+pushCommand2({ type: "schedule_ir_auto_apply", seq: 2, delay_ms: 60 });
+await new Promise((r) => setTimeout(r, 110));
+assert.deepEqual(
+  sent2,
+  [{ type: "ir_auto_apply_due", seq: 2 }],
+  "rapid schedule_ir_auto_apply calls must coalesce into one debounced event for the latest seq"
+);
+sent2.length = 0;
+document.querySelector = origDocQuery;
+
 // 12. Unmount cleanup via guarded MutationObserver.
 stage.isConnected = false;
 observerCb([{ removedNodes: [stage] }]);

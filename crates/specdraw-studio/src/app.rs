@@ -181,6 +181,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
   let mut editor_draft = use_signal(move || workspace.read().raw_source.clone());
   let mut last_synced_source = use_signal(move || workspace.read().raw_source.clone());
+  let mut auto_apply = use_signal(|| true);
+  let mut auto_apply_seq = use_signal(|| 0_u64);
 
   // IME-safe Inspector rename drafts for Document Title and Selected Entity Label/Subtitle.
   let mut doc_title_draft = use_signal(move || workspace.read().doc.meta.title.clone());
@@ -303,6 +305,26 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       });
     }
   };
+  let scroll_ir_to_entity = move |sel: &EntitySelection| {
+    let draft = editor_draft.peek();
+    let format = workspace.peek().format;
+    if let Some((start_line, _)) =
+      highlight::locate_entity_line_range(&draft, format, &sel.id, sel.kind)
+      && let Some(eval) = viewport_channel.peek().as_ref()
+    {
+      let _ = eval.send(ViewportCommand::ScrollIrLine { line: start_line });
+    }
+  };
+  let mut schedule_ir_auto_apply = move || {
+    let next_seq = *auto_apply_seq.peek() + 1;
+    auto_apply_seq.set(next_seq);
+    if let Some(eval) = viewport_channel.peek().as_ref() {
+      let _ = eval.send(ViewportCommand::ScheduleIrAutoApply {
+        seq: next_seq,
+        delay_ms: 300,
+      });
+    }
+  };
   let sync_selection_to_js = move |sel: Option<&EntitySelection>| {
     if let Some(eval) = viewport_channel.peek().as_ref() {
       let _ = eval.send(ViewportCommand::SetSelection {
@@ -315,6 +337,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           EntityKind::Node => "node".to_owned(),
         }),
       });
+    }
+    if let Some(s) = sel
+      && *left_tab.peek() == "source"
+      && !*left_collapsed.peek()
+    {
+      scroll_ir_to_entity(s);
     }
   };
 
@@ -462,6 +490,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 client_y,
                 entity,
               }));
+            }
+            ViewportEvent::IrAutoApplyDue { seq } => {
+              if seq != *auto_apply_seq.peek() || !*auto_apply.peek() {
+                continue;
+              }
+              let draft = editor_draft.peek().clone();
+              let res = workspace.write().apply_editor_source(&draft);
+              if let Ok(changed) = res {
+                last_synced_source.set(draft);
+                if changed {
+                  let next_expanded = default_expanded_outline_ids(&workspace.peek().outline);
+                  expanded_outline.set(next_expanded);
+                  sync_peers_to_js(&workspace.peek());
+                  ui_theme.set(theme_from_preset(workspace.peek().doc.theme.preset));
+                }
+              }
             }
           }
         }
@@ -2406,7 +2450,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
               Tabs {
                 value: Some(left_tab()),
-                on_value_change: move |next| left_tab.set(next),
+                on_value_change: move |next: String| {
+                  let to_source = next == "source";
+                  left_tab.set(next);
+                  if to_source && let Some(sel) = workspace.peek().selected.clone() {
+                    scroll_ir_to_entity(&sel);
+                  }
+                },
                 variant: TabsVariant::Underline,
                 class: "flex flex-1 min-h-0 flex-col",
 
@@ -2471,9 +2521,18 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     let draft_modified = draft_text != raw_source;
                     let raw_revert = raw_source.clone();
                     let err_line = highlight::extract_error_line(parse_error.as_deref());
-                    let highlighted_html =
-                      highlight::highlight_ir_html(&draft_text, format_enum, err_line);
-                    let gutter_html = highlight::gutter_html(&draft_text, err_line);
+                    let selected_range = selected_entity.as_ref().and_then(|sel| {
+                      highlight::locate_entity_line_range(&draft_text, format_enum, &sel.id, sel.kind)
+                    });
+                    let highlighted_html = highlight::highlight_ir_html(
+                      &draft_text,
+                      format_enum,
+                      err_line,
+                      selected_range,
+                    );
+                    let gutter_html =
+                      highlight::gutter_html(&draft_text, err_line, selected_range);
+                    let auto_on = auto_apply();
                     rsx! {
                       div {
                         class: "studio-editor-wrap",
@@ -2502,6 +2561,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                             ToolbarSeparator {}
                             ToolbarGroup {
                               "aria-label": "Apply or revert source edits",
+                              ToolbarToggle {
+                                pressed: auto_on,
+                                "data-testid": "tb-ir-auto",
+                                title: "Automatically re-render 300ms after typing stops",
+                                onclick: move |_| {
+                                  let next = !auto_apply();
+                                  auto_apply.set(next);
+                                  if next && *editor_draft.peek() != workspace.peek().raw_source {
+                                    schedule_ir_auto_apply();
+                                  }
+                                },
+                                "Auto"
+                              }
                               if draft_modified {
                                 ToolbarButton {
                                   "data-testid": "tb-ir-revert",
@@ -2554,7 +2626,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               spellcheck: "false",
                               autocomplete: "off",
                               value: "{draft_text}",
-                              oninput: move |e: FormEvent| editor_draft.set(e.value()),
+                              oninput: move |e: FormEvent| {
+                                editor_draft.set(e.value());
+                                if auto_apply() {
+                                  schedule_ir_auto_apply();
+                                }
+                              },
                               onkeydown: move |e: KeyboardEvent| {
                                 let mods = e.modifiers();
                                 if (mods.meta() || mods.ctrl()) && e.key() == Key::Enter {
@@ -4039,17 +4116,29 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             let sel_renameable = workspace.read().entity_text_fields(&sel).is_some();
             let sel_deletable = workspace.read().can_delete_entity(&sel);
             let sel_delete_target = sel.clone();
+            let sel_ir_target = sel.clone();
             rsx! {
               if sel_renameable {
                 ContextMenuItem {
                   "data-testid": "ctx-rename",
                   onclick: move |_| {
                     context_menu.set(None);
+                    right_collapsed.set(false);
                     right_tab.set("inspector".to_owned());
                     focus_entity_label_input();
                   },
                   "Rename…"
                 }
+              }
+              ContextMenuItem {
+                "data-testid": "ctx-view-ir",
+                onclick: move |_| {
+                  context_menu.set(None);
+                  left_collapsed.set(false);
+                  left_tab.set("source".to_owned());
+                  scroll_ir_to_entity(&sel_ir_target);
+                },
+                "View in IR Source"
               }
               ContextMenuItem {
                 "data-testid": "ctx-focus",
@@ -5788,5 +5877,30 @@ mod tests {
     assert!(html.contains("Navigation"));
     assert!(html.contains("Canvas Precision"));
     assert!(html.contains("Drop Diagram File to Open"));
+  }
+
+  #[test]
+  fn ssr_highlights_selected_entity_range_and_renders_auto_apply_toggle_in_ir_editor() {
+    let html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_left_tab: Some("source".to_owned()),
+      initial_selected: Some(EntitySelection {
+        id: "start".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(
+      html.contains(r#"data-testid="tb-ir-auto""#),
+      "IR toolbar must render toggleable Auto live-apply switch"
+    );
+    assert!(
+      html.contains(r#"class="hl-line is-selected""#),
+      "Selected canvas node must highlight its corresponding IR source lines"
+    );
+    assert!(
+      html.contains(r#"class="hl-ln is-selected""#),
+      "Selected canvas node must highlight its corresponding IR gutter line numbers"
+    );
   }
 }

@@ -386,6 +386,13 @@ pub enum ViewportCommand {
     entity_id: Option<String>,
     entity_kind: Option<String>,
   },
+  ScrollIrLine {
+    line: usize,
+  },
+  ScheduleIrAutoApply {
+    seq: u64,
+    delay_ms: u32,
+  },
 }
 
 /// Discrete semantic events sent from `viewport.js` back to Rust.
@@ -417,6 +424,9 @@ pub enum ViewportEvent {
     node_id: String,
     dx: f64,
     dy: f64,
+  },
+  IrAutoApplyDue {
+    seq: u64,
   },
   EdgeWaypointsCommit {
     edge_key: String,

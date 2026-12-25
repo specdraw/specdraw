@@ -5,7 +5,7 @@
 //! scrolling, and mixed Latin/CJK monospace metrics stay pixel-locked with zero
 //! `'unsafe-eval'` or external editor dependencies.
 
-use crate::state::SourceFormat;
+use crate::state::{EntityKind, SourceFormat};
 
 /// Infers the best highlighting grammar for the live editor buffer so pasting
 /// JSON while in YAML mode (or vice versa) immediately highlights accurately.
@@ -49,10 +49,37 @@ pub fn extract_error_line(parse_error: Option<&str>) -> Option<usize> {
   None
 }
 
-/// Renders line-by-line highlighted HTML for `source` in `format`, optionally
-/// marking 1-based `error_line` with `.is-err`.
+/// Locates the 1-based inclusive `(start_line, end_line)` defining `entity_id`
+/// in `source` (YAML or JSON), preferring definitions under `diagram` over
+/// `overrides` and supporting both explicit `id` fields and synthetic `from->to`
+/// edge keys across all 7 diagram kinds.
 #[must_use]
-pub fn highlight_ir_html(source: &str, format: SourceFormat, error_line: Option<usize>) -> String {
+pub fn locate_entity_line_range(
+  source: &str,
+  format: SourceFormat,
+  entity_id: &str,
+  kind: EntityKind,
+) -> Option<(usize, usize)> {
+  let trimmed_id = entity_id.trim();
+  if trimmed_id.is_empty() || source.trim().is_empty() {
+    return None;
+  }
+  match detect_highlight_format(source, format) {
+    SourceFormat::Yaml => locate_yaml_entity(source, trimmed_id, kind),
+    SourceFormat::Json => locate_json_entity(source, trimmed_id, kind),
+  }
+}
+
+/// Renders line-by-line highlighted HTML for `source` in `format`, optionally
+/// marking 1-based `error_line` with `.is-err` (highest priority) and
+/// `selected_range` with `.is-selected`.
+#[must_use]
+pub fn highlight_ir_html(
+  source: &str,
+  format: SourceFormat,
+  error_line: Option<usize>,
+  selected_range: Option<(usize, usize)>,
+) -> String {
   let effective = detect_highlight_format(source, format);
   let mut out = String::with_capacity(source.len().saturating_mul(2).max(64));
   let mut lines = source.split('\n').enumerate().peekable();
@@ -60,8 +87,11 @@ pub fn highlight_ir_html(source: &str, format: SourceFormat, error_line: Option<
   while let Some((idx, line)) = lines.next() {
     let line_no = idx + 1;
     let is_last = lines.peek().is_none();
+    let is_selected = selected_range.is_some_and(|(s, e)| line_no >= s && line_no <= e);
     if error_line == Some(line_no) {
       out.push_str(r#"<span class="hl-line is-err">"#);
+    } else if is_selected {
+      out.push_str(r#"<span class="hl-line is-selected">"#);
     } else {
       out.push_str(r#"<span class="hl-line">"#);
     }
@@ -83,12 +113,19 @@ pub fn highlight_ir_html(source: &str, format: SourceFormat, error_line: Option<
 
 /// Renders the synchronized 1-based line-number gutter HTML for `source`.
 #[must_use]
-pub fn gutter_html(source: &str, error_line: Option<usize>) -> String {
+pub fn gutter_html(
+  source: &str,
+  error_line: Option<usize>,
+  selected_range: Option<(usize, usize)>,
+) -> String {
   let count = source.split('\n').count().max(1);
   let mut out = String::with_capacity(count * 32);
   for line_no in 1..=count {
+    let is_selected = selected_range.is_some_and(|(s, e)| line_no >= s && line_no <= e);
     if error_line == Some(line_no) {
       out.push_str(r#"<div class="hl-ln is-err">"#);
+    } else if is_selected {
+      out.push_str(r#"<div class="hl-ln is-selected">"#);
     } else {
       out.push_str(r#"<div class="hl-ln">"#);
     }
@@ -96,6 +133,390 @@ pub fn gutter_html(source: &str, error_line: Option<usize>) -> String {
     out.push_str("</div>");
   }
   out
+}
+
+fn line_indent(line: &str) -> usize {
+  line
+    .bytes()
+    .take_while(|&b| b == b' ' || b == b'\t')
+    .count()
+}
+
+fn unquote_scalar(raw: &str) -> &str {
+  let (val, _) = split_yaml_inline_comment(raw.trim());
+  let val = val.trim();
+  if val.len() >= 2
+    && ((val.starts_with('"') && val.ends_with('"'))
+      || (val.starts_with('\'') && val.ends_with('\'')))
+  {
+    &val[1..val.len() - 1]
+  } else {
+    val
+  }
+}
+
+fn parse_yaml_kv(trimmed: &str) -> Option<(&str, &str)> {
+  let body = trimmed
+    .strip_prefix("- ")
+    .map(str::trim_start)
+    .unwrap_or(trimmed);
+  let colon = find_yaml_mapping_colon(body)?;
+  let key = unquote_scalar(&body[..colon]);
+  let val = unquote_scalar(&body[colon + 1..]);
+  Some((key, val))
+}
+
+fn extract_flow_field<'a>(line: &'a str, field: &str) -> Option<&'a str> {
+  let brace_start = line.find('{')?;
+  let brace_end = line.rfind('}')?;
+  if brace_end <= brace_start {
+    return None;
+  }
+  let inner = &line[brace_start + 1..brace_end];
+  for part in inner.split(',') {
+    if let Some((k, v)) = parse_yaml_kv(part.trim())
+      && k == field
+    {
+      return Some(v);
+    }
+  }
+  None
+}
+
+fn is_nested_collection_key(key: &str) -> bool {
+  matches!(
+    key,
+    "children" | "nodes" | "subgraphs" | "states" | "items" | "fragments"
+  )
+}
+
+fn parse_synthetic_edge_key(entity_id: &str) -> Option<(&str, &str, usize)> {
+  let (from, rest) = entity_id.split_once("->")?;
+  if from.is_empty() || rest.is_empty() {
+    return None;
+  }
+  if let Some((to, idx_str)) = rest.rsplit_once('#')
+    && let Ok(occ) = idx_str.parse::<usize>()
+    && !to.is_empty()
+  {
+    Some((from, to, occ))
+  } else {
+    Some((from, rest, 0))
+  }
+}
+
+fn yaml_block_range(lines: &[&str], match_idx: usize, kind: EntityKind) -> (usize, usize) {
+  let matched = lines[match_idx];
+  let matched_indent = line_indent(matched);
+  let matched_trimmed = matched.trim_start();
+
+  // Determine the enclosing YAML mapping/list-item start line and base indent.
+  let (start_idx, stop_indent, is_list_item) = if matched_trimmed.starts_with("- ") {
+    (match_idx, matched_indent, true)
+  } else {
+    let mut start = match_idx;
+    let mut base_indent = matched_indent.saturating_sub(1);
+    let mut found_list = false;
+    let mut i = match_idx;
+    while i > 0 {
+      i -= 1;
+      let prev = lines[i];
+      let pt = prev.trim();
+      if pt.is_empty() || pt.starts_with('#') {
+        continue;
+      }
+      let pi = line_indent(prev);
+      if pi < matched_indent {
+        if prev.trim_start().starts_with("- ") {
+          start = i;
+          base_indent = pi;
+          found_list = true;
+        }
+        break;
+      }
+      if pi == matched_indent {
+        if prev.trim_start().starts_with("- ") {
+          start = i;
+          base_indent = pi;
+          found_list = true;
+          break;
+        }
+        start = i;
+      }
+    }
+    (start, base_indent, found_list)
+  };
+
+  let mut end_idx = match_idx;
+  for (i, &raw) in lines.iter().enumerate().skip(start_idx + 1) {
+    let t = raw.trim();
+    if t.is_empty() || t.starts_with('#') {
+      continue;
+    }
+    let ind = line_indent(raw);
+    if is_list_item {
+      if ind <= stop_indent {
+        break;
+      }
+    } else if ind <= stop_indent || (ind == matched_indent && raw.trim_start().starts_with("- ")) {
+      break;
+    }
+    // Keep highlights scoped to an entity's own fields rather than painting huge child subtrees.
+    if kind != EntityKind::Edge
+      && let Some((k, v)) = parse_yaml_kv(raw.trim_start())
+      && v.is_empty()
+      && is_nested_collection_key(k)
+    {
+      break;
+    }
+    end_idx = i;
+  }
+
+  (start_idx + 1, end_idx + 1)
+}
+
+fn locate_yaml_entity(source: &str, entity_id: &str, kind: EntityKind) -> Option<(usize, usize)> {
+  let lines: Vec<&str> = source.split('\n').collect();
+  let mut section = "";
+  let mut fallback_match: Option<(usize, usize)> = None;
+
+  // Pass 1: explicit `id: <entity_id>` match (preferring `diagram:` over `overrides:`).
+  for (idx, &line) in lines.iter().enumerate() {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+      continue;
+    }
+    let ind = line_indent(line);
+    if ind == 0
+      && let Some((k, _)) = parse_yaml_kv(trimmed)
+    {
+      section = k;
+    }
+    let id_val = parse_yaml_kv(trimmed)
+      .and_then(|(k, v)| (k == "id").then_some(v))
+      .or_else(|| extract_flow_field(trimmed, "id"));
+    if id_val == Some(entity_id) {
+      let range = yaml_block_range(&lines, idx, kind);
+      if section != "overrides" {
+        return Some(range);
+      }
+      if fallback_match.is_none() {
+        fallback_match = Some(range);
+      }
+    }
+  }
+
+  // Pass 2: synthetic `from->to[#N]` edge key lookup inside `diagram:`.
+  if kind == EntityKind::Edge
+    && let Some((want_from, want_to, want_occ)) = parse_synthetic_edge_key(entity_id)
+  {
+    let mut section_2 = "";
+    let mut seen = 0usize;
+    let mut i = 0usize;
+    while i < lines.len() {
+      let line = lines[i];
+      let trimmed = line.trim();
+      if trimmed.is_empty() || trimmed.starts_with('#') {
+        i += 1;
+        continue;
+      }
+      let ind = line_indent(line);
+      if ind == 0
+        && let Some((k, _)) = parse_yaml_kv(trimmed)
+      {
+        section_2 = k;
+      }
+      if section_2 != "overrides" && trimmed.starts_with("- ") {
+        let (start_line, end_line) = yaml_block_range(&lines, i, EntityKind::Edge);
+        let mut from_val: Option<&str> = None;
+        let mut to_val: Option<&str> = None;
+        for &blk_line in &lines[(start_line - 1)..end_line] {
+          let bt = blk_line.trim();
+          if let Some((k, v)) = parse_yaml_kv(bt) {
+            if k == "from" {
+              from_val = Some(v);
+            } else if k == "to" {
+              to_val = Some(v);
+            }
+          }
+          if from_val.is_none() {
+            from_val = extract_flow_field(bt, "from");
+          }
+          if to_val.is_none() {
+            to_val = extract_flow_field(bt, "to");
+          }
+        }
+        if from_val == Some(want_from) && to_val == Some(want_to) {
+          if seen == want_occ {
+            return Some((start_line, end_line));
+          }
+          seen += 1;
+        }
+        i = end_line;
+        continue;
+      }
+      i += 1;
+    }
+  }
+
+  fallback_match
+}
+
+fn extract_json_kv<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+  let needle = format!("\"{key}\"");
+  let pos = line.find(&needle)?;
+  let after_key = line[pos + needle.len()..].trim_start();
+  let after_colon = after_key.strip_prefix(':')?.trim_start();
+  let rest = after_colon.strip_prefix('"')?;
+  let bytes = rest.as_bytes();
+  let mut i = 0;
+  while i < bytes.len() {
+    if bytes[i] == b'\\' && i + 1 < bytes.len() {
+      i += 2;
+      continue;
+    }
+    if bytes[i] == b'"' {
+      return Some(&rest[..i]);
+    }
+    i += 1;
+  }
+  None
+}
+
+fn json_enclosing_object_range(
+  lines: &[&str],
+  match_idx: usize,
+  kind: EntityKind,
+) -> (usize, usize) {
+  let mut start_idx = match_idx;
+  let mut depth = 0i32;
+  for i in (0..=match_idx).rev() {
+    for b in lines[i].bytes().rev() {
+      if b == b'}' {
+        depth += 1;
+      } else if b == b'{' {
+        if depth == 0 {
+          start_idx = i;
+          break;
+        }
+        depth -= 1;
+      }
+    }
+    if start_idx == i && lines[i].contains('{') && depth == 0 {
+      break;
+    }
+  }
+
+  let mut end_idx = match_idx;
+  let mut fwd_depth = 0i32;
+  for (i, &line) in lines.iter().enumerate().skip(start_idx) {
+    if i > match_idx && kind != EntityKind::Edge && fwd_depth == 1 {
+      let t = line.trim_start();
+      if t.starts_with("\"children\"")
+        || t.starts_with("\"nodes\"")
+        || t.starts_with("\"subgraphs\"")
+        || t.starts_with("\"states\"")
+        || t.starts_with("\"items\"")
+      {
+        end_idx = i.saturating_sub(1).max(match_idx);
+        return (start_idx + 1, end_idx + 1);
+      }
+    }
+    for b in line.bytes() {
+      if b == b'{' {
+        fwd_depth += 1;
+      } else if b == b'}' {
+        fwd_depth -= 1;
+        if fwd_depth <= 0 {
+          end_idx = i;
+          return (start_idx + 1, end_idx + 1);
+        }
+      }
+    }
+    end_idx = i;
+  }
+
+  (start_idx + 1, end_idx + 1)
+}
+
+fn locate_json_entity(source: &str, entity_id: &str, kind: EntityKind) -> Option<(usize, usize)> {
+  let lines: Vec<&str> = source.split('\n').collect();
+  let mut in_overrides = false;
+  let mut overrides_depth = 0i32;
+  let mut depth = 0i32;
+  let mut fallback: Option<(usize, usize)> = None;
+
+  for (idx, &line) in lines.iter().enumerate() {
+    let trimmed = line.trim();
+    if depth == 1 && trimmed.starts_with("\"overrides\"") {
+      in_overrides = true;
+      overrides_depth = depth;
+    }
+    if extract_json_kv(trimmed, "id") == Some(entity_id) {
+      let range = json_enclosing_object_range(&lines, idx, kind);
+      if !in_overrides {
+        return Some(range);
+      }
+      if fallback.is_none() {
+        fallback = Some(range);
+      }
+    }
+    for b in line.bytes() {
+      if b == b'{' {
+        depth += 1;
+      } else if b == b'}' {
+        depth -= 1;
+        if in_overrides && depth <= overrides_depth {
+          in_overrides = false;
+        }
+      }
+    }
+  }
+
+  if kind == EntityKind::Edge
+    && let Some((want_from, want_to, want_occ)) = parse_synthetic_edge_key(entity_id)
+  {
+    let mut seen = 0usize;
+    let mut in_ovr = false;
+    let mut ovr_depth = 0i32;
+    let mut d = 0i32;
+    let mut i = 0usize;
+    while i < lines.len() {
+      let line = lines[i];
+      let trimmed = line.trim();
+      if d == 1 && trimmed.starts_with("\"overrides\"") {
+        in_ovr = true;
+        ovr_depth = d;
+      }
+      if !in_ovr && extract_json_kv(trimmed, "from") == Some(want_from) {
+        let (s, e) = json_enclosing_object_range(&lines, i, EntityKind::Edge);
+        let has_to = lines[(s - 1)..e]
+          .iter()
+          .any(|l| extract_json_kv(l.trim(), "to") == Some(want_to));
+        if has_to {
+          if seen == want_occ {
+            return Some((s, e));
+          }
+          seen += 1;
+        }
+        i = e;
+        continue;
+      }
+      for b in line.bytes() {
+        if b == b'{' {
+          d += 1;
+        } else if b == b'}' {
+          d -= 1;
+          if in_ovr && d <= ovr_depth {
+            in_ovr = false;
+          }
+        }
+      }
+      i += 1;
+    }
+  }
+
+  fallback
 }
 
 fn push_escaped(out: &mut String, text: &str) {
@@ -632,7 +1053,7 @@ mod tests {
       "    - { id: \"n1\", span: 4.5, featured: true, note: null }\n",
     );
 
-    let html = highlight_ir_html(yaml, SourceFormat::Yaml, Some(4));
+    let html = highlight_ir_html(yaml, SourceFormat::Yaml, Some(4), None);
     assert!(html.contains(r#"<span class="hl-comment"># SpecDraw header</span>"#));
     assert!(html.contains(r#"<span class="hl-key">version</span><span class="hl-punct">:</span> <span class="hl-str">"0.1"</span>"#));
     assert!(html.contains(r#"<span class="hl-line is-err">"#));
@@ -654,7 +1075,7 @@ mod tests {
   #[test]
   fn json_highlighter_distinguishes_keys_from_string_values_and_escapes_html() {
     let json = "{\n  \"version\": \"0.1\",\n  \"count\": -42.5,\n  \"ok\": true,\n  \"empty\": null,\n  \"label\": \"A -> <B> & \\\"C\\\"\"\n}";
-    let html = highlight_ir_html(json, SourceFormat::Json, Some(3));
+    let html = highlight_ir_html(json, SourceFormat::Json, Some(3), None);
 
     assert!(html.contains(r#"<span class="hl-key">"version"</span>"#));
     assert!(html.contains(r#"<span class="hl-str">"0.1"</span>"#));
@@ -682,9 +1103,85 @@ mod tests {
 
   #[test]
   fn gutter_html_emits_exact_line_numbers_and_marks_error_line() {
-    let g = gutter_html("a\nb\nc", Some(2));
+    let g = gutter_html("a\nb\nc", Some(2), Some((2, 3)));
     assert!(g.contains(r#"<div class="hl-ln">1</div>"#));
     assert!(g.contains(r#"<div class="hl-ln is-err">2</div>"#));
-    assert!(g.contains(r#"<div class="hl-ln">3</div>"#));
+    assert!(g.contains(r#"<div class="hl-ln is-selected">3</div>"#));
+  }
+
+  #[test]
+  fn locate_entity_line_range_covers_all_seven_diagram_kinds_in_yaml_and_json() {
+    use specdraw_core::ir::{Diagram, DiagramKind, Document};
+    use specdraw_core::templates::starter_yaml;
+
+    for kind in DiagramKind::ALL {
+      let yaml = starter_yaml(kind, "sync-test");
+      let doc = Document::parse(&yaml).expect("parse template");
+      let entity_id = match &doc.diagram {
+        Diagram::Arch(a) => a.layers[0].nodes[0].id.clone(),
+        Diagram::Mindmap(m) => m.root.id.clone(),
+        Diagram::Sequence(s) => s.participants[0].id.clone(),
+        Diagram::Flowchart(f) => f.nodes[0].id.clone(),
+        Diagram::Class(c) => c.classes[0].id.clone(),
+        Diagram::Er(e) => e.entities[0].id.clone(),
+        Diagram::State(st) => st.states[0].id.clone(),
+      };
+
+      let yaml_range =
+        locate_entity_line_range(&yaml, SourceFormat::Yaml, &entity_id, EntityKind::Node);
+      assert!(
+        yaml_range.is_some(),
+        "YAML locator must find `{entity_id}` in {kind:?} template"
+      );
+      let (ys, ye) = yaml_range.expect("yaml range");
+      assert!(ys >= 1 && ye >= ys, "invalid YAML range ({ys}, {ye})");
+      let yaml_html = highlight_ir_html(&yaml, SourceFormat::Yaml, None, Some((ys, ye)));
+      assert!(yaml_html.contains(r#"<span class="hl-line is-selected">"#));
+
+      let json = doc.to_json_pretty().expect("serialize JSON");
+      let json_range =
+        locate_entity_line_range(&json, SourceFormat::Json, &entity_id, EntityKind::Node);
+      assert!(
+        json_range.is_some(),
+        "JSON locator must find `{entity_id}` in {kind:?} template"
+      );
+      let (js, je) = json_range.expect("json range");
+      assert!(js >= 1 && je >= js, "invalid JSON range ({js}, {je})");
+    }
+
+    // Synthetic `from->to` edge key & skipping `overrides` section in favor of `diagram`.
+    let yaml_with_override = concat!(
+      "version: \"0.1\"\n",
+      "meta:\n  slug: demo\n  title: Demo\n",
+      "diagram:\n  kind: flowchart\n  nodes:\n    - id: start\n      label: Start\n    - id: auth\n      label: Auth\n",
+      "  edges:\n    - from: start\n      to: auth\n      label: OK\n",
+      "overrides:\n  nodes:\n    start:\n      dx: 16\n",
+    );
+    let node_range = locate_entity_line_range(
+      yaml_with_override,
+      SourceFormat::Yaml,
+      "start",
+      EntityKind::Node,
+    );
+    assert_eq!(node_range, Some((8, 9)));
+    let edge_range = locate_entity_line_range(
+      yaml_with_override,
+      SourceFormat::Yaml,
+      "start->auth",
+      EntityKind::Edge,
+    );
+    assert_eq!(edge_range, Some((13, 15)));
+
+    // Error line takes visual precedence over selected range.
+    let html = highlight_ir_html(
+      "a: 1\nb: 2\nc: 3",
+      SourceFormat::Yaml,
+      Some(2),
+      Some((1, 3)),
+    );
+    let lines: Vec<&str> = html.split('\n').collect();
+    assert!(lines[0].contains("is-selected"));
+    assert!(lines[1].contains("is-err") && !lines[1].contains("is-selected"));
+    assert!(lines[2].contains("is-selected"));
   }
 }
