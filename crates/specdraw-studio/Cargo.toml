@@ -1,6 +1,6 @@
 [package]
 name = "specdraw-studio"
-description = "Dioxus 0.7 + dioxus-shadcn desktop studio for SpecDraw"
+description = "Dioxus 0.7 + dioxus-shadcn native desktop app for SpecDraw"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

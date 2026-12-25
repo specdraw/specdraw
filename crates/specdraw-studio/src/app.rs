@@ -2142,7 +2142,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           }
           Menubar {
             class: "h-7 border-none bg-transparent p-0 gap-0.5",
-            "aria-label": "Studio application menu",
+            "aria-label": "SpecDraw application menu",
 
             MenubarMenu {
               value: "file".to_owned(),
@@ -5044,7 +5044,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       DialogContent {
         class: "p-0 overflow-hidden rounded-xl",
         "data-studio-command-dialog": "true",
-        DialogTitle { class: "sr-only", "Studio Command Palette" }
+        DialogTitle { class: "sr-only", "SpecDraw Command Palette" }
         DialogDescription { class: "sr-only", "Search entities, themes, and export actions" }
         Command {
           "data-testid": "studio-command-palette",
@@ -5813,12 +5813,12 @@ fn toggle_zen_panels(
 fn format_window_title(display_name: &str, dirty: bool) -> String {
   let trimmed = display_name.trim();
   if trimmed.is_empty() {
-    return "SpecDraw Studio".to_owned();
+    return "SpecDraw".to_owned();
   }
   if dirty {
-    format!("• {trimmed} — SpecDraw Studio")
+    format!("• {trimmed} — SpecDraw")
   } else {
-    format!("{trimmed} — SpecDraw Studio")
+    format!("{trimmed} — SpecDraw")
   }
 }
 
@@ -6413,14 +6413,14 @@ mod tests {
   fn window_title_reflects_active_document_and_dirty_state() {
     assert_eq!(
       format_window_title("arch-engine.specdraw.yaml", false),
-      "arch-engine.specdraw.yaml — SpecDraw Studio"
+      "arch-engine.specdraw.yaml — SpecDraw"
     );
     assert_eq!(
       format_window_title("arch-engine.specdraw.yaml", true),
-      "• arch-engine.specdraw.yaml — SpecDraw Studio"
+      "• arch-engine.specdraw.yaml — SpecDraw"
     );
-    assert_eq!(format_window_title("", false), "SpecDraw Studio");
-    assert_eq!(format_window_title("   ", true), "SpecDraw Studio");
+    assert_eq!(format_window_title("", false), "SpecDraw");
+    assert_eq!(format_window_title("   ", true), "SpecDraw");
   }
 
   #[test]

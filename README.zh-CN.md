@@ -13,9 +13,9 @@
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
 
-**AI-Native 统一声明式工程图引擎（纯 Rust）+ 单二进制 CLI 与 MCP Server + 零后端 WASM Playground + Dioxus 0.7 桌面精修 Studio**
+**AI-Native 统一声明式工程图引擎（纯 Rust）+ 单二进制 CLI 与 MCP Server + 原生 Dioxus 0.7 桌面端 + 零后端 WASM Playground**
 
-只需在 `.specdraw.yaml` 或 `.specdraw.json` 中描述**纯语义拓扑**，彻底告别手算像素坐标。**SpecDraw** 将同一份声明式 IR 编译为出版级 **SVG、2× PNG 与矢量 PDF**，内置 **7 大核心工程图种**、**5 套 WCAG-AA 数学校验主题**与 **8 项确定性几何质检门禁**——让 AI Agent 在 1–2 轮内自动修复至零碰撞、零溢出，同时让工程师在桌面 Studio 中自由拖拽节点与连线拐点，且人工微调严格隔离在 `overrides`，与 AI 语义改写互不覆盖。
+只需在 `.specdraw.yaml` 或 `.specdraw.json` 中描述**纯语义拓扑**，彻底告别手算像素坐标。**SpecDraw** 将同一份声明式 IR 编译为出版级 **SVG、2× PNG 与矢量 PDF**，内置 **7 大核心工程图种**、**5 套 WCAG-AA 数学校验主题**与 **8 项确定性几何质检门禁**——让 AI Agent（通过 `specdraw` CLI / `specdraw mcp` 搭配 Skill）在 1–2 轮内自动修复至零碰撞、零溢出，同时让工程师在原生 **SpecDraw** 桌面应用中自由拖拽节点与连线拐点，且人工微调严格隔离在 `overrides`，与 AI 语义改写互不覆盖。
 
 ![SpecDraw 蓝图风架构图示例](docs/showcase/svg/arch-engine.blueprint.svg)
 
@@ -44,9 +44,9 @@
   - 任意连线可通过语义 `tone` 或 `#RRGGBB` `color` 自定义描边与箭头/UML/ER 标记颜色（同步支持 Mermaid `linkStyle` 导入）。
   - 内置 SVG 依赖流向脉冲动画（流程图与类图默认开启，支持 `Auto / All / Marked / Off` 切换，遵循 `prefers-reduced-motion`，且导出 PNG/PDF 自动保持 100% 静态清晰）。
   - 选中任意正交连线后，可直接以 60fps 拖拽线段中点插入拐点、拖移已有拐点（支持 `Shift` 8px 网格吸附、`Esc` 取消、双击删除），松手后原子写入 `overrides.edges[*].waypoints` 并接入 Undo/Redo。
-- **零后端 WASM 与原生 Dioxus 0.7 桌面 Studio**：
+- **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
+  - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生三栏工作台：双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR ↔ 画布行定位与防抖 Auto-Apply、全 7 图种 `+ Node`/快速连线/`⌘D` 复制、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、纯 SVG 缩略导览图（`M`）、系统剪贴板复制（**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**）、单文件另存为（SVG / PNG / PDF），以及开箱即用的 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 原生桌面安装包。
   - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（零 host import、零 `'unsafe-eval'`），[playground/](playground/) 开箱支持平移/缩放/自适应预览、流向模式切换、悬停依赖聚焦、复制 IR/SVG、下载 2× PNG/SVG 与实时 Mermaid 导入。
-  - `specdraw-studio` 基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) 构建三栏桌面工作台，提供双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR ↔ 画布行定位与防抖 Auto-Apply、全 7 图种 `+ Node`/快速连线/`⌘D` 复制、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、纯 SVG 缩略导览图（`M`）、系统剪贴板复制（**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**）、单文件另存为（SVG / PNG / PDF）以及开箱即用的 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 原生桌面安装包。
 
 ---
 
@@ -97,9 +97,9 @@ cargo build --release -p specdraw-cli
 内置 5 个 MCP 工具：`specdraw_schema`、`specdraw_init`、`specdraw_import`、`specdraw_validate`、`specdraw_render`。  
 搭配仓库自带的开源 Agent Skill（[skills/specdraw/SKILL.md](skills/specdraw/SKILL.md)），即可实现 1–2 轮自愈出图闭环。
 
-### 4. 启动 Dioxus 0.7 桌面 Studio
+### 4. 启动 SpecDraw 原生桌面端（Dioxus 0.7）
 
-可直接从 [GitHub Releases](https://github.com/specdraw/specdraw/releases) 下载原生 **SpecDraw Studio** 安装包（macOS Apple Silicon & Intel `.dmg`、Linux `.tar.gz` + `.desktop`、Windows `.zip`），或从源码运行：
+可直接从 [GitHub Releases](https://github.com/specdraw/specdraw/releases) 下载原生 **SpecDraw** 桌面安装包（macOS Apple Silicon & Intel `SpecDraw-*.dmg`、Linux `SpecDraw-*.tar.gz` + `.desktop`、Windows `SpecDraw-*.zip`）或独立命令行/MCP 二进制（`specdraw-cli-*`），或从源码运行：
 
 ```bash
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
@@ -138,7 +138,7 @@ python3 -m http.server 8080 --directory playground
 | :--- | :--- | :--- |
 | `crates/specdraw-core` | IR v0.1、Mermaid 导入器、`cosmic-text` 排版、7 图种布局、8px A* 路由与拐点、8 项几何质检、5 套主题、SVG/PNG/PDF/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
 | `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`validate`/`render`/`schema`）与 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
-| `crates/specdraw-studio` | Dioxus 0.7 + `dioxus-shadcn` 三栏桌面 Studio（文件热重载、系统剪贴板导出、零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
+| `crates/specdraw-studio` | 原生 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，支持文件热重载、系统剪贴板导出、零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
 | `skills/specdraw` | 开源 AI Agent Skill（`SKILL.md`、字段速查表与 7 类零告警样例） | 与 `specdraw-core` Schema 严格同步 |
 | `playground/` | 零后端浏览器 WASM Playground（7 图种、5 主题、实时 Mermaid 导入、2× PNG 下载） | 严格兼容无 `'unsafe-eval'` CSP |
 
@@ -156,7 +156,7 @@ python3 -m http.server 8080 --directory playground
 
 ## 生态与致谢
 
-- 桌面端 Studio UI 组件基于开源组件库 [`dioxus-ui`（`dioxus-shadcn`）](https://github.com/dioxuspress/dioxus-ui) 构建；SpecDraw 在真实桌面场景中提炼出的通用工作台原语会持续反向贡献回 `dioxus-ui` 上游。
+- 桌面端 UI 组件基于开源组件库 [`dioxus-ui`（`dioxus-shadcn`）](https://github.com/dioxuspress/dioxus-ui) 构建；SpecDraw 在真实桌面场景中提炼出的通用工作台原语会持续反向贡献回 `dioxus-ui` 上游。
 - 内置字体（`Inter`、`JetBrains Mono`、`Noto Sans SC`）遵循 SIL Open Font License 1.1 分发。
 
 ## 开源协议

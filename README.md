@@ -13,9 +13,9 @@
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
 
-**AI-Native Declarative Engineering Diagram Engine (Pure Rust) + Single-Binary CLI & MCP Server + Zero-Backend WASM Playground + Dioxus 0.7 Desktop Studio**
+**AI-Native Declarative Engineering Diagram Engine (Pure Rust) + Single-Binary CLI & MCP Server + Native Dioxus 0.7 Desktop App + Zero-Backend WASM Playground**
 
-Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` — never compute pixel coordinates by hand. **SpecDraw** compiles declarative IR into publication-grade **SVG, 2× PNG, and vector PDF** diagrams across **7 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **8 deterministic geometric lint gates** so AI Agents self-heal diagrams to zero overlaps in 1–2 turns and humans can refine node layouts and edge waypoints in Desktop Studio without ever colliding with semantic edits.
+Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` — never compute pixel coordinates by hand. **SpecDraw** compiles declarative IR into publication-grade **SVG, 2× PNG, and vector PDF** diagrams across **7 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **8 deterministic geometric lint gates** so AI Agents self-heal diagrams to zero overlaps in 1–2 turns (via `specdraw` CLI / `specdraw mcp` + Skill) and humans can refine node layouts and edge waypoints in the native **SpecDraw** desktop app without ever colliding with semantic edits.
 
 ![SpecDraw Architecture Diagram in Blueprint Theme](docs/showcase/svg/arch-engine.blueprint.svg)
 
@@ -44,9 +44,9 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` �
   - Customize any edge's stroke & arrowhead/UML/ER marker color via semantic `tone` or `#RRGGBB` `color` (plus Mermaid `linkStyle` import).
   - Visualize dependency flow with animated SVG pulses (enabled by default for `flowchart` & `class`, toggleable via `Auto / All / Marked / Off`, respecting `prefers-reduced-motion` and staying 100% static in PNG/PDF exports).
   - Drag midpoint or bend handles directly on selected orthogonal edges at 60fps (with `Shift` 8px snap, `Escape` cancel, and double-click delete) — persisted cleanly in `overrides.edges[*].waypoints`.
-- **Zero-Backend WASM & Native Dioxus 0.7 Desktop Studio**:
+- **Native Dioxus 0.7 Desktop App & Zero-Backend WASM Playground**:
+  - **SpecDraw Desktop** (`crates/specdraw-studio`, built with Dioxus 0.7 & [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)) delivers a native 3-pane workbench with collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, IR ↔ Canvas line sync + debounced Auto-Apply, semantic `+ Node` / Quick Connect / `⌘D` duplicate, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, toggleable pure-SVG Minimap (`M`), OS clipboard copy (**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**), native Save As (SVG / PNG / PDF), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
   - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/) with pan/zoom/fit preview, Flow mode switcher, hover dependency focus, Copy IR / Copy SVG / Download 2× PNG & SVG, and live Mermaid import.
-  - `specdraw-studio` delivers a native 3-pane Dioxus 0.7 + [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) workbench with collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, IR ↔ Canvas line sync + debounced Auto-Apply, semantic `+ Node` / Quick Connect / `⌘D` duplicate, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, toggleable pure-SVG Minimap (`M`), OS clipboard copy (**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**), native Save As (SVG / PNG / PDF), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
 
 ---
 
@@ -97,9 +97,9 @@ Register the single-binary `specdraw` CLI as a zero-dependency MCP server (works
 Exposed MCP tools: `specdraw_schema`, `specdraw_init`, `specdraw_import`, `specdraw_validate`, `specdraw_render`.  
 Pair with the included Agent Skill in [skills/specdraw/SKILL.md](skills/specdraw/SKILL.md).
 
-### 4. Launch Desktop Studio (Dioxus 0.7)
+### 4. Launch SpecDraw Desktop App (Dioxus 0.7)
 
-Download prebuilt **SpecDraw Studio** desktop bundles (`.dmg` for macOS Apple Silicon & Intel, `.tar.gz` + `.desktop` for Linux, `.zip` for Windows) from [GitHub Releases](https://github.com/specdraw/specdraw/releases), or run from source:
+Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Apple Silicon & Intel, `SpecDraw-*.tar.gz` + `.desktop` for Linux, `SpecDraw-*.zip` for Windows) or standalone CLI/MCP binaries (`specdraw-cli-*`) from [GitHub Releases](https://github.com/specdraw/specdraw/releases), or run from source:
 
 ```bash
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
@@ -138,7 +138,7 @@ See [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
 | :--- | :--- | :--- |
 | `crates/specdraw-core` | IR v0.1, Mermaid importer, `cosmic-text` shaper, 7 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
 | `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`validate`/`render`/`schema`) & stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
-| `crates/specdraw-studio` | Dioxus 0.7 + `dioxus-shadcn` 3-pane Desktop Studio with live watching, OS clipboard export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
+| `crates/specdraw-studio` | Native **SpecDraw** Desktop App (Dioxus 0.7 + `dioxus-shadcn`) with live watching, OS clipboard export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
 | `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 7 zero-lint examples) | Strictly synced with `specdraw-core` schema |
 | `playground/` | Zero-backend WASM browser playground (all 7 kinds, 5 themes, live Mermaid import, 2× PNG download) | Strict no-`'unsafe-eval'` CSP |
 
@@ -156,7 +156,7 @@ See [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
 
 ## Ecosystem & Credits
 
-- Desktop Studio UI components are powered by [`dioxus-ui` (`dioxus-shadcn`)](https://github.com/dioxuspress/dioxus-ui); generic desktop workbench primitives discovered while building SpecDraw are contributed directly back upstream.
+- Desktop app UI components are powered by [`dioxus-ui` (`dioxus-shadcn`)](https://github.com/dioxuspress/dioxus-ui); generic desktop workbench primitives discovered while building SpecDraw are contributed directly back upstream.
 - Bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC`) are distributed under the SIL Open Font License 1.1.
 
 ## License

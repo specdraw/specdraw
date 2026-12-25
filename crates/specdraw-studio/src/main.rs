@@ -18,7 +18,7 @@ const WINDOW_ICON_SIZE_PX: f32 = 256.0;
 fn main() {
   let config = parse_launch_config(std::env::args().skip(1));
   let mut window = WindowBuilder::new()
-    .with_title("SpecDraw Studio")
+    .with_title("SpecDraw")
     .with_inner_size(LogicalSize::new(1440.0, 920.0))
     .with_min_inner_size(LogicalSize::new(960.0, 640.0));
 
