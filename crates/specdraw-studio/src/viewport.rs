@@ -11,6 +11,13 @@ use specdraw_core::geometry::{Rect, snap_to_grid};
 
 use crate::state::EntityKind;
 
+/// Default Studio stage fit insets (px) leaving extra bottom clearance for the
+/// floating bottom `Toolbar` (`bottom: 14px` + ~40px height + 18px breathing room).
+pub const STAGE_FIT_INSET_TOP: f64 = 24.0;
+pub const STAGE_FIT_INSET_RIGHT: f64 = 24.0;
+pub const STAGE_FIT_INSET_BOTTOM: f64 = 72.0;
+pub const STAGE_FIT_INSET_LEFT: f64 = 24.0;
+
 /// Minimum allowed interactive zoom scale (`15%`).
 pub const MIN_ZOOM: f64 = 0.15;
 /// Maximum allowed interactive zoom scale (`400%`).
@@ -114,7 +121,8 @@ impl ViewportCamera {
     }
   }
 
-  /// Computes a centered camera that fits `(canvas_w, canvas_h)` inside `(viewport_w, viewport_h)`.
+  /// Computes a centered camera that fits `(canvas_w, canvas_h)` inside
+  /// `(viewport_w, viewport_h)` with symmetric `margin` on all four sides.
   #[must_use]
   pub fn fit_canvas(
     canvas_w: f64,
@@ -123,16 +131,51 @@ impl ViewportCamera {
     viewport_h: f64,
     margin: f64,
   ) -> Self {
+    Self::fit_canvas_insets(
+      canvas_w, canvas_h, viewport_w, viewport_h, margin, margin, margin, margin,
+    )
+  }
+
+  /// Computes a camera that fits `(canvas_w, canvas_h)` inside the inset safe
+  /// box `(top, right, bottom, left)` of `(viewport_w, viewport_h)`.
+  #[must_use]
+  #[allow(clippy::too_many_arguments)]
+  pub fn fit_canvas_insets(
+    canvas_w: f64,
+    canvas_h: f64,
+    viewport_w: f64,
+    viewport_h: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    left: f64,
+  ) -> Self {
     if canvas_w <= 0.0 || canvas_h <= 0.0 || viewport_w <= 0.0 || viewport_h <= 0.0 {
       return Self::default();
     }
-    let avail_w = (viewport_w - margin * 2.0).max(64.0);
-    let avail_h = (viewport_h - margin * 2.0).max(64.0);
+    let avail_w = (viewport_w - left - right).max(64.0);
+    let avail_h = (viewport_h - top - bottom).max(64.0);
     let raw_zoom = (avail_w / canvas_w).min(avail_h / canvas_h);
     let zoom = raw_zoom.clamp(MIN_ZOOM, 1.25);
-    let pan_x = (viewport_w - canvas_w * zoom) * 0.5;
-    let pan_y = (viewport_h - canvas_h * zoom) * 0.5;
+    let pan_x = left + (avail_w - canvas_w * zoom) * 0.5;
+    let pan_y = top + (avail_h - canvas_h * zoom) * 0.5;
     Self::new(zoom, pan_x, pan_y)
+  }
+
+  /// Fits a diagram inside the Studio canvas stage while reserving bottom
+  /// clearance above the floating viewport `Toolbar`.
+  #[must_use]
+  pub fn fit_stage(canvas_w: f64, canvas_h: f64, viewport_w: f64, viewport_h: f64) -> Self {
+    Self::fit_canvas_insets(
+      canvas_w,
+      canvas_h,
+      viewport_w,
+      viewport_h,
+      STAGE_FIT_INSET_TOP,
+      STAGE_FIT_INSET_RIGHT,
+      STAGE_FIT_INSET_BOTTOM,
+      STAGE_FIT_INSET_LEFT,
+    )
   }
 
   /// Centers a target SVG bounding box (`rect`) inside `(viewport_w, viewport_h)`,
@@ -482,6 +525,19 @@ mod tests {
     let (cx, cy) = focused.svg_to_screen(target.center_x(), target.center_y());
     assert!((cx - 480.0).abs() < 1e-6);
     assert!((cy - 360.0).abs() < 1e-6);
+
+    // Tall portrait diagram fitted to the Studio stage must clear the 72px bottom toolbar zone.
+    let tall = ViewportCamera::fit_stage(680.0, 1280.0, 840.0, 680.0);
+    let (tall_left, tall_top) = tall.svg_to_screen(0.0, 0.0);
+    let (tall_right, tall_bottom) = tall.svg_to_screen(680.0, 1280.0);
+    assert!(tall_left >= STAGE_FIT_INSET_LEFT - 0.5);
+    assert!(tall_right <= 840.0 - STAGE_FIT_INSET_RIGHT + 0.5);
+    assert!(tall_top >= STAGE_FIT_INSET_TOP - 0.5);
+    assert!(
+      tall_bottom <= 680.0 - STAGE_FIT_INSET_BOTTOM + 0.5,
+      "fit_stage bottom ({tall_bottom}) must clear bottom toolbar ({})",
+      680.0 - STAGE_FIT_INSET_BOTTOM
+    );
   }
 
   #[test]

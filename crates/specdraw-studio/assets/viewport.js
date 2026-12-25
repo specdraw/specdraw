@@ -1253,59 +1253,6 @@ export async function run(dioxus) {
   function onContextMenu(event) {
     event.preventDefault();
     clearHoverFocus();
-    const wpHandleEl =
-      event.button === 0 &&
-      !spaceHeld &&
-      event.target &&
-      typeof event.target.closest === "function"
-        ? event.target.closest("[data-edge-handle]")
-        : null;
-    if (wpHandleEl && transformEl.contains(wpHandleEl)) {
-      const svg = getSvg();
-      const edgeKey = wpHandleEl.getAttribute("data-edge-key") || "";
-      const handleKind = wpHandleEl.getAttribute("data-edge-handle") || "";
-      const target = collectEdgeWaypointTarget(svg, edgeKey);
-      if (target) {
-        event.preventDefault();
-        if (typeof stage.setPointerCapture === "function") {
-          try {
-            stage.setPointerCapture(event.pointerId);
-          } catch {}
-        }
-        const startWpX = Number(wpHandleEl.getAttribute("cx")) || 0;
-        const startWpY = Number(wpHandleEl.getAttribute("cy")) || 0;
-        const waypoints = target.origWaypoints.map((p) => ({ x: p.x, y: p.y }));
-        let dragWpIdx;
-        if (handleKind === "insert") {
-          const idx = clamp(Number(wpHandleEl.getAttribute("data-insert-idx")) || 0, 0, waypoints.length);
-          waypoints.splice(idx, 0, { x: startWpX, y: startWpY });
-          dragWpIdx = idx;
-        } else {
-          dragWpIdx = clamp(Number(wpHandleEl.getAttribute("data-wp-idx")) || 0, 0, Math.max(0, waypoints.length - 1));
-        }
-        active = {
-          mode: "waypoint",
-          pointerId: event.pointerId,
-          edgeKey,
-          startX: event.clientX,
-          startY: event.clientY,
-          moved: false,
-          startWpX,
-          startWpY,
-          dragWpIdx,
-          handleEl: wpHandleEl,
-          waypoints,
-          fromPt: target.fromPt,
-          toPt: target.toPt,
-          fromSide: target.fromSide,
-          toSide: target.toSide,
-          paths: target.paths,
-          labels: target.labels,
-        };
-        return;
-      }
-    }
-
     const hit = findHitEntity(event.target);
     dioxus.send({
       type: "context_menu_request",

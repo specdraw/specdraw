@@ -2602,6 +2602,30 @@ impl StudioWorkspace {
         shortcut: Some("⌘0"),
       },
       CommandAction {
+        id: "cmd:reload-disk".to_owned(),
+        group: "Actions",
+        label: "Reload Active File from Disk".to_owned(),
+        shortcut: Some("⌘R"),
+      },
+      CommandAction {
+        id: "cmd:toggle-left-panel".to_owned(),
+        group: "View",
+        label: "Toggle Left Sidebar (Outline & IR)".to_owned(),
+        shortcut: Some("⌘["),
+      },
+      CommandAction {
+        id: "cmd:toggle-right-panel".to_owned(),
+        group: "View",
+        label: "Toggle Right Sidebar (Inspector)".to_owned(),
+        shortcut: Some("⌘]"),
+      },
+      CommandAction {
+        id: "cmd:toggle-zen-mode".to_owned(),
+        group: "View",
+        label: "Toggle Zen Focus Mode (Hide Both Sidebars)".to_owned(),
+        shortcut: Some("⌘\\"),
+      },
+      CommandAction {
         id: "cmd:flow-hover".to_owned(),
         group: "Actions",
         label: "Flow Animation: On Hover (0% Idle CPU)".to_owned(),
