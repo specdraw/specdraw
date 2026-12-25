@@ -116,3 +116,17 @@
 - **复现证据**：
   - `specdraw-studio` 使用 `MenubarSub` / `MenubarSubTrigger` 实现 `File → Open Recent` 子菜单；`MenubarSubTrigger` 发射任意值类名 `after:[mask:url(...)]`，在脱离 Tailwind JIT 构建管的纯 CSS 桌面 WebView 场景下无法直接渲染右侧展开箭头，下游须额外通过 `[role="menuitem"][aria-haspopup="menu"]::after` 提供回退规则，并在 SSR 工具类守护测试中显式豁免 `after:[mask:`。
 - **建议方向**：上游改为内联轻量 `<svg>` 右箭头图标（与 `Select`/`DropdownMenu` 保持一致），同时消除对 Tailwind 任意 `mask` 语法的隐式依赖。
+
+---
+
+## Stage 8（`v0.5.1`）新增上游复核台账
+
+### FB-diagram-008 — `anchored_overlay` 缺少纵向 `y` 视口钳制且存在二次右键外部关闭竞态
+- **状态**：`CONFIRMED`（`specdraw-studio` S8.4 在 `dioxus-shadcn 0.10.1` 桌面 `WKWebView` 实测复现）
+- **上游位置**：`crates/dioxus-shadcn/src/anchored_overlay.rs`（第 79 行定位脚本与第 97 行 `pointerdown` 捕获监听）
+- **复现证据**：
+  1. **纵向裁剪**：`anchored_overlay_script` 仅对横向 `x` 执行了 `Math.min(Math.max(padding, x), Math.max(padding, viewportWidth - padding - width))`，而纵向 `y = side === "top" ? rect.top - height - offset : rect.bottom + offset` 未按 `[padding, viewportHeight - padding - height]` 钳制。当 `ContextMenuContent` 在窗口中下部展开且菜单项较多时，顶部或底部菜单项直接超出视口裁切。
+  2. **二次右键竞态**：当一个 `ContextMenu` 处于打开状态时，在画布另一处右键点击会先后触发 `document` 捕获阶段 `pointerdown`（`e.button === 2`）与画布 `contextmenu`。`anchored_overlay_script` 在捕获阶段收到 `button === 2` 后通过独立 eval 通道异步回传 `"pointer-outside"`，与下游 `viewport.js` 发送的新 `context_menu_request` 产生竞态——若 `"pointer-outside"` 晚到达，会立即关闭刚刚重新打开的菜单。
+- **建议方向**：
+  - 在 `anchored_overlay_script` 中对 `y` 增加对称的视口钳制 `y = Math.min(Math.max(padding, y), Math.max(padding, viewportHeight - padding - height))`（必要时配合 `maxHeight` 限制），确保任意菜单高度都不会超出视口。
+  - 在 `anchored_overlay_script` 的 `onPointerDown` 外部关闭检测中忽略二次右键（`e.button === 2 || (e.button === 0 && e.ctrlKey)`）交由下一次 `contextmenu` 重定位处理，或仅在主按键按下时派发 `"pointer-outside"`。

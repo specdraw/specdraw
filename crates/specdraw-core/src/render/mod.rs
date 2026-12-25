@@ -700,4 +700,256 @@ mod tests {
     );
     assert!(!bad_doc.validate().ok);
   }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn absolute_node_position_pinning_eliminates_layout_jump_across_all_seven_kinds() {
+    use crate::ir::{Diagram, NodeOverride, Overrides};
+
+    let mut engine = Engine::bundled();
+
+    // 1. Reverse verification: WITHOUT pinning, deleting edges in Dagre-backed kinds
+    //    scrambles node coordinates.
+    let unpinned_flow_base = Document::from_yaml(include_str!(
+      "../../../../fixtures/flowchart-ecommerce.specdraw.yaml"
+    ))
+    .expect("parse flowchart");
+    let unpinned_base_res = engine.render(&unpinned_flow_base).expect("render base");
+    let mut unpinned_flow_deleted = unpinned_flow_base.clone();
+    if let Diagram::Flowchart(ref mut flow) = unpinned_flow_deleted.diagram {
+      flow.edges.truncate(flow.edges.len().saturating_sub(4));
+    }
+    let unpinned_after_res = engine
+      .render(&unpinned_flow_deleted)
+      .expect("render unpinned deleted");
+    let unpinned_max_delta = unpinned_base_res
+      .scene
+      .nodes
+      .iter()
+      .filter_map(|bn| {
+        unpinned_after_res
+          .scene
+          .nodes
+          .iter()
+          .find(|an| an.id == bn.id)
+          .map(|an| {
+            (an.rect.x - bn.rect.x)
+              .abs()
+              .max((an.rect.y - bn.rect.y).abs())
+          })
+      })
+      .fold(0.0_f64, f64::max);
+    assert!(
+      unpinned_max_delta > 16.0,
+      "reverse check: deleting edges without pinning should shift Dagre nodes, got {unpinned_max_delta}"
+    );
+
+    // 2. WITH pinning, deleting edges keeps every remaining node at exact 0.0px delta
+    //    across all 7 diagram kinds and prevents discarded Dagre bounds from bloating canvas.
+    let fixtures: [(&str, &str); 7] = [
+      (
+        "arch",
+        include_str!("../../../../fixtures/arch-engine.specdraw.yaml"),
+      ),
+      (
+        "mindmap",
+        include_str!("../../../../fixtures/mindmap-roadmap.specdraw.yaml"),
+      ),
+      (
+        "sequence",
+        include_str!("../../../../fixtures/sequence-self-heal.specdraw.yaml"),
+      ),
+      (
+        "flowchart",
+        include_str!("../../../../fixtures/flowchart-ecommerce.specdraw.yaml"),
+      ),
+      (
+        "class",
+        include_str!("../../../../fixtures/class-order-domain.specdraw.yaml"),
+      ),
+      (
+        "er",
+        include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
+      ),
+      (
+        "state",
+        include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml"),
+      ),
+    ];
+
+    for (name, yaml) in fixtures {
+      let mut doc = Document::from_yaml(yaml).expect("parse fixture");
+      let base = engine.render(&doc).expect("render base");
+      let is_seq = matches!(doc.diagram, Diagram::Sequence(_));
+
+      // Pin every real semantic node to its pre-expansion top-left canvas coordinate
+      // (sequence scenes also emit synthetic `*_footer` and `note_*` boxes in LintScene).
+      let valid_seq_ids: std::collections::HashSet<String> = match &doc.diagram {
+        Diagram::Sequence(seq) => seq.participants.iter().map(|p| p.id.clone()).collect(),
+        _ => std::collections::HashSet::new(),
+      };
+      for node in &base.scene.nodes {
+        if is_seq && !valid_seq_ids.contains(&node.id) {
+          continue;
+        }
+        let entry = doc.overrides.nodes.entry(node.id.clone()).or_default();
+        entry.x = Some(node.rect.x - base.scene.origin_shift_x);
+        if !is_seq {
+          entry.y = Some(node.rect.y - base.scene.origin_shift_y);
+        }
+        entry.dx = 0.0;
+        entry.dy = 0.0;
+      }
+
+      // Delete edges / relations / transitions (leaving valid diagram structure).
+      match &mut doc.diagram {
+        Diagram::Arch(arch) => arch.edges.truncate(arch.edges.len().saturating_sub(3)),
+        Diagram::Mindmap(mm) => mm.relations.clear(),
+        Diagram::Sequence(seq) => seq.events.truncate(1),
+        Diagram::Flowchart(flow) => flow.edges.clear(),
+        Diagram::Class(class) => class.relations.clear(),
+        Diagram::Er(er) => er.relations.clear(),
+        Diagram::State(state) => state.transitions.clear(),
+      }
+      doc.prune_orphan_overrides();
+      assert!(
+        doc.validate().ok,
+        "{name}: pinned doc must validate cleanly"
+      );
+
+      // YAML + JSON lossless round-trip with x/y pins.
+      let serialized_yaml = doc.to_yaml().expect("to_yaml");
+      assert_eq!(
+        Document::from_yaml(&serialized_yaml).expect("from_yaml"),
+        doc,
+        "{name}: YAML round-trip mismatch"
+      );
+      let serialized_json = doc.to_json_pretty().expect("to_json");
+      assert_eq!(
+        Document::from_json(&serialized_json).expect("from_json"),
+        doc,
+        "{name}: JSON round-trip mismatch"
+      );
+
+      let after = engine
+        .render(&doc)
+        .expect("render pinned after edge delete");
+      for base_node in &base.scene.nodes {
+        if is_seq && !valid_seq_ids.contains(&base_node.id) && !base_node.id.ends_with("_footer") {
+          continue;
+        }
+        let after_node = after
+          .scene
+          .nodes
+          .iter()
+          .find(|n| n.id == base_node.id)
+          .unwrap_or_else(|| panic!("{name}: missing node {}", base_node.id));
+        let dx = (after_node.rect.x - base_node.rect.x).abs();
+        let dy = (after_node.rect.y - base_node.rect.y).abs();
+        if is_seq && base_node.id.ends_with("_footer") {
+          assert!(
+            dx < 0.05,
+            "{name}: pinned sequence footer '{}' drifted in X by {dx:.2}",
+            base_node.id
+          );
+        } else {
+          assert!(
+            dx < 0.05 && dy < 0.05,
+            "{name}: pinned node '{}' drifted by ({dx:.2}, {dy:.2}) after deleting edges",
+            base_node.id
+          );
+        }
+      }
+
+      // Discarded unpinned layout must not bloat canvas width beyond original base width.
+      assert!(
+        after.width <= base.width + 8,
+        "{name}: pinned canvas width bloated from {} to {}",
+        base.width,
+        after.width
+      );
+    }
+
+    // 3. Pin + dx/dy composition & merge_overrides + YAML skip_serializing_if backward compat.
+    let mut flow_doc = unpinned_flow_base;
+    let base_flow = engine.render(&flow_doc).expect("render base flow");
+    let start_rect = base_flow
+      .scene
+      .nodes
+      .iter()
+      .find(|n| n.id == "start")
+      .expect("start node")
+      .rect;
+    let mut incoming = Overrides::default();
+    incoming.nodes.insert(
+      "start".to_owned(),
+      NodeOverride {
+        x: Some(start_rect.x - base_flow.scene.origin_shift_x),
+        y: Some(start_rect.y - base_flow.scene.origin_shift_y),
+        dx: 24.0,
+        dy: -16.0,
+        ..NodeOverride::default()
+      },
+    );
+    let warnings = flow_doc.merge_overrides(incoming);
+    assert!(warnings.is_empty());
+    let composed = engine.render(&flow_doc).expect("render composed pin+delta");
+    let composed_start = composed
+      .scene
+      .nodes
+      .iter()
+      .find(|n| n.id == "start")
+      .expect("composed start")
+      .rect;
+    assert!(
+      ((composed_start.x - composed.scene.origin_shift_x)
+        - (start_rect.x - base_flow.scene.origin_shift_x + 24.0))
+        .abs()
+        < 0.05
+    );
+    assert!(
+      ((composed_start.y - composed.scene.origin_shift_y)
+        - (start_rect.y - base_flow.scene.origin_shift_y - 16.0))
+        .abs()
+        < 0.05
+    );
+
+    // Backward compatibility: omitting x/y must not emit x/y fields in YAML.
+    flow_doc.overrides.nodes.clear();
+    flow_doc.overrides.nodes.insert(
+      "start".to_owned(),
+      NodeOverride {
+        dx: 8.0,
+        ..NodeOverride::default()
+      },
+    );
+    let compat_yaml = flow_doc.to_yaml().expect("compat yaml");
+    let ov_section = compat_yaml
+      .split("overrides:")
+      .nth(1)
+      .expect("overrides block");
+    assert!(
+      !ov_section
+        .lines()
+        .any(|line| line.trim_start().starts_with("x:") || line.trim_start().starts_with("y:"))
+    );
+
+    // 4. Reverse validation: non-finite x/y must fail validation cleanly.
+    flow_doc.overrides.nodes.insert(
+      "start".to_owned(),
+      NodeOverride {
+        x: Some(f64::NAN),
+        y: Some(f64::INFINITY),
+        ..NodeOverride::default()
+      },
+    );
+    let bad = flow_doc.validate();
+    assert!(!bad.ok);
+    assert!(
+      bad
+        .diagnostics
+        .iter()
+        .any(|d| d.message.contains("non-finite x/y position"))
+    );
+  }
 }

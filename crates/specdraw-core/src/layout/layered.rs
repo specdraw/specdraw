@@ -374,16 +374,32 @@ pub fn solve_layered_layout(
     gr.rect.y += shift_y;
   }
 
-  // 4b. Apply `overrides.nodes` `dx`/`dy` directly (exact arbitrary placement) and
-  //     tightly refit any group whose member(s) moved.
+  // 4b. Apply `overrides.nodes` absolute `(x, y)` pins and `dx`/`dy` offsets directly
+  //     (exact arbitrary placement) and tightly refit any group whose member(s) moved or were pinned.
   let mut moved_nodes: HashSet<String> = HashSet::new();
+  let mut any_pinned = false;
   for (id, rect) in &mut raw_rects {
-    if let Some(ov) = overrides.nodes.get(id)
-      && (ov.dx.abs() > f64::EPSILON || ov.dy.abs() > f64::EPSILON)
-    {
-      rect.x += ov.dx;
-      rect.y += ov.dy;
-      moved_nodes.insert(id.clone());
+    if let Some(ov) = overrides.nodes.get(id) {
+      let mut changed = false;
+      if let Some(px) = ov.x {
+        rect.x = px + ov.dx;
+        any_pinned = true;
+        changed = true;
+      } else if ov.dx.abs() > f64::EPSILON {
+        rect.x += ov.dx;
+        changed = true;
+      }
+      if let Some(py) = ov.y {
+        rect.y = py + ov.dy;
+        any_pinned = true;
+        changed = true;
+      } else if ov.dy.abs() > f64::EPSILON {
+        rect.y += ov.dy;
+        changed = true;
+      }
+      if changed {
+        moved_nodes.insert(id.clone());
+      }
     }
   }
   if !moved_nodes.is_empty() && !raw_groups.is_empty() {
@@ -410,7 +426,9 @@ pub fn solve_layered_layout(
     enclose_nested_layered_groups(&mut raw_groups, &group_map, config.group_header_h);
   }
 
-  // 4c. Uniform 4-direction canvas expansion when dragged nodes/groups/waypoints extend beyond bounds.
+  // 4c. Uniform 4-direction canvas expansion when dragged/pinned nodes, groups, or
+  //     waypoints extend beyond bounds. When nodes are pinned, derive canvas dimensions
+  //     from `post_boxes` rather than discarded unpinned Dagre ranks.
   let mut post_boxes: Vec<Rect> = raw_rects.values().copied().collect();
   post_boxes.extend(raw_groups.iter().map(|gr| gr.rect));
   for ov in overrides.edges.values() {
@@ -424,12 +442,26 @@ pub fn solve_layered_layout(
     .unwrap_or_else(|| Rect::new(padding + corridor_margin, body_top + 8.0, 400.0, 300.0));
 
   let safe_left = padding + corridor_margin;
-  let safe_top = body_top + 8.0;
   let expand_left = if post_bounds.x < safe_left {
     snap_to_grid((safe_left - post_bounds.x).ceil())
   } else {
     0.0
   };
+  let (canvas_w, body_top) = if any_pinned {
+    let min_pinned_w = (post_bounds.right() + expand_left + padding + extra_right).max(760.0);
+    let w = doc
+      .canvas
+      .width
+      .map(|cw| cw.max(min_pinned_w.ceil() as u32))
+      .unwrap_or_else(|| min_pinned_w.ceil() as u32);
+    let h = measure_header_height(&doc.meta, w, padding, theme, text_engine);
+    (w, h + 8.0)
+  } else {
+    let needed_w = (post_bounds.right() + expand_left + padding + extra_right)
+      .max(f64::from(base_canvas_w) + expand_left);
+    (base_canvas_w.max(needed_w.ceil() as u32), body_top)
+  };
+  let safe_top = body_top + 8.0;
   let expand_top = if post_bounds.y < safe_top {
     snap_to_grid((safe_top - post_bounds.y).ceil())
   } else {
@@ -457,10 +489,6 @@ pub fn solve_layered_layout(
       Rect::new(gr.rect.x, gr.rect.y, tab_w, 24.0)
     };
   }
-
-  let needed_w = (post_bounds.right() + expand_left + padding + extra_right)
-    .max(f64::from(base_canvas_w) + expand_left);
-  let canvas_w = base_canvas_w.max(needed_w.ceil() as u32);
 
   // 5. Route non-self edges via 8px A* orthogonal router, and self-loops via clean right loop.
   let mut obstacles: Vec<Obstacle> = nodes_in
@@ -531,9 +559,13 @@ pub fn solve_layered_layout(
     });
   }
 
-  let est_h = (post_bounds.bottom() + expand_top + padding + 40.0)
-    .max(content_bounds.h + body_top + padding + 40.0 + expand_top)
-    .ceil() as u32;
+  let est_h = if any_pinned {
+    (post_bounds.bottom() + expand_top + padding + 40.0).ceil() as u32
+  } else {
+    (post_bounds.bottom() + expand_top + padding + 40.0)
+      .max(content_bounds.h + body_top + padding + 40.0 + expand_top)
+      .ceil() as u32
+  };
   let canvas_h_hint = doc.canvas.height.unwrap_or(est_h).max(est_h);
 
   let routed_non_self = route_edges(&RouteInput {

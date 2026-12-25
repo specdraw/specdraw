@@ -106,6 +106,12 @@ impl Document {
   pub fn merge_overrides(&mut self, incoming: Overrides) -> Vec<Diagnostic> {
     for (node_id, ov) in incoming.nodes {
       let entry = self.overrides.nodes.entry(node_id).or_default();
+      if ov.x.is_some() {
+        entry.x = ov.x;
+      }
+      if ov.y.is_some() {
+        entry.y = ov.y;
+      }
       entry.dx += ov.dx;
       entry.dy += ov.dy;
       if ov.width.is_some() {
@@ -658,10 +664,16 @@ impl Overrides {
   }
 }
 
-/// Per-node layout delta and interactive state override.
+/// Per-node absolute position pin, layout delta, and interactive state override.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NodeOverride {
+  /// Optional pinned pre-expansion top-left X coordinate in canvas pixels.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub x: Option<f64>,
+  /// Optional pinned pre-expansion top-left Y coordinate in canvas pixels.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub y: Option<f64>,
   #[serde(default, skip_serializing_if = "is_zero_f64")]
   pub dx: f64,
   #[serde(default, skip_serializing_if = "is_zero_f64")]

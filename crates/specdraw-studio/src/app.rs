@@ -13,7 +13,7 @@
 //!   outside the canvas CSS Transform container.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dioxus::document::Eval;
 use dioxus::html::HasFileData;
@@ -36,7 +36,9 @@ use dioxus_shadcn::{
   resizable_resize_pair,
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
-use specdraw_core::ir::{Corridor, DiagramKind, EdgeKind, Side, ThemeConfig, ThemePreset, Tone};
+use specdraw_core::ir::{
+  Corridor, DiagramKind, EdgeKind, FlowShape, Side, ThemeConfig, ThemePreset, Tone,
+};
 use specdraw_core::theme::ResolvedTheme;
 
 use crate::clipboard;
@@ -74,6 +76,8 @@ const MERMAID_SAMPLE_STATE: &str = include_str!("../../../fixtures/mermaid/order
 pub struct CanvasContextMenuState {
   pub client_x: f64,
   pub client_y: f64,
+  pub svg_x: Option<f64>,
+  pub svg_y: Option<f64>,
   pub entity: Option<EntitySelection>,
 }
 
@@ -220,6 +224,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   // Outside-Transform floating overlay states.
   let initial_ctx = config.initial_context_menu.clone();
   let mut context_menu = use_signal(move || initial_ctx);
+  let mut ctx_opened_at: Signal<Option<Instant>> = use_signal(|| None);
   let initial_cmd_open = config.initial_command_open;
   let mut command_open = use_signal(move || initial_cmd_open);
   let initial_cmd_query = config.initial_command_query.clone().unwrap_or_default();
@@ -524,9 +529,118 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 Err(err) => push_notice("Waypoint Update Failed", err, NoticeLevel::Error),
               }
             }
+            ViewportEvent::ConnectNodesCommit {
+              from_id,
+              to_id,
+              from_side,
+              to_side,
+            } => {
+              context_menu.set(None);
+              let res = workspace.write().add_edge_with_sides(
+                &from_id,
+                &to_id,
+                None,
+                EdgeKind::Normal,
+                from_side,
+                to_side,
+              );
+              match res {
+                Ok(edge_id) => {
+                  let ws = workspace.peek();
+                  sync_peers_to_js(&ws);
+                  let sel = ws.selected.clone();
+                  drop(ws);
+                  sync_selection_to_js(sel.as_ref());
+                  push_notice(
+                    "Connected",
+                    format!("Created edge {edge_id} ({from_id} → {to_id})."),
+                    NoticeLevel::Success,
+                  );
+                }
+                Err(err) => push_notice("Connect Failed", err, NoticeLevel::Error),
+              }
+            }
+            ViewportEvent::ConnectToNewNodeCommit {
+              from_id,
+              svg_x,
+              svg_y,
+              from_side,
+            } => {
+              context_menu.set(None);
+              let res =
+                workspace
+                  .write()
+                  .add_connected_node(&from_id, Some((svg_x, svg_y)), from_side);
+              match res {
+                Ok((new_id, edge_id)) => {
+                  let ws = workspace.peek();
+                  sync_peers_to_js(&ws);
+                  let sel = ws.selected.clone();
+                  let next_expanded = default_expanded_outline_ids(&ws.outline);
+                  drop(ws);
+                  expanded_outline.set(next_expanded);
+                  sync_selection_to_js(sel.as_ref());
+                  push_notice(
+                    "Node Created & Connected",
+                    format!("Added {new_id} connected via {edge_id}."),
+                    NoticeLevel::Success,
+                  );
+                }
+                Err(err) => push_notice("Create & Connect Failed", err, NoticeLevel::Error),
+              }
+            }
+            ViewportEvent::ReconnectEdgeCommit {
+              edge_key,
+              end,
+              new_node_id,
+            } => {
+              context_menu.set(None);
+              let res = workspace
+                .write()
+                .reconnect_edge(&edge_key, end, &new_node_id);
+              match res {
+                Ok(new_key) => {
+                  let ws = workspace.peek();
+                  sync_peers_to_js(&ws);
+                  let sel = ws.selected.clone();
+                  drop(ws);
+                  sync_selection_to_js(sel.as_ref());
+                  push_notice(
+                    "Edge Reconnected",
+                    format!("Rewired {new_key} to {new_node_id}."),
+                    NoticeLevel::Info,
+                  );
+                }
+                Err(err) => push_notice("Reconnect Failed", err, NoticeLevel::Error),
+              }
+            }
+            ViewportEvent::DisconnectEdgeCommit { edge_key } => {
+              context_menu.set(None);
+              let sel = EntitySelection {
+                id: edge_key.clone(),
+                kind: EntityKind::Edge,
+              };
+              let res = workspace.write().delete_entity(&sel);
+              match res {
+                Ok(_) => {
+                  let ws = workspace.peek();
+                  sync_peers_to_js(&ws);
+                  drop(ws);
+                  sync_selection_to_js(None);
+                  push_notice(
+                    "Edge Disconnected",
+                    format!("Removed edge {edge_key} (node positions preserved)."),
+                    NoticeLevel::Info,
+                  );
+                }
+                Err(err) => push_notice("Disconnect Failed", err, NoticeLevel::Error),
+              }
+            }
             ViewportEvent::ContextMenuRequest {
               client_x,
               client_y,
+              svg_x,
+              svg_y,
               entity_id,
               entity_kind,
             } => {
@@ -535,12 +649,26 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
               });
               if let Some(ref sel) = entity {
-                workspace.write().selected = Some(sel.clone());
+                let keep_multi = sel.kind == EntityKind::Node
+                  && workspace.peek().multi_selected_nodes.len() >= 2
+                  && workspace
+                    .peek()
+                    .multi_selected_nodes
+                    .iter()
+                    .any(|id| id == &sel.id);
+                if keep_multi {
+                  workspace.write().selected = Some(sel.clone());
+                } else {
+                  workspace.write().set_single_selection(Some(sel.clone()));
+                }
                 sync_selection_to_js(Some(sel));
               }
+              ctx_opened_at.set(Some(Instant::now()));
               context_menu.set(Some(CanvasContextMenuState {
                 client_x,
                 client_y,
+                svg_x,
+                svg_y,
                 entity,
               }));
             }
@@ -741,6 +869,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let is_node_selected = selected_entity
     .as_ref()
     .is_some_and(|s| s.kind == EntityKind::Node);
+  let has_positional_overrides = ws_read.has_positional_overrides();
+  let selected_incident_edges = selected_entity
+    .as_ref()
+    .filter(|s| s.kind == EntityKind::Node)
+    .map(|s| ws_read.incident_edges(&s.id))
+    .unwrap_or_default();
   let mut all_commands = ws_read.build_command_actions();
   drop(ws_read);
 
@@ -1311,6 +1445,144 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let mut do_add_node_at =
+    move |svg_x: Option<f64>, svg_y: Option<f64>, shape_hint: Option<FlowShape>| {
+      let res = match (svg_x, svg_y) {
+        (Some(x), Some(y)) => workspace.write().add_node_at(x, y, shape_hint),
+        _ => workspace.write().add_node(),
+      };
+      match res {
+        Ok(new_id) => {
+          let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+          expanded_outline.set(next_expanded);
+          sync_peers_to_js(&workspace.read());
+          let sel = workspace.read().selected.clone();
+          sync_selection_to_js(sel.as_ref());
+          push_notice(
+            "Node Added",
+            format!("Added '{new_id}' at cursor (double-click to rename, ⌘Z to undo)."),
+            NoticeLevel::Success,
+          );
+        }
+        Err(err) => push_notice("Add Node Failed", err, NoticeLevel::Warning),
+      }
+    };
+
+  let mut do_add_connected_node = move |from_id: String| {
+    let res = workspace.write().add_connected_node(&from_id, None, None);
+    match res {
+      Ok((new_id, edge_id)) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
+        let sel = workspace.read().selected.clone();
+        sync_selection_to_js(sel.as_ref());
+        push_notice(
+          "Node Added & Connected",
+          format!("Added '{new_id}' connected via {edge_id}."),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => push_notice("Add Connected Node Failed", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_start_connect_mode = move |from_id: String| {
+    if let Some(eval) = viewport_channel.peek().as_ref() {
+      let _ = eval.send(ViewportCommand::StartConnectMode {
+        from_id: from_id.clone(),
+        from_side: None,
+      });
+    }
+    push_notice(
+      "Connect Mode",
+      format!("Click any target node to connect from '{from_id}' (Esc or right-click to cancel)."),
+      NoticeLevel::Info,
+    );
+  };
+
+  let mut do_auto_layout = move || {
+    let res = workspace.write().auto_layout();
+    match res {
+      Ok(true) => {
+        sync_peers_to_js(&workspace.read());
+        push_notice(
+          "Auto-Layout Applied",
+          "Cleared pinned coordinates and re-ran deterministic layout (⌘Z to undo).".to_owned(),
+          NoticeLevel::Info,
+        );
+      }
+      Ok(false) => push_notice(
+        "Already Auto-Laid Out",
+        "No pinned node positions or manual bends to clear.".to_owned(),
+        NoticeLevel::Info,
+      ),
+      Err(err) => push_notice("Auto-Layout Failed", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut do_insert_node_on_edge = move |edge_key: String, svg_pos: Option<(f64, f64)>| {
+    let res = workspace.write().insert_node_on_edge(&edge_key, svg_pos);
+    match res {
+      Ok(new_id) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
+        let sel = workspace.read().selected.clone();
+        sync_selection_to_js(sel.as_ref());
+        push_notice(
+          "Inserted Node on Edge",
+          format!("Split {edge_key} through new node '{new_id}' (⌘Z to undo)."),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => push_notice("Insert Node Failed", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_reverse_edge = move |edge_key: String| {
+    let res = workspace.write().reverse_edge(&edge_key);
+    match res {
+      Ok(new_key) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
+        let sel = workspace.read().selected.clone();
+        sync_selection_to_js(sel.as_ref());
+        push_notice(
+          "Edge Reversed",
+          format!("Reversed direction of {new_key} (node positions preserved)."),
+          NoticeLevel::Info,
+        );
+      }
+      Err(err) => push_notice("Reverse Failed", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_disconnect_node_edges = move |node_id: String| {
+    let res = workspace.write().disconnect_node_edges(&node_id);
+    match res {
+      Ok(0) => push_notice(
+        "No Connected Edges",
+        format!("Node '{node_id}' has no edges to disconnect."),
+        NoticeLevel::Info,
+      ),
+      Ok(count) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
+        let sel = workspace.read().selected.clone();
+        sync_selection_to_js(sel.as_ref());
+        push_notice(
+          "Edges Disconnected",
+          format!("Disconnected {count} edge(s) from '{node_id}' (node positions preserved)."),
+          NoticeLevel::Info,
+        );
+      }
+      Err(err) => push_notice("Disconnect Failed", err, NoticeLevel::Warning),
+    }
+  };
+
   let mut do_duplicate_selected = move || {
     let res = workspace.write().duplicate_selected_node();
     match res {
@@ -1766,11 +2038,29 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "cmd:redo" => do_redo(),
       "cmd:add-node" => do_add_node(),
       "cmd:duplicate-node" => do_duplicate_selected(),
+      "cmd:connect-canvas" => {
+        let sel_node = workspace
+          .read()
+          .selected
+          .as_ref()
+          .filter(|s| s.kind == EntityKind::Node)
+          .map(|s| s.id.clone());
+        if let Some(nid) = sel_node {
+          do_start_connect_mode(nid);
+        } else {
+          push_notice(
+            "Select a Node",
+            "Select a source node first, then press C to connect on canvas.".to_owned(),
+            NoticeLevel::Info,
+          );
+        }
+      }
       "cmd:connect-node" => {
         right_collapsed.set(false);
         right_tab.set("inspector".to_owned());
         focus_connect_select();
       }
+      "cmd:auto-layout" => do_auto_layout(),
       "cmd:delete-selected" => {
         if let Some(sel) = workspace.read().selected.clone() {
           do_delete_entity(sel);
@@ -1873,11 +2163,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       onkeydown: move |event: KeyboardEvent| {
         let mods = event.modifiers();
         if event.key() == Key::Escape {
+          if let Some(eval) = viewport_channel.peek().as_ref() {
+            let _ = eval.send(ViewportCommand::CancelConnectMode);
+          }
           if pending_replace.read().is_some() {
             pending_replace.set(None);
           } else if shortcuts_open() {
             shortcuts_open.set(false);
           } else if context_menu.read().is_some() {
+            ctx_opened_at.set(None);
             context_menu.set(None);
           } else if new_dialog_open() {
             new_dialog_open.set(false);
@@ -1910,6 +2204,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             if matches!(event.key(), Key::Character(ref ch) if ch.eq_ignore_ascii_case("m")) {
               event.prevent_default();
               minimap_open.set(!minimap_open());
+              return;
+            }
+            if matches!(event.key(), Key::Character(ref ch) if ch.eq_ignore_ascii_case("c"))
+              && workspace.read().multi_selected_nodes.len() <= 1
+            {
+              let src_node = workspace
+                .read()
+                .selected
+                .as_ref()
+                .filter(|s| s.kind == EntityKind::Node)
+                .map(|s| s.id.clone());
+              if let Some(nid) = src_node {
+                event.prevent_default();
+                do_start_connect_mode(nid);
+              }
               return;
             }
             if matches!(event.key(), Key::Delete | Key::Backspace) {
@@ -2312,11 +2621,32 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 MenubarItem {
                   disabled: !is_node_selected,
                   onclick: move |_| {
+                    let nid = workspace
+                      .read()
+                      .selected
+                      .as_ref()
+                      .filter(|s| s.kind == EntityKind::Node)
+                      .map(|s| s.id.clone());
+                    if let Some(id) = nid {
+                      do_start_connect_mode(id);
+                    }
+                  },
+                  "Connect from Selected"
+                  MenubarShortcut { "C" }
+                }
+                MenubarItem {
+                  disabled: !is_node_selected,
+                  onclick: move |_| {
                     right_collapsed.set(false);
                     right_tab.set("inspector".to_owned());
                     focus_connect_select();
                   },
                   "Connect Selected to…"
+                }
+                MenubarItem {
+                  disabled: !has_positional_overrides,
+                  onclick: move |_| do_auto_layout(),
+                  "Auto-Layout Diagram"
                 }
                 MenubarSeparator {}
                 MenubarItem {
@@ -2758,7 +3088,32 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       toggle_on_select: false,
                       "aria-label": "Diagram outline",
                       for entry in &filtered_outline {
-                        OutlineTreeBranch { entry: entry.clone() }
+                        OutlineTreeBranch {
+                          entry: entry.clone(),
+                          on_context_menu: move |(cx, cy, sel): (f64, f64, EntitySelection)| {
+                            let keep_multi = sel.kind == EntityKind::Node
+                              && workspace.peek().multi_selected_nodes.len() >= 2
+                              && workspace
+                                .peek()
+                                .multi_selected_nodes
+                                .iter()
+                                .any(|id| id == &sel.id);
+                            if keep_multi {
+                              workspace.write().selected = Some(sel.clone());
+                            } else {
+                              workspace.write().set_single_selection(Some(sel.clone()));
+                            }
+                            sync_selection_to_js(Some(&sel));
+                            ctx_opened_at.set(Some(Instant::now()));
+                            context_menu.set(Some(CanvasContextMenuState {
+                              client_x: cx,
+                              client_y: cy,
+                              svg_x: None,
+                              svg_y: None,
+                              entity: Some(sel),
+                            }));
+                          },
+                        }
                       }
                     }
                   }
@@ -3076,6 +3431,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         title: "Append a semantic node to the current diagram",
                         onclick: move |_| do_add_node(),
                         "+ Node"
+                      }
+                      ToolbarButton {
+                        disabled: !has_positional_overrides,
+                        "data-testid": "tb-auto-layout",
+                        title: "Clear pinned positions and re-run automatic layout (⌘Z to undo)",
+                        onclick: move |_| do_auto_layout(),
+                        "Auto-Layout"
                       }
                       ToolbarButton {
                         disabled: !can_undo,
@@ -3945,6 +4307,95 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                         "+ Add Node"
                                       }
                                     }
+                                    if !selected_incident_edges.is_empty() {
+                                      {
+                                        let disc_node_id = sel.id.clone();
+                                        let inc_count = selected_incident_edges.len();
+                                        rsx! {
+                                          div {
+                                            class: "studio-section-card mt-1",
+                                            "data-testid": "inspector-connected-edges",
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "studio-field-label", "Connected Edges ({inc_count})" }
+                                              if inc_count >= 2 {
+                                                Button {
+                                                  variant: ButtonVariant::Ghost,
+                                                  size: ButtonSize::Xs,
+                                                  "data-testid": "btn-disconnect-all-edges",
+                                                  onclick: move |_| do_disconnect_node_edges(disc_node_id.clone()),
+                                                  "Disconnect All"
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-incident-list",
+                                              for (idx, edge_info) in selected_incident_edges.iter().enumerate() {
+                                                {
+                                                  let ek_sel = edge_info.key.clone();
+                                                  let ek_rev = edge_info.key.clone();
+                                                  let ek_del = edge_info.key.clone();
+                                                  let dir_glyph = if edge_info.outgoing { "→" } else { "←" };
+                                                  let peer_display = strip_display_backticks(&edge_info.other_label);
+                                                  let lbl_suffix = edge_info
+                                                    .label
+                                                    .as_deref()
+                                                    .map(|l| format!(" · {}", strip_display_backticks(l)))
+                                                    .unwrap_or_default();
+                                                  let row_title = format!("{}: {} {} {}", edge_info.key, edge_info.from_id, dir_glyph, edge_info.to_id);
+                                                  rsx! {
+                                                    div {
+                                                      key: "inc-{idx}-{edge_info.key}",
+                                                      class: "studio-incident-row",
+                                                      button {
+                                                        r#type: "button",
+                                                        class: "studio-incident-link",
+                                                        title: "{row_title}",
+                                                        onclick: move |_| {
+                                                          let next_sel = EntitySelection {
+                                                            id: ek_sel.clone(),
+                                                            kind: EntityKind::Edge,
+                                                          };
+                                                          workspace.write().set_single_selection(Some(next_sel.clone()));
+                                                          sync_selection_to_js(Some(&next_sel));
+                                                        },
+                                                        span { class: "studio-incident-dir", "{dir_glyph}" }
+                                                        span { class: "truncate", "{peer_display}{lbl_suffix}" }
+                                                      }
+                                                      if edge_info.from_id != edge_info.to_id {
+                                                        button {
+                                                          r#type: "button",
+                                                          class: "studio-incident-icon-btn",
+                                                          title: "Reverse edge direction",
+                                                          "aria-label": "Reverse edge {edge_info.key}",
+                                                          "data-testid": "btn-reverse-edge-{idx}",
+                                                          onclick: move |_| do_reverse_edge(ek_rev.clone()),
+                                                          "⇄"
+                                                        }
+                                                      }
+                                                      button {
+                                                        r#type: "button",
+                                                        class: "studio-incident-icon-btn is-danger",
+                                                        title: "Disconnect (delete edge without moving nodes)",
+                                                        "aria-label": "Disconnect edge {edge_info.key}",
+                                                        "data-testid": "btn-disconnect-edge-{idx}",
+                                                        onclick: move |_| {
+                                                          do_delete_entity(EntitySelection {
+                                                            id: ek_del.clone(),
+                                                            kind: EntityKind::Edge,
+                                                          });
+                                                        },
+                                                        "×"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
                                   }
                                 }
                                 if can_delete_selected {
@@ -4246,6 +4697,29 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     }
                                   }
                                 }
+                                {
+                                  let id_insert = sel_id.clone();
+                                  let id_rev = sel_id.clone();
+                                  rsx! {
+                                    div {
+                                      class: "studio-field-grid",
+                                      Button {
+                                        variant: ButtonVariant::Outline,
+                                        size: ButtonSize::Xs,
+                                        "data-testid": "btn-insert-node-on-edge",
+                                        onclick: move |_| do_insert_node_on_edge(id_insert.clone(), None),
+                                        "+ Insert Node"
+                                      }
+                                      Button {
+                                        variant: ButtonVariant::Outline,
+                                        size: ButtonSize::Xs,
+                                        "data-testid": "btn-reverse-edge",
+                                        onclick: move |_| do_reverse_edge(id_rev.clone()),
+                                        "Reverse ⇄"
+                                      }
+                                    }
+                                  }
+                                }
                                 div {
                                   class: "studio-field-grid",
                                   Button {
@@ -4276,7 +4750,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                         class: "w-full",
                                         "data-testid": "btn-delete-entity",
                                         onclick: move |_| do_delete_entity(del_sel.clone()),
-                                        "Delete Edge"
+                                        "Disconnect (Delete Edge)"
                                       }
                                     }
                                   }
@@ -4733,305 +5207,592 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     // and OUTSIDE the CSS Transform canvas container!
     // =========================================================================
 
-    // 1. Viewport-anchored native canvas ContextMenu (RFC 0085 `anchor_point` + `..attributes`).
+    // 1. Viewport-anchored 5-context compact ContextMenu (RFC 0085 `anchor_point` + `..attributes`),
+    //    strictly <= 12 items per context with scrollable overflow and secondary right-click race guard (FB-diagram-008).
     ContextMenu {
       open: Some(ctx_open),
       on_open_change: move |next: bool| {
         if !next {
-          context_menu.set(None);
+          let recently_opened = ctx_opened_at
+            .peek()
+            .is_some_and(|opened| opened.elapsed() < Duration::from_millis(180));
+          if !recently_opened {
+            ctx_opened_at.set(None);
+            context_menu.set(None);
+          }
         }
       },
       ContextMenuContent {
         anchor_point: ctx_anchor_point,
-        class: "w-56",
+        class: "w-56 max-h-80 overflow-y-auto",
         "data-studio-context-menu": "true",
         "data-testid": "canvas-context-menu",
-        ContextMenuLabel {
-          if let Some(sel) = ctx_snapshot.as_ref().and_then(|c| c.entity.as_ref()) {
-            "{sel.kind.label()}: {sel.id}"
-          } else {
-            "Canvas Actions"
-          }
-        }
-        if let Some(sel) = ctx_snapshot.as_ref().and_then(|c| c.entity.clone()) {
-          {
-            let sel_focus = sel.id.clone();
-            let sel_reset = sel.id.clone();
-            let sel_kind = sel.kind;
-            let sel_col = sel.id.clone();
-            let sel_cor_r = sel.id.clone();
-            let sel_cor_l = sel.id.clone();
-            let sel_renameable = workspace.read().entity_text_fields(&sel).is_some();
-            let sel_deletable = workspace.read().can_delete_entity(&sel);
-            let sel_delete_target = sel.clone();
-            let sel_ir_target = sel.clone();
+        {
+          let ctx_svg_x = ctx_snapshot.as_ref().and_then(|c| c.svg_x);
+          let ctx_svg_y = ctx_snapshot.as_ref().and_then(|c| c.svg_y);
+          let ctx_entity = ctx_snapshot.as_ref().and_then(|c| c.entity.clone());
+          let is_multi_ctx = ctx_entity
+            .as_ref()
+            .is_some_and(|sel| {
+              sel.kind == EntityKind::Node
+                && multi_selected_ids.len() >= 2
+                && multi_selected_ids.iter().any(|id| id == &sel.id)
+            });
+
+          if is_multi_ctx {
+            let batch_count = multi_selected_ids.len();
+            let batch_reset_ids = multi_selected_ids.clone();
+            let is_seq = doc_kind_enum == DiagramKind::Sequence;
+            let can_dist = batch_count >= 3;
             rsx! {
-              if sel_renameable {
-                ContextMenuItem {
-                  "data-testid": "ctx-rename",
-                  onclick: move |_| {
-                    context_menu.set(None);
-                    right_collapsed.set(false);
-                    right_tab.set("inspector".to_owned());
-                    focus_entity_label_input();
-                  },
-                  "Rename…"
-                }
+              ContextMenuLabel { "{batch_count} Nodes Selected" }
+              ContextMenuItem {
+                "data-testid": "ctx-align-left",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_align_selected(NodeAlignKind::Left);
+                },
+                "Align Left"
               }
               ContextMenuItem {
-                "data-testid": "ctx-view-ir",
+                "data-testid": "ctx-align-center",
                 onclick: move |_| {
+                  ctx_opened_at.set(None);
                   context_menu.set(None);
-                  left_collapsed.set(false);
-                  left_tab.set("source".to_owned());
-                  scroll_ir_to_entity(&sel_ir_target);
+                  do_align_selected(NodeAlignKind::CenterX);
                 },
-                "View in IR Source"
-              }
-              if sel_kind == EntityKind::Node {
-                ContextMenuItem {
-                  "data-testid": "ctx-duplicate",
-                  onclick: move |_| {
-                    context_menu.set(None);
-                    do_duplicate_selected();
-                  },
-                  "Duplicate Node (⌘D)"
-                }
-                ContextMenuItem {
-                  "data-testid": "ctx-connect",
-                  onclick: move |_| {
-                    context_menu.set(None);
-                    right_collapsed.set(false);
-                    right_tab.set("inspector".to_owned());
-                    focus_connect_select();
-                  },
-                  "Connect to…"
-                }
+                "Align Center"
               }
               ContextMenuItem {
-                "data-testid": "ctx-focus",
+                disabled: is_seq,
+                "data-testid": "ctx-align-top",
                 onclick: move |_| {
+                  ctx_opened_at.set(None);
                   context_menu.set(None);
-                  focus_and_sync(&sel_focus);
+                  do_align_selected(NodeAlignKind::Top);
                 },
-                "Focus & Center"
+                "Align Top"
               }
-              if sel_kind == EntityKind::Node && doc_kind_enum == DiagramKind::Mindmap {
-                ContextMenuItem {
-                  "data-testid": "ctx-toggle-collapse",
-                  onclick: move |_| {
-                    context_menu.set(None);
-                    if workspace.write().toggle_node_collapsed(&sel_col).is_ok() {
-                      sync_peers_to_js(&workspace.read());
-                    }
-                  },
-                  "Toggle Subtree Collapse"
-                }
+              ContextMenuItem {
+                disabled: is_seq,
+                "data-testid": "ctx-align-middle",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_align_selected(NodeAlignKind::MiddleY);
+                },
+                "Align Middle"
               }
-              if sel_kind == EntityKind::Edge {
-                {
-                  let sel_flow = sel.id.clone();
-                  let sel_blue = sel.id.clone();
-                  let sel_green = sel.id.clone();
-                  let sel_purple = sel.id.clone();
-                  let sel_red = sel.id.clone();
-                  rsx! {
-                    ContextMenuItem {
-                      "data-testid": "ctx-toggle-flow",
-                      onclick: move |_| {
-                        context_menu.set(None);
-                        let res = workspace.write().toggle_edge_animated(&sel_flow);
-                        if let Ok(active) = res {
-                          sync_peers_to_js(&workspace.read());
-                          push_notice(
-                            "Edge Flow",
-                            format!("{sel_flow}: {}", if active { "flowing" } else { "static" }),
-                            NoticeLevel::Info,
-                          );
-                        }
-                      },
-                      "Toggle Flow Animation"
-                    }
-                    ContextMenuItem {
-                      "data-testid": "ctx-color-blue",
-                      onclick: move |_| {
-                        context_menu.set(None);
-                        if workspace.write().set_edge_tone(&sel_blue, Some(Tone::Blue)).is_ok() {
-                          sync_peers_to_js(&workspace.read());
-                        }
-                      },
-                      "Color: Blue"
-                    }
-                    ContextMenuItem {
-                      "data-testid": "ctx-color-green",
-                      onclick: move |_| {
-                        context_menu.set(None);
-                        if workspace.write().set_edge_tone(&sel_green, Some(Tone::Green)).is_ok() {
-                          sync_peers_to_js(&workspace.read());
-                        }
-                      },
-                      "Color: Green"
-                    }
-                    ContextMenuItem {
-                      "data-testid": "ctx-color-purple",
-                      onclick: move |_| {
-                        context_menu.set(None);
-                        if workspace.write().set_edge_tone(&sel_purple, Some(Tone::Purple)).is_ok() {
-                          sync_peers_to_js(&workspace.read());
-                        }
-                      },
-                      "Color: Purple"
-                    }
-                    ContextMenuItem {
-                      "data-testid": "ctx-color-red",
-                      onclick: move |_| {
-                        context_menu.set(None);
-                        if workspace.write().set_edge_tone(&sel_red, Some(Tone::Red)).is_ok() {
-                          sync_peers_to_js(&workspace.read());
-                        }
-                      },
-                      "Color: Red"
-                    }
-                    ContextMenuSeparator {}
-                  }
-                }
-                ContextMenuItem {
-                  "data-testid": "ctx-corridor-right",
-                  onclick: move |_| {
-                    context_menu.set(None);
-                    let mut ov = {
-                      workspace
-                        .read()
-                        .doc
-                        .overrides
-                        .edges
-                        .get(&sel_cor_r)
-                        .cloned()
-                        .unwrap_or_default()
-                    };
-                    ov.corridor = Some(Corridor::Right);
-                    let _ = workspace.write().set_edge_override(&sel_cor_r, ov, true);
-                  },
-                  "Route via Right Corridor"
-                }
-                ContextMenuItem {
-                  "data-testid": "ctx-corridor-left",
-                  onclick: move |_| {
-                    context_menu.set(None);
-                    let mut ov = {
-                      workspace
-                        .read()
-                        .doc
-                        .overrides
-                        .edges
-                        .get(&sel_cor_l)
-                        .cloned()
-                        .unwrap_or_default()
-                    };
-                    ov.corridor = Some(Corridor::Left);
-                    let _ = workspace.write().set_edge_override(&sel_cor_l, ov, true);
-                  },
-                  "Route via Left Corridor"
-                }
-                {
-                  let sel_wp_clr = sel.id.clone();
-                  let has_wps = workspace
-                    .read()
-                    .doc
-                    .overrides
-                    .edges
-                    .get(&sel.id)
-                    .is_some_and(|o| !o.waypoints.is_empty());
-                  rsx! {
-                    ContextMenuItem {
-                      disabled: !has_wps,
-                      "data-testid": "ctx-clear-waypoints",
-                      onclick: move |_| {
-                        context_menu.set(None);
-                        if workspace.write().clear_edge_waypoints(&sel_wp_clr).unwrap_or(false) {
-                          sync_peers_to_js(&workspace.read());
-                          push_notice("Waypoints Cleared", format!("Restored auto routing for {sel_wp_clr}."), NoticeLevel::Info);
-                        }
-                      },
-                      "Clear Manual Waypoints"
-                    }
-                  }
-                }
+              ContextMenuItem {
+                disabled: !can_dist,
+                "data-testid": "ctx-dist-h",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_distribute_selected(NodeDistributeAxis::Horizontal);
+                },
+                "Distribute Horizontally"
+              }
+              ContextMenuItem {
+                disabled: !can_dist || is_seq,
+                "data-testid": "ctx-dist-v",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_distribute_selected(NodeDistributeAxis::Vertical);
+                },
+                "Distribute Vertically"
+              }
+              ContextMenuSeparator {}
+              ContextMenuItem {
+                disabled: !has_positional_overrides,
+                "data-testid": "ctx-auto-layout",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_auto_layout();
+                },
+                "Auto-Layout Diagram"
               }
               ContextMenuItem {
                 destructive: true,
                 "data-testid": "ctx-reset-override",
                 onclick: move |_| {
+                  ctx_opened_at.set(None);
                   context_menu.set(None);
-                  match sel_kind {
-                    EntityKind::Node => {
-                      if workspace.write().reset_node_override(&sel_reset).unwrap_or(false) {
-                        sync_peers_to_js(&workspace.read());
-                      }
-                    }
-                    EntityKind::Edge => {
-                      let _ = workspace.write().reset_edge_override(&sel_reset);
-                    }
-                    _ => {}
+                  if workspace
+                    .write()
+                    .reset_multi_node_overrides(&batch_reset_ids)
+                    .unwrap_or(false)
+                  {
+                    sync_peers_to_js(&workspace.read());
                   }
                 },
-                "Reset Override"
+                "Reset Overrides ({batch_count})"
               }
-              if sel_deletable {
-                ContextMenuItem {
-                  destructive: true,
-                  "data-testid": "ctx-delete",
-                  onclick: move |_| {
-                    context_menu.set(None);
-                    do_delete_entity(sel_delete_target.clone());
-                  },
-                  "Delete {sel_kind.label()}"
+              ContextMenuItem {
+                destructive: true,
+                "data-testid": "ctx-delete",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_delete_multi_selected();
+                },
+                "Delete {batch_count} Nodes"
+              }
+            }
+          } else if let Some(sel) = ctx_entity {
+            let sel_kind = sel.kind;
+            let sel_id = sel.id.clone();
+            let sel_renameable = workspace.read().entity_text_fields(&sel).is_some();
+            let sel_deletable = workspace.read().can_delete_entity(&sel);
+            match sel_kind {
+              EntityKind::Node => {
+                let inc_count = workspace.read().incident_edges(&sel_id).len();
+                let id_conn = sel_id.clone();
+                let id_add_conn = sel_id.clone();
+                let id_disc_all = sel_id.clone();
+                let id_focus = sel_id.clone();
+                let id_col = sel_id.clone();
+                let id_rst = sel_id.clone();
+                let sel_ir = sel.clone();
+                let sel_del = sel.clone();
+                rsx! {
+                  ContextMenuLabel { "Node: {sel_id}" }
+                  ContextMenuItem {
+                    "data-testid": "ctx-connect",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      do_start_connect_mode(id_conn.clone());
+                    },
+                    "Connect from Here… (C)"
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-add-connected",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      do_add_connected_node(id_add_conn.clone());
+                    },
+                    "Add Connected Node →"
+                  }
+                  if inc_count > 0 {
+                    ContextMenuItem {
+                      destructive: true,
+                      "data-testid": "ctx-disconnect-all",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        do_disconnect_node_edges(id_disc_all.clone());
+                      },
+                      "Disconnect All Edges ({inc_count})"
+                    }
+                  }
+                  ContextMenuSeparator {}
+                  if sel_renameable {
+                    ContextMenuItem {
+                      "data-testid": "ctx-rename",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        right_collapsed.set(false);
+                        right_tab.set("inspector".to_owned());
+                        focus_entity_label_input();
+                      },
+                      "Rename…"
+                    }
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-duplicate",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      do_duplicate_selected();
+                    },
+                    "Duplicate Node (⌘D)"
+                  }
+                  if doc_kind_enum == DiagramKind::Mindmap {
+                    ContextMenuItem {
+                      "data-testid": "ctx-toggle-collapse",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        if workspace.write().toggle_node_collapsed(&id_col).is_ok() {
+                          sync_peers_to_js(&workspace.read());
+                        }
+                      },
+                      "Toggle Subtree Collapse"
+                    }
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-focus",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      focus_and_sync(&id_focus);
+                    },
+                    "Focus & Center"
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-view-ir",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      left_collapsed.set(false);
+                      left_tab.set("source".to_owned());
+                      scroll_ir_to_entity(&sel_ir);
+                    },
+                    "View in IR Source"
+                  }
+                  ContextMenuSeparator {}
+                  ContextMenuItem {
+                    destructive: true,
+                    "data-testid": "ctx-reset-override",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      if workspace.write().reset_node_override(&id_rst).unwrap_or(false) {
+                        sync_peers_to_js(&workspace.read());
+                      }
+                    },
+                    "Reset Override"
+                  }
+                  if sel_deletable {
+                    ContextMenuItem {
+                      destructive: true,
+                      "data-testid": "ctx-delete",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        do_delete_entity(sel_del.clone());
+                      },
+                      "Delete Node"
+                    }
+                  }
+                }
+              }
+              EntityKind::Edge => {
+                let id_insert = sel_id.clone();
+                let id_rev = sel_id.clone();
+                let id_flow = sel_id.clone();
+                let id_cor_r = sel_id.clone();
+                let id_cor_l = sel_id.clone();
+                let id_wp_clr = sel_id.clone();
+                let id_rst = sel_id.clone();
+                let sel_ir = sel.clone();
+                let sel_del = sel.clone();
+                let has_wps = workspace
+                  .read()
+                  .doc
+                  .overrides
+                  .edges
+                  .get(&sel_id)
+                  .is_some_and(|o| !o.waypoints.is_empty());
+                let click_svg_pos = ctx_svg_x.zip(ctx_svg_y);
+                rsx! {
+                  ContextMenuLabel { "Edge: {sel_id}" }
+                  ContextMenuItem {
+                    "data-testid": "ctx-insert-node",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      do_insert_node_on_edge(id_insert.clone(), click_svg_pos);
+                    },
+                    "Insert Node on Edge"
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-reverse-edge",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      do_reverse_edge(id_rev.clone());
+                    },
+                    "Reverse Direction ⇄"
+                  }
+                  if sel_renameable {
+                    ContextMenuItem {
+                      "data-testid": "ctx-rename",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        right_collapsed.set(false);
+                        right_tab.set("inspector".to_owned());
+                        focus_entity_label_input();
+                      },
+                      "Rename…"
+                    }
+                  }
+                  ContextMenuSeparator {}
+                  ContextMenuItem {
+                    "data-testid": "ctx-toggle-flow",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      let res = workspace.write().toggle_edge_animated(&id_flow);
+                      if let Ok(active) = res {
+                        sync_peers_to_js(&workspace.read());
+                        push_notice(
+                          "Edge Flow",
+                          format!("{id_flow}: {}", if active { "flowing" } else { "static" }),
+                          NoticeLevel::Info,
+                        );
+                      }
+                    },
+                    "Toggle Flow Animation"
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-corridor-right",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      let mut ov = {
+                        workspace
+                          .read()
+                          .doc
+                          .overrides
+                          .edges
+                          .get(&id_cor_r)
+                          .cloned()
+                          .unwrap_or_default()
+                      };
+                      ov.corridor = Some(Corridor::Right);
+                      let _ = workspace.write().set_edge_override(&id_cor_r, ov, true);
+                    },
+                    "Route via Right Corridor"
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-corridor-left",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      let mut ov = {
+                        workspace
+                          .read()
+                          .doc
+                          .overrides
+                          .edges
+                          .get(&id_cor_l)
+                          .cloned()
+                          .unwrap_or_default()
+                      };
+                      ov.corridor = Some(Corridor::Left);
+                      let _ = workspace.write().set_edge_override(&id_cor_l, ov, true);
+                    },
+                    "Route via Left Corridor"
+                  }
+                  ContextMenuItem {
+                    disabled: !has_wps,
+                    "data-testid": "ctx-clear-waypoints",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      if workspace.write().clear_edge_waypoints(&id_wp_clr).unwrap_or(false) {
+                        sync_peers_to_js(&workspace.read());
+                        push_notice("Waypoints Cleared", format!("Restored auto routing for {id_wp_clr}."), NoticeLevel::Info);
+                      }
+                    },
+                    "Clear Manual Waypoints"
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-view-ir",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      left_collapsed.set(false);
+                      left_tab.set("source".to_owned());
+                      scroll_ir_to_entity(&sel_ir);
+                    },
+                    "View in IR Source"
+                  }
+                  ContextMenuSeparator {}
+                  ContextMenuItem {
+                    destructive: true,
+                    "data-testid": "ctx-reset-override",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      let _ = workspace.write().reset_edge_override(&id_rst);
+                    },
+                    "Reset Override"
+                  }
+                  if sel_deletable {
+                    ContextMenuItem {
+                      destructive: true,
+                      "data-testid": "ctx-delete",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        do_delete_entity(sel_del.clone());
+                      },
+                      "Disconnect (Delete Edge)"
+                    }
+                  }
+                }
+              }
+              EntityKind::Group | EntityKind::Layer | EntityKind::Label => {
+                let id_focus = sel_id.clone();
+                let sel_ir = sel.clone();
+                rsx! {
+                  ContextMenuLabel { "{sel_kind.label()}: {sel_id}" }
+                  if sel_renameable {
+                    ContextMenuItem {
+                      "data-testid": "ctx-rename",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        right_collapsed.set(false);
+                        right_tab.set("inspector".to_owned());
+                        focus_entity_label_input();
+                      },
+                      "Rename…"
+                    }
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-add-node",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      do_add_node_at(ctx_svg_x, ctx_svg_y, None);
+                    },
+                    "Add Node Here"
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-focus",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      focus_and_sync(&id_focus);
+                    },
+                    "Focus & Center"
+                  }
+                  ContextMenuItem {
+                    "data-testid": "ctx-view-ir",
+                    onclick: move |_| {
+                      ctx_opened_at.set(None);
+                      context_menu.set(None);
+                      left_collapsed.set(false);
+                      left_tab.set("source".to_owned());
+                      scroll_ir_to_entity(&sel_ir);
+                    },
+                    "View in IR Source"
+                  }
                 }
               }
             }
+          } else {
+            rsx! {
+              ContextMenuLabel { "Canvas Actions" }
+              ContextMenuItem {
+                "data-testid": "ctx-add-node",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_add_node_at(ctx_svg_x, ctx_svg_y, None);
+                },
+                "Add Node Here"
+              }
+              if doc_kind_enum == DiagramKind::Flowchart {
+                ContextMenuItem {
+                  "data-testid": "ctx-add-decision",
+                  onclick: move |_| {
+                    ctx_opened_at.set(None);
+                    context_menu.set(None);
+                    do_add_node_at(ctx_svg_x, ctx_svg_y, Some(FlowShape::Decision));
+                  },
+                  "Add Decision Here"
+                }
+                ContextMenuItem {
+                  "data-testid": "ctx-add-database",
+                  onclick: move |_| {
+                    ctx_opened_at.set(None);
+                    context_menu.set(None);
+                    do_add_node_at(ctx_svg_x, ctx_svg_y, Some(FlowShape::Database));
+                  },
+                  "Add Database Here"
+                }
+              }
+              ContextMenuItem {
+                disabled: !has_positional_overrides,
+                "data-testid": "ctx-auto-layout",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_auto_layout();
+                },
+                "Auto-Layout Diagram"
+              }
+              ContextMenuItem {
+                "data-testid": "ctx-select-all",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_select_all_nodes();
+                },
+                "Select All Nodes (⌘A)"
+              }
+              ContextMenuItem {
+                "data-testid": "ctx-fit",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  apply_fit();
+                },
+                "Fit Canvas"
+              }
+              ContextMenuSeparator {}
+              ContextMenuItem {
+                disabled: !can_undo,
+                "data-testid": "ctx-undo",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_undo();
+                },
+                "Undo (⌘Z)"
+              }
+              ContextMenuItem {
+                disabled: !can_redo,
+                "data-testid": "ctx-redo",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_redo();
+                },
+                "Redo (⇧⌘Z)"
+              }
+              ContextMenuSeparator {}
+              ContextMenuItem {
+                "data-testid": "ctx-copy-png",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_copy_png();
+                },
+                "Copy PNG Image"
+              }
+              ContextMenuItem {
+                "data-testid": "ctx-copy-svg",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  do_copy_svg();
+                },
+                "Copy Pure SVG"
+              }
+              ContextMenuItem {
+                "data-testid": "ctx-export",
+                onclick: move |_| {
+                  ctx_opened_at.set(None);
+                  context_menu.set(None);
+                  right_tab.set("export".to_owned());
+                  do_export_bundle();
+                },
+                "Export Dual-Theme Bundle"
+              }
+            }
           }
-        }
-        ContextMenuSeparator {}
-        ContextMenuItem {
-          "data-testid": "ctx-add-node",
-          onclick: move |_| {
-            context_menu.set(None);
-            do_add_node();
-          },
-          "Add Node"
-        }
-        ContextMenuItem {
-          "data-testid": "ctx-fit",
-          onclick: move |_| {
-            context_menu.set(None);
-            apply_fit();
-          },
-          "Fit Canvas"
-        }
-        ContextMenuItem {
-          "data-testid": "ctx-copy-png",
-          onclick: move |_| {
-            context_menu.set(None);
-            do_copy_png();
-          },
-          "Copy PNG Image"
-        }
-        ContextMenuItem {
-          "data-testid": "ctx-copy-svg",
-          onclick: move |_| {
-            context_menu.set(None);
-            do_copy_svg();
-          },
-          "Copy Pure SVG"
-        }
-        ContextMenuItem {
-          "data-testid": "ctx-export",
-          onclick: move |_| {
-            context_menu.set(None);
-            right_tab.set("export".to_owned());
-            do_export_bundle();
-          },
-          "Export Dual-Theme Bundle"
         }
       }
     }
@@ -5444,6 +6205,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               }
               div {
                 class: "studio-shortcut-row",
+                span { "Connect from selected node" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "C" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Connect or create via port" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Drag Port" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Reconnect / disconnect edge" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Drag Endpoint" } }
+              }
+              div {
+                class: "studio-shortcut-row",
                 span { "Insert / move edge waypoint" }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Drag Handle" } }
               }
@@ -5584,15 +6360,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 }
 
 #[component]
-fn OutlineTreeBranch(entry: OutlineEntry) -> Element {
+fn OutlineTreeBranch(
+  entry: OutlineEntry,
+  on_context_menu: EventHandler<(f64, f64, EntitySelection)>,
+) -> Element {
   let detail = entry.detail.clone();
   let display_label = strip_display_backticks(&entry.label);
+  let ctx_sel = EntitySelection {
+    id: entry.id.clone(),
+    kind: entry.kind,
+  };
   let group = if entry.children.is_empty() {
     None
   } else {
     Some(rsx! {
       for child in &entry.children {
-        OutlineTreeBranch { entry: child.clone() }
+        OutlineTreeBranch {
+          entry: child.clone(),
+          on_context_menu,
+        }
       }
     })
   };
@@ -5601,9 +6387,18 @@ fn OutlineTreeBranch(entry: OutlineEntry) -> Element {
     TreeItem {
       value: entry.id.clone(),
       group,
-      span { class: "truncate", "{display_label}" }
-      if let Some(meta) = detail {
-        span { class: "studio-outline-meta", "{meta}" }
+      div {
+        class: "studio-outline-row-hit",
+        oncontextmenu: move |e: MouseEvent| {
+          e.prevent_default();
+          e.stop_propagation();
+          let coords = e.client_coordinates();
+          on_context_menu.call((coords.x, coords.y, ctx_sel.clone()));
+        },
+        span { class: "truncate", "{display_label}" }
+        if let Some(meta) = detail {
+          span { class: "studio-outline-meta", "{meta}" }
+        }
       }
     }
   }
@@ -5924,6 +6719,8 @@ mod tests {
       initial_context_menu: Some(CanvasContextMenuState {
         client_x: 320.0,
         client_y: 240.0,
+        svg_x: Some(320.0),
+        svg_y: Some(240.0),
         entity: Some(EntitySelection {
           id: "b_ir".to_owned(),
           kind: EntityKind::Node,
@@ -5956,19 +6753,17 @@ mod tests {
     assert!(node_dom.contains(r#"data-studio-context-menu="true""#));
     assert!(node_dom.contains(r#"data-testid="canvas-context-menu""#));
     assert!(node_dom.contains(r#"data-state="open""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-connect""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-add-connected""#));
     assert!(node_dom.contains(r#"data-testid="ctx-focus""#));
     assert!(node_dom.contains(r#"data-testid="ctx-toggle-collapse""#));
     assert!(node_dom.contains(r#"data-testid="ctx-reset-override""#));
     assert!(node_dom.contains(r#"data-testid="ctx-delete""#));
     assert!(node_dom.contains(r#"data-testid="btn-delete-entity""#));
     assert!(node_dom.contains("Delete Node"));
-    assert!(node_dom.contains(r#"data-testid="ctx-fit""#));
-    assert!(node_dom.contains(r#"data-testid="ctx-copy-png""#));
-    assert!(node_dom.contains(r#"data-testid="ctx-copy-svg""#));
-    assert!(node_dom.contains(r#"data-testid="ctx-export""#));
     assert!(node_dom.contains("Toggle Subtree Collapse"));
 
-    // 2. Selected Arch edge renders port side & corridor NativeSelects + edge context menu items.
+    // 2. Selected Arch edge renders port side & corridor NativeSelects + compact edge context menu items.
     let edge_html = render_with_config(StudioLaunchConfig {
       initial_sample: BuiltInSample::Arch,
       initial_selected: Some(EntitySelection {
@@ -5978,6 +6773,8 @@ mod tests {
       initial_context_menu: Some(CanvasContextMenuState {
         client_x: 410.0,
         client_y: 190.0,
+        svg_x: Some(410.0),
+        svg_y: Some(190.0),
         entity: Some(EntitySelection {
           id: "e1".to_owned(),
           kind: EntityKind::Edge,
@@ -5996,12 +6793,15 @@ mod tests {
     assert!(edge_dom.contains(r#"data-testid="edge-tone-blue""#));
     assert!(edge_dom.contains(r#"data-testid="edge-color-picker""#));
     assert!(edge_dom.contains(r#"type="color""#));
+    assert!(edge_dom.contains(r#"data-testid="ctx-insert-node""#));
+    assert!(edge_dom.contains(r#"data-testid="ctx-reverse-edge""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-toggle-flow""#));
-    assert!(edge_dom.contains(r#"data-testid="ctx-color-blue""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-corridor-right""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-corridor-left""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-clear-waypoints""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-delete""#));
+    assert!(edge_dom.contains(r#"data-testid="btn-insert-node-on-edge""#));
+    assert!(edge_dom.contains(r#"data-testid="btn-reverse-edge""#));
     assert!(edge_dom.contains(r#"data-testid="btn-delete-entity""#));
     assert!(edge_dom.contains("Delete Edge"));
     assert!(edge_dom.contains("Manual Bend Waypoints:"));
@@ -6135,6 +6935,8 @@ mod tests {
         initial_context_menu: Some(CanvasContextMenuState {
           client_x: 320.0,
           client_y: 240.0,
+          svg_x: Some(320.0),
+          svg_y: Some(240.0),
           entity: Some(EntitySelection {
             id: "b_ir".to_owned(),
             kind: EntityKind::Node,
@@ -6371,6 +7173,8 @@ mod tests {
       initial_context_menu: Some(CanvasContextMenuState {
         client_x: 240.0,
         client_y: 180.0,
+        svg_x: Some(240.0),
+        svg_y: Some(180.0),
         entity: Some(EntitySelection {
           id: "start".to_owned(),
           kind: EntityKind::Node,
@@ -6624,6 +7428,8 @@ mod tests {
       initial_context_menu: Some(CanvasContextMenuState {
         client_x: 180.0,
         client_y: 140.0,
+        svg_x: Some(180.0),
+        svg_y: Some(140.0),
         entity: Some(EntitySelection {
           id: "start".to_owned(),
           kind: EntityKind::Node,
@@ -6632,12 +7438,177 @@ mod tests {
       ..StudioLaunchConfig::default()
     });
     assert!(html.contains(r#"data-testid="tb-add-node""#));
+    assert!(html.contains(r#"data-testid="tb-auto-layout""#));
     assert!(html.contains(r#"data-testid="inspector-connect-target""#));
     assert!(html.contains(r#"data-testid="inspector-connect-btn""#));
     assert!(html.contains(r#"data-testid="inspector-duplicate-btn""#));
+    assert!(html.contains(r#"data-testid="inspector-connected-edges""#));
     assert!(html.contains(r#"data-testid="ctx-duplicate""#));
     assert!(html.contains(r#"data-testid="ctx-connect""#));
-    assert!(html.contains(r#"data-testid="ctx-add-node""#));
+    assert!(html.contains(r#"data-testid="ctx-add-connected""#));
+    assert!(html.contains(r#"data-testid="ctx-disconnect-all""#));
+  }
+
+  #[test]
+  fn ssr_renders_all_five_compact_context_menus_connected_edges_and_auto_layout() {
+    let count_ctx_items = |html: &str| -> usize {
+      let start = html
+        .find(r#"data-testid="canvas-context-menu""#)
+        .expect("context menu present");
+      let end = html[start..]
+        .find(r#"data-studio-command-dialog="true""#)
+        .map(|off| start + off)
+        .unwrap_or(html.len());
+      html[start..end].matches(r#"role="menuitem""#).count()
+    };
+
+    // 1. Empty Canvas context menu (Flowchart exposes quick Decision/Database + Auto-Layout + Export).
+    let empty_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 320.0,
+        client_y: 260.0,
+        svg_x: Some(320.0),
+        svg_y: Some(260.0),
+        entity: None,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(empty_html.contains(r#"data-testid="ctx-add-node""#));
+    assert!(empty_html.contains(r#"data-testid="ctx-add-decision""#));
+    assert!(empty_html.contains(r#"data-testid="ctx-add-database""#));
+    assert!(empty_html.contains(r#"data-testid="ctx-auto-layout""#));
+    assert!(empty_html.contains(r#"data-testid="ctx-select-all""#));
+    assert!(empty_html.contains(r#"data-testid="ctx-fit""#));
+    assert!(empty_html.contains(r#"data-testid="ctx-copy-png""#));
+    assert!(empty_html.contains(r#"data-testid="ctx-copy-svg""#));
+    assert!(empty_html.contains(r#"data-testid="ctx-export""#));
+    assert!(
+      count_ctx_items(&empty_html) <= 12,
+      "empty canvas context menu must stay compact (<= 12 items), got {}",
+      count_ctx_items(&empty_html)
+    );
+
+    // 2. Single Node context menu + Inspector Connected Edges quick reverse/disconnect.
+    let node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_selected: Some(EntitySelection {
+        id: "auth".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 300.0,
+        client_y: 200.0,
+        svg_x: Some(300.0),
+        svg_y: Some(200.0),
+        entity: Some(EntitySelection {
+          id: "auth".to_owned(),
+          kind: EntityKind::Node,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(node_html.contains(r#"data-testid="ctx-connect""#));
+    assert!(node_html.contains(r#"data-testid="ctx-add-connected""#));
+    assert!(node_html.contains(r#"data-testid="ctx-disconnect-all""#));
+    assert!(node_html.contains(r#"data-testid="inspector-connected-edges""#));
+    assert!(node_html.contains(r#"data-testid="btn-disconnect-edge-0""#));
+    assert!(node_html.contains(r#"data-testid="btn-reverse-edge-0""#));
+    assert!(node_html.contains(r#"data-testid="btn-disconnect-all-edges""#));
+    assert!(
+      count_ctx_items(&node_html) <= 12,
+      "node context menu must stay compact (<= 12 items), got {}",
+      count_ctx_items(&node_html)
+    );
+
+    // 3. Multi-Selected Nodes context menu.
+    let multi_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_selected: Some(EntitySelection {
+        id: "start".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      initial_multi_selected: vec!["start".to_owned(), "auth".to_owned(), "parse".to_owned()],
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 280.0,
+        client_y: 220.0,
+        svg_x: Some(280.0),
+        svg_y: Some(220.0),
+        entity: Some(EntitySelection {
+          id: "auth".to_owned(),
+          kind: EntityKind::Node,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(multi_html.contains("3 Nodes Selected"));
+    assert!(multi_html.contains(r#"data-testid="ctx-align-left""#));
+    assert!(multi_html.contains(r#"data-testid="ctx-dist-h""#));
+    assert!(multi_html.contains(r#"data-testid="ctx-auto-layout""#));
+    assert!(multi_html.contains("Delete 3 Nodes"));
+    assert!(
+      count_ctx_items(&multi_html) <= 12,
+      "multi-node context menu must stay compact (<= 12 items), got {}",
+      count_ctx_items(&multi_html)
+    );
+
+    // 4. Edge context menu (compact, <= 12 items, includes Insert Node / Reverse / Disconnect).
+    let edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_selected: Some(EntitySelection {
+        id: "start->auth".to_owned(),
+        kind: EntityKind::Edge,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 340.0,
+        client_y: 180.0,
+        svg_x: Some(340.0),
+        svg_y: Some(180.0),
+        entity: Some(EntitySelection {
+          id: "start->auth".to_owned(),
+          kind: EntityKind::Edge,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(edge_html.contains(r#"data-testid="ctx-insert-node""#));
+    assert!(edge_html.contains(r#"data-testid="ctx-reverse-edge""#));
+    assert!(edge_html.contains("Disconnect (Delete Edge)"));
+    assert!(!edge_html.contains(r#"data-testid="ctx-color-blue""#));
+    assert!(
+      count_ctx_items(&edge_html) <= 12,
+      "edge context menu must stay compact (<= 12 items), got {}",
+      count_ctx_items(&edge_html)
+    );
+
+    // 5. Group / Layer / Outline context menu.
+    let group_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_selected: Some(EntitySelection {
+        id: "sg_pay".to_owned(),
+        kind: EntityKind::Group,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 120.0,
+        client_y: 260.0,
+        svg_x: None,
+        svg_y: None,
+        entity: Some(EntitySelection {
+          id: "sg_pay".to_owned(),
+          kind: EntityKind::Group,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(group_html.contains("Group: sg_pay"));
+    assert!(group_html.contains(r#"data-testid="ctx-add-node""#));
+    assert!(group_html.contains(r#"data-testid="ctx-focus""#));
+    assert!(group_html.contains(r#"data-testid="ctx-view-ir""#));
+    assert!(
+      count_ctx_items(&group_html) <= 12,
+      "group context menu must stay compact (<= 12 items), got {}",
+      count_ctx_items(&group_html)
+    );
   }
 
   #[test]

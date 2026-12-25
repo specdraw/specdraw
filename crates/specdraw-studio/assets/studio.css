@@ -690,6 +690,77 @@
   fill: rgba(37, 99, 235, 0.36);
 }
 
+/* 4-side node connection ports & selected-edge reconnect/disconnect endpoint handles */
+.studio-canvas-svg-host .specdraw-node-port {
+  fill: #ffffff;
+  stroke: #2563eb;
+  stroke-width: 2;
+  cursor: crosshair;
+  transition: fill 120ms ease, stroke-width 120ms ease;
+}
+
+.studio-canvas-svg-host .specdraw-node-port:hover {
+  fill: #2563eb;
+  stroke: #ffffff;
+  stroke-width: 2.25;
+}
+
+.studio-canvas-svg-host .specdraw-edge-endpoint {
+  fill: #ffffff;
+  stroke: #2563eb;
+  stroke-width: 2.25;
+  cursor: grab;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.28));
+}
+
+.studio-canvas-svg-host .specdraw-edge-endpoint:hover {
+  fill: #2563eb;
+  stroke: #ffffff;
+}
+
+.studio-canvas-svg-host .specdraw-connect-wire {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 2.25;
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+}
+
+.studio-canvas-svg-host .specdraw-connect-wire.is-disconnect {
+  stroke: #dc2626;
+  stroke-dasharray: 4 4;
+}
+
+.studio-canvas-svg-host .specdraw-connect-snap {
+  fill: rgba(37, 99, 235, 0.1);
+  stroke: #2563eb;
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+}
+
+.studio-canvas-svg-host .specdraw-connect-snap-dot {
+  fill: #2563eb;
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.studio-canvas-svg-host .specdraw-connect-new-hint {
+  fill: rgba(37, 99, 235, 0.08);
+  stroke: #2563eb;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.studio-canvas-svg-host .specdraw-connect-disconnect-ring {
+  fill: rgba(220, 38, 38, 0.16);
+  stroke: #dc2626;
+  stroke-width: 2;
+}
+
+[data-studio-connect-mode="true"] {
+  cursor: crosshair !important;
+}
+
 .studio-error-banner {
   position: absolute;
   top: 12px;
@@ -838,6 +909,88 @@
   color: var(--muted-foreground);
   opacity: 0.85;
   flex-shrink: 0;
+}
+
+.studio-outline-row-hit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.studio-incident-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studio-incident-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--studio-surface-subtle);
+  font-size: 11.5px;
+}
+
+.studio-incident-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-align: left;
+  color: var(--foreground);
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.studio-incident-link:hover {
+  color: var(--primary);
+}
+
+.studio-incident-dir {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+
+.studio-incident-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.studio-incident-icon-btn:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.studio-incident-icon-btn.is-danger:hover {
+  background: color-mix(in oklab, var(--destructive) 14%, transparent);
+  color: var(--destructive);
+}
+
+.studio-incident-icon-btn:focus-visible,
+.studio-incident-link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ring);
 }
 
 .studio-segmented {

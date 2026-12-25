@@ -125,6 +125,14 @@ pub fn resolve_overrides(doc: &Document) -> ResolvedOverrides {
 
 fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
   for (id, ov) in &doc.overrides.nodes {
+    if ov.x.is_some_and(|v| !v.is_finite()) || ov.y.is_some_and(|v| !v.is_finite()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(id.clone()),
+        format!("overrides.nodes.{id} has non-finite x/y position"),
+        "Use finite numeric coordinates for pinned node positions.",
+      ));
+    }
     if !ov.dx.is_finite() || !ov.dy.is_finite() {
       out.push(Diagnostic::error(
         DiagnosticCode::IrSyntaxError,
@@ -1733,18 +1741,14 @@ diagram:
         dx: 16.0,
         dy: -8.0,
         width: Some(240.0),
-        collapsed: None,
-        tone: None,
+        ..NodeOverride::default()
       },
     );
     incoming.nodes.insert(
       "deleted_node".to_owned(),
       NodeOverride {
         dx: 8.0,
-        dy: 0.0,
-        width: None,
-        collapsed: None,
-        tone: None,
+        ..NodeOverride::default()
       },
     );
     // Explicit edge id override

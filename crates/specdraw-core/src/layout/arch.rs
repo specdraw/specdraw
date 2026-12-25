@@ -298,13 +298,16 @@ pub fn render_arch(
         let base_y = snap_to_grid(row_y + (row_h - h) * 0.5);
         let node_w = snap_to_grid(dn.w);
         let node_h = snap_to_grid(h);
-        // Apply per-node drag overrides cleanly on top of the 8px semantic base without re-quantizing.
-        let rect = Rect::new(
-          base_x + ov.map_or(0.0, |o| o.dx),
-          base_y + ov.map_or(0.0, |o| o.dy),
-          node_w,
-          node_h,
-        );
+        // Apply per-node absolute `(x, y)` pins and drag overrides cleanly without re-quantizing.
+        let (final_x, final_y) = if let Some(o) = ov {
+          (
+            o.x.map_or(base_x + o.dx, |px| px + o.dx),
+            o.y.map_or(base_y + o.dy, |py| py + o.dy),
+          )
+        } else {
+          (base_x, base_y)
+        };
+        let rect = Rect::new(final_x, final_y, node_w, node_h);
 
         let resolved_shape = match dn.node.shape {
           ArchShape::Auto => {
