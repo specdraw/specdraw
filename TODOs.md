@@ -102,7 +102,7 @@
   - 接入 `dioxus-desktop` 文件拖放（`.specdraw.yaml`/`.json` 直接打开监听，`.mmd`/`.mermaid` 自动走 Mermaid 导入，均过 `dirty` 防丢确认），挂载零 `backdrop-filter` 拖放指示遮罩
   - 实现零外部依赖的持久化 Recent Files（最近 8 条路径原子写入 OS 配置目录），接入 `File → Open Recent` 与 `⌘K`（自动剔除失效路径 + Clear Recent）
   - 基于 `dioxus-shadcn` `Dialog` + `Kbd` 实现分组快捷键速查弹窗（`?` / `⌘/`、`View` 菜单与 `⌘K`，严格隔离输入焦点）
-- [ ] **S7.4**: 实现画布 ↔ IR 源码双向行定位与可开关防抖 Auto-Apply — 在不引入重型 JS 编辑器的前提下实现低延迟边改边看与精准源码跳转
+- [x] **S7.4** *(DONE)*: 实现画布 ↔ IR 源码双向行定位与可开关防抖 Auto-Apply — 在不引入重型 JS 编辑器的前提下实现低延迟边改边看与精准源码跳转（提交 `329adc3`；在 `highlight.rs` 落地全 7 图种 YAML/JSON 实体与合成边键定位器及 `.is-selected` 高亮、离散 `ScrollIrLine` 同步滚动、右键 View in IR Source 与零空闲后台线程的 300ms 防抖 `Auto` 实时渲染，129 项测试与 6 项门禁全绿）
   - 在 `crates/specdraw-studio/src/highlight.rs` 实现纯 Rust YAML/JSON 实体 ID 行号范围索引（覆盖全 7 类图种）与 `.hl-line.is-selected` 高亮渲染
   - 画布/大纲选中图元或点击 Lint 告警时，通过 `viewport.js` 离散指令将左侧 IR 编辑器平滑滚动至对应定义行
   - 左侧 IR 工具栏新增可开关 `Auto` 实时渲染（300ms 防抖、0 空闲后台线程），保留当前视口相机；语法报错时保留上次合法 SVG 不闪白并仅高亮错误行
