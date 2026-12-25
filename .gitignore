@@ -1,4 +1,5 @@
 /target
+/dist/
 /playground/dist
 /fixtures/exports/
 **/*.rs.bk
