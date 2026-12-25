@@ -4,6 +4,7 @@ pub mod app;
 pub mod clipboard;
 pub mod fonts;
 pub mod highlight;
+pub mod recent;
 pub mod state;
 pub mod viewport;
 pub mod watcher;

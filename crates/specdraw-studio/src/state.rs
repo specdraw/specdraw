@@ -2626,6 +2626,12 @@ impl StudioWorkspace {
         shortcut: Some("⌘\\"),
       },
       CommandAction {
+        id: "cmd:shortcuts".to_owned(),
+        group: "View",
+        label: "Keyboard Shortcuts Reference".to_owned(),
+        shortcut: Some("?"),
+      },
+      CommandAction {
         id: "cmd:flow-hover".to_owned(),
         group: "Actions",
         label: "Flow Animation: On Hover (0% Idle CPU)".to_owned(),
