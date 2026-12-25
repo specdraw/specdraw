@@ -114,7 +114,7 @@
   - 扩展选择模型支持 `Shift+Click`、`Shift+Drag` 框选（marquee）与 `⌘A` 全选节点，保留空白拖画布平移零冲突
   - 在 `viewport.js` 实现多节点 60fps 同步拖拽与全部关联边实时橡皮筋重绘，`pointerup` 一次性提交 `nodes_move_commit` 落盘单条原子 Undo 快照
   - 右侧 Inspector 新增 Multi-Selection 卡片：批量 8 色 `ColorSwatch`、6 向对齐（左/水平中/右/顶/垂直中/底）、水平/垂直等距分布（`>= 3` 节点）与批量重置/删除，补齐几何数学单测与 JS 仿真测试
-- [ ] **S7.7**: 实现大图可开关纯 SVG Minimap 缩略导览图 — 解决 25+ 节点大图局部放大微调时的空间迷失问题
+- [x] **S7.7** *(DONE)*: 实现大图可开关纯 SVG Minimap 缩略导览图 — 解决 25+ 节点大图局部放大微调时的空间迷失问题（提交 `7cf0c0d`；在 `app.rs`/`studio.css` 落地默认收起的纯 SVG Minimap、底栏 `Map` 开关、`View` 菜单、`⌘K` 与 `M` 键切换及 `>= 20` 节点轻提示，在 `viewport.js` 实现同 `rAF` 双向视口同步与零高频 IPC 拖拽平移，134 项测试与 6 项门禁全绿）
   - 基于现有 `PeerNodeBox` 与画布包围盒渲染极简纯 SVG 缩略图，默认收起，支持底部工具栏图标、`View` 菜单、`⌘K` 与 `M` 键切换（节点 `>= 20` 给出轻提示）
   - 在 `viewport.js` 同帧同步蓝框视口并支持点击/拖拽 Minimap 视口框实时平移主画布（零高频 IPC、仅释放时 `viewport_commit`、零 `backdrop-filter` 与 `0.0%` 空闲 CPU）
 - [ ] **S7.8**: 落地 Studio 原生桌面安装包打包流水线并完成 Stage 7 全量门禁与实机验收 (`v0.5.0`) — 让非 Rust 用户可从 GitHub Release 直接安装运行 Studio
