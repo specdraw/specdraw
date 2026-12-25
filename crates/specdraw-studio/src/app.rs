@@ -113,6 +113,7 @@ pub struct StudioLaunchConfig {
   pub initial_right_tab: Option<String>,
   pub initial_left_collapsed: bool,
   pub initial_right_collapsed: bool,
+  pub initial_minimap_open: bool,
   pub initial_context_menu: Option<CanvasContextMenuState>,
   pub initial_command_open: bool,
   pub initial_command_query: Option<String>,
@@ -135,6 +136,7 @@ impl Default for StudioLaunchConfig {
       initial_right_tab: None,
       initial_left_collapsed: false,
       initial_right_collapsed: false,
+      initial_minimap_open: false,
       initial_context_menu: None,
       initial_command_open: false,
       initial_command_query: None,
@@ -177,6 +179,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     .unwrap_or_else(|| "inspector".to_owned());
   let mut right_tab = use_signal(move || initial_rtab);
   let mut show_grid = use_signal(|| true);
+  let initial_minimap = config.initial_minimap_open;
+  let mut minimap_open = use_signal(move || initial_minimap);
   let mut flow_mode = use_signal(FlowPreviewMode::default);
   let mut outline_query = use_signal(String::new);
   let mut stage_size = use_signal(|| (DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H));
@@ -732,6 +736,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let redo_label = ws_read.history.redo_label().map(str::to_owned);
   let reload_count = ws_read.reload_count;
   let connectable_nodes = ws_read.connectable_node_options();
+  let minimap_nodes = ws_read.peer_node_boxes();
+  let minimap_hint = minimap_nodes.len() >= 20;
   let is_node_selected = selected_entity
     .as_ref()
     .is_some_and(|s| s.kind == EntityKind::Node);
@@ -1744,6 +1750,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "cmd:toggle-left-panel" => do_toggle_left_panel(),
       "cmd:toggle-right-panel" => do_toggle_right_panel(),
       "cmd:toggle-zen-mode" => do_toggle_zen_mode(),
+      "cmd:toggle-minimap" => minimap_open.set(!minimap_open()),
       "cmd:shortcuts" => shortcuts_open.set(true),
       "cmd:flow-hover" => flow_mode.set(FlowPreviewMode::Hover),
       "cmd:flow-auto" => flow_mode.set(FlowPreviewMode::Auto),
@@ -1898,6 +1905,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             if matches!(event.key(), Key::Character(ref ch) if ch == "?") {
               event.prevent_default();
               shortcuts_open.set(true);
+              return;
+            }
+            if matches!(event.key(), Key::Character(ref ch) if ch.eq_ignore_ascii_case("m")) {
+              event.prevent_default();
+              minimap_open.set(!minimap_open());
               return;
             }
             if matches!(event.key(), Key::Delete | Key::Backspace) {
@@ -2374,6 +2386,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 MenubarItem {
                   onclick: move |_| show_grid.set(!show_grid()),
                   if show_grid() { "Hide Dot Grid" } else { "Show Dot Grid" }
+                }
+                MenubarItem {
+                  onclick: move |_| minimap_open.set(!minimap_open()),
+                  if minimap_open() { "Hide Minimap" } else { "Show Minimap" }
+                  MenubarShortcut { "M" }
                 }
                 MenubarSeparator {}
                 for fm in FlowPreviewMode::ALL {
@@ -2969,6 +2986,80 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   }
                 }
 
+                if minimap_open() {
+                  {
+                    let (stage_w_now, stage_h_now) = stage_size();
+                    let mm_zoom = camera.zoom.max(0.15);
+                    let mm_vp_x = -camera.pan_x / mm_zoom;
+                    let mm_vp_y = -camera.pan_y / mm_zoom;
+                    let mm_vp_w = (stage_w_now / mm_zoom).max(8.0);
+                    let mm_vp_h = (stage_h_now / mm_zoom).max(8.0);
+                    rsx! {
+                      div {
+                        class: "studio-minimap-card",
+                        "data-studio-no-pan": "true",
+                        "data-testid": "studio-minimap",
+                        div {
+                          class: "studio-minimap-header",
+                          span { "Minimap · {minimap_nodes.len()}" }
+                          span { "{zoom_pct}%" }
+                        }
+                        svg {
+                          class: "studio-minimap-svg",
+                          "data-studio-minimap-svg": "true",
+                          "data-canvas-w": "{canvas_w}",
+                          "data-canvas-h": "{canvas_h}",
+                          view_box: "0 0 {canvas_w} {canvas_h}",
+                          preserve_aspect_ratio: "xMidYMid meet",
+                          role: "img",
+                          "aria-label": "Canvas minimap navigator",
+                          rect {
+                            class: "studio-minimap-canvas",
+                            x: "0",
+                            y: "0",
+                            width: "{canvas_w}",
+                            height: "{canvas_h}",
+                            rx: "8",
+                          }
+                          for node_box in &minimap_nodes {
+                            {
+                              let is_sel = multi_selected_ids.iter().any(|id| id == &node_box.id)
+                                || selected_entity
+                                  .as_ref()
+                                  .is_some_and(|s| s.kind == EntityKind::Node && s.id == node_box.id);
+                              let cls = if is_sel {
+                                "studio-minimap-node is-selected"
+                              } else {
+                                "studio-minimap-node"
+                              };
+                              rsx! {
+                                rect {
+                                  key: "mm-{node_box.id}",
+                                  class: "{cls}",
+                                  x: "{node_box.x:.1}",
+                                  y: "{node_box.y:.1}",
+                                  width: "{node_box.w:.1}",
+                                  height: "{node_box.h:.1}",
+                                  rx: "4",
+                                }
+                              }
+                            }
+                          }
+                          rect {
+                            class: "studio-minimap-viewport",
+                            "data-minimap-viewport": "true",
+                            x: "{mm_vp_x:.1}",
+                            y: "{mm_vp_y:.1}",
+                            width: "{mm_vp_w:.1}",
+                            height: "{mm_vp_h:.1}",
+                            rx: "4",
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+
                 // Floating viewport control toolbar (`data-studio-no-pan` prevents canvas pan capture).
                 div {
                   class: "studio-floating-controls-host",
@@ -3035,6 +3126,23 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         "data-testid": "tb-fit",
                         onclick: move |_| apply_fit(),
                         "Fit"
+                      }
+                      ToolbarToggle {
+                        pressed: minimap_open(),
+                        "data-testid": "tb-minimap",
+                        title: if minimap_hint {
+                          "Toggle pure-SVG Minimap navigator (M) — recommended for large diagrams"
+                        } else {
+                          "Toggle pure-SVG Minimap navigator (M)"
+                        },
+                        onclick: move |_| minimap_open.set(!minimap_open()),
+                        "Map"
+                        if !minimap_open() && minimap_hint {
+                          span {
+                            class: "studio-minimap-hint-dot",
+                            "aria-hidden": "true",
+                          }
+                        }
                       }
                     }
                   }
@@ -5259,6 +5367,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               }
               div {
                 class: "studio-shortcut-row",
+                span { "Toggle Minimap navigator" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "M" } }
+              }
+              div {
+                class: "studio-shortcut-row",
                 span { "Command Palette" }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘K" } }
               }
@@ -6545,5 +6658,36 @@ mod tests {
     assert!(html.contains(r#"data-studio-highlight-id="start""#));
     assert!(html.contains(r#"data-studio-highlight-id="auth""#));
     assert!(html.contains(r#"data-studio-highlight-id="risk""#));
+  }
+
+  #[test]
+  fn ssr_renders_pure_svg_minimap_when_toggled_open() {
+    let closed_html = render_with_config(StudioLaunchConfig::default());
+    assert!(
+      closed_html.contains(r#"data-testid="tb-minimap""#),
+      "bottom toolbar must render Minimap toggle"
+    );
+    assert!(
+      !closed_html.contains(r#"data-testid="studio-minimap""#),
+      "minimap must be collapsed by default"
+    );
+
+    let open_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Arch,
+      initial_minimap_open: true,
+      initial_selected: Some(EntitySelection {
+        id: "ir_codec".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(open_html.contains(r#"data-testid="studio-minimap""#));
+    assert!(open_html.contains(r#"data-studio-minimap-svg="true""#));
+    assert!(open_html.contains(r#"data-minimap-viewport="true""#));
+    assert!(open_html.contains(r#"studio-minimap-node is-selected"#));
+    assert!(
+      !open_html.to_ascii_lowercase().contains("<foreignobject"),
+      "minimap must remain pure SVG with zero foreignObject"
+    );
   }
 }

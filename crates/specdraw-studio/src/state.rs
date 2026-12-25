@@ -3594,6 +3594,12 @@ impl StudioWorkspace {
         shortcut: Some("⌘\\"),
       },
       CommandAction {
+        id: "cmd:toggle-minimap".to_owned(),
+        group: "View",
+        label: "Toggle Canvas Minimap Navigator".to_owned(),
+        shortcut: Some("M"),
+      },
+      CommandAction {
         id: "cmd:shortcuts".to_owned(),
         group: "View",
         label: "Keyboard Shortcuts Reference".to_owned(),
