@@ -37,8 +37,9 @@ use dioxus_shadcn::{
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
 use specdraw_core::ir::{
-  Cardinality, ClassRelationKind, Corridor, DiagramKind, EdgeKind, FlowShape, MessageKind, Side,
-  ThemeConfig, ThemePreset, Tone,
+  ArchShape, Cardinality, ClassMember, ClassRelationKind, ClassStereotype, Corridor, DiagramKind,
+  EdgeKind, ErColumn, ErKeyKind, FlowDirection, FlowShape, MessageKind, MindmapLayout, MindmapSide,
+  ParticipantKind, Side, StateKind, ThemeConfig, ThemePreset, Tone, Visibility,
 };
 use specdraw_core::theme::ResolvedTheme;
 
@@ -50,11 +51,12 @@ use crate::recent::{
   format_recent_label, load_recent_files_from, record_recent_file, remove_recent_file,
 };
 use crate::state::{
-  BuiltInSample, CommandAction, EdgeSemantics, EntityKind, EntitySelection, ExportArtifact,
-  ExportOptions, ExportThemeMode, FlowPreviewMode, NewEdgeStyle, NodeAlignKind, NodeDistributeAxis,
-  NoticeLevel, OutlineEntry, ReloadOutcome, SingleExportFormat, SourceFormat, StudioNotice,
-  StudioWorkspace, ThemeTokenField, default_expanded_outline_ids, filter_outline,
-  find_outline_entity, kind_badge_label, rank_command_actions,
+  BuiltInSample, ClassMemberSlot, CommandAction, DiagramLayoutConfig, EdgeSemantics, EntityKind,
+  EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode, FlowPreviewMode, NewEdgeStyle,
+  NodeAlignKind, NodeDistributeAxis, NodeSemantics, NoticeLevel, OutlineEntry, ReloadOutcome,
+  SingleExportFormat, SourceFormat, StudioNotice, StudioWorkspace, ThemeTokenField,
+  default_expanded_outline_ids, filter_outline, find_outline_entity, kind_badge_label,
+  rank_command_actions,
 };
 use crate::viewport::{
   ALIGN_SNAP_TOL, FREE_DRAG_GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent,
@@ -236,6 +238,41 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           .map(|sem| (s.id.clone(), edge_extra_text_tuple(&sem)))
       })
   });
+
+  // IME-safe Inspector drafts for node-specific text fields (State entry/exit, Mindmap badge)
+  // plus quick-add row drafts for UML class attributes/methods and ER table columns.
+  let (init_state_entry, init_state_exit, init_mm_badge) = {
+    let ws = workspace.read();
+    match ws
+      .selected
+      .as_ref()
+      .filter(|s| s.kind == EntityKind::Node)
+      .and_then(|s| ws.node_semantics(&s.id))
+    {
+      Some(sem) => node_extra_text_tuple(&sem),
+      None => (String::new(), String::new(), String::new()),
+    }
+  };
+  let mut node_state_entry_draft = use_signal(move || init_state_entry);
+  let mut node_state_exit_draft = use_signal(move || init_state_exit);
+  let mut node_mm_badge_draft = use_signal(move || init_mm_badge);
+  let mut last_synced_node_extra = use_signal(|| {
+    let ws = workspace.read();
+    ws.selected
+      .as_ref()
+      .filter(|s| s.kind == EntityKind::Node)
+      .and_then(|s| {
+        ws.node_semantics(&s.id)
+          .map(|sem| (s.id.clone(), node_extra_text_tuple(&sem)))
+      })
+  });
+  let mut new_attr_vis = use_signal(|| Visibility::Private);
+  let mut new_attr_name = use_signal(String::new);
+  let mut new_method_vis = use_signal(|| Visibility::Public);
+  let mut new_method_name = use_signal(String::new);
+  let mut new_er_col_key = use_signal(|| Option::<ErKeyKind>::None);
+  let mut new_er_col_name = use_signal(String::new);
+  let mut new_er_col_type = use_signal(|| "varchar".to_owned());
 
   // IME-safe Inspector rename drafts for Document Title and Selected Entity Label/Subtitle.
   let mut doc_title_draft = use_signal(move || workspace.read().doc.meta.title.clone());
@@ -785,6 +822,27 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       }
       last_synced_edge_extra.set(latest_edge_extra);
     }
+
+    let latest_node_extra = ws
+      .selected
+      .as_ref()
+      .filter(|s| s.kind == EntityKind::Node)
+      .and_then(|s| {
+        ws.node_semantics(&s.id)
+          .map(|sem| (s.id.clone(), node_extra_text_tuple(&sem)))
+      });
+    if latest_node_extra != *last_synced_node_extra.peek() {
+      if let Some((_, (ref ent, ref ext, ref badge))) = latest_node_extra {
+        node_state_entry_draft.set(ent.clone());
+        node_state_exit_draft.set(ext.clone());
+        node_mm_badge_draft.set(badge.clone());
+      } else {
+        node_state_entry_draft.set(String::new());
+        node_state_exit_draft.set(String::new());
+        node_mm_badge_draft.set(String::new());
+      }
+      last_synced_node_extra.set(latest_node_extra);
+    }
   });
 
   // Event-driven filesystem watcher (0 polling timers, cancels cleanly on file switch).
@@ -908,6 +966,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     .as_ref()
     .filter(|s| s.kind == EntityKind::Edge)
     .and_then(|s| ws_read.edge_semantics(&s.id));
+  let selected_node_semantics = selected_entity
+    .as_ref()
+    .filter(|s| s.kind == EntityKind::Node)
+    .and_then(|s| ws_read.node_semantics(&s.id));
+  let diagram_layout_cfg = ws_read.diagram_layout_config();
   let report = ws_read.effective_report();
   let error_count = report.error_count;
   let warning_count = report.warning_count;
@@ -1725,6 +1788,36 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           NoticeLevel::Info,
         );
       }
+      Ok(false) => {}
+      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_commit_state_node_actions = move |node_id: String, kind: StateKind| {
+    let entry = node_state_entry_draft();
+    let exit = node_state_exit_draft();
+    let res = workspace.write().set_state_node_semantics(
+      &node_id,
+      kind,
+      (!entry.trim().is_empty()).then_some(entry.as_str()),
+      (!exit.trim().is_empty()).then_some(exit.as_str()),
+    );
+    match res {
+      Ok(true) => sync_peers_to_js(&workspace.read()),
+      Ok(false) => {}
+      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_commit_mindmap_badge = move |node_id: String, side: Option<MindmapSide>| {
+    let badge = node_mm_badge_draft();
+    let res = workspace.write().set_mindmap_node_meta(
+      &node_id,
+      side,
+      (!badge.trim().is_empty()).then_some(badge.as_str()),
+    );
+    match res {
+      Ok(true) => sync_peers_to_js(&workspace.read()),
       Ok(false) => {}
       Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
     }
@@ -3721,6 +3814,90 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         },
                       }
                     }
+                    match diagram_layout_cfg {
+                      DiagramLayoutConfig::Direction(cur_dir) => rsx! {
+                        div {
+                          class: "studio-field-row",
+                          "data-testid": "doc-layout-direction",
+                          span { class: "studio-kv-label", "Layout Direction" }
+                          div {
+                            class: "studio-segmented",
+                            role: "group",
+                            "aria-label": "Diagram layout direction",
+                            for dir in FlowDirection::ALL {
+                              button {
+                                key: "doc-dir-{dir.as_str()}",
+                                r#type: "button",
+                                class: if cur_dir == dir {
+                                  "studio-segmented-btn is-active"
+                                } else {
+                                  "studio-segmented-btn"
+                                },
+                                "aria-pressed": (cur_dir == dir).to_string(),
+                                "data-testid": "doc-dir-{dir.as_str()}",
+                                title: "{dir.label()}",
+                                onclick: move |_| {
+                                  if workspace.write().set_diagram_direction(dir).unwrap_or(false) {
+                                    sync_peers_to_js(&workspace.read());
+                                  }
+                                },
+                                "{dir.short_label()}"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      DiagramLayoutConfig::MindmapLayout(cur_layout) => rsx! {
+                        div {
+                          class: "studio-field-row",
+                          "data-testid": "doc-mindmap-layout",
+                          span { class: "studio-kv-label", "Tree Layout" }
+                          div {
+                            class: "studio-segmented",
+                            role: "group",
+                            "aria-label": "Mindmap growth layout",
+                            for lay in MindmapLayout::ALL {
+                              button {
+                                key: "doc-mm-{lay.as_str()}",
+                                r#type: "button",
+                                class: if cur_layout == lay {
+                                  "studio-segmented-btn is-active"
+                                } else {
+                                  "studio-segmented-btn"
+                                },
+                                "aria-pressed": (cur_layout == lay).to_string(),
+                                "data-testid": "doc-mm-layout-{lay.as_str()}",
+                                onclick: move |_| {
+                                  if workspace.write().set_mindmap_layout(lay).unwrap_or(false) {
+                                    sync_peers_to_js(&workspace.read());
+                                  }
+                                },
+                                "{lay.label()}"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      DiagramLayoutConfig::SequenceAutonumber(auto_on) => rsx! {
+                        div {
+                          class: "studio-field-row",
+                          "data-testid": "doc-seq-autonumber-row",
+                          span { class: "text-xs", "Autonumber Messages" }
+                          Switch {
+                            checked: auto_on,
+                            size: SwitchSize::Sm,
+                            "aria-label": "Autonumber sequence messages",
+                            "data-testid": "doc-seq-autonumber",
+                            on_checked_change: move |next| {
+                              if workspace.write().set_sequence_autonumber(next).unwrap_or(false) {
+                                sync_peers_to_js(&workspace.read());
+                              }
+                            },
+                          }
+                        }
+                      },
+                      DiagramLayoutConfig::ArchFixed => rsx! {},
+                    }
                     div {
                       class: "studio-field-grid",
                       div {
@@ -4088,7 +4265,920 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                 selected_bounds.map_or(160.0, |r| r.w)
                               });
                               let is_collapsed = node_ov.collapsed.unwrap_or(false);
+                              let node_sem_snapshot = selected_node_semantics.clone();
                               rsx! {
+                                if let Some(nsem) = node_sem_snapshot {
+                                  div {
+                                    class: "studio-section-card",
+                                    "data-testid": "node-semantics-card",
+                                    match nsem {
+                                      NodeSemantics::Flowchart { shape } => {
+                                        let id_sh = sel_id.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "Node Shape" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "Flowchart node shape",
+                                            "data-testid": "node-flow-shape",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_sh) = FlowShape::parse(&v)
+                                                && workspace
+                                                  .write()
+                                                  .set_flow_node_shape(&id_sh, next_sh)
+                                                  .unwrap_or(false)
+                                              {
+                                                sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
+                                            for sh in FlowShape::ALL {
+                                              NativeSelectOption {
+                                                key: "fl-sh-{sh.as_str()}",
+                                                value: sh.as_str().to_owned(),
+                                                selected: shape == sh,
+                                                "{sh.label()}"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Arch { shape, featured, dashed } => {
+                                        let id_sh = sel_id.clone();
+                                        let id_feat = sel_id.clone();
+                                        let id_dash = sel_id.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "Component Shape" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "Architecture component shape",
+                                            "data-testid": "node-arch-shape",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_sh) = ArchShape::parse(&v)
+                                                && workspace
+                                                  .write()
+                                                  .set_arch_node_style(&id_sh, next_sh, featured, dashed)
+                                                  .unwrap_or(false)
+                                              {
+                                                sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
+                                            for sh in ArchShape::ALL {
+                                              NativeSelectOption {
+                                                key: "ar-sh-{sh.as_str()}",
+                                                value: sh.as_str().to_owned(),
+                                                selected: shape == sh,
+                                                "{sh.label()}"
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-field-row",
+                                            span { class: "text-xs", "Featured Highlight" }
+                                            Switch {
+                                              checked: featured,
+                                              size: SwitchSize::Sm,
+                                              "aria-label": "Featured architecture node",
+                                              "data-testid": "node-arch-featured",
+                                              on_checked_change: move |next| {
+                                                if workspace
+                                                  .write()
+                                                  .set_arch_node_style(&id_feat, shape, next, dashed)
+                                                  .unwrap_or(false)
+                                                {
+                                                  sync_peers_to_js(&workspace.read());
+                                                }
+                                              },
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-field-row",
+                                            span { class: "text-xs", "Dashed Outline" }
+                                            Switch {
+                                              checked: dashed,
+                                              size: SwitchSize::Sm,
+                                              "aria-label": "Dashed architecture node border",
+                                              "data-testid": "node-arch-dashed",
+                                              on_checked_change: move |next| {
+                                                if workspace
+                                                  .write()
+                                                  .set_arch_node_style(&id_dash, shape, featured, next)
+                                                  .unwrap_or(false)
+                                                {
+                                                  sync_peers_to_js(&workspace.read());
+                                                }
+                                              },
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Sequence { kind } => {
+                                        let id_pk = sel_id.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "Participant Role" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "Sequence participant role",
+                                            "data-testid": "node-seq-kind",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_k) = ParticipantKind::parse(&v)
+                                                && workspace
+                                                  .write()
+                                                  .set_participant_kind(&id_pk, next_k)
+                                                  .unwrap_or(false)
+                                              {
+                                                sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
+                                            for pk in ParticipantKind::ALL {
+                                              NativeSelectOption {
+                                                key: "seq-pk-{pk.as_str()}",
+                                                value: pk.as_str().to_owned(),
+                                                selected: kind == pk,
+                                                "{pk.label()}"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::State { kind, entry_action, exit_action } => {
+                                        let id_sk = sel_id.clone();
+                                        let id_en_blur = sel_id.clone();
+                                        let id_en_enter = sel_id.clone();
+                                        let id_ex_blur = sel_id.clone();
+                                        let id_ex_enter = sel_id.clone();
+                                        let orig_entry = entry_action.unwrap_or_default();
+                                        let orig_exit = exit_action.unwrap_or_default();
+                                        let orig_entry_esc = orig_entry.clone();
+                                        let orig_exit_esc = orig_exit.clone();
+                                        let orig_entry_esc2 = orig_entry.clone();
+                                        let orig_exit_esc2 = orig_exit.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "State Kind" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "UML state node kind",
+                                            "data-testid": "node-state-kind",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_k) = StateKind::parse(&v) {
+                                                let en = node_state_entry_draft();
+                                                let ex = node_state_exit_draft();
+                                                if workspace
+                                                  .write()
+                                                  .set_state_node_semantics(
+                                                    &id_sk,
+                                                    next_k,
+                                                    (!en.trim().is_empty()).then_some(en.as_str()),
+                                                    (!ex.trim().is_empty()).then_some(ex.as_str()),
+                                                  )
+                                                  .unwrap_or(false)
+                                                {
+                                                  sync_peers_to_js(&workspace.read());
+                                                }
+                                              }
+                                            },
+                                            for sk in StateKind::ALL {
+                                              NativeSelectOption {
+                                                key: "st-k-{sk.as_str()}",
+                                                value: sk.as_str().to_owned(),
+                                                selected: kind == sk,
+                                                "{sk.label()}"
+                                              }
+                                            }
+                                          }
+                                          if kind == StateKind::Normal {
+                                            div {
+                                              class: "studio-field-grid",
+                                              div {
+                                                label { class: "studio-kv-label", "Entry Action" }
+                                                Input {
+                                                  value: node_state_entry_draft(),
+                                                  placeholder: "entry / ...".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "State entry action",
+                                                  "data-testid": "node-state-entry",
+                                                  on_value_change: move |v| node_state_entry_draft.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onblur: move |_| do_commit_state_node_actions(id_en_blur.clone(), kind),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      do_commit_state_node_actions(id_en_enter.clone(), kind);
+                                                      return;
+                                                    }
+                                                    if e.key() == Key::Escape {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      node_state_entry_draft.set(orig_entry_esc.clone());
+                                                      node_state_exit_draft.set(orig_exit_esc.clone());
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                              div {
+                                                label { class: "studio-kv-label", "Exit Action" }
+                                                Input {
+                                                  value: node_state_exit_draft(),
+                                                  placeholder: "exit / ...".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "State exit action",
+                                                  "data-testid": "node-state-exit",
+                                                  on_value_change: move |v| node_state_exit_draft.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onblur: move |_| do_commit_state_node_actions(id_ex_blur.clone(), kind),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      do_commit_state_node_actions(id_ex_enter.clone(), kind);
+                                                      return;
+                                                    }
+                                                    if e.key() == Key::Escape {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      node_state_entry_draft.set(orig_entry_esc2.clone());
+                                                      node_state_exit_draft.set(orig_exit_esc2.clone());
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Mindmap { is_top_level, side, badge } => {
+                                        let id_b_blur = sel_id.clone();
+                                        let id_b_enter = sel_id.clone();
+                                        let orig_badge = badge.unwrap_or_default();
+                                        rsx! {
+                                          if is_top_level {
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "studio-kv-label", "Branch Side" }
+                                              div {
+                                                class: "studio-segmented",
+                                                role: "group",
+                                                "aria-label": "Mindmap branch side",
+                                                for (s_key, s_label, s_val) in [
+                                                  ("auto", "Auto", None),
+                                                  ("left", "Left", Some(MindmapSide::Left)),
+                                                  ("right", "Right", Some(MindmapSide::Right)),
+                                                ] {
+                                                  {
+                                                    let id_s = sel_id.clone();
+                                                    let active = side == s_val;
+                                                    rsx! {
+                                                      button {
+                                                        key: "mm-side-{s_key}",
+                                                        r#type: "button",
+                                                        class: if active {
+                                                          "studio-segmented-btn is-active"
+                                                        } else {
+                                                          "studio-segmented-btn"
+                                                        },
+                                                        "data-testid": "node-mm-side-{s_key}",
+                                                        onclick: move |_| {
+                                                          let b = node_mm_badge_draft();
+                                                          if workspace
+                                                            .write()
+                                                            .set_mindmap_node_meta(
+                                                              &id_s,
+                                                              s_val,
+                                                              (!b.trim().is_empty()).then_some(b.as_str()),
+                                                            )
+                                                            .unwrap_or(false)
+                                                          {
+                                                            sync_peers_to_js(&workspace.read());
+                                                          }
+                                                        },
+                                                        "{s_label}"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            label { class: "studio-kv-label", "Micro Badge" }
+                                            Input {
+                                              value: node_mm_badge_draft(),
+                                              placeholder: "Optional badge (e.g. P0, v1)".to_owned(),
+                                              size: InputSize::Sm,
+                                              "aria-label": "Mindmap node micro badge",
+                                              "data-testid": "node-mm-badge",
+                                              on_value_change: move |v| node_mm_badge_draft.set(v),
+                                              oncompositionstart: move |_| ime_composing.set(true),
+                                              oncompositionend: move |_| ime_composing.set(false),
+                                              onblur: move |_| do_commit_mindmap_badge(id_b_blur.clone(), side),
+                                              onkeydown: move |e: KeyboardEvent| {
+                                                if e.key() == Key::Enter && !ime_composing() {
+                                                  e.prevent_default();
+                                                  e.stop_propagation();
+                                                  do_commit_mindmap_badge(id_b_enter.clone(), side);
+                                                  return;
+                                                }
+                                                if e.key() == Key::Escape {
+                                                  e.prevent_default();
+                                                  e.stop_propagation();
+                                                  node_mm_badge_draft.set(orig_badge.clone());
+                                                  return;
+                                                }
+                                                stop_text_input_shortcut_bubble(&e);
+                                              },
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Class { stereotype, attributes, methods } => {
+                                        let id_st = sel_id.clone();
+                                        let id_add_attr = sel_id.clone();
+                                        let id_add_attr_enter = sel_id.clone();
+                                        let id_add_meth = sel_id.clone();
+                                        let id_add_meth_enter = sel_id.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "UML Stereotype" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "UML class stereotype",
+                                            "data-testid": "node-class-stereotype",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_st) = ClassStereotype::parse(&v)
+                                                && workspace
+                                                  .write()
+                                                  .set_class_stereotype(&id_st, next_st)
+                                                  .unwrap_or(false)
+                                              {
+                                                sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
+                                            for st in ClassStereotype::ALL {
+                                              NativeSelectOption {
+                                                key: "cls-st-{st.as_str()}",
+                                                value: st.as_str().to_owned(),
+                                                selected: stereotype == st,
+                                                "{st.label()}"
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-member-list mt-1",
+                                            "data-testid": "class-attributes-editor",
+                                            div { class: "studio-field-label", "Attributes ({attributes.len()})" }
+                                            for (idx, attr) in attributes.iter().enumerate() {
+                                              {
+                                                let id_vis = sel_id.clone();
+                                                let id_edit = sel_id.clone();
+                                                let id_stat = sel_id.clone();
+                                                let id_del = sel_id.clone();
+                                                let attr_vis = attr.clone();
+                                                let attr_edit = attr.clone();
+                                                let attr_stat = attr.clone();
+                                                rsx! {
+                                                  div {
+                                                    key: "cls-attr-{idx}-{attr.name}",
+                                                    class: "studio-member-row",
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-member-badge-btn",
+                                                      title: "Cycle visibility (+ public / - private / # protected / ~ package)",
+                                                      onclick: move |_| {
+                                                        let mut next = attr_vis.clone();
+                                                        next.visibility = next_visibility(next.visibility);
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_vis, ClassMemberSlot::Attribute, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "{attr.visibility.symbol()}"
+                                                    }
+                                                    input {
+                                                      class: "studio-inline-edit",
+                                                      value: "{attr.name}",
+                                                      "aria-label": "Attribute {idx}",
+                                                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                      onchange: move |e: FormEvent| {
+                                                        let mut next = attr_edit.clone();
+                                                        next.name = e.value();
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_edit, ClassMemberSlot::Attribute, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: if attr.is_static {
+                                                        "studio-member-badge-btn is-active"
+                                                      } else {
+                                                        "studio-member-badge-btn"
+                                                      },
+                                                      title: "Toggle static underline",
+                                                      onclick: move |_| {
+                                                        let mut next = attr_stat.clone();
+                                                        next.is_static = !next.is_static;
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_stat, ClassMemberSlot::Attribute, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "S"
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-incident-icon-btn is-danger",
+                                                      title: "Remove attribute",
+                                                      "aria-label": "Remove attribute {idx}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .remove_class_member(&id_del, ClassMemberSlot::Attribute, idx)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "×"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-member-add-row",
+                                              button {
+                                                r#type: "button",
+                                                class: "studio-member-badge-btn",
+                                                title: "New attribute visibility",
+                                                onclick: move |_| new_attr_vis.set(next_visibility(new_attr_vis())),
+                                                "{new_attr_vis().symbol()}"
+                                              }
+                                              div {
+                                                class: "flex-1 min-w-0",
+                                                Input {
+                                                  value: new_attr_name(),
+                                                  placeholder: "field: Type".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "New attribute signature",
+                                                  "data-testid": "class-add-attr-input",
+                                                  on_value_change: move |v| new_attr_name.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      let name = new_attr_name();
+                                                      if workspace
+                                                        .write()
+                                                        .add_class_member(
+                                                          &id_add_attr_enter,
+                                                          ClassMemberSlot::Attribute,
+                                                          ClassMember {
+                                                            visibility: new_attr_vis(),
+                                                            name,
+                                                            is_static: false,
+                                                          },
+                                                        )
+                                                        .unwrap_or(false)
+                                                      {
+                                                        new_attr_name.set(String::new());
+                                                        sync_peers_to_js(&workspace.read());
+                                                      }
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                              Button {
+                                                variant: ButtonVariant::Outline,
+                                                size: ButtonSize::Xs,
+                                                "data-testid": "class-add-attr-btn",
+                                                onclick: move |_| {
+                                                  let name = new_attr_name();
+                                                  if workspace
+                                                    .write()
+                                                    .add_class_member(
+                                                      &id_add_attr,
+                                                      ClassMemberSlot::Attribute,
+                                                      ClassMember {
+                                                        visibility: new_attr_vis(),
+                                                        name,
+                                                        is_static: false,
+                                                      },
+                                                    )
+                                                    .unwrap_or(false)
+                                                  {
+                                                    new_attr_name.set(String::new());
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                                "+"
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-member-list mt-1",
+                                            "data-testid": "class-methods-editor",
+                                            div { class: "studio-field-label", "Methods ({methods.len()})" }
+                                            for (idx, meth) in methods.iter().enumerate() {
+                                              {
+                                                let id_vis = sel_id.clone();
+                                                let id_edit = sel_id.clone();
+                                                let id_stat = sel_id.clone();
+                                                let id_del = sel_id.clone();
+                                                let meth_vis = meth.clone();
+                                                let meth_edit = meth.clone();
+                                                let meth_stat = meth.clone();
+                                                rsx! {
+                                                  div {
+                                                    key: "cls-meth-{idx}-{meth.name}",
+                                                    class: "studio-member-row",
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-member-badge-btn",
+                                                      title: "Cycle visibility (+ public / - private / # protected / ~ package)",
+                                                      onclick: move |_| {
+                                                        let mut next = meth_vis.clone();
+                                                        next.visibility = next_visibility(next.visibility);
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_vis, ClassMemberSlot::Method, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "{meth.visibility.symbol()}"
+                                                    }
+                                                    input {
+                                                      class: "studio-inline-edit",
+                                                      value: "{meth.name}",
+                                                      "aria-label": "Method {idx}",
+                                                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                      onchange: move |e: FormEvent| {
+                                                        let mut next = meth_edit.clone();
+                                                        next.name = e.value();
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_edit, ClassMemberSlot::Method, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: if meth.is_static {
+                                                        "studio-member-badge-btn is-active"
+                                                      } else {
+                                                        "studio-member-badge-btn"
+                                                      },
+                                                      title: "Toggle static underline",
+                                                      onclick: move |_| {
+                                                        let mut next = meth_stat.clone();
+                                                        next.is_static = !next.is_static;
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_stat, ClassMemberSlot::Method, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "S"
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-incident-icon-btn is-danger",
+                                                      title: "Remove method",
+                                                      "aria-label": "Remove method {idx}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .remove_class_member(&id_del, ClassMemberSlot::Method, idx)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "×"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-member-add-row",
+                                              button {
+                                                r#type: "button",
+                                                class: "studio-member-badge-btn",
+                                                title: "New method visibility",
+                                                onclick: move |_| new_method_vis.set(next_visibility(new_method_vis())),
+                                                "{new_method_vis().symbol()}"
+                                              }
+                                              div {
+                                                class: "flex-1 min-w-0",
+                                                Input {
+                                                  value: new_method_name(),
+                                                  placeholder: "method() Ret".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "New method signature",
+                                                  "data-testid": "class-add-method-input",
+                                                  on_value_change: move |v| new_method_name.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      let name = new_method_name();
+                                                      if workspace
+                                                        .write()
+                                                        .add_class_member(
+                                                          &id_add_meth_enter,
+                                                          ClassMemberSlot::Method,
+                                                          ClassMember {
+                                                            visibility: new_method_vis(),
+                                                            name,
+                                                            is_static: false,
+                                                          },
+                                                        )
+                                                        .unwrap_or(false)
+                                                      {
+                                                        new_method_name.set(String::new());
+                                                        sync_peers_to_js(&workspace.read());
+                                                      }
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                              Button {
+                                                variant: ButtonVariant::Outline,
+                                                size: ButtonSize::Xs,
+                                                "data-testid": "class-add-method-btn",
+                                                onclick: move |_| {
+                                                  let name = new_method_name();
+                                                  if workspace
+                                                    .write()
+                                                    .add_class_member(
+                                                      &id_add_meth,
+                                                      ClassMemberSlot::Method,
+                                                      ClassMember {
+                                                        visibility: new_method_vis(),
+                                                        name,
+                                                        is_static: false,
+                                                      },
+                                                    )
+                                                    .unwrap_or(false)
+                                                  {
+                                                    new_method_name.set(String::new());
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                                "+"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Er { columns } => {
+                                        let id_add_col = sel_id.clone();
+                                        let id_add_col_enter = sel_id.clone();
+                                        rsx! {
+                                          div {
+                                            class: "studio-member-list",
+                                            "data-testid": "er-columns-editor",
+                                            div { class: "studio-field-label", "Table Columns ({columns.len()})" }
+                                            for (idx, col) in columns.iter().enumerate() {
+                                              {
+                                                let id_key = sel_id.clone();
+                                                let id_name = sel_id.clone();
+                                                let id_type = sel_id.clone();
+                                                let id_null = sel_id.clone();
+                                                let id_del = sel_id.clone();
+                                                let col_key = col.clone();
+                                                let col_name = col.clone();
+                                                let col_type = col.clone();
+                                                let col_null = col.clone();
+                                                let key_lbl = col.key.map_or("·", ErKeyKind::badge);
+                                                rsx! {
+                                                  div {
+                                                    key: "er-col-{idx}-{col.name}",
+                                                    class: "studio-member-row",
+                                                    button {
+                                                      r#type: "button",
+                                                      class: if col.key.is_some() {
+                                                        "studio-member-badge-btn is-active"
+                                                      } else {
+                                                        "studio-member-badge-btn"
+                                                      },
+                                                      title: "Cycle key constraint (None / PK / FK / UK)",
+                                                      onclick: move |_| {
+                                                        let mut next = col_key.clone();
+                                                        next.key = next_er_key(next.key);
+                                                        if workspace
+                                                          .write()
+                                                          .update_er_column(&id_key, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "{key_lbl}"
+                                                    }
+                                                    input {
+                                                      class: "studio-inline-edit",
+                                                      value: "{col.name}",
+                                                      "aria-label": "Column {idx} name",
+                                                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                      onchange: move |e: FormEvent| {
+                                                        let mut next = col_name.clone();
+                                                        next.name = e.value();
+                                                        if workspace
+                                                          .write()
+                                                          .update_er_column(&id_name, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                    }
+                                                    input {
+                                                      class: "studio-inline-edit is-type",
+                                                      value: "{col.data_type}",
+                                                      "aria-label": "Column {idx} data type",
+                                                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                      onchange: move |e: FormEvent| {
+                                                        let mut next = col_type.clone();
+                                                        next.data_type = e.value();
+                                                        if workspace
+                                                          .write()
+                                                          .update_er_column(&id_type, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: if col.nullable {
+                                                        "studio-member-badge-btn is-active"
+                                                      } else {
+                                                        "studio-member-badge-btn"
+                                                      },
+                                                      title: "Toggle nullable (?)",
+                                                      onclick: move |_| {
+                                                        let mut next = col_null.clone();
+                                                        next.nullable = !next.nullable;
+                                                        if workspace
+                                                          .write()
+                                                          .update_er_column(&id_null, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "?"
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-incident-icon-btn is-danger",
+                                                      title: "Remove column",
+                                                      "aria-label": "Remove column {idx}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .remove_er_column(&id_del, idx)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "×"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-member-add-row",
+                                              button {
+                                                r#type: "button",
+                                                class: if new_er_col_key().is_some() {
+                                                  "studio-member-badge-btn is-active"
+                                                } else {
+                                                  "studio-member-badge-btn"
+                                                },
+                                                title: "New column key constraint",
+                                                onclick: move |_| new_er_col_key.set(next_er_key(new_er_col_key())),
+                                                "{new_er_col_key().map_or(\"·\", ErKeyKind::badge)}"
+                                              }
+                                              div {
+                                                class: "flex-1 min-w-0",
+                                                Input {
+                                                  value: new_er_col_name(),
+                                                  placeholder: "column".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "New column name",
+                                                  "data-testid": "er-add-col-name",
+                                                  on_value_change: move |v| new_er_col_name.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      let cname = new_er_col_name();
+                                                      let ctype = new_er_col_type();
+                                                      if workspace
+                                                        .write()
+                                                        .add_er_column(
+                                                          &id_add_col_enter,
+                                                          ErColumn {
+                                                            name: cname,
+                                                            data_type: ctype,
+                                                            key: new_er_col_key(),
+                                                            nullable: false,
+                                                            note: None,
+                                                          },
+                                                        )
+                                                        .unwrap_or(false)
+                                                      {
+                                                        new_er_col_name.set(String::new());
+                                                        sync_peers_to_js(&workspace.read());
+                                                      }
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                              div {
+                                                class: "flex-1 min-w-0",
+                                                Input {
+                                                  value: new_er_col_type(),
+                                                  placeholder: "type".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "New column data type",
+                                                  "data-testid": "er-add-col-type",
+                                                  on_value_change: move |v| new_er_col_type.set(v),
+                                                  onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                }
+                                              }
+                                              Button {
+                                                variant: ButtonVariant::Outline,
+                                                size: ButtonSize::Xs,
+                                                "data-testid": "er-add-col-btn",
+                                                onclick: move |_| {
+                                                  let cname = new_er_col_name();
+                                                  let ctype = new_er_col_type();
+                                                  if workspace
+                                                    .write()
+                                                    .add_er_column(
+                                                      &id_add_col,
+                                                      ErColumn {
+                                                        name: cname,
+                                                        data_type: ctype,
+                                                        key: new_er_col_key(),
+                                                        nullable: false,
+                                                        note: None,
+                                                      },
+                                                    )
+                                                    .unwrap_or(false)
+                                                  {
+                                                    new_er_col_name.set(String::new());
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                                "+"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
                                 div {
                                   class: "studio-field-grid",
                                   onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
@@ -7457,6 +8547,44 @@ fn stop_text_input_shortcut_bubble(event: &KeyboardEvent) {
       event.stop_propagation();
     }
     _ => {}
+  }
+}
+
+fn node_extra_text_tuple(sem: &NodeSemantics) -> (String, String, String) {
+  match sem {
+    NodeSemantics::State {
+      entry_action,
+      exit_action,
+      ..
+    } => (
+      entry_action.clone().unwrap_or_default(),
+      exit_action.clone().unwrap_or_default(),
+      String::new(),
+    ),
+    NodeSemantics::Mindmap { badge, .. } => (
+      String::new(),
+      String::new(),
+      badge.clone().unwrap_or_default(),
+    ),
+    _ => (String::new(), String::new(), String::new()),
+  }
+}
+
+const fn next_visibility(cur: Visibility) -> Visibility {
+  match cur {
+    Visibility::Public => Visibility::Private,
+    Visibility::Private => Visibility::Protected,
+    Visibility::Protected => Visibility::Package,
+    Visibility::Package => Visibility::Public,
+  }
+}
+
+const fn next_er_key(cur: Option<ErKeyKind>) -> Option<ErKeyKind> {
+  match cur {
+    None => Some(ErKeyKind::Pk),
+    Some(ErKeyKind::Pk) => Some(ErKeyKind::Fk),
+    Some(ErKeyKind::Fk) => Some(ErKeyKind::Uk),
+    Some(ErKeyKind::Uk) => None,
   }
 }
 
