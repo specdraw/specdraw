@@ -124,7 +124,7 @@
 
 ## Stage 8: 布局空间稳定、右键菜单修复升级与画布直连断线增强 (v0.5.1)
 
-- [ ] **S8.1**: 在 `specdraw-core` 实现向后兼容的绝对坐标锁定 (`NodeOverride.{x, y}`) 并覆盖全 7 类图种 — 解决删边/加边/加节点触发重排导致整图乱跳的根因
+- [x] **S8.1** *(DONE)*: 在 `specdraw-core` 实现向后兼容的绝对坐标锁定 (`NodeOverride.{x, y}`) 并覆盖全 7 类图种 — 解决删边/加边/加节点触发重排导致整图乱跳的根因（提交 `068a6be`；全 7 类图种删边后剩余节点 `< 0.05px` 零漂移反向验证、锚定画布防撑大与 YAML/JSON 往返通过，135 项全仓测试与 6 项门禁全绿）
   - 在 `crates/specdraw-core/src/ir/mod.rs` 为 `NodeOverride` 新增可选 `x: Option<f64>` / `y: Option<f64>`（`skip_serializing_if = "Option::is_none"`），同步 `Document::merge_overrides` 与 `ir/validate.rs` 有限数校验
   - 在 `layout/{flowchart,layered,arch,mindmap,sequence}.rs` 统一按展开前画布左上角坐标应用 `(x, y)` 锚定 + `dx/dy` 偏移，纳入分组重算（`moved_nodes`），并避免丢弃的未锚定 Dagre 包围盒撑大最终画布尺寸
   - 补齐全 7 类图种单元测试（含删边后剩余节点 `0.0px` 零漂移反向验证与 YAML 无损往返校验）并跑通全仓 6 项门禁
