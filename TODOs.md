@@ -132,7 +132,7 @@
   - 新增 `pin_all_node_positions` 并在 `delete_entity` / `delete_multi_nodes` / `add_node` / `add_edge` / `duplicate_selected_node` 等拓扑改动前同快照锁定当前视觉坐标，同时升级单/多节点拖拽与对齐分布逻辑对已锁定节点直接更新 `x`/`y`
   - 实现 `auto_layout()`（清空 `x/y/dx/dy` 保留样式/色调/宽度）、`add_node_at(svg_x, svg_y, shape_hint)`、`add_connected_node`、`insert_node_on_edge`、`reconnect_edge`、`reverse_edge`、`disconnect_node_edges` 与 `incident_edges`（覆盖全 7 类图种且均为单步原子 Undo）
   - 补齐全 7 类图种增/插/改连/反连/断线/自动重排与 Undo/Redo 单测并跑通全仓 6 项门禁
-- [ ] **S8.3**: 在 `viewport.rs` 与 `viewport.js` 落地 60fps 节点 4 向端口连线、拖空白建新节点、边端点改连/断线与右键缺陷修复 — 严守零高频帧 IPC 红线
+- [x] **S8.3** *(DONE)*: 在 `viewport.rs` 与 `viewport.js` 落地 60fps 节点 4 向端口连线、拖空白建新节点、边端点改连/断线与右键缺陷修复 — 严守零高频帧 IPC 红线（提交 `31fccb5`；修复 macOS `Ctrl+Click`、Text 节点命中与精确 `svg_x`/`svg_y` 透传，落地 4 向节点端口拖连/拖空白建新节点、点选连线模式及边起止端点拖拽改连/红线断线，`viewport_js_test.mjs` 零高频 IPC 仿真与全仓 137 项测试及 6 项门禁全绿）
   - 修复 macOS `Ctrl+Click` 被误当左键拖拽、`Text` 节点（`nodeType === 3`）命中失效、右键携带精确 `svg_x`/`svg_y` 及二次右键关闭竞态
   - 在悬停/选中节点渲染 4 向连接端口（拖到目标节点提交 `connect_nodes_commit`，拖到空白 `>= 48px` 提交 `connect_to_new_node_commit`，`Esc` 取消）并支持 `start_connect_mode` 点选连线模式
   - 在选中连线渲染起/止可拖拽端点（拖至新节点提交 `reconnect_edge_commit`，拖离至空白 `>= 32px` 显红提示并提交 `disconnect_edge_commit`），在 `tests/viewport_js_test.mjs` 补齐零高频帧 IPC 仿真测试
