@@ -94,7 +94,7 @@
   - 产出 `assets/brand/{specdraw-icon.svg,specdraw-mark-mono.svg,specdraw-logo-light.svg,specdraw-logo-dark.svg,specdraw-og.svg}`（零 `<foreignObject>`，确认主视觉后经 `resvg` + `iconutil` + `.ico` 派生 `crates/specdraw-studio/assets/icons/{app-icon.icns,app-icon.ico,icon-32.png,icon-128.png,icon-256.png,icon-512.png}` 与 `assets/brand/specdraw-og.png` 并目检）
   - 在 `crates/specdraw-studio/src/main.rs` 绑定 `WindowBuilder::with_window_icon` 与 macOS `NSApplication` Dock 图标；在 `app.rs` 替换顶栏占位 SVG 并同步动态窗口标题（`• <file> — SpecDraw Studio`）
   - 统一 `playground/index.html` Favicon/页眉标识，并在 `README.md` 与 `README.zh-CN.md` 接入 Light/Dark `<picture>` 品牌头图
-- [ ] **S7.2**: 落地 Studio P0 视野释放与实测瑕疵修复（侧栏折叠/专注模式、Fit 避让底栏、`⌘R`、未保存保护、死代码清理） — 提升小屏画布占比并消除已验证的 3 处代码漏洞
+- [x] **S7.2** *(DONE)*: 落地 Studio P0 视野释放与实测瑕疵修复（侧栏折叠/专注模式、Fit 避让底栏、`⌘R`、未保存保护、死代码清理） — 提升小屏画布占比并消除已验证的 3 处代码漏洞（提交 `79a771c`；接入 `ResizablePanel { collapsed }` 与 `⌘[`/`⌘]`/`⌘\`、`fit_canvas_insets`/`fit_stage` 72px 底栏避让、`⌘R` 磁盘重载、`AlertDialog` `dirty` 防丢确认与 `viewport.js` 死代码清理，123 项测试与 6 项门禁全绿）
   - 基于 `dioxus-shadcn` 原生 `ResizablePanel { collapsed }` 实现左栏（`⌘[`）、右栏（`⌘]`）与双侧栏 Zen 专注模式（`⌘\`）折叠切换，同步顶栏、`View` 菜单与 `⌘K`
   - 新增 `ViewportCamera::fit_canvas_insets`（`viewport.rs` + `viewport.js`）为底部悬浮 `Toolbar` 预留 `72px` 下边距，防止高图 Fit 后被底栏遮挡
   - 补接根 `onkeydown` 遗漏的 `⌘R`（Reload from Disk）；引入 Transform 外部挂载的 `AlertDialog` 拦截 `dirty == true` 时的切图/新建/打开/导入；删除 `viewport.js` `onContextMenu` 残留死代码并补全单元/SSR/JS 回归测试
