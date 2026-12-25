@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use dioxus::document::Eval;
+use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use dioxus_shadcn::{
   AlertDialog, AlertDialogAction, AlertDialogActionVariant, AlertDialogCancel, AlertDialogContent,
@@ -25,13 +26,14 @@ use dioxus_shadcn::{
   CommandItem, CommandLabel, CommandList, CommandShortcut, ContextMenu, ContextMenuContent,
   ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, Dialog, DialogContent,
   DialogDescription, DialogOverlay, DialogTitle, Input, InputSize, Kbd, KbdSize, LayoutOrientation,
-  Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut,
-  MenubarTrigger, NativeSelect, NativeSelectOption, NativeSelectSize, NumberInput, NumberInputSize,
-  ResizableHandle, ResizablePanel, ResizablePanelGroup, ResizablePanelState, SonnerClose,
-  SonnerContent, SonnerDescription, SonnerIcon, SonnerPlacement, SonnerTitle, SonnerToast,
-  SonnerVariant, SonnerViewport, Switch, SwitchSize, Tabs, TabsContent, TabsList, TabsTrigger,
-  TabsVariant, Theme, ThemeController, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
-  ToolbarToggle, Tree, TreeItem, resizable_resize_pair,
+  Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarSub,
+  MenubarSubContent, MenubarSubTrigger, MenubarTrigger, NativeSelect, NativeSelectOption,
+  NativeSelectSize, NumberInput, NumberInputSize, ResizableHandle, ResizablePanel,
+  ResizablePanelGroup, ResizablePanelState, SonnerClose, SonnerContent, SonnerDescription,
+  SonnerIcon, SonnerPlacement, SonnerTitle, SonnerToast, SonnerVariant, SonnerViewport, Switch,
+  SwitchSize, Tabs, TabsContent, TabsList, TabsTrigger, TabsVariant, Theme, ThemeController,
+  Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator, ToolbarToggle, Tree, TreeItem,
+  resizable_resize_pair,
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
 use specdraw_core::ir::{Corridor, DiagramKind, Side, ThemeConfig, ThemePreset, Tone};
@@ -40,11 +42,15 @@ use specdraw_core::theme::ResolvedTheme;
 use crate::clipboard;
 use crate::fonts::bundled_font_face_css;
 use crate::highlight;
+use crate::recent::{
+  DroppedFileKind, classify_dropped_file, clear_recent_files, default_recent_store_path,
+  format_recent_label, load_recent_files_from, record_recent_file, remove_recent_file,
+};
 use crate::state::{
-  BuiltInSample, EntityKind, EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode,
-  FlowPreviewMode, NoticeLevel, OutlineEntry, ReloadOutcome, SingleExportFormat, SourceFormat,
-  StudioNotice, StudioWorkspace, ThemeTokenField, default_expanded_outline_ids, filter_outline,
-  find_outline_entity, kind_badge_label, rank_command_actions,
+  BuiltInSample, CommandAction, EntityKind, EntitySelection, ExportArtifact, ExportOptions,
+  ExportThemeMode, FlowPreviewMode, NoticeLevel, OutlineEntry, ReloadOutcome, SingleExportFormat,
+  SourceFormat, StudioNotice, StudioWorkspace, ThemeTokenField, default_expanded_outline_ids,
+  filter_outline, find_outline_entity, kind_badge_label, rank_command_actions,
 };
 use crate::viewport::{
   ALIGN_SNAP_TOL, FREE_DRAG_GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent,
@@ -77,6 +83,8 @@ enum PendingReplaceAction {
   OpenNewDialog,
   OpenFileDialog,
   OpenMermaidDialog,
+  OpenPath(PathBuf),
+  ImportMermaidPath(PathBuf),
 }
 
 impl PendingReplaceAction {
@@ -86,6 +94,8 @@ impl PendingReplaceAction {
       Self::OpenNewDialog => "start a new diagram".to_owned(),
       Self::OpenFileDialog => "open another file".to_owned(),
       Self::OpenMermaidDialog => "import a Mermaid diagram".to_owned(),
+      Self::OpenPath(path) => format!("open {}", format_recent_label(path)),
+      Self::ImportMermaidPath(path) => format!("import {}", format_recent_label(path)),
     }
   }
 }
@@ -107,6 +117,9 @@ pub struct StudioLaunchConfig {
   pub initial_mermaid_open: bool,
   pub initial_new_dialog_open: bool,
   pub initial_unsaved_guard_open: bool,
+  pub initial_shortcuts_open: bool,
+  pub initial_drop_overlay_open: bool,
+  pub initial_recent_files: Option<Vec<PathBuf>>,
 }
 
 impl Default for StudioLaunchConfig {
@@ -125,6 +138,9 @@ impl Default for StudioLaunchConfig {
       initial_mermaid_open: false,
       initial_new_dialog_open: false,
       initial_unsaved_guard_open: false,
+      initial_shortcuts_open: false,
+      initial_drop_overlay_open: false,
+      initial_recent_files: None,
     }
   }
 }
@@ -206,6 +222,37 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let initial_unsaved_open = config.initial_unsaved_guard_open;
   let mut pending_replace =
     use_signal(move || initial_unsaved_open.then_some(PendingReplaceAction::OpenNewDialog));
+  let initial_shortcuts_open = config.initial_shortcuts_open;
+  let mut shortcuts_open = use_signal(move || initial_shortcuts_open);
+  let initial_drop_open = config.initial_drop_overlay_open;
+  let mut file_drop_active = use_signal(move || initial_drop_open);
+  let mut file_drag_depth = use_signal(|| 0_u32);
+
+  // Persistent Recent Files list (hermetic in unit/SSR tests, OS config dir in runtime).
+  let recent_store_path: Option<PathBuf> = if cfg!(test) || config.initial_recent_files.is_some() {
+    None
+  } else {
+    default_recent_store_path()
+  };
+  let initial_recent_seed = config.initial_recent_files.clone();
+  let initial_file_for_recent = config.initial_file.clone();
+  let store_for_init = recent_store_path.clone();
+  let mut recent_files = use_signal(move || {
+    let mut list = if let Some(explicit) = initial_recent_seed {
+      explicit
+    } else if let Some(store) = store_for_init.as_deref() {
+      load_recent_files_from(store)
+    } else {
+      Vec::new()
+    };
+    if let Some(ref opened) = initial_file_for_recent
+      && opened.exists()
+    {
+      list = record_recent_file(list, opened, store_for_init.as_deref());
+    }
+    list
+  });
+  let recent_store_sig = use_signal(move || recent_store_path);
 
   // Export panel configuration & last exported artifact summary.
   let mut export_dir = use_signal(move || {
@@ -586,8 +633,18 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let undo_label = ws_read.history.undo_label().map(str::to_owned);
   let redo_label = ws_read.history.redo_label().map(str::to_owned);
   let reload_count = ws_read.reload_count;
-  let all_commands = ws_read.build_command_actions();
+  let mut all_commands = ws_read.build_command_actions();
   drop(ws_read);
+
+  let recent_snapshot = recent_files();
+  for (idx, path) in recent_snapshot.iter().enumerate() {
+    all_commands.push(CommandAction {
+      id: format!("recent:{idx}"),
+      group: "Recent Files",
+      label: format!("Open Recent: {}", format_recent_label(path)),
+      shortcut: None,
+    });
+  }
 
   let selected_id_for_tree = selected_entity
     .as_ref()
@@ -654,6 +711,116 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let mut record_recent_path = move |path: &std::path::Path| {
+    let store = recent_store_sig.peek().clone();
+    let current = recent_files.peek().clone();
+    let updated = record_recent_file(current, path, store.as_deref());
+    recent_files.set(updated);
+  };
+
+  let mut open_file_path = move |path: PathBuf| {
+    if !path.exists() {
+      let store = recent_store_sig.peek().clone();
+      let current = recent_files.peek().clone();
+      let updated = remove_recent_file(current, &path, store.as_deref());
+      recent_files.set(updated);
+      push_notice(
+        "File Not Found",
+        format!(
+          "{} no longer exists and was removed from Recent Files.",
+          path.display()
+        ),
+        NoticeLevel::Warning,
+      );
+      return;
+    }
+    let res = workspace.write().open_file(&path);
+    match res {
+      Ok(()) => {
+        record_recent_path(&path);
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        let next_cam = {
+          let ws = workspace.read();
+          if ws.doc.overrides.viewport.is_some() {
+            ws.camera
+          } else {
+            let (vw, vh) = *stage_size.peek();
+            ViewportCamera::fit_stage(
+              f64::from(ws.rendered.width),
+              f64::from(ws.rendered.height),
+              vw,
+              vh,
+            )
+          }
+        };
+        workspace.write().camera = next_cam;
+        sync_camera_to_js(next_cam);
+        sync_peers_to_js(&workspace.read());
+        ui_theme.set(theme_from_preset(workspace.read().doc.theme.preset));
+        export_dir.set(
+          workspace
+            .read()
+            .default_export_dir()
+            .to_string_lossy()
+            .into_owned(),
+        );
+        push_notice(
+          "Opened File",
+          format!("Loaded {} with live file watch.", path.display()),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => push_notice("Open Failed", err, NoticeLevel::Error),
+    }
+  };
+
+  let mut import_mermaid_file_path = move |path: PathBuf| match std::fs::read_to_string(&path) {
+    Ok(src) => {
+      let res = workspace.write().import_mermaid_source(&src);
+      match res {
+        Ok(warn_count) => {
+          mermaid_error.set(None);
+          mermaid_open.set(false);
+          let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+          expanded_outline.set(next_expanded);
+          let (vw, vh) = *stage_size.peek();
+          let next_cam = {
+            let ws = workspace.read();
+            ViewportCamera::fit_stage(
+              f64::from(ws.rendered.width),
+              f64::from(ws.rendered.height),
+              vw,
+              vh,
+            )
+          };
+          workspace.write().camera = next_cam;
+          sync_camera_to_js(next_cam);
+          sync_peers_to_js(&workspace.read());
+          let suffix = if warn_count > 0 {
+            format!(" ({warn_count} import warning(s))")
+          } else {
+            String::new()
+          };
+          push_notice(
+            "Mermaid File Imported",
+            format!(
+              "Imported {} into canonical IR{suffix}.",
+              format_recent_label(&path)
+            ),
+            NoticeLevel::Success,
+          );
+        }
+        Err(err) => push_notice("Mermaid Import Failed", err, NoticeLevel::Error),
+      }
+    }
+    Err(err) => push_notice(
+      "Mermaid Read Failed",
+      format!("Failed to read {}: {err}", path.display()),
+      NoticeLevel::Error,
+    ),
+  };
+
   let do_save_as = move || {
     let (default_name, is_json) = {
       let ws = workspace.read();
@@ -684,6 +851,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let res = workspace.write().save_as(&target);
         match res {
           Ok(()) => {
+            record_recent_path(&target);
             export_dir.set(
               workspace
                 .read()
@@ -711,45 +879,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         .pick_file()
         .await;
       if let Some(handle) = picked {
-        let path = handle.path().to_path_buf();
-        let res = workspace.write().open_file(&path);
-        match res {
-          Ok(()) => {
-            let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
-            expanded_outline.set(next_expanded);
-            let next_cam = {
-              let ws = workspace.read();
-              if ws.doc.overrides.viewport.is_some() {
-                ws.camera
-              } else {
-                let (vw, vh) = *stage_size.peek();
-                ViewportCamera::fit_stage(
-                  f64::from(ws.rendered.width),
-                  f64::from(ws.rendered.height),
-                  vw,
-                  vh,
-                )
-              }
-            };
-            workspace.write().camera = next_cam;
-            sync_camera_to_js(next_cam);
-            sync_peers_to_js(&workspace.read());
-            ui_theme.set(theme_from_preset(workspace.read().doc.theme.preset));
-            export_dir.set(
-              workspace
-                .read()
-                .default_export_dir()
-                .to_string_lossy()
-                .into_owned(),
-            );
-            push_notice(
-              "Opened File",
-              format!("Loaded {} with live file watch.", path.display()),
-              NoticeLevel::Success,
-            );
-          }
-          Err(err) => push_notice("Open Failed", err, NoticeLevel::Error),
-        }
+        open_file_path(handle.path().to_path_buf());
       }
     });
   };
@@ -893,6 +1023,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       mermaid_error.set(None);
       mermaid_open.set(true);
     }
+    PendingReplaceAction::OpenPath(path) => open_file_path(path),
+    PendingReplaceAction::ImportMermaidPath(path) => import_mermaid_file_path(path),
   };
 
   let mut request_replace_action = move |action: PendingReplaceAction| {
@@ -948,6 +1080,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let res = workspace.write().save_as(&target);
         match res {
           Ok(()) => {
+            record_recent_path(&target);
             export_dir.set(
               workspace
                 .read()
@@ -1341,6 +1474,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       do_new_from_template(kind);
       return;
     }
+    if let Some(recent_idx) = action_id.strip_prefix("recent:")
+      && let Ok(idx) = recent_idx.parse::<usize>()
+      && let Some(path) = recent_files.read().get(idx).cloned()
+    {
+      request_replace_action(PendingReplaceAction::OpenPath(path));
+      return;
+    }
     if let Some(sample_id) = action_id.strip_prefix("sample:")
       && let Some(sample) = BuiltInSample::from_id(sample_id)
     {
@@ -1380,6 +1520,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "cmd:toggle-left-panel" => do_toggle_left_panel(),
       "cmd:toggle-right-panel" => do_toggle_right_panel(),
       "cmd:toggle-zen-mode" => do_toggle_zen_mode(),
+      "cmd:shortcuts" => shortcuts_open.set(true),
       "cmd:flow-hover" => flow_mode.set(FlowPreviewMode::Hover),
       "cmd:flow-auto" => flow_mode.set(FlowPreviewMode::Auto),
       "cmd:flow-all" => flow_mode.set(FlowPreviewMode::All),
@@ -1444,11 +1585,60 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       class: "studio-shell",
       tabindex: "0",
       "data-studio-root": "true",
+      ondragenter: move |event: DragEvent| {
+        event.prevent_default();
+        let next = file_drag_depth() + 1;
+        file_drag_depth.set(next);
+        file_drop_active.set(true);
+      },
+      ondragover: move |event: DragEvent| {
+        event.prevent_default();
+      },
+      ondragleave: move |_event: DragEvent| {
+        let next = file_drag_depth().saturating_sub(1);
+        file_drag_depth.set(next);
+        if next == 0 {
+          file_drop_active.set(false);
+        }
+      },
+      ondrop: move |event: DragEvent| {
+        event.prevent_default();
+        file_drag_depth.set(0);
+        file_drop_active.set(false);
+        let files = event.files();
+        let Some(first) = files.first() else {
+          return;
+        };
+        let path = first.path();
+        if path.as_os_str().is_empty() {
+          return;
+        }
+        match classify_dropped_file(&path) {
+          DroppedFileKind::IrDocument => {
+            request_replace_action(PendingReplaceAction::OpenPath(path));
+          }
+          DroppedFileKind::Mermaid => {
+            request_replace_action(PendingReplaceAction::ImportMermaidPath(path));
+          }
+          DroppedFileKind::Unsupported => {
+            push_notice(
+              "Unsupported File",
+              format!(
+                "Drop a .specdraw.yaml/.json diagram or a .mmd/.mermaid file (got {}).",
+                format_recent_label(&path)
+              ),
+              NoticeLevel::Warning,
+            );
+          }
+        }
+      },
       onkeydown: move |event: KeyboardEvent| {
         let mods = event.modifiers();
         if event.key() == Key::Escape {
           if pending_replace.read().is_some() {
             pending_replace.set(None);
+          } else if shortcuts_open() {
+            shortcuts_open.set(false);
           } else if context_menu.read().is_some() {
             context_menu.set(None);
           } else if new_dialog_open() {
@@ -1464,6 +1654,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           return;
         }
         let overlays_open = pending_replace.read().is_some()
+          || shortcuts_open()
           || context_menu.read().is_some()
           || new_dialog_open()
           || mermaid_open()
@@ -1471,6 +1662,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let accel = mods.meta() || mods.ctrl();
         if !accel {
           if !overlays_open {
+            if matches!(event.key(), Key::Character(ref ch) if ch == "?") {
+              event.prevent_default();
+              shortcuts_open.set(true);
+              return;
+            }
             if matches!(event.key(), Key::Delete | Key::Backspace) {
               let target_sel = workspace.read().selected.clone();
               if let Some(sel) = target_sel
@@ -1539,6 +1735,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           Key::Character(ref ch) if ch == "\\" => {
             event.prevent_default();
             do_toggle_zen_mode();
+          }
+          Key::Character(ref ch) if ch == "/" => {
+            event.prevent_default();
+            shortcuts_open.set(!shortcuts_open());
           }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") && mods.shift() => {
             event.prevent_default();
@@ -1687,6 +1887,55 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   onclick: move |_| request_replace_action(PendingReplaceAction::OpenFileDialog),
                   "Open File..."
                   MenubarShortcut { "⌘O" }
+                }
+                MenubarSub {
+                  MenubarSubTrigger { "Open Recent" }
+                  MenubarSubContent {
+                    if recent_snapshot.is_empty() {
+                      MenubarItem {
+                        disabled: true,
+                        "No Recent Files"
+                      }
+                    } else {
+                      for path in recent_snapshot.iter() {
+                        {
+                          let target_path = path.clone();
+                          let label = format_recent_label(path);
+                          let full_path = path.display().to_string();
+                          rsx! {
+                            MenubarItem {
+                              key: "{full_path}",
+                              onclick: move |_| {
+                                request_replace_action(PendingReplaceAction::OpenPath(
+                                  target_path.clone(),
+                                ));
+                              },
+                              span {
+                                class: "truncate",
+                                title: "{full_path}",
+                                "{label}"
+                              }
+                            }
+                          }
+                        }
+                      }
+                      MenubarSeparator {}
+                      MenubarItem {
+                        destructive: true,
+                        onclick: move |_| {
+                          let store = recent_store_sig.peek().clone();
+                          let _ = clear_recent_files(store.as_deref());
+                          recent_files.set(Vec::new());
+                          push_notice(
+                            "Recent Files Cleared",
+                            "Removed all entries from Open Recent.".to_owned(),
+                            NoticeLevel::Info,
+                          );
+                        },
+                        "Clear Recent Files"
+                      }
+                    }
+                  }
                 }
                 MenubarItem {
                   onclick: move |_| do_save(),
@@ -1837,6 +2086,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   onclick: move |_| do_toggle_zen_mode(),
                   if zen_active { "Exit Zen Focus Mode" } else { "Zen Focus Mode" }
                   MenubarShortcut { "⌘\\" }
+                }
+                MenubarItem {
+                  onclick: move |_| shortcuts_open.set(true),
+                  "Keyboard Shortcuts"
+                  MenubarShortcut { "?" }
                 }
                 MenubarSeparator {}
                 MenubarItem {
@@ -4298,7 +4552,213 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       }
     }
 
-    // 6. Toast notification viewport (mounted outside workbench & Transform container).
+    // 6. Keyboard Shortcuts Cheat-Sheet Dialog (mounted outside workbench & Transform container).
+    Dialog {
+      open: Some(shortcuts_open()),
+      on_open_change: move |next| shortcuts_open.set(next),
+      DialogOverlay {}
+      DialogContent {
+        class: "p-4 max-w-2xl overflow-hidden rounded-xl",
+        "data-testid": "studio-shortcuts-dialog",
+        div {
+          class: "flex flex-col gap-3",
+          div {
+            class: "flex items-center justify-between gap-2",
+            DialogTitle { class: "text-sm font-semibold", "Keyboard Shortcuts" }
+            Badge {
+              variant: BadgeVariant::Secondary,
+              style: BadgeStyle::Soft,
+              size: BadgeSize::Xs,
+              "Press ? or ⌘/"
+            }
+          }
+          DialogDescription {
+            class: "text-xs text-muted-foreground",
+            "On Windows & Linux, replace ⌘ with Ctrl. Shortcuts automatically pause while typing in text inputs."
+          }
+          div {
+            class: "studio-shortcuts-grid",
+            div {
+              class: "studio-shortcuts-group",
+              div { class: "studio-shortcuts-group-title", "Navigation & Viewport" }
+              div {
+                class: "studio-shortcut-row",
+                span { "Fit diagram to stage" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘0" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Zoom in / out" }
+                span {
+                  class: "studio-shortcut-keys",
+                  Kbd { size: KbdSize::Sm, "⌘+" }
+                  Kbd { size: KbdSize::Sm, "⌘−" }
+                }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Pan canvas" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Space + Drag" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Command Palette" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘K" } }
+              }
+            }
+
+            div {
+              class: "studio-shortcuts-group",
+              div { class: "studio-shortcuts-group-title", "Selection & Editing" }
+              div {
+                class: "studio-shortcut-row",
+                span { "Undo / Redo" }
+                span {
+                  class: "studio-shortcut-keys",
+                  Kbd { size: KbdSize::Sm, "⌘Z" }
+                  Kbd { size: KbdSize::Sm, "⇧⌘Z" }
+                }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Rename node or edge" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Double-Click" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Nudge node (8px / 24px)" }
+                span {
+                  class: "studio-shortcut-keys",
+                  Kbd { size: KbdSize::Sm, "↑↓←→" }
+                  Kbd { size: KbdSize::Sm, "⇧↑↓←→" }
+                }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Delete selected" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌫" } }
+              }
+            }
+
+            div {
+              class: "studio-shortcuts-group",
+              div { class: "studio-shortcuts-group-title", "Canvas Precision" }
+              div {
+                class: "studio-shortcut-row",
+                span { "Snap drag to 8px grid" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⇧ + Drag" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Temporarily disable snap guides" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌥ + Drag" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Insert / move edge waypoint" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Drag Handle" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Remove edge waypoint" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Double-Click" } }
+              }
+            }
+
+            div {
+              class: "studio-shortcuts-group",
+              div { class: "studio-shortcuts-group-title", "Panels & Layout" }
+              div {
+                class: "studio-shortcut-row",
+                span { "Toggle Left Sidebar" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘[" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Toggle Right Inspector" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘]" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Zen Focus Mode" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘\\" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Keyboard Shortcuts" }
+                span {
+                  class: "studio-shortcut-keys",
+                  Kbd { size: KbdSize::Sm, "?" }
+                  Kbd { size: KbdSize::Sm, "⌘/" }
+                }
+              }
+            }
+
+            div {
+              class: "studio-shortcuts-group",
+              div { class: "studio-shortcuts-group-title", "File & Export" }
+              div {
+                class: "studio-shortcut-row",
+                span { "New / Open / Save / Save As" }
+                span {
+                  class: "studio-shortcut-keys",
+                  Kbd { size: KbdSize::Sm, "⌘N" }
+                  Kbd { size: KbdSize::Sm, "⌘O" }
+                  Kbd { size: KbdSize::Sm, "⌘S" }
+                }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Reload from Disk" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘R" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Import Mermaid" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⇧⌘M" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Copy 2× PNG / SVG / Bundle" }
+                span {
+                  class: "studio-shortcut-keys",
+                  Kbd { size: KbdSize::Sm, "⇧⌘C" }
+                  Kbd { size: KbdSize::Sm, "⌥⌘C" }
+                  Kbd { size: KbdSize::Sm, "⇧⌘E" }
+                }
+              }
+            }
+          }
+          div {
+            class: "flex items-center justify-end gap-2",
+            Button {
+              variant: ButtonVariant::Outline,
+              size: ButtonSize::Sm,
+              onclick: move |_| shortcuts_open.set(false),
+              "Close"
+            }
+          }
+        }
+      }
+    }
+
+    // 7. Window File-Drop Indicator Overlay (strictly outside Transform container, zero backdrop-filter).
+    if file_drop_active() {
+      div {
+        class: "studio-drop-overlay",
+        "data-testid": "studio-file-drop-overlay",
+        div {
+          class: "studio-drop-card",
+          div { class: "studio-drop-title", "Drop Diagram File to Open" }
+          div {
+            class: "studio-drop-subtitle",
+            "Supports .specdraw.yaml / .specdraw.json (with live file watch) and .mmd / .mermaid (auto Mermaid import)."
+          }
+        }
+      }
+    }
+
+    // 8. Toast notification viewport (mounted outside workbench & Transform container).
     SonnerViewport {
       placement: SonnerPlacement::BottomRight,
       "data-studio-overlays": "true",
@@ -4415,11 +4875,15 @@ fn stop_text_input_shortcut_bubble(event: &KeyboardEvent) {
   let mods = event.modifiers();
   let accel = mods.meta() || mods.ctrl();
   if !accel {
+    if matches!(event.key(), Key::Character(_)) {
+      event.stop_propagation();
+    }
     return;
   }
   match event.key() {
     Key::Character(ref ch)
-      if ch.eq_ignore_ascii_case("z")
+      if ch.eq_ignore_ascii_case("a")
+        || ch.eq_ignore_ascii_case("z")
         || ch.eq_ignore_ascii_case("y")
         || ch == "0"
         || ch == "="
@@ -4933,6 +5397,7 @@ mod tests {
           // already covered by explicit attribute selectors in studio.css.
           if tok.starts_with("studio-")
             || tok.starts_with("data-[orientation=vertical]:")
+            || tok.starts_with("after:[mask:")
             || tok.starts_with("[[")
           {
             continue;
@@ -5286,5 +5751,42 @@ mod tests {
     assert!(src.contains(r#"ch == "[""#));
     assert!(src.contains(r#"ch == "]""#));
     assert!(src.contains(r#"ch == "\\""#));
+  }
+
+  #[test]
+  fn ssr_renders_shortcuts_dialog_recent_files_and_drop_overlay_outside_workbench() {
+    let html = render_with_config(StudioLaunchConfig {
+      initial_shortcuts_open: true,
+      initial_drop_overlay_open: true,
+      initial_recent_files: Some(vec![
+        PathBuf::from("/Users/demo/docs/payments.specdraw.yaml"),
+        PathBuf::from("/Users/demo/arch/core.specdraw.json"),
+      ]),
+      initial_command_open: true,
+      initial_command_query: Some("payments".to_owned()),
+      ..StudioLaunchConfig::default()
+    });
+    let wb_end = html.find("</main>").expect("</main>");
+    let shortcuts_pos = html
+      .find(r#"data-testid="studio-shortcuts-dialog""#)
+      .expect("shortcuts dialog");
+    let drop_pos = html
+      .find(r#"data-testid="studio-file-drop-overlay""#)
+      .expect("drop overlay");
+    assert!(
+      shortcuts_pos > wb_end,
+      "Keyboard Shortcuts dialog must be mounted strictly outside ResizablePanelGroup"
+    );
+    assert!(
+      drop_pos > wb_end,
+      "File drop overlay must be mounted strictly outside ResizablePanelGroup"
+    );
+    assert!(html.contains("Open Recent"));
+    assert!(html.contains("docs/payments.specdraw.yaml"));
+    assert!(html.contains("arch/core.specdraw.json"));
+    assert!(html.contains("Clear Recent Files"));
+    assert!(html.contains("Navigation"));
+    assert!(html.contains("Canvas Precision"));
+    assert!(html.contains("Drop Diagram File to Open"));
   }
 }
