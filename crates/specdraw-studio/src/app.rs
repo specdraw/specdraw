@@ -36,7 +36,7 @@ use dioxus_shadcn::{
   resizable_resize_pair,
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
-use specdraw_core::ir::{Corridor, DiagramKind, Side, ThemeConfig, ThemePreset, Tone};
+use specdraw_core::ir::{Corridor, DiagramKind, EdgeKind, Side, ThemeConfig, ThemePreset, Tone};
 use specdraw_core::theme::ResolvedTheme;
 
 use crate::clipboard;
@@ -183,6 +183,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut last_synced_source = use_signal(move || workspace.read().raw_source.clone());
   let mut auto_apply = use_signal(|| true);
   let mut auto_apply_seq = use_signal(|| 0_u64);
+  let mut connect_target = use_signal(String::new);
+  let mut connect_label = use_signal(String::new);
 
   // IME-safe Inspector rename drafts for Document Title and Selected Entity Label/Subtitle.
   let mut doc_title_draft = use_signal(move || workspace.read().doc.meta.title.clone());
@@ -677,6 +679,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let undo_label = ws_read.history.undo_label().map(str::to_owned);
   let redo_label = ws_read.history.redo_label().map(str::to_owned);
   let reload_count = ws_read.reload_count;
+  let connectable_nodes = ws_read.connectable_node_options();
+  let is_node_selected = selected_entity
+    .as_ref()
+    .is_some_and(|s| s.kind == EntityKind::Node);
   let mut all_commands = ws_read.build_command_actions();
   drop(ws_read);
 
@@ -1229,6 +1235,64 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let mut do_add_node = move || {
+    let res = workspace.write().add_node();
+    match res {
+      Ok(new_id) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
+        focus_and_sync(&new_id);
+        push_notice(
+          "Node Added",
+          format!("Added semantic node '{new_id}' (double-click to rename, ⌘Z to undo)."),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => push_notice("Add Node Failed", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_duplicate_selected = move || {
+    let res = workspace.write().duplicate_selected_node();
+    match res {
+      Ok(dup_id) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
+        focus_and_sync(&dup_id);
+        push_notice(
+          "Node Duplicated",
+          format!("Duplicated node as '{dup_id}' (⌘Z to undo)."),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => push_notice("Duplicate Skipped", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_connect_nodes = move |from_id: String, to_id: String, label: Option<String>| {
+    let res = workspace
+      .write()
+      .add_edge(&from_id, &to_id, label, EdgeKind::Normal);
+    match res {
+      Ok(edge_id) => {
+        connect_label.set(String::new());
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
+        let sel = workspace.read().selected.clone();
+        sync_selection_to_js(sel.as_ref());
+        push_notice(
+          "Connected",
+          format!("Created edge '{edge_id}' ({from_id} → {to_id})."),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => push_notice("Connect Failed", err, NoticeLevel::Warning),
+    }
+  };
+
   let mut do_redo = move || {
     let res = workspace.write().redo();
     match res {
@@ -1577,6 +1641,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "cmd:theme-sketch" => toggle_doc_theme(ThemePreset::Sketch),
       "cmd:undo" => do_undo(),
       "cmd:redo" => do_redo(),
+      "cmd:add-node" => do_add_node(),
+      "cmd:duplicate-node" => do_duplicate_selected(),
+      "cmd:connect-node" => {
+        right_collapsed.set(false);
+        right_tab.set("inspector".to_owned());
+        focus_connect_select();
+      }
       "cmd:delete-selected" => {
         if let Some(sel) = workspace.read().selected.clone() {
           do_delete_entity(sel);
@@ -1811,6 +1882,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") => {
             event.prevent_default();
             do_undo();
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("d") && !mods.shift() => {
+            event.prevent_default();
+            do_duplicate_selected();
           }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("y") => {
             event.prevent_default();
@@ -2071,6 +2146,26 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     "Redo"
                   }
                   MenubarShortcut { "⇧⌘Z" }
+                }
+                MenubarSeparator {}
+                MenubarItem {
+                  onclick: move |_| do_add_node(),
+                  "Add Node"
+                }
+                MenubarItem {
+                  disabled: !is_node_selected,
+                  onclick: move |_| do_duplicate_selected(),
+                  "Duplicate Selected"
+                  MenubarShortcut { "⌘D" }
+                }
+                MenubarItem {
+                  disabled: !is_node_selected,
+                  onclick: move |_| {
+                    right_collapsed.set(false);
+                    right_tab.set("inspector".to_owned());
+                    focus_connect_select();
+                  },
+                  "Connect Selected to…"
                 }
                 MenubarSeparator {}
                 MenubarItem {
@@ -2735,7 +2830,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     "aria-label": "Canvas viewport controls",
                     "data-testid": "canvas-viewport-toolbar",
                     ToolbarGroup {
-                      "aria-label": "History",
+                      "aria-label": "Create and history",
+                      ToolbarButton {
+                        "data-testid": "tb-add-node",
+                        title: "Append a semantic node to the current diagram",
+                        onclick: move |_| do_add_node(),
+                        "+ Node"
+                      }
                       ToolbarButton {
                         disabled: !can_undo,
                         "data-testid": "tb-undo",
@@ -3297,6 +3398,115 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                       }
                                     },
                                     "Reset Node"
+                                  }
+                                }
+                                {
+                                  let from_node = sel.id.clone();
+                                  let allow_self = matches!(
+                                    doc_kind_enum,
+                                    DiagramKind::Sequence
+                                      | DiagramKind::Flowchart
+                                      | DiagramKind::Class
+                                      | DiagramKind::State
+                                  );
+                                  let target_options: Vec<(String, String)> = connectable_nodes
+                                    .iter()
+                                    .filter(|(nid, _)| allow_self || nid != &from_node)
+                                    .cloned()
+                                    .collect();
+                                  let cur_target = connect_target();
+                                  let resolved_target = if target_options
+                                    .iter()
+                                    .any(|(nid, _)| nid == &cur_target)
+                                  {
+                                    cur_target
+                                  } else {
+                                    target_options
+                                      .first()
+                                      .map(|(nid, _)| nid.clone())
+                                      .unwrap_or_default()
+                                  };
+                                  let connect_to_now = resolved_target.clone();
+                                  let connect_from_now = from_node.clone();
+                                  rsx! {
+                                    div {
+                                      class: "studio-section-card mt-1",
+                                      div { class: "studio-field-label", "Quick Connect" }
+                                      if target_options.is_empty() {
+                                        div {
+                                          class: "text-xs text-muted-foreground",
+                                          "Add another node to connect."
+                                        }
+                                      } else {
+                                        div {
+                                          class: "flex flex-col gap-1.5",
+                                          NativeSelect {
+                                            id: "studio-connect-target-select".to_owned(),
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "Connect target node",
+                                            "data-testid": "inspector-connect-target",
+                                            on_value_change: move |v: String| connect_target.set(v),
+                                            for (tid, tlabel) in &target_options {
+                                              NativeSelectOption {
+                                                key: "{tid}",
+                                                value: tid.clone(),
+                                                selected: resolved_target == *tid,
+                                                "{tlabel} ({tid})"
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "flex items-center gap-1.5",
+                                            div {
+                                              class: "flex-1 min-w-0",
+                                              onkeydown: move |e: KeyboardEvent| {
+                                                stop_text_input_shortcut_bubble(&e);
+                                              },
+                                              Input {
+                                                value: connect_label(),
+                                                placeholder: "Optional label...".to_owned(),
+                                                size: InputSize::Sm,
+                                                "aria-label": "New edge label",
+                                                "data-testid": "inspector-connect-label",
+                                                on_value_change: move |v| connect_label.set(v),
+                                              }
+                                            }
+                                            Button {
+                                              variant: ButtonVariant::Outline,
+                                              size: ButtonSize::Xs,
+                                              "data-testid": "inspector-connect-btn",
+                                              onclick: move |_| {
+                                                let lbl = connect_label();
+                                                let lbl_opt = (!lbl.trim().is_empty()).then_some(lbl);
+                                                do_connect_nodes(
+                                                  connect_from_now.clone(),
+                                                  connect_to_now.clone(),
+                                                  lbl_opt,
+                                                );
+                                              },
+                                              "Connect"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                    div {
+                                      class: "studio-actions-grid",
+                                      Button {
+                                        variant: ButtonVariant::Outline,
+                                        size: ButtonSize::Xs,
+                                        "data-testid": "inspector-duplicate-btn",
+                                        onclick: move |_| do_duplicate_selected(),
+                                        "Duplicate ⌘D"
+                                      }
+                                      Button {
+                                        variant: ButtonVariant::Outline,
+                                        size: ButtonSize::Xs,
+                                        "data-testid": "inspector-add-node-btn",
+                                        onclick: move |_| do_add_node(),
+                                        "+ Add Node"
+                                      }
+                                    }
                                   }
                                 }
                                 if can_delete_selected {
@@ -4140,6 +4350,26 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 },
                 "View in IR Source"
               }
+              if sel_kind == EntityKind::Node {
+                ContextMenuItem {
+                  "data-testid": "ctx-duplicate",
+                  onclick: move |_| {
+                    context_menu.set(None);
+                    do_duplicate_selected();
+                  },
+                  "Duplicate Node (⌘D)"
+                }
+                ContextMenuItem {
+                  "data-testid": "ctx-connect",
+                  onclick: move |_| {
+                    context_menu.set(None);
+                    right_collapsed.set(false);
+                    right_tab.set("inspector".to_owned());
+                    focus_connect_select();
+                  },
+                  "Connect to…"
+                }
+              }
               ContextMenuItem {
                 "data-testid": "ctx-focus",
                 onclick: move |_| {
@@ -4324,6 +4554,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           }
         }
         ContextMenuSeparator {}
+        ContextMenuItem {
+          "data-testid": "ctx-add-node",
+          onclick: move |_| {
+            context_menu.set(None);
+            do_add_node();
+          },
+          "Add Node"
+        }
         ContextMenuItem {
           "data-testid": "ctx-fit",
           onclick: move |_| {
@@ -4724,6 +4962,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               }
               div {
                 class: "studio-shortcut-row",
+                span { "Duplicate selected node" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘D" } }
+              }
+              div {
+                class: "studio-shortcut-row",
                 span { "Delete selected" }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌫" } }
               }
@@ -5057,6 +5300,13 @@ fn StaticStudioStyles() -> Element {
 fn focus_entity_label_input() {
   let _ = dioxus::document::eval(
     "requestAnimationFrame(() => requestAnimationFrame(() => { const el = document.getElementById('studio-entity-label-input'); if (el) { el.focus(); if (typeof el.select === 'function') el.select(); } }));",
+  );
+}
+
+/// Focuses the Inspector's Quick Connect target picker after Dioxus flushes the DOM.
+fn focus_connect_select() {
+  let _ = dioxus::document::eval(
+    "requestAnimationFrame(() => requestAnimationFrame(() => { const el = document.getElementById('studio-connect-target-select'); if (el) { el.focus(); } }));",
   );
 }
 
@@ -5902,5 +6152,32 @@ mod tests {
       html.contains(r#"class="hl-ln is-selected""#),
       "Selected canvas node must highlight its corresponding IR gutter line numbers"
     );
+  }
+
+  #[test]
+  fn ssr_renders_semantic_add_duplicate_and_quick_connect_controls() {
+    let html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_selected: Some(EntitySelection {
+        id: "start".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 180.0,
+        client_y: 140.0,
+        entity: Some(EntitySelection {
+          id: "start".to_owned(),
+          kind: EntityKind::Node,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(html.contains(r#"data-testid="tb-add-node""#));
+    assert!(html.contains(r#"data-testid="inspector-connect-target""#));
+    assert!(html.contains(r#"data-testid="inspector-connect-btn""#));
+    assert!(html.contains(r#"data-testid="inspector-duplicate-btn""#));
+    assert!(html.contains(r#"data-testid="ctx-duplicate""#));
+    assert!(html.contains(r#"data-testid="ctx-connect""#));
+    assert!(html.contains(r#"data-testid="ctx-add-node""#));
   }
 }
