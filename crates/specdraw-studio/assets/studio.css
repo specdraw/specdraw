@@ -1445,6 +1445,22 @@
   opacity: 0.7;
 }
 
+/* Multi-select marquee rectangle rendered in viewport.js (strictly zero IPC during drag). */
+.studio-marquee-box {
+  position: absolute;
+  pointer-events: none;
+  z-index: 12;
+  border: 1.5px solid var(--info);
+  background: color-mix(in oklab, var(--info) 14%, transparent);
+  border-radius: 4px;
+}
+
+.studio-align-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
 /* Preserve true swatch colors in forced-colors mode. */
 [data-color] > span:first-child {
   forced-color-adjust: none;

@@ -901,6 +901,79 @@ assert.deepEqual(
 sent2.length = 0;
 document.querySelector = origDocQuery;
 
+// 11c. Shift+Drag marquee box-select and 60fps multi-node batch drag (zero per-frame IPC!).
+sent2.length = 0;
+pushCommand2({ type: "set_camera", camera: { zoom: 1.0, pan_x: 0.0, pan_y: 0.0 } });
+pushCommand2({
+  type: "update_peers",
+  peers: [
+    { id: "ir_codec", x: 100, y: 100, w: 120, h: 60 },
+    { id: "desktop", x: 320, y: 100, w: 120, h: 60 },
+    { id: "other_peer", x: 640, y: 340, w: 100, h: 60 },
+  ],
+});
+await new Promise((r) => setTimeout(r, 10));
+
+// Shift+Drag across ir_codec and desktop selects both with zero IPC during move.
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 71,
+  clientX: 80,
+  clientY: 80,
+  shiftKey: true,
+  target: stage,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 71, clientX: 460, clientY: 190, shiftKey: true });
+flushRaf();
+assert.equal(sent2.length, 0, "marquee pointermove must emit ZERO Rust IPC");
+stage.dispatch("pointerup", { pointerId: 71, clientX: 460, clientY: 190, shiftKey: true });
+assert.deepEqual(sent2, [{ type: "marquee_select", node_ids: ["ir_codec", "desktop"] }]);
+sent2.length = 0;
+
+// Sync multi-selection into viewport.js, then drag one of the selected nodes -> moves BOTH at 60fps.
+pushCommand2({
+  type: "set_selection",
+  entity_id: "ir_codec",
+  entity_kind: "node",
+  selected_ids: ["ir_codec", "desktop"],
+});
+await new Promise((r) => setTimeout(r, 10));
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 72,
+  clientX: 150,
+  clientY: 130,
+  target: nodeA,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 72, clientX: 190, clientY: 162 });
+flushRaf();
+assert.equal(sent2.length, 0, "multi-node drag pointermove must emit ZERO Rust IPC");
+assert.equal(nodeA.getAttribute("transform"), "translate(40, 32)");
+assert.equal(nodeB.getAttribute("transform"), "translate(40, 32)");
+stage.dispatch("pointerup", { pointerId: 72, clientX: 190, clientY: 162 });
+assert.deepEqual(sent2, [
+  { type: "nodes_move_commit", node_ids: ["ir_codec", "desktop"], dx: 40, dy: 32 },
+]);
+sent2.length = 0;
+
+// Shift+Click on a node without drag emits additive select_entity.
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 73,
+  clientX: 150,
+  clientY: 130,
+  shiftKey: true,
+  target: nodeA,
+  preventDefault() {},
+});
+stage.dispatch("pointerup", { pointerId: 73, clientX: 150, clientY: 130, shiftKey: true });
+assert.deepEqual(sent2, [
+  { type: "select_entity", entity_id: "ir_codec", entity_kind: "node", additive: true },
+]);
+sent2.length = 0;
+
 // 12. Unmount cleanup via guarded MutationObserver.
 stage.isConnected = false;
 observerCb([{ removedNodes: [stage] }]);

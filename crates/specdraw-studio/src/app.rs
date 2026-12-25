@@ -48,9 +48,10 @@ use crate::recent::{
 };
 use crate::state::{
   BuiltInSample, CommandAction, EntityKind, EntitySelection, ExportArtifact, ExportOptions,
-  ExportThemeMode, FlowPreviewMode, NoticeLevel, OutlineEntry, ReloadOutcome, SingleExportFormat,
-  SourceFormat, StudioNotice, StudioWorkspace, ThemeTokenField, default_expanded_outline_ids,
-  filter_outline, find_outline_entity, kind_badge_label, rank_command_actions,
+  ExportThemeMode, FlowPreviewMode, NodeAlignKind, NodeDistributeAxis, NoticeLevel, OutlineEntry,
+  ReloadOutcome, SingleExportFormat, SourceFormat, StudioNotice, StudioWorkspace, ThemeTokenField,
+  default_expanded_outline_ids, filter_outline, find_outline_entity, kind_badge_label,
+  rank_command_actions,
 };
 use crate::viewport::{
   ALIGN_SNAP_TOL, FREE_DRAG_GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent,
@@ -107,6 +108,7 @@ pub struct StudioLaunchConfig {
   pub initial_file: Option<PathBuf>,
   pub initial_sample: BuiltInSample,
   pub initial_selected: Option<EntitySelection>,
+  pub initial_multi_selected: Vec<String>,
   pub initial_left_tab: Option<String>,
   pub initial_right_tab: Option<String>,
   pub initial_left_collapsed: bool,
@@ -128,6 +130,7 @@ impl Default for StudioLaunchConfig {
       initial_file: None,
       initial_sample: BuiltInSample::Arch,
       initial_selected: None,
+      initial_multi_selected: Vec::new(),
       initial_left_tab: None,
       initial_right_tab: None,
       initial_left_collapsed: false,
@@ -329,6 +332,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
   let sync_selection_to_js = move |sel: Option<&EntitySelection>| {
     if let Some(eval) = viewport_channel.peek().as_ref() {
+      let selected_ids = workspace.peek().multi_selected_nodes.clone();
       let _ = eval.send(ViewportCommand::SetSelection {
         entity_id: sel.map(|s| s.id.clone()),
         entity_kind: sel.map(|s| match s.kind {
@@ -338,6 +342,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           EntityKind::Label => "label".to_owned(),
           EntityKind::Node => "node".to_owned(),
         }),
+        selected_ids,
       });
     }
     if let Some(s) = sel
@@ -404,14 +409,31 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             ViewportEvent::SelectEntity {
               entity_id,
               entity_kind,
+              additive,
             } => {
               context_menu.set(None);
-              let next_sel = entity_id.map(|id| EntitySelection {
-                id,
-                kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
-              });
-              workspace.write().selected = next_sel.clone();
-              sync_selection_to_js(next_sel.as_ref());
+              let parsed_kind = ViewportEvent::parse_entity_kind(entity_kind.as_deref());
+              if additive
+                && parsed_kind == EntityKind::Node
+                && let Some(id) = entity_id
+              {
+                workspace.write().toggle_node_in_selection(&id);
+                let sel = workspace.peek().selected.clone();
+                sync_selection_to_js(sel.as_ref());
+              } else {
+                let next_sel = entity_id.map(|id| EntitySelection {
+                  id,
+                  kind: parsed_kind,
+                });
+                workspace.write().set_single_selection(next_sel.clone());
+                sync_selection_to_js(next_sel.as_ref());
+              }
+            }
+            ViewportEvent::MarqueeSelect { node_ids } => {
+              context_menu.set(None);
+              workspace.write().set_multi_node_selection(node_ids);
+              let sel = workspace.peek().selected.clone();
+              sync_selection_to_js(sel.as_ref());
             }
             ViewportEvent::EditEntityLabel {
               entity_id,
@@ -423,7 +445,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
               };
               let can_rename = workspace.peek().entity_text_fields(&next_sel).is_some();
-              workspace.write().selected = Some(next_sel.clone());
+              workspace
+                .write()
+                .set_single_selection(Some(next_sel.clone()));
               sync_selection_to_js(Some(&next_sel));
               if can_rename {
                 right_tab.set("inspector".to_owned());
@@ -436,6 +460,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               match res {
                 Ok(true) => {
                   sync_peers_to_js(&workspace.peek());
+                  let sel = workspace.peek().selected.clone();
+                  sync_selection_to_js(sel.as_ref());
                   push_notice(
                     "Node Moved",
                     format!("{node_id} offset committed ({dx:+.0}, {dy:+.0}) to overrides."),
@@ -446,6 +472,27 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   sync_peers_to_js(&workspace.peek());
                 }
                 Err(err) => push_notice("Drag Commit Failed", err, NoticeLevel::Error),
+              }
+            }
+            ViewportEvent::NodesMoveCommit { node_ids, dx, dy } => {
+              context_menu.set(None);
+              let count = node_ids.len();
+              let res = workspace.write().commit_nodes_move(&node_ids, dx, dy);
+              match res {
+                Ok(true) => {
+                  sync_peers_to_js(&workspace.peek());
+                  let sel = workspace.peek().selected.clone();
+                  sync_selection_to_js(sel.as_ref());
+                  push_notice(
+                    "Nodes Moved",
+                    format!("Moved {count} nodes ({dx:+.0}, {dy:+.0}) in a single undoable step."),
+                    NoticeLevel::Info,
+                  );
+                }
+                Ok(false) => {
+                  sync_peers_to_js(&workspace.peek());
+                }
+                Err(err) => push_notice("Batch Move Failed", err, NoticeLevel::Error),
               }
             }
             ViewportEvent::EdgeWaypointsCommit {
@@ -626,6 +673,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let active_sample = ws_read.active_sample;
   let filtered_outline = filter_outline(&ws_read.outline, &outline_query());
   let selected_entity = ws_read.selected.clone();
+  let multi_selected_ids = ws_read.multi_selected_nodes.clone();
+  let multi_selected_rects: Vec<(String, specdraw_core::geometry::Rect)> = multi_selected_ids
+    .iter()
+    .filter_map(|id| ws_read.entity_bounds(id).map(|r| (id.clone(), r)))
+    .collect();
   let can_delete_selected = selected_entity
     .as_ref()
     .is_some_and(|sel| ws_read.can_delete_entity(sel));
@@ -1293,6 +1345,70 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let mut do_align_selected = move |kind: NodeAlignKind| {
+    let res = workspace.write().align_selected_nodes(kind);
+    match res {
+      Ok(true) => {
+        sync_peers_to_js(&workspace.read());
+        push_notice(
+          kind.label(),
+          "Aligned selected nodes cleanly.".to_owned(),
+          NoticeLevel::Info,
+        );
+      }
+      Ok(false) => {}
+      Err(err) => push_notice("Align Skipped", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_distribute_selected = move |axis: NodeDistributeAxis| {
+    let res = workspace.write().distribute_selected_nodes(axis);
+    match res {
+      Ok(true) => {
+        sync_peers_to_js(&workspace.read());
+        push_notice(
+          axis.label(),
+          "Evenly distributed selected nodes.".to_owned(),
+          NoticeLevel::Info,
+        );
+      }
+      Ok(false) => {}
+      Err(err) => push_notice("Distribute Skipped", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_delete_multi_selected = move || {
+    let ids = workspace.read().multi_selected_nodes.clone();
+    let res = workspace.write().delete_multi_nodes(&ids);
+    match res {
+      Ok(count) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_peers_to_js(&workspace.read());
+        sync_selection_to_js(None);
+        push_notice(
+          "Deleted Nodes",
+          format!("Removed {count} selected node(s) (⌘Z to undo)."),
+          NoticeLevel::Info,
+        );
+      }
+      Err(err) => push_notice("Delete Skipped", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_select_all_nodes = move || {
+    let count = workspace.write().select_all_nodes();
+    let sel = workspace.read().selected.clone();
+    sync_selection_to_js(sel.as_ref());
+    if count > 0 {
+      push_notice(
+        "Selected All Nodes",
+        format!("Selected {count} movable node(s). Drag any node to move together."),
+        NoticeLevel::Info,
+      );
+    }
+  };
+
   let mut do_redo = move || {
     let res = workspace.write().redo();
     match res {
@@ -1762,8 +1878,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             mermaid_open.set(false);
           } else if command_open() {
             command_open.set(false);
-          } else if workspace.read().selected.is_some() {
-            workspace.write().selected = None;
+          } else if workspace.read().selected.is_some()
+            || !workspace.read().multi_selected_nodes.is_empty()
+          {
+            workspace.write().set_single_selection(None);
             sync_selection_to_js(None);
           }
           return;
@@ -1783,6 +1901,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               return;
             }
             if matches!(event.key(), Key::Delete | Key::Backspace) {
+              if workspace.read().multi_selected_nodes.len() >= 2 {
+                event.prevent_default();
+                do_delete_multi_selected();
+                return;
+              }
               let target_sel = workspace.read().selected.clone();
               if let Some(sel) = target_sel
                 && workspace.read().can_delete_entity(&sel)
@@ -1801,6 +1924,18 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               _ => None,
             };
             if let Some((dx, dy)) = delta {
+              let multi_ids = workspace.read().multi_selected_nodes.clone();
+              if multi_ids.len() >= 2 {
+                event.prevent_default();
+                if workspace
+                  .write()
+                  .commit_nodes_move(&multi_ids, dx, dy)
+                  .unwrap_or(false)
+                {
+                  sync_peers_to_js(&workspace.read());
+                }
+                return;
+              }
               let has_node = workspace
                 .read()
                 .selected
@@ -1817,6 +1952,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           return;
         }
         match event.key() {
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("a") && !mods.shift() => {
+            event.prevent_default();
+            do_select_all_nodes();
+          }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("k") => {
             event.prevent_default();
             command_open.set(!command_open());
@@ -2808,7 +2947,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     "data-flow-mode": "{flow_mode().as_str()}",
                     dangerous_inner_html: "{svg_markup}",
                   }
-                  if let Some(rect) = selected_bounds
+                  if multi_selected_rects.len() >= 2 {
+                    for (nid, rect) in &multi_selected_rects {
+                      div {
+                        key: "multi-ring-{nid}",
+                        class: "studio-highlight-ring",
+                        "data-studio-highlight": "true",
+                        "data-studio-highlight-id": "{nid}",
+                        style: "left: {rect.x - 4.0:.1}px; top: {rect.y - 4.0:.1}px; width: {rect.w + 8.0:.1}px; height: {rect.h + 8.0:.1}px;",
+                      }
+                    }
+                  } else if let Some(rect) = selected_bounds
                     && selected_entity.as_ref().is_some_and(|s| s.kind != EntityKind::Edge)
                   {
                     div {
@@ -3023,7 +3172,188 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   div {
                     class: "studio-section",
                     div { class: "studio-section-title", "Selection" }
-                    if let Some(sel) = &selected_entity {
+                    if multi_selected_ids.len() >= 2 {
+                      {
+                        let batch_ids_tone = multi_selected_ids.clone();
+                        let batch_ids_clear_tone = multi_selected_ids.clone();
+                        let batch_ids_reset = multi_selected_ids.clone();
+                        let batch_count = multi_selected_ids.len();
+                        let can_distribute = batch_count >= 3;
+                        let is_seq = doc_kind_enum == DiagramKind::Sequence;
+                        rsx! {
+                          div {
+                            class: "studio-section-card",
+                            "data-testid": "multi-selection-inspector",
+                            div {
+                              class: "studio-field-row",
+                              Badge {
+                                variant: BadgeVariant::Secondary,
+                                style: BadgeStyle::Soft,
+                                size: BadgeSize::Sm,
+                                "{batch_count} nodes selected"
+                              }
+                              Button {
+                                variant: ButtonVariant::Ghost,
+                                size: ButtonSize::Xs,
+                                onclick: move |_| {
+                                  workspace.write().set_single_selection(None);
+                                  sync_selection_to_js(None);
+                                },
+                                "Clear"
+                              }
+                            }
+                            div { class: "studio-field-label", "Align" }
+                            div {
+                              class: "studio-align-grid",
+                              Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                "data-testid": "align-left",
+                                onclick: move |_| do_align_selected(NodeAlignKind::Left),
+                                "Left"
+                              }
+                              Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                "data-testid": "align-center",
+                                onclick: move |_| do_align_selected(NodeAlignKind::CenterX),
+                                "Center"
+                              }
+                              Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                "data-testid": "align-right",
+                                onclick: move |_| do_align_selected(NodeAlignKind::Right),
+                                "Right"
+                              }
+                              Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                disabled: is_seq,
+                                "data-testid": "align-top",
+                                onclick: move |_| do_align_selected(NodeAlignKind::Top),
+                                "Top"
+                              }
+                              Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                disabled: is_seq,
+                                "data-testid": "align-middle",
+                                onclick: move |_| do_align_selected(NodeAlignKind::MiddleY),
+                                "Middle"
+                              }
+                              Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                disabled: is_seq,
+                                "data-testid": "align-bottom",
+                                onclick: move |_| do_align_selected(NodeAlignKind::Bottom),
+                                "Bottom"
+                              }
+                            }
+                            div { class: "studio-field-label", "Distribute (3+ nodes)" }
+                            div {
+                              class: "studio-actions-grid",
+                              Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                disabled: !can_distribute,
+                                "data-testid": "distribute-h",
+                                onclick: move |_| {
+                                  do_distribute_selected(NodeDistributeAxis::Horizontal);
+                                },
+                                "Distribute H"
+                              }
+                              Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                disabled: !can_distribute || is_seq,
+                                "data-testid": "distribute-v",
+                                onclick: move |_| {
+                                  do_distribute_selected(NodeDistributeAxis::Vertical);
+                                },
+                                "Distribute V"
+                              }
+                            }
+                            div {
+                              class: "studio-field-row",
+                              span { class: "studio-field-label", "Batch Color Tone" }
+                              Button {
+                                variant: ButtonVariant::Ghost,
+                                size: ButtonSize::Xs,
+                                onclick: move |_| {
+                                  if workspace
+                                    .write()
+                                    .set_multi_node_tone(&batch_ids_clear_tone, None)
+                                    .unwrap_or(false)
+                                  {
+                                    sync_peers_to_js(&workspace.read());
+                                  }
+                                },
+                                "Reset"
+                              }
+                            }
+                            div {
+                              class: "studio-tone-grid",
+                              for tone in Tone::ALL {
+                                {
+                                  let ids_for_tone = batch_ids_tone.clone();
+                                  let swatch = resolved_doc_theme.tone(tone).accent.clone();
+                                  rsx! {
+                                    button {
+                                      key: "batch-tone-{tone.as_str()}",
+                                      r#type: "button",
+                                      class: "studio-tone-swatch",
+                                      "data-testid": "batch-tone-{tone.as_str()}",
+                                      onclick: move |_| {
+                                        if workspace
+                                          .write()
+                                          .set_multi_node_tone(&ids_for_tone, Some(tone))
+                                          .unwrap_or(false)
+                                        {
+                                          sync_peers_to_js(&workspace.read());
+                                        }
+                                      },
+                                      ColorSwatch { color: swatch, label: tone.label().to_owned() }
+                                      span { "{tone.label()}" }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            div {
+                              class: "studio-actions-grid",
+                              Button {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Xs,
+                                onclick: move |_| {
+                                  if workspace
+                                    .write()
+                                    .reset_multi_node_overrides(&batch_ids_reset)
+                                    .unwrap_or(false)
+                                  {
+                                    sync_peers_to_js(&workspace.read());
+                                    push_notice(
+                                      "Overrides Reset",
+                                      format!("Cleared overrides on {batch_count} nodes."),
+                                      NoticeLevel::Info,
+                                    );
+                                  }
+                                },
+                                "Reset Overrides"
+                              }
+                              Button {
+                                variant: ButtonVariant::Destructive,
+                                size: ButtonSize::Xs,
+                                "data-testid": "batch-delete-btn",
+                                onclick: move |_| do_delete_multi_selected(),
+                                "Delete ({batch_count})"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    } else if let Some(sel) = &selected_entity {
                       {
                         let sel_id = sel.id.clone();
                         let sel_id_focus = sel_id.clone();
@@ -4962,6 +5292,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               }
               div {
                 class: "studio-shortcut-row",
+                span { "Multi-select / Marquee box" }
+                span {
+                  class: "studio-shortcut-keys",
+                  Kbd { size: KbdSize::Sm, "⇧ + Click" }
+                  Kbd { size: KbdSize::Sm, "⇧ + Drag" }
+                }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { "Select all movable nodes" }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘A" } }
+              }
+              div {
+                class: "studio-shortcut-row",
                 span { "Duplicate selected node" }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘D" } }
               }
@@ -5262,8 +5606,10 @@ fn init_workspace(config: &StudioLaunchConfig) -> StudioWorkspace {
       },
     }
   };
-  if let Some(sel) = &config.initial_selected {
-    ws.selected = Some(sel.clone());
+  if !config.initial_multi_selected.is_empty() {
+    ws.set_multi_node_selection(config.initial_multi_selected.clone());
+  } else if let Some(sel) = &config.initial_selected {
+    ws.set_single_selection(Some(sel.clone()));
   }
   ws
 }
@@ -6179,5 +6525,25 @@ mod tests {
     assert!(html.contains(r#"data-testid="ctx-duplicate""#));
     assert!(html.contains(r#"data-testid="ctx-connect""#));
     assert!(html.contains(r#"data-testid="ctx-add-node""#));
+  }
+
+  #[test]
+  fn ssr_renders_multi_selection_inspector_and_multiple_highlight_rings() {
+    let html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_multi_selected: vec!["start".to_owned(), "auth".to_owned(), "risk".to_owned()],
+      ..StudioLaunchConfig::default()
+    });
+    assert!(html.contains(r#"data-testid="multi-selection-inspector""#));
+    assert!(html.contains("3 nodes selected"));
+    assert!(html.contains(r#"data-testid="align-left""#));
+    assert!(html.contains(r#"data-testid="align-bottom""#));
+    assert!(html.contains(r#"data-testid="distribute-h""#));
+    assert!(html.contains(r#"data-testid="distribute-v""#));
+    assert!(html.contains(r#"data-testid="batch-tone-blue""#));
+    assert!(html.contains(r#"data-testid="batch-delete-btn""#));
+    assert!(html.contains(r#"data-studio-highlight-id="start""#));
+    assert!(html.contains(r#"data-studio-highlight-id="auth""#));
+    assert!(html.contains(r#"data-studio-highlight-id="risk""#));
   }
 }
