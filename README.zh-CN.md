@@ -33,7 +33,7 @@
 - **5 套 WCAG-AA 校验主题**：`editorial-light`、`editorial-dark`、`blueprint`、`academic`、`sketch`，全量 8 色语义调色板与 4 种连线样式均通过对比度数学检验。
 - **零 `<foreignObject>` 跨端像素一致**：内置 5 款 SIL OFL 1.1 字体（`Inter`、`JetBrains Mono`、GB2312 子集 `Noto Sans SC`），由 `cosmic-text` 统一测量换行，CLI `resvg` PNG、`svg2pdf` 矢量 PDF、浏览器与 macOS `WKWebView` 实测误差 `<= 1.06px`。
 - **8px 网格 A* 正交避障路由与 8 项确定性几何质检**：自动端口分散、圆角折线、跨线桥（line-jump）、避障胶囊标签、多段自定义拐点路由，以及输出结构化修复建议的 8 项质检门禁（`TEXT_OVERFLOW`、`NODE_OVERLAP`、`EDGE_THROUGH_NODE`、`LABEL_COLLISION`、`SUBGRAPH_BOUNDARY_VIOLATION`、`FORBIDDEN_TOKEN`、`ASPECT_RATIO_OUT_OF_RANGE`、`ROUTING_FALLBACK`）。
-- **Mermaid 单向导入（`import --from mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`、`sequenceDiagram`、`classDiagram`、`erDiagram` 与 `stateDiagram-v2` 转为规范 `.specdraw.yaml` 并自动运行全部 8 项几何质检。
+- **Mermaid 单向导入（`import --from mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`（支持 `classDef`/`class`/`style`/`linkStyle` 语义色彩映射）、`sequenceDiagram`、`mindmap`、`classDiagram`、`erDiagram` 与 `stateDiagram-v2` 转为规范 `.specdraw.yaml` 并自动运行全部 8 项几何质检。
 - **连线配色、依赖流向动效与 60fps 交互拐点**：
   - 任意连线可通过语义 `tone` 或 `#RRGGBB` `color` 自定义描边与箭头/UML/ER 标记颜色（同步支持 Mermaid `linkStyle` 导入）。
   - 内置 SVG 依赖流向脉冲动画（流程图与类图默认开启，支持 `Auto / All / Marked / Off` 切换，遵循 `prefers-reduced-motion`，且导出 PNG/PDF 自动保持 100% 静态清晰）。
@@ -108,7 +108,7 @@ python3 -m http.server 8080 --directory playground
 
 ## 展示与 Release 实测性能
 
-基于 Release 版 `specdraw`（约 17 MB 自包含单文件，零 Node.js / Chromium 依赖）实测：
+基于 Release 版 `specdraw`（约 14 MB 瘦身自包含单文件，零 Node.js / Chromium 依赖）实测：
 
 | 图种 | 黄金样例 | 画布尺寸 | 交叉数 | 几何质检 | 纯 SVG 耗时 | 2× PNG + PDF |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |

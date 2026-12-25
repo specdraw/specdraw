@@ -7,9 +7,19 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-readme = "../../README.md"
+readme = "README.md"
 keywords = ["diagram", "svg", "architecture", "uml", "flowchart"]
 categories = ["graphics", "visualization", "rendering"]
+include = [
+  "src/**",
+  "assets/fonts/**",
+  "examples/**",
+  "Cargo.toml",
+  "README.md",
+]
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = ["bundled-fonts", "export-raster", "export-pdf"]

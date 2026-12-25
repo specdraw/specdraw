@@ -33,7 +33,7 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` �
 - **5 WCAG-AA Verified Visual Themes**: `editorial-light`, `editorial-dark`, `blueprint`, `academic`, and `sketch` — mathematically verified for contrast across all 8 semantic tones and 4 edge styles.
 - **Zero `<foreignObject>` Pixel Parity**: Bundles 5 SIL OFL 1.1 fonts (`Inter`, `JetBrains Mono`, GB2312-subset `Noto Sans SC`) shaped by `cosmic-text`, achieving `<= 1.06px` parity across CLI `resvg` PNG, `svg2pdf` vector PDF, browsers, and macOS `WKWebView`.
 - **8px-Grid A* Orthogonal Router & 8 Geometric Lint Gates**: Automatic port spreading, rounded corners, semicircular line-jump bridges, collision-free pill labels, custom multi-leg edge waypoints, and machine-readable diagnostics (`TEXT_OVERFLOW`, `NODE_OVERLAP`, `EDGE_THROUGH_NODE`, `LABEL_COLLISION`, `SUBGRAPH_BOUNDARY_VIOLATION`, `FORBIDDEN_TOKEN`, `ASPECT_RATIO_OUT_OF_RANGE`, `ROUTING_FALLBACK`).
-- **One-Way Mermaid Import (`import --from mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph`, `sequenceDiagram`, `classDiagram`, `erDiagram`, and `stateDiagram-v2` sources directly into `.specdraw.yaml` and run all 8 geometric lint gates automatically.
+- **One-Way Mermaid Import (`import --from mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph` (including `classDef`, `class`, `style`, and `linkStyle` color mapping), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, and `stateDiagram-v2` sources directly into `.specdraw.yaml` and run all 8 geometric lint gates automatically.
 - **Visual Styling, Directional Flow & Interactive Edge Waypoints**:
   - Customize any edge's stroke & arrowhead/UML/ER marker color via semantic `tone` or `#RRGGBB` `color` (plus Mermaid `linkStyle` import).
   - Visualize dependency flow with animated SVG pulses (enabled by default for `flowchart` & `class`, toggleable via `Auto / All / Marked / Off`, respecting `prefers-reduced-motion` and staying 100% static in PNG/PDF exports).
@@ -108,7 +108,7 @@ python3 -m http.server 8080 --directory playground
 
 ## Showcase & Release Benchmarks
 
-Measured with release `specdraw` (~17 MB self-contained single binary; zero Node.js / Chromium):
+Measured with release `specdraw` (~14 MB stripped self-contained single binary; zero Node.js / Chromium):
 
 | Kind | Golden Fixture | Size | Crossings | Lint | SVG Time | 2× PNG + PDF |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |

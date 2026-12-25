@@ -1,0 +1,71 @@
+# `specdraw-core`
+
+Pure-Rust declarative engineering diagram engine for **[SpecDraw](https://github.com/specdraw/specdraw)**.
+
+Compile a single semantic IR (`.specdraw.yaml` / `.specdraw.json`) into publication-grade **SVG, 2× PNG, RGBA, and vector PDF** diagrams across **7 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **`cosmic-text`** typography, an **8px-grid A\* orthogonal obstacle-avoiding router**, and **8 deterministic geometric lint gates**.
+
+Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknown` compatibility (zero host imports, zero `'unsafe-eval'`).
+
+## Installation
+
+```toml
+[dependencies]
+specdraw-core = "0.4"
+```
+
+For minimal WASM or custom-font builds without PNG/PDF exporters or bundled fonts:
+
+```toml
+[dependencies]
+specdraw-core = { version = "0.4", default-features = false }
+```
+
+## Quick Example
+
+```rust
+use specdraw_core::import::{MermaidImportOptions, import_mermaid};
+use specdraw_core::ir::{Document, ThemePreset};
+use specdraw_core::render::Engine;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+  let imported = import_mermaid(
+    "flowchart LR\n  A([Client]) --> B[API Gateway]\n  B --> C[(Orders DB)]\n",
+    &MermaidImportOptions::default(),
+  )?;
+
+  let mut doc: Document = imported.document;
+  doc.theme.preset = ThemePreset::EditorialLight;
+
+  let mut engine = Engine::bundled();
+  let rendered = engine.render(&doc)?;
+  assert!(rendered.report.ok, "lint diagnostics: {:?}", rendered.report.diagnostics);
+
+  let svg: &str = &rendered.svg;
+  let png_2x: Vec<u8> = engine.export_png(&rendered, 2.0)?;
+  let pdf: Vec<u8> = engine.export_pdf(&rendered)?;
+  println!("Rendered {}x{} ({}B SVG, {}B PNG, {}B PDF)", rendered.width, rendered.height, svg.len(), png_2x.len(), pdf.len());
+  Ok(())
+}
+```
+
+## Cargo Features
+
+| Feature | Default | Description |
+| :--- | :---: | :--- |
+| `bundled-fonts` | Yes | Embeds 5 SIL OFL 1.1 fonts (`Inter`, `JetBrains Mono`, GB2312-subset `Noto Sans SC`) for zero-setup cross-platform text parity (`<= 1.06px`). |
+| `export-raster` | Yes | Enables `resvg` 2× PNG and RGBA rasterization (`Engine::export_png`, `Engine::export_rgba`). |
+| `export-pdf` | Yes | Enables `svg2pdf` vector PDF export (`Engine::export_pdf`, `Engine::export_png_and_pdf`). |
+| `wasm` | No | Exposes the zero-host-import `extern "C"` WASM ABI for browser playgrounds. |
+
+## Supported Diagram Kinds & Themes
+
+- **7 Diagram Kinds**: `arch`, `mindmap`, `sequence`, `flowchart`, `class`, `er`, `state`
+- **5 WCAG-AA Themes**: `editorial-light`, `editorial-dark`, `blueprint`, `academic`, `sketch`
+- **Mermaid One-Way Importer**: `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle`), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`
+
+## Bundled Fonts & License
+
+- Crate source code is released under the [MIT License](https://github.com/specdraw/specdraw/blob/main/LICENSE).
+- Optional bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC` GB2312 subset) are distributed under the SIL Open Font License 1.1 (see `assets/fonts/README.md`).
+
+Full documentation, IR v0.1 specification, AI Agent Skill, and Desktop Studio live at [github.com/specdraw/specdraw](https://github.com/specdraw/specdraw).

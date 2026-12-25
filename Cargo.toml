@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.4.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.89"
@@ -17,7 +17,7 @@ repository = "https://github.com/specdraw/specdraw"
 [workspace.dependencies]
 cosmic-text = { version = "0.19", default-features = false, features = ["std"] }
 dagre = "0.1"
-specdraw-core = { path = "crates/specdraw-core" }
+specdraw-core = { version = "0.4.0", path = "crates/specdraw-core" }
 resvg = { version = "0.45", default-features = false, features = ["text"] }
 schemars = "1.2"
 serde = { version = "1.0", features = ["derive"] }
@@ -29,3 +29,8 @@ thiserror = "2.0"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

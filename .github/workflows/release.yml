@@ -6,6 +6,10 @@ on:
       - "v*"
   workflow_dispatch:
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -13,29 +17,54 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  verify-crates-publish:
+    name: Verify crates.io Packaging (specdraw-core & specdraw-cli)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-publish-verify
+
+      - name: Dry-run crates.io publish for specdraw-core and specdraw-cli
+        run: cargo publish --dry-run --locked -p specdraw-core -p specdraw-cli
+
   build-cli:
     name: Build specdraw CLI (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          # Cross-compile aarch64-apple-darwin on macos-15-intel (universal Apple SDK,
+          # 100% pure-Rust CLI) to avoid GitHub's congested macOS arm64 runner pool timeouts.
+          - os: macos-15-intel
             target: aarch64-apple-darwin
             ext: tar.gz
             bin: specdraw
+            native_smoke: false
           - os: macos-15-intel
             target: x86_64-apple-darwin
             ext: tar.gz
             bin: specdraw
+            native_smoke: true
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             ext: tar.gz
             bin: specdraw
+            native_smoke: true
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             ext: zip
             bin: specdraw.exe
+            native_smoke: true
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
 
@@ -46,15 +75,42 @@ jobs:
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: release-cli-${{ matrix.target }}
 
       - name: Build single-binary specdraw CLI
         run: cargo build --release --locked -p specdraw-cli --target ${{ matrix.target }}
 
-      - name: Smoke-test native CLI binary
-        if: runner.os != 'Windows'
+      - name: Verify cross-compiled macOS arm64 binary architecture
+        if: matrix.target == 'aarch64-apple-darwin' && !matrix.native_smoke
         run: |
-          ./target/${{ matrix.target }}/release/specdraw --version
-          ./target/${{ matrix.target }}/release/specdraw validate fixtures/arch-engine.specdraw.yaml --strict > /dev/null
+          BIN="target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          file "$BIN"
+          lipo -archs "$BIN" | grep -qx "arm64"
+          ls -lh "$BIN"
+
+      - name: Smoke-test native Unix CLI binary
+        if: runner.os != 'Windows' && matrix.native_smoke
+        run: |
+          BIN="./target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          "$BIN" --version
+          "$BIN" validate fixtures/arch-engine.specdraw.yaml --strict > /dev/null
+          "$BIN" import fixtures/mermaid/specdraw-mindmap.mmd --from mermaid --out /tmp/release-smoke.specdraw.yaml > /dev/null
+          "$BIN" validate /tmp/release-smoke.specdraw.yaml --strict > /dev/null
+          "$BIN" render /tmp/release-smoke.specdraw.yaml --out-dir /tmp/release-smoke-out --formats svg,png,pdf --themes light > /dev/null
+          ls -lh "$BIN" /tmp/release-smoke-out
+
+      - name: Smoke-test native Windows CLI binary
+        if: runner.os == 'Windows' && matrix.native_smoke
+        shell: pwsh
+        run: |
+          $bin = ".\target\${{ matrix.target }}\release\${{ matrix.bin }}"
+          & $bin --version
+          & $bin validate fixtures/arch-engine.specdraw.yaml --strict | Out-Null
+          & $bin import fixtures/mermaid/specdraw-mindmap.mmd --from mermaid --out "$env:TEMP\release-smoke.specdraw.yaml" | Out-Null
+          & $bin validate "$env:TEMP\release-smoke.specdraw.yaml" --strict | Out-Null
+          & $bin render "$env:TEMP\release-smoke.specdraw.yaml" --out-dir "$env:TEMP\release-smoke-out" --formats svg,png,pdf --themes light | Out-Null
+          Get-Item $bin | Select-Object Name, Length
 
       - name: Package Unix archive
         if: runner.os != 'Windows'
@@ -81,10 +137,17 @@ jobs:
           path: dist/specdraw-${{ matrix.target }}.${{ matrix.ext }}
 
   build-wasm-playground:
-    name: Build Zero-Backend WASM Playground Bundle
+    name: Build Zero-Backend WASM Playground & AI Skill Bundles
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+
+      - name: Install binaryen (wasm-opt) for WASM size optimization
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+          wasm-opt --version
 
       - name: Install Rust wasm32 target
         uses: dtolnay/rust-toolchain@stable
@@ -93,26 +156,38 @@ jobs:
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: release-wasm-playground
 
       - name: Build WASM Playground
         run: ./playground/build-wasm.sh
 
-      - name: Package Playground static bundle
+      - name: Assert optimized WASM bundle size
+        run: |
+          WASM_SIZE=$(stat -c%s playground/dist/specdraw_core.wasm)
+          echo "Optimized specdraw_core.wasm size: ${WASM_SIZE} bytes"
+          test "$WASM_SIZE" -lt 5242880
+
+      - name: Package Playground and AI Skill archives
         run: |
           mkdir -p dist
           tar -czf dist/specdraw-playground.tar.gz -C playground index.html README.md dist
+          tar -czf dist/specdraw-skill.tar.gz -C skills specdraw
 
-      - name: Upload Playground artifact
+      - name: Upload Playground and Skill artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: wasm-playground
-          path: dist/specdraw-playground.tar.gz
+          name: wasm-playground-and-skill
+          path: |
+            dist/specdraw-playground.tar.gz
+            dist/specdraw-skill.tar.gz
 
   publish-release:
     name: Publish GitHub Release
-    needs: [build-cli, build-wasm-playground]
+    needs: [verify-crates-publish, build-cli, build-wasm-playground]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v8

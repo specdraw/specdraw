@@ -1,8 +1,9 @@
 //! Minimal zero-dependency stdio JSON-RPC 2.0 MCP Server (`specdraw mcp`).
 //!
-//! Exposes 4 tools reusing a single long-lived [`Engine`]:
+//! Exposes 5 tools reusing a single long-lived [`Engine`]:
 //! - `specdraw_schema`: export IR v0.1 JSON Schema (full document or specific diagram kind)
 //! - `specdraw_init`: generate a valid 0-lint starter `.specdraw.yaml` / `.specdraw.json`
+//! - `specdraw_import`: convert external syntax (e.g., Mermaid) into canonical IR + auto-lint
 //! - `specdraw_validate`: parse, layout, A* route, and run all 8 deterministic geometric lint gates
 //! - `specdraw_render`: render SVG / PNG / PDF (inline SVG and/or written to `out_dir`)
 

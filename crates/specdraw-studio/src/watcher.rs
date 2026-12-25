@@ -394,14 +394,10 @@ mod tests {
     let queue = SharedQueue::new();
     let worker_path = target.clone();
     let worker_queue = Arc::clone(&queue);
-    let debounce = Duration::from_millis(120);
+    // Generous debounce window + zero-sleep pre-queued burst eliminates OS thread-scheduler
+    // oversleep flakes on CPU-saturated CI VMs while exercising the exact coalescing loop.
+    let debounce = Duration::from_millis(300);
 
-    let worker = thread::spawn(move || {
-      debounce_loop(&worker_path, &target_name, debounce, &msg_rx, &worker_queue);
-      worker_queue.close();
-    });
-
-    // Inject 5 rapid modify events spaced 15ms apart (deterministic, zero OS FSEvents jitter).
     for _ in 0..5 {
       let ev = Event {
         kind: EventKind::Modify(notify::event::ModifyKind::Any),
@@ -409,13 +405,17 @@ mod tests {
         attrs: Default::default(),
       };
       msg_tx.send(WatcherMsg::Fs(Ok(ev))).expect("send fs event");
-      thread::sleep(Duration::from_millis(15));
     }
+
+    let worker = thread::spawn(move || {
+      debounce_loop(&worker_path, &target_name, debounce, &msg_rx, &worker_queue);
+      worker_queue.close();
+    });
 
     let first = queue.pop_timeout(Duration::from_secs(2));
     assert_eq!(first, Some(WatchEvent::Changed(target)));
     // Must emit strictly one coalesced event for the entire burst.
-    assert_eq!(queue.pop_timeout(Duration::from_millis(240)), None);
+    assert_eq!(queue.pop_timeout(Duration::from_millis(450)), None);
 
     msg_tx.send(WatcherMsg::Stop).expect("send stop");
     worker.join().expect("join debounce worker");

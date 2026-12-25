@@ -7,9 +7,14 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
-readme = "../../README.md"
+readme = "README.md"
 keywords = ["diagram", "cli", "mcp", "svg", "mermaid"]
 categories = ["command-line-utilities", "visualization"]
+include = [
+  "src/**",
+  "Cargo.toml",
+  "README.md",
+]
 
 [[bin]]
 name = "specdraw"
