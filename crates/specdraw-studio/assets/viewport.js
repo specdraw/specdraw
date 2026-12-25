@@ -29,6 +29,8 @@ export async function run(dioxus) {
   let snapTol = Number.isFinite(Number(init.snap_tol)) ? Number(init.snap_tol) : 4.5;
   let peers = Array.isArray(init.peers) ? init.peers : [];
   let selectedEntity = { id: null, kind: null };
+  let multiSelectedIds = new Set();
+  let marqueeEl = null;
 
   let active = null; // { mode: "pan" | "drag", pointerId, startX, startY, moved, ... }
   let hoveredNodeId = null;
@@ -941,6 +943,359 @@ export async function run(dioxus) {
     return transformEl.querySelector("[data-studio-highlight]");
   }
 
+  function clearMarquee() {
+    if (marqueeEl && marqueeEl.parentNode) {
+      marqueeEl.parentNode.removeChild(marqueeEl);
+    }
+    marqueeEl = null;
+  }
+
+  function renderMarquee(x0, y0, x1, y1) {
+    const left = Math.min(x0, x1);
+    const top = Math.min(y0, y1);
+    const width = Math.abs(x1 - x0);
+    const height = Math.abs(y1 - y0);
+    if (!marqueeEl && typeof document !== "undefined" && typeof document.createElement === "function") {
+      marqueeEl = document.createElement("div");
+      marqueeEl.setAttribute("class", "studio-marquee-box");
+      marqueeEl.setAttribute("data-studio-marquee", "true");
+      stage.appendChild(marqueeEl);
+    }
+    if (!marqueeEl || !marqueeEl.style) return;
+    marqueeEl.style.left = `${left.toFixed(1)}px`;
+    marqueeEl.style.top = `${top.toFixed(1)}px`;
+    marqueeEl.style.width = `${width.toFixed(1)}px`;
+    marqueeEl.style.height = `${height.toFixed(1)}px`;
+  }
+
+  function computeSnappedMultiDrag(groupBox, movingSet, rawDx, rawDy, lockY, shiftHeld, altHeld) {
+    const effDy = lockY ? 0 : rawDy;
+    const step = shiftHeld ? SHIFT_GRID_STEP : gridStep;
+    if (!groupBox || altHeld) {
+      return { dx: snapGrid(rawDx, step), dy: lockY ? 0 : snapGrid(effDy, step), guides: [] };
+    }
+    const candX = groupBox.x + rawDx;
+    const candY = groupBox.y + effDy;
+    const targetXs = [candX, candX + groupBox.w * 0.5, candX + groupBox.w];
+    const targetYs = [candY, candY + groupBox.h * 0.5, candY + groupBox.h];
+    let bestX = null;
+    let bestY = null;
+    for (const peer of peers) {
+      if (movingSet.has(peer.id)) continue;
+      const peerXs = [peer.x, peer.x + peer.w * 0.5, peer.x + peer.w];
+      for (let i = 0; i < 3; i += 1) {
+        const diff = peerXs[i] - targetXs[i];
+        const err = Math.abs(diff);
+        if (err <= snapTol && (!bestX || err < bestX.err)) {
+          bestX = { err, diff, pos: peerXs[i] };
+        }
+      }
+      if (!lockY) {
+        const peerYs = [peer.y, peer.y + peer.h * 0.5, peer.y + peer.h];
+        for (let i = 0; i < 3; i += 1) {
+          const diff = peerYs[i] - targetYs[i];
+          const err = Math.abs(diff);
+          if (err <= snapTol && (!bestY || err < bestY.err)) {
+            bestY = { err, diff, pos: peerYs[i] };
+          }
+        }
+      }
+    }
+    const guides = [];
+    const dx = bestX ? Math.round(rawDx + bestX.diff) : snapGrid(rawDx, step);
+    const dy = lockY ? 0 : bestY ? Math.round(effDy + bestY.diff) : snapGrid(effDy, step);
+    if (bestX) {
+      guides.push({
+        orientation: "vertical",
+        position: bestX.pos,
+        spanStart: groupBox.y + dy - 16,
+        spanEnd: groupBox.y + groupBox.h + dy + 16,
+      });
+    }
+    if (bestY) {
+      guides.push({
+        orientation: "horizontal",
+        position: bestY.pos,
+        spanStart: groupBox.x + dx - 16,
+        spanEnd: groupBox.x + groupBox.w + dx + 16,
+      });
+    }
+    return { dx, dy, guides };
+  }
+
+  function collectMultiDragAttachments(svg, movingIds, diagramKind) {
+    const movingSet = new Set(movingIds);
+    const nodeEls = [];
+    const boxMap = new Map();
+    for (const id of movingIds) {
+      const box = lookupEndpointBox(svg, id);
+      if (box) boxMap.set(id, box);
+    }
+    for (const el of queryAll(svg, "[data-node]")) {
+      const raw = el.getAttribute("data-node") || "";
+      const clean = raw.endsWith("_footer") ? raw.slice(0, -7) : raw;
+      if (movingSet.has(clean)) {
+        nodeEls.push({ el, id: clean, origTransform: el.getAttribute("transform") });
+      }
+    }
+
+    const res = {
+      movingSet,
+      nodeEls,
+      boxMap,
+      seqLifelines: [],
+      seqActivations: [],
+      seqMsgs: [],
+      branches: [],
+      edges: [],
+    };
+    if (!svg) return res;
+
+    if (diagramKind === "sequence") {
+      for (const el of queryAll(svg, "[data-lifeline]")) {
+        if (movingSet.has(el.getAttribute("data-lifeline"))) {
+          res.seqLifelines.push({ el, origTransform: el.getAttribute("transform") });
+        }
+      }
+      for (const el of queryAll(svg, "[data-activation]")) {
+        if (movingSet.has(el.getAttribute("data-activation"))) {
+          res.seqActivations.push({ el, origTransform: el.getAttribute("transform") });
+        }
+      }
+      const msgMap = new Map();
+      const ensureMsg = (key, fromId, toId) => {
+        let rec = msgMap.get(key);
+        if (!rec) {
+          rec = {
+            key,
+            fromId,
+            toId,
+            bothMoving: movingSet.has(fromId) && movingSet.has(toId),
+            paths: [],
+            arrows: [],
+            labels: [],
+            origLine: null,
+          };
+          msgMap.set(key, rec);
+        }
+        return rec;
+      };
+      for (const el of queryAll(svg, "[data-from], [data-to]")) {
+        const fromId = el.getAttribute("data-from");
+        const toId = el.getAttribute("data-to");
+        if (!movingSet.has(fromId) && !movingSet.has(toId)) continue;
+        const key =
+          el.getAttribute("data-edge") ||
+          el.getAttribute("data-edge-halo") ||
+          el.getAttribute("data-edge-pulse") ||
+          el.getAttribute("data-edge-arrow") ||
+          el.getAttribute("data-edge-label");
+        if (!key) continue;
+        const rec = ensureMsg(key, fromId, toId);
+        if (el.getAttribute("data-edge-label")) {
+          rec.labels.push({ el, origTransform: el.getAttribute("transform") });
+        } else if (el.getAttribute("data-edge-arrow")) {
+          rec.arrows.push({
+            el,
+            tag: String(el.tagName || el.tag || "").toLowerCase(),
+            origPoints: el.getAttribute("points") || "",
+            origTransform: el.getAttribute("transform"),
+          });
+        } else {
+          const origD = el.getAttribute("d") || "";
+          if (!rec.origLine) rec.origLine = parseHorizLineD(origD);
+          rec.paths.push({ el, origD, origTransform: el.getAttribute("transform") });
+        }
+      }
+      res.seqMsgs = Array.from(msgMap.values());
+      return res;
+    }
+
+    for (const el of queryAll(svg, "[data-branch-from]")) {
+      const fromId = el.getAttribute("data-branch-from");
+      const toId = el.getAttribute("data-branch-to");
+      if (!movingSet.has(fromId) && !movingSet.has(toId)) continue;
+      const fromBox = lookupEndpointBox(svg, fromId);
+      const toBox = lookupEndpointBox(svg, toId);
+      if (!fromBox || !toBox) continue;
+      res.branches.push({
+        el,
+        fromId,
+        toId,
+        bothMoving: movingSet.has(fromId) && movingSet.has(toId),
+        fromBox,
+        toBox,
+        depth: Number(el.getAttribute("data-branch-depth")) || 2,
+        origD: el.getAttribute("d") || "",
+        origTransform: el.getAttribute("transform"),
+      });
+    }
+
+    const edgeMap = new Map();
+    const ensureEdge = (key, fromId, toId) => {
+      let rec = edgeMap.get(key);
+      if (!rec) {
+        const bothMoving = movingSet.has(fromId) && movingSet.has(toId);
+        rec = {
+          key,
+          fromId,
+          toId,
+          bothMoving,
+          fromBox: lookupEndpointBox(svg, fromId),
+          toBox: lookupEndpointBox(svg, toId),
+          paths: [],
+          labels: [],
+        };
+        edgeMap.set(key, rec);
+      }
+      return rec;
+    };
+    for (const el of queryAll(svg, "[data-from], [data-to]")) {
+      const fromId = el.getAttribute("data-from");
+      const toId = el.getAttribute("data-to");
+      if (!movingSet.has(fromId) && !movingSet.has(toId)) continue;
+      const labelKey = el.getAttribute("data-edge-label");
+      const haloKey = el.getAttribute("data-edge-halo");
+      const pulseKey = el.getAttribute("data-edge-pulse");
+      const edgeKey = el.getAttribute("data-edge");
+      if (labelKey) {
+        const rec = ensureEdge(labelKey, fromId, toId);
+        rec.labels.push({
+          el,
+          origCx: Number(el.getAttribute("data-label-cx")) || 0,
+          origCy: Number(el.getAttribute("data-label-cy")) || 0,
+          origTransform: el.getAttribute("transform"),
+        });
+      } else if (haloKey || pulseKey || edgeKey) {
+        const key = haloKey || pulseKey || edgeKey;
+        const rec = ensureEdge(key, fromId, toId);
+        rec.paths.push({
+          el,
+          origD: el.getAttribute("d") || "",
+          origTransform: el.getAttribute("transform"),
+        });
+      }
+    }
+    res.edges = Array.from(edgeMap.values()).filter((e) => e.bothMoving || (e.fromBox && e.toBox));
+    return res;
+  }
+
+  function applyLiveMultiDragFrame(drag) {
+    const dx = drag.snappedDx;
+    const dy = drag.snappedDy;
+    const att = drag.attachments;
+    if (!att) return;
+
+    for (const item of att.nodeEls) {
+      item.el.setAttribute("transform", `translate(${dx}, ${drag.lockY ? 0 : dy})`);
+    }
+    for (const ring of queryAll(transformEl, "[data-studio-highlight]")) {
+      if (ring.style) ring.style.transform = `translate(${dx}px, ${drag.lockY ? 0 : dy}px)`;
+    }
+
+    if (drag.diagramKind === "sequence") {
+      for (const item of att.seqLifelines) item.el.setAttribute("transform", `translate(${dx}, 0)`);
+      for (const item of att.seqActivations) item.el.setAttribute("transform", `translate(${dx}, 0)`);
+      for (const msg of att.seqMsgs) {
+        if (msg.bothMoving) {
+          for (const p of msg.paths) p.el.setAttribute("transform", `translate(${dx}, 0)`);
+          for (const a of msg.arrows) a.el.setAttribute("transform", `translate(${dx}, 0)`);
+          for (const l of msg.labels) l.el.setAttribute("transform", `translate(${dx}, 0)`);
+          continue;
+        }
+        if (!msg.origLine) continue;
+        const origDir = msg.origLine.x2 >= msg.origLine.x1 ? 1 : -1;
+        const origTipX = msg.origLine.x2 + origDir * 3.0;
+        const newX1 = att.movingSet.has(msg.fromId) ? msg.origLine.x1 + dx : msg.origLine.x1;
+        const newTipX = att.movingSet.has(msg.toId) ? origTipX + dx : origTipX;
+        const dir = newTipX >= newX1 ? 1 : -1;
+        const newLineX2 = newTipX - dir * 3.0;
+        const y = msg.origLine.y;
+        const newD = `M ${newX1.toFixed(1)} ${y.toFixed(1)} L ${newLineX2.toFixed(1)} ${y.toFixed(1)}`;
+        for (const p of msg.paths) p.el.setAttribute("d", newD);
+        const bx = newTipX - dir * 9.0;
+        for (const a of msg.arrows) {
+          if (a.tag === "polyline") {
+            a.el.setAttribute("points", `${bx.toFixed(1)},${(y - 4.5).toFixed(1)} ${newTipX.toFixed(1)},${y.toFixed(1)} ${bx.toFixed(1)},${(y + 4.5).toFixed(1)}`);
+          } else {
+            a.el.setAttribute("points", `${newTipX.toFixed(1)},${y.toFixed(1)} ${bx.toFixed(1)},${(y - 4.5).toFixed(1)} ${bx.toFixed(1)},${(y + 4.5).toFixed(1)}`);
+          }
+        }
+        const labelDx = (newX1 + newTipX) * 0.5 - (msg.origLine.x1 + origTipX) * 0.5;
+        for (const l of msg.labels) l.el.setAttribute("transform", `translate(${labelDx.toFixed(1)}, 0)`);
+      }
+      return;
+    }
+
+    const shifted = (box, id) =>
+      att.movingSet.has(id)
+        ? { id, x: box.x + dx, y: box.y + dy, w: box.w, h: box.h }
+        : box;
+
+    for (const br of att.branches) {
+      if (br.bothMoving) {
+        br.el.setAttribute("transform", `translate(${dx}, ${dy})`);
+      } else {
+        br.el.setAttribute(
+          "d",
+          buildLiveMindmapBranchPath(shifted(br.fromBox, br.fromId), shifted(br.toBox, br.toId), br.depth)
+        );
+      }
+    }
+
+    for (const edge of att.edges) {
+      if (edge.bothMoving) {
+        for (const p of edge.paths) p.el.setAttribute("transform", `translate(${dx}, ${dy})`);
+        for (const l of edge.labels) l.el.setAttribute("transform", `translate(${dx}, ${dy})`);
+        continue;
+      }
+      const { d, midX, midY } = buildLiveOrthogonalPath(
+        shifted(edge.fromBox, edge.fromId),
+        shifted(edge.toBox, edge.toId)
+      );
+      for (const p of edge.paths) p.el.setAttribute("d", d);
+      for (const l of edge.labels) {
+        l.el.setAttribute(
+          "transform",
+          `translate(${(midX - l.origCx).toFixed(1)}, ${(midY - l.origCy).toFixed(1)})`
+        );
+      }
+    }
+  }
+
+  function restoreLiveMultiDragAttachments(drag) {
+    if (!drag || !drag.attachments) return;
+    const att = drag.attachments;
+    for (const item of att.nodeEls) restoreAttr(item.el, "transform", item.origTransform);
+    for (const ring of queryAll(transformEl, "[data-studio-highlight]")) {
+      if (ring.style) ring.style.transform = "";
+    }
+    for (const item of att.seqLifelines) restoreAttr(item.el, "transform", item.origTransform);
+    for (const item of att.seqActivations) restoreAttr(item.el, "transform", item.origTransform);
+    for (const msg of att.seqMsgs) {
+      for (const p of msg.paths) {
+        p.el.setAttribute("d", p.origD);
+        restoreAttr(p.el, "transform", p.origTransform);
+      }
+      for (const a of msg.arrows) {
+        restoreAttr(a.el, "points", a.origPoints);
+        restoreAttr(a.el, "transform", a.origTransform);
+      }
+      for (const l of msg.labels) restoreAttr(l.el, "transform", l.origTransform);
+    }
+    for (const br of att.branches) {
+      br.el.setAttribute("d", br.origD);
+      restoreAttr(br.el, "transform", br.origTransform);
+    }
+    for (const edge of att.edges) {
+      for (const p of edge.paths) {
+        p.el.setAttribute("d", p.origD);
+        restoreAttr(p.el, "transform", p.origTransform);
+      }
+      for (const l of edge.labels) restoreAttr(l.el, "transform", l.origTransform);
+    }
+  }
+
   function scheduleFrame() {
     if (rafId !== null) return;
     rafId = requestAnimationFrame(() => {
@@ -953,6 +1308,11 @@ export async function run(dioxus) {
           ring.style.transform = `translate(${active.snappedDx}px, ${active.snappedDy}px)`;
         }
         renderGuides(active.guides);
+      } else if (active && active.mode === "multi_drag") {
+        applyLiveMultiDragFrame(active);
+        renderGuides(active.guides);
+      } else if (active && active.mode === "marquee") {
+        renderMarquee(active.startStageX, active.startStageY, active.curStageX, active.curStageY);
       } else if (active && active.mode === "waypoint") {
         const curWp = active.waypoints[active.dragWpIdx];
         if (active.handleEl && curWp) {
@@ -1051,27 +1411,82 @@ export async function run(dioxus) {
     if (shouldDragNode) {
       const svg = getSvg();
       const diagramKind = getDiagramKind(svg);
-      const targetBox = peers.find((p) => p.id === hit.id) || null;
-      const ring = getHighlightRing();
-      const matchesHighlight = Boolean(
-        ring && (!ring.getAttribute("data-studio-highlight-id") || ring.getAttribute("data-studio-highlight-id") === hit.id)
-      );
+      const isMulti = multiSelectedIds.size >= 2 && multiSelectedIds.has(hit.id) && !event.shiftKey;
+      if (isMulti) {
+        const nodeIds = Array.from(multiSelectedIds);
+        const boxes = nodeIds.map((id) => peers.find((p) => p.id === id)).filter(Boolean);
+        let groupBox = null;
+        if (boxes.length > 0) {
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxR = -Infinity;
+          let maxB = -Infinity;
+          for (const b of boxes) {
+            minX = Math.min(minX, b.x);
+            minY = Math.min(minY, b.y);
+            maxR = Math.max(maxR, b.x + b.w);
+            maxB = Math.max(maxB, b.y + b.h);
+          }
+          groupBox = { x: minX, y: minY, w: maxR - minX, h: maxB - minY };
+        }
+        active = {
+          mode: "multi_drag",
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          moved: false,
+          shiftOnDown: Boolean(event.shiftKey),
+          nodeId: hit.id,
+          nodeIds,
+          diagramKind,
+          lockY: diagramKind === "sequence",
+          groupBox,
+          attachments: collectMultiDragAttachments(svg, nodeIds, diagramKind),
+          snappedDx: 0,
+          snappedDy: 0,
+          guides: [],
+        };
+      } else {
+        const targetBox = peers.find((p) => p.id === hit.id) || null;
+        const ring = getHighlightRing();
+        const matchesHighlight = Boolean(
+          ring && (!ring.getAttribute("data-studio-highlight-id") || ring.getAttribute("data-studio-highlight-id") === hit.id)
+        );
+        active = {
+          mode: "drag",
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          moved: false,
+          shiftOnDown: Boolean(event.shiftKey),
+          nodeId: hit.id,
+          nodeEl: hit.element,
+          diagramKind,
+          lockY: diagramKind === "sequence",
+          targetBox,
+          matchesHighlight,
+          attachments: collectLiveDragAttachments(svg, hit.id, diagramKind),
+          snappedDx: 0,
+          snappedDy: 0,
+          guides: [],
+        };
+      }
+    } else if (event.button === 0 && event.shiftKey && !spaceHeld) {
+      const rect = typeof stage.getBoundingClientRect === "function" ? stage.getBoundingClientRect() : { left: 0, top: 0 };
+      const sx = event.clientX - rect.left;
+      const sy = event.clientY - rect.top;
       active = {
-        mode: "drag",
+        mode: "marquee",
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
+        startStageX: sx,
+        startStageY: sy,
+        curStageX: sx,
+        curStageY: sy,
+        stageRect: rect,
         moved: false,
-        nodeId: hit.id,
-        nodeEl: hit.element,
-        diagramKind,
-        lockY: diagramKind === "sequence",
-        targetBox,
-        matchesHighlight,
-        attachments: collectLiveDragAttachments(svg, hit.id, diagramKind),
-        snappedDx: 0,
-        snappedDy: 0,
-        guides: [],
+        hit,
       };
     } else {
       active = {
@@ -1124,6 +1539,24 @@ export async function run(dioxus) {
       active.snappedDx = snapped.dx;
       active.snappedDy = snapped.dy;
       active.guides = snapped.guides;
+    } else if (active.mode === "multi_drag") {
+      const svgDx = screenDx / camera.zoom;
+      const svgDy = screenDy / camera.zoom;
+      const snapped = computeSnappedMultiDrag(
+        active.groupBox,
+        active.attachments.movingSet,
+        svgDx,
+        svgDy,
+        active.lockY,
+        Boolean(event.shiftKey),
+        Boolean(event.altKey)
+      );
+      active.snappedDx = snapped.dx;
+      active.snappedDy = snapped.dy;
+      active.guides = snapped.guides;
+    } else if (active.mode === "marquee") {
+      active.curStageX = event.clientX - active.stageRect.left;
+      active.curStageY = event.clientY - active.stageRect.top;
     } else if (active.mode === "waypoint") {
       const svgDx = screenDx / camera.zoom;
       const svgDy = screenDy / camera.zoom;
@@ -1154,6 +1587,54 @@ export async function run(dioxus) {
     }
 
     clearGuides();
+    clearMarquee();
+
+    if (state.mode === "marquee") {
+      if (cancelled || !state.moved) {
+        return;
+      }
+      const minSx = Math.min(state.startStageX, state.curStageX);
+      const maxSx = Math.max(state.startStageX, state.curStageX);
+      const minSy = Math.min(state.startStageY, state.curStageY);
+      const maxSy = Math.max(state.startStageY, state.curStageY);
+      const svgX1 = (minSx - camera.pan_x) / camera.zoom;
+      const svgY1 = (minSy - camera.pan_y) / camera.zoom;
+      const svgX2 = (maxSx - camera.pan_x) / camera.zoom;
+      const svgY2 = (maxSy - camera.pan_y) / camera.zoom;
+      const matched = [];
+      for (const peer of peers) {
+        if (peer.x < svgX2 && peer.x + peer.w > svgX1 && peer.y < svgY2 && peer.y + peer.h > svgY1) {
+          matched.push(peer.id);
+        }
+      }
+      dioxus.send({ type: "marquee_select", node_ids: matched });
+      return;
+    }
+
+    if (state.mode === "multi_drag") {
+      if (cancelled || !state.moved) {
+        restoreLiveMultiDragAttachments(state);
+        if (!cancelled) {
+          dioxus.send(
+            state.shiftOnDown
+              ? { type: "select_entity", entity_id: state.nodeId, entity_kind: "node", additive: true }
+              : { type: "select_entity", entity_id: state.nodeId, entity_kind: "node" }
+          );
+        }
+        return;
+      }
+      if (state.snappedDx !== 0 || state.snappedDy !== 0) {
+        dioxus.send({
+          type: "nodes_move_commit",
+          node_ids: state.nodeIds,
+          dx: state.snappedDx,
+          dy: state.snappedDy,
+        });
+      } else {
+        restoreLiveMultiDragAttachments(state);
+      }
+      return;
+    }
 
     if (state.mode === "waypoint") {
       if (cancelled || !state.moved) {
@@ -1176,11 +1657,11 @@ export async function run(dioxus) {
       if (cancelled || !state.moved) {
         restoreLiveDragAttachments(state);
         if (!cancelled) {
-          dioxus.send({
-            type: "select_entity",
-            entity_id: state.nodeId,
-            entity_kind: "node",
-          });
+          dioxus.send(
+            state.shiftOnDown
+              ? { type: "select_entity", entity_id: state.nodeId, entity_kind: "node", additive: true }
+              : { type: "select_entity", entity_id: state.nodeId, entity_kind: "node" }
+          );
         }
         return;
       }
@@ -1194,11 +1675,11 @@ export async function run(dioxus) {
         });
       } else {
         restoreLiveDragAttachments(state);
-        dioxus.send({
-          type: "select_entity",
-          entity_id: state.nodeId,
-          entity_kind: "node",
-        });
+        dioxus.send(
+          state.shiftOnDown
+            ? { type: "select_entity", entity_id: state.nodeId, entity_kind: "node", additive: true }
+            : { type: "select_entity", entity_id: state.nodeId, entity_kind: "node" }
+        );
       }
       return;
     }
@@ -1500,6 +1981,7 @@ export async function run(dioxus) {
           id: cmd.entity_id || null,
           kind: cmd.entity_kind || null,
         };
+        multiSelectedIds = new Set(Array.isArray(cmd.selected_ids) ? cmd.selected_ids : []);
         applySelectionHighlight();
       } else if (cmd.type === "scroll_ir_line") {
         scrollIrEditorToLine(cmd.line);

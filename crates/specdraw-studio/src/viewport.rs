@@ -385,6 +385,8 @@ pub enum ViewportCommand {
   SetSelection {
     entity_id: Option<String>,
     entity_kind: Option<String>,
+    #[serde(default)]
+    selected_ids: Vec<String>,
   },
   ScrollIrLine {
     line: usize,
@@ -415,6 +417,11 @@ pub enum ViewportEvent {
   SelectEntity {
     entity_id: Option<String>,
     entity_kind: Option<String>,
+    #[serde(default)]
+    additive: bool,
+  },
+  MarqueeSelect {
+    node_ids: Vec<String>,
   },
   EditEntityLabel {
     entity_id: String,
@@ -422,6 +429,11 @@ pub enum ViewportEvent {
   },
   NodeDragCommit {
     node_id: String,
+    dx: f64,
+    dy: f64,
+  },
+  NodesMoveCommit {
+    node_ids: Vec<String>,
     dx: f64,
     dy: f64,
   },
@@ -640,10 +652,34 @@ mod tests {
     let sel_cmd = ViewportCommand::SetSelection {
       entity_id: Some("e1".to_owned()),
       entity_kind: Some("edge".to_owned()),
+      selected_ids: vec!["n1".to_owned(), "n2".to_owned()],
     };
     let sel_json = serde_json::to_string(&sel_cmd).expect("serialize sel");
     let sel_back: ViewportCommand = serde_json::from_str(&sel_json).expect("deserialize sel");
     assert_eq!(sel_cmd, sel_back);
+
+    let ev_marquee: ViewportEvent =
+      serde_json::from_str(r#"{"type":"marquee_select","node_ids":["a","b"]}"#)
+        .expect("parse marquee");
+    assert_eq!(
+      ev_marquee,
+      ViewportEvent::MarqueeSelect {
+        node_ids: vec!["a".to_owned(), "b".to_owned()],
+      }
+    );
+
+    let ev_multi_move: ViewportEvent = serde_json::from_str(
+      r#"{"type":"nodes_move_commit","node_ids":["a","b"],"dx":16.0,"dy":-8.0}"#,
+    )
+    .expect("parse batch move");
+    assert_eq!(
+      ev_multi_move,
+      ViewportEvent::NodesMoveCommit {
+        node_ids: vec!["a".to_owned(), "b".to_owned()],
+        dx: 16.0,
+        dy: -8.0,
+      }
+    );
 
     let ev_fit: ViewportEvent =
       serde_json::from_str(r#"{"type":"fit_request"}"#).expect("parse fit request");
