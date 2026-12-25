@@ -146,7 +146,7 @@
 - [x] **S9.1** *(DONE)*: 在 `specdraw-core` 向后兼容补齐连线语义类型并同步渲染器、Mermaid 导入与 AI Skill — 为 `ClassRelationKind` 新增无箭头实线关联 `link`、为 `FlowEdge` 新增 `bidirectional`、为 `MindmapRelation` 新增可选 `kind`（默认 `dashed`），统一补充全图种枚举元数据辅助方法（提交 `c909637`；全 7 类图种向后兼容序列化、UML `link` 无箭头、流程图双向与 Mermaid 导入对齐，全仓 139 项测试与 6 项门禁全绿）
   - 在 `crates/specdraw-core/src/ir/mod.rs` 新增 `ClassRelationKind::Link`、`FlowEdge.bidirectional`、`MindmapRelation.kind`（100% 向后兼容旧 YAML/JSON），并为跨端共用的枚举补齐 `ALL`/`as_str`/`label`/`symbol` 单一真相源方法
   - 同步 `layout/{class,flowchart,mindmap}.rs`、`import/mermaid/{class,flowchart}.rs`（消除 `--` 与 `<-->` 导入降级）及 `skills/specdraw/references/ir-quickref.md`，补齐内核单测并通过全仓 6 项门禁
-- [ ] **S9.2** *(TODO)*: 在 `specdraw-studio` (`state.rs`) 落地全 7 类图种连线语义、节点形态/类成员/ER 表列与图级布局参数编辑原语 — 全部操作支持单步原子 Undo 与节点 0px 零漂移
+- [x] **S9.2** *(DONE)*: 在 `specdraw-studio` (`state.rs`) 落地全 7 类图种连线语义、节点形态/类成员/ER 表列与图级布局参数编辑原语 — 全部操作支持单步原子 Undo 与节点 0px 零漂移（提交 `4a9ceff`；落地 `EdgeSemantics`/`NewEdgeStyle`/`NodeSemantics`/`DiagramLayoutConfig` 与全 7 类图种连线/节点/类成员/ER 列/方向编辑接口及回归测试，全仓 140 项测试与 6 项门禁全绿）
   - 新增 `EdgeSemantics` 强类型快照与编辑接口：UML 类图 7 种关系及两端多重性、ER 双向乌鸦脚基数与 `identifying` 实/虚线及常用预设、时序 4 种消息类型与 `activate`/`deactivate` 激活条、流程图与架构图线型/双向/步骤徽章、状态机线型与 `action`、导图关联线型，并扩展 Quick Connect 建边预设
   - 新增 `NodeSemantics` 与图级布局接口：全 7 类图种节点形状/构造型/角色/状态类型、状态机 `entry`/`exit`、架构 `featured`/`dashed`、导图分支方向/徽标、UML 类属性/方法 CRUD、ER 表列 CRUD 及图级 `direction`/`layout`/`autonumber` 切换，补齐全 7 类图种单测与 Undo/Redo 往返测试
 - [ ] **S9.3** *(TODO)*: 升级 Studio Edge Inspector、边右键菜单连线类型快切与 Quick Connect 选型（P0 UI） — 按 7 类图种精准呈现专业连线控件并隐藏不适用项
