@@ -3965,6 +3965,11 @@ mod tests {
         initial_mermaid_open: true,
         ..StudioLaunchConfig::default()
       }),
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Flowchart,
+        initial_right_tab: Some("lint".to_owned()),
+        ..StudioLaunchConfig::default()
+      }),
     ];
 
     let mut emitted = BTreeSet::new();
@@ -4006,6 +4011,21 @@ mod tests {
     }
 
     let css = STUDIO_CSS;
+    let has_exact_class_selector = |selector: &str| -> bool {
+      let mut search = css;
+      while let Some(pos) = search.find(selector) {
+        let after = &search[pos + selector.len()..];
+        let next = after.chars().next();
+        if matches!(
+          next,
+          None | Some(' ' | '{' | ',' | ':' | '.' | '[' | '\n' | '\r' | '\t' | '>')
+        ) {
+          return true;
+        }
+        search = &search[pos + selector.len()..];
+      }
+      false
+    };
     let mut missing = Vec::new();
     for cls in &emitted {
       let mut escaped = String::with_capacity(cls.len() + 6);
@@ -4016,13 +4036,68 @@ mod tests {
         }
         escaped.push(ch);
       }
-      if !css.contains(&escaped) {
+      if !has_exact_class_selector(&escaped) {
         missing.push(cls.clone());
       }
     }
     assert!(
       missing.is_empty(),
       "StudioApp emitted Tailwind utility classes missing from studio.css: {missing:?}"
+    );
+  }
+
+  #[test]
+  fn studio_css_preflight_guards_hidden_dialogs_translate_and_native_controls() {
+    let css = STUDIO_CSS;
+
+    // 1. Cascade layers keep preflight strictly below components and utilities.
+    assert!(
+      css.contains("@layer preflight, components, utilities;"),
+      "studio.css must declare cascade layer ordering"
+    );
+
+    // 2. HTML `hidden` attribute must beat `.grid` / `.flex` on closed dioxus-shadcn dialogs.
+    assert!(
+      css.contains(r#"[hidden]:where(:not([hidden="until-found"]))"#)
+        && css.contains("display: none !important;"),
+      "studio.css must include Tailwind Preflight [hidden] override so closed dialogs stay hidden"
+    );
+
+    // 3. Horizontal + vertical centering must compose via independent CSS `translate`, not overwrite `transform`.
+    assert!(
+      css.contains(r#".-translate-x-1\/2 { --tw-translate-x: -50%; translate:"#)
+        && css.contains(r#".-translate-y-1\/2 { --tw-translate-y: -50%; translate:"#),
+      "dialog centering utilities must compose via CSS `translate` instead of overwriting `transform`"
+    );
+    assert!(
+      !css.contains(r#".-translate-x-1\/2 { transform:"#)
+        && !css.contains(r#".-translate-y-1\/2 { transform:"#),
+      "legacy conflicting `transform:` translate utilities must be removed"
+    );
+
+    // 4. Form controls and list elements must be reset inside @layer preflight to prevent WKWebView bevels & bullets.
+    assert!(
+      css.contains("border: 0 solid var(--border);")
+        && css.contains("background-color: transparent;"),
+      "studio.css preflight must reset native button/input/select bevel borders and backgrounds"
+    );
+    assert!(
+      css.contains("list-style: none;"),
+      "studio.css preflight must strip native list bullets from ul/ol trees"
+    );
+
+    // 5. Reverse verification: default closed launch renders both dialogs with `hidden` attribute.
+    let closed_html = render_with_config(StudioLaunchConfig::default());
+    let closed_dom = &closed_html[closed_html
+      .find(r#"data-studio-root="true""#)
+      .expect("studio root")..];
+    assert!(
+      closed_dom.contains(r#"data-state="closed""#),
+      "dialogs must default to closed state on launch"
+    );
+    assert!(
+      closed_dom.contains("hidden"),
+      "closed dialogs must emit the HTML hidden attribute"
     );
   }
 

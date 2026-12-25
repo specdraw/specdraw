@@ -4,7 +4,10 @@
  * `dioxus-shadcn` primitives visually cohesive with zero CDN or runtime eval.
  */
 
+@layer preflight, components, utilities;
+
 :root {
+  color-scheme: light;
   --radius: 0.5rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.141 0.005 285.823);
@@ -66,28 +69,151 @@
   --studio-dot: rgba(148, 163, 184, 0.16);
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
+/* Always respect the HTML `hidden` attribute even on `.flex` / `.grid` overlays. */
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none !important;
 }
 
-html,
-body,
-#main {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: var(--background);
-  color: var(--foreground);
-  font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 13px;
-  line-height: 1.45;
-  -webkit-font-smoothing: antialiased;
+@layer preflight {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #main {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  p,
+  blockquote,
+  dd,
+  dl,
+  figure,
+  hr,
+  pre {
+    margin: 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  ol,
+  ul,
+  menu {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  img,
+  svg,
+  video,
+  canvas {
+    display: block;
+    vertical-align: middle;
+  }
+
+  button,
+  input,
+  optgroup,
+  select,
+  textarea {
+    font: inherit;
+    font-feature-settings: inherit;
+    font-variation-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    margin: 0;
+    padding: 0;
+    background-color: transparent;
+    border: 0 solid var(--border);
+  }
+
+  button,
+  select {
+    text-transform: none;
+  }
+
+  button,
+  [type="button"],
+  [type="reset"],
+  [type="submit"] {
+    -webkit-appearance: button;
+    appearance: button;
+    background-image: none;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  input[type="color"] {
+    forced-color-adjust: none;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  input[type="color"]::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  input[type="color"]::-webkit-color-swatch {
+    border: none;
+    border-radius: 3px;
+  }
+
+  ::placeholder {
+    opacity: 1;
+    color: var(--muted-foreground);
+  }
 }
 
+@layer components {
 .studio-shell {
   display: flex;
   flex-direction: column;
@@ -497,7 +623,9 @@ body,
   align-items: center;
   gap: 10px;
 }
+}
 
+@layer utilities {
 /* Core utility bridge for dioxus-shadcn semantic Tailwind classes (no runtime CDN needed). */
 .flex { display: flex; }
 .inline-flex { display: inline-flex; }
@@ -562,6 +690,7 @@ body,
 .p-1 { padding: 0.25rem; }
 .p-4 { padding: 1rem; }
 .p-6 { padding: 1.5rem; }
+.px-1 { padding-left: 0.25rem; padding-right: 0.25rem; }
 .px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; }
 .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
 .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
@@ -653,12 +782,15 @@ body,
 .shadow-md { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14); }
 .shadow-lg { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22); }
 .transition-colors { transition: color 150ms, background-color 150ms, border-color 150ms; }
-.transition-transform { transition: transform 150ms; }
+.transition-opacity { transition: opacity 150ms; }
+.transition-transform { transition: transform 150ms, translate 150ms, scale 150ms, rotate 150ms; }
 .transition-all { transition: all 150ms; }
-.rotate-90 { transform: rotate(90deg); }
-.translate-x-0 { transform: translateX(0); }
-.translate-x-4 { transform: translateX(1rem); }
-.translate-x-5 { transform: translateX(1.25rem); }
+.opacity-70 { opacity: 0.7; }
+.hover\:opacity-100:hover { opacity: 1; }
+.rotate-90 { rotate: 90deg; }
+.translate-x-0 { --tw-translate-x: 0px; translate: var(--tw-translate-x, 0) var(--tw-translate-y, 0); }
+.translate-x-4 { --tw-translate-x: 1rem; translate: var(--tw-translate-x, 0) var(--tw-translate-y, 0); }
+.translate-x-5 { --tw-translate-x: 1.25rem; translate: var(--tw-translate-x, 0) var(--tw-translate-y, 0); }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -693,8 +825,8 @@ body,
 }
 .left-1\/2 { left: 50%; }
 .top-1\/2 { top: 50%; }
-.-translate-x-1\/2 { transform: translateX(-50%); }
-.-translate-y-1\/2 { transform: translateY(-50%); }
+.-translate-x-1\/2 { --tw-translate-x: -50%; translate: var(--tw-translate-x, 0) var(--tw-translate-y, 0); }
+.-translate-y-1\/2 { --tw-translate-y: -50%; translate: var(--tw-translate-x, 0) var(--tw-translate-y, 0); }
 .bg-black\/50 { background-color: rgba(0, 0, 0, 0.5); }
 .right-4 { right: 1rem; }
 .top-4 { top: 1rem; }
@@ -724,10 +856,25 @@ body,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.bg-muted\/30 { background-color: color-mix(in oklab, var(--muted) 30%, transparent); }
+.bg-muted\/40 { background-color: color-mix(in oklab, var(--muted) 40%, transparent); }
 .bg-muted\/50 { background-color: color-mix(in oklab, var(--muted) 50%, transparent); }
+.bg-muted\/60 { background-color: color-mix(in oklab, var(--muted) 60%, transparent); }
+.bg-primary\/10 { background-color: color-mix(in oklab, var(--primary) 10%, transparent); }
+.border-primary\/30 { border-color: color-mix(in oklab, var(--primary) 30%, transparent); }
+.bg-destructive\/10 { background-color: color-mix(in oklab, var(--destructive) 12%, transparent); }
+.border-destructive\/30 { border-color: color-mix(in oklab, var(--destructive) 36%, transparent); }
 .bg-success\/10 { background-color: color-mix(in oklab, var(--success) 14%, transparent); }
 .border-success\/40 { border-color: color-mix(in oklab, var(--success) 42%, transparent); }
+.bg-warning\/10 { background-color: color-mix(in oklab, var(--warning) 14%, transparent); }
+.border-warning\/40 { border-color: color-mix(in oklab, var(--warning) 42%, transparent); }
+.bg-info\/10 { background-color: color-mix(in oklab, var(--info) 14%, transparent); }
+.border-info\/40 { border-color: color-mix(in oklab, var(--info) 42%, transparent); }
+.hover\:bg-primary\/20:hover { background-color: color-mix(in oklab, var(--primary) 18%, transparent); }
 .hover\:bg-primary\/90:hover { background-color: color-mix(in oklab, var(--primary) 90%, transparent); }
+.hover\:bg-secondary\/80:hover { background-color: color-mix(in oklab, var(--secondary) 80%, transparent); }
+.hover\:bg-destructive\/90:hover { background-color: color-mix(in oklab, var(--destructive) 90%, transparent); }
+.hover\:bg-muted\/40:hover { background-color: color-mix(in oklab, var(--muted) 40%, transparent); }
 .hover\:bg-muted\/60:hover { background-color: color-mix(in oklab, var(--muted) 60%, transparent); }
 .uppercase { text-transform: uppercase; }
 .placeholder\:normal-case::placeholder { text-transform: none; }
@@ -777,39 +924,8 @@ body,
   box-shadow: 0 0 0 2px var(--ring);
 }
 
-/* Native WebKit preflight resets for dioxus-shadcn Toolbar & ColorPicker/ColorSwatch. */
-[role="toolbar"] button {
-  border: 0;
-  font-family: inherit;
-  cursor: pointer;
-}
-[role="toolbar"] button:disabled {
-  cursor: not-allowed;
-}
-[data-color] {
-  font-family: inherit;
-  cursor: pointer;
-}
+/* Preserve true swatch colors in forced-colors mode. */
 [data-color] > span:first-child {
   forced-color-adjust: none;
 }
-input[type="text"].bg-transparent {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  color: inherit;
-  font-size: inherit;
-  line-height: inherit;
-}
-input[type="color"] {
-  forced-color-adjust: none;
-  -webkit-appearance: none;
-  appearance: none;
-}
-input[type="color"]::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-input[type="color"]::-webkit-color-swatch {
-  border: none;
-  border-radius: 3px;
 }

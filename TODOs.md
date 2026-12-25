@@ -55,11 +55,11 @@
 
 ## Stage 5: CI 稳定性修复、Studio 美学重构与高效编辑闭环 (v0.3.2)
 
-- [ ] **S5.1**: 修复 GitHub CI `macos-latest` Runner 分配失败与 Node 20 弃用告警（Run `#51616027997`） — 拆分高速主门禁至 `ubuntu-latest`，保留轻量 `macos-studio` 独立校验并升级 `.github/workflows/{ci,release}.yml`
+- [x] **S5.1** *(DONE)*: 修复 GitHub CI `macos-latest` Runner 分配失败与 Node 20 弃用告警（Run `#51616027997`） — 拆分高速主门禁至 `ubuntu-latest`，保留轻量 `macos-studio` 独立校验并升级 `.github/workflows/{ci,release}.yml`（提交 `399c0ab`，已替换退役 `macos-14` 为 `macos-15` 并全量升级至 Node 24 Actions）
   - 根因：Run `#51616027997` 中 `Linux Core & CLI Verification` 59s 通过，而 `Format, Clippy, Tests & WASM` 独占 `macos-latest` arm64 配额排队 15m 后 `The job was not acquired by Runner` 失败，且 `actions/checkout@v4` 触发 Node.js 20 弃用告警
   - 将 `fmt`、核心与 CLI `clippy`/`test`、`viewport_js_test.mjs`、双 `wasm32` 检查、AI Skill 与 Mermaid `--strict` 质检全部迁至 `ubuntu-latest`（并配置 `webkit2gtk` 验证 Linux 下 `specdraw-studio` 单元测试）
   - 保留轻量 `macos-studio` Job 专门验证 macOS `objc2`/`NSPasteboardTypePNG` 剪贴板与桌面编译，新增 `concurrency` 取消陈旧排队，升级 Actions 至支持 Node 24 的版本并核查 `release.yml` runner 标签
-- [ ] **S5.2**: 补齐 `studio.css` Tailwind Preflight 并根除弹窗常驻/偏斜、原生丑边框与大纲圆点 — 修复 `crates/specdraw-studio/assets/studio.css` 并补自动化 CSS 守卫测试
+- [x] **S5.2** *(DONE)*: 补齐 `studio.css` Tailwind Preflight 并根除弹窗常驻/偏斜、原生丑边框与大纲圆点 — 修复 `crates/specdraw-studio/assets/studio.css` 并补自动化 CSS 守卫测试（落地 `@layer preflight, components, utilities`、`[hidden]` 强制隐藏、独立 CSS `translate` 居中与表单/列表重置，升级精确选择器边界契约测试，106 项全仓测试与 6 项门禁全绿）
   - 补齐 `[hidden]:where(:not([hidden="until-found"])) { display: none !important; }`，根除 `DialogContent` 的 `.grid` 覆盖 `hidden` 导致 Mermaid 与 `⌘K` 弹窗启动即常驻画布且无遮罩的缺陷
   - 改用独立 CSS `translate` 属性修复 `.-translate-x-1/2` 与 `.-translate-y-1/2` 相互覆盖导致的弹窗右偏问题
   - 补齐 `button`/`input`/`select`/`textarea`/`ul, ol`/`h1–h6, p` Preflight 重置，消除 `Menubar`、`Tabs`、`Ghost Button`、`NumberInput` 的 macOS WKWebView 原生凸边框与大纲树 `•`/`○` 列表圆点
