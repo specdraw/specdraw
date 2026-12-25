@@ -1,4 +1,10 @@
-# SpecDraw
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/specdraw-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/specdraw-logo-light.svg" />
+    <img alt="SpecDraw — 声明式 IR · 纯 Rust 工程图引擎" src="assets/brand/specdraw-logo-light.svg" width="380" />
+  </picture>
+</p>
 
 [English](README.md) | **简体中文**
 

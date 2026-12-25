@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 112" width="560" height="112" role="img" aria-label="SpecDraw — Declarative IR · Pure-Rust Engineering Diagrams">
+  <defs>
+    <linearGradient id="sdl-bg" x1="12" y1="8" x2="96" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="48%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#080D1A"/>
+    </linearGradient>
+    <linearGradient id="sdl-sky" x1="42" y1="22" x2="78" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="sdl-coral" x1="24" y1="30" x2="72" y2="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Brand squircle emblem (84x84 centered vertically) -->
+  <g transform="translate(8, 14) scale(0.08203125)">
+    <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#sdl-bg)"/>
+    <rect x="38" y="38" width="948" height="948" rx="218" fill="none" stroke="#475569" stroke-width="10" stroke-opacity="0.45"/>
+    <path
+      d="M 440 284 H 304 A 64 64 0 0 0 240 348 V 448 A 64 64 0 0 0 304 512 H 720 A 64 64 0 0 1 784 576 V 676 A 64 64 0 0 1 720 740 H 672"
+      fill="none"
+      stroke="url(#sdl-coral)"
+      stroke-width="72"
+      stroke-linecap="butt"
+      stroke-linejoin="round"
+    />
+    <polygon points="598,740 676,684 676,796" fill="#EA580C"/>
+    <rect x="440" y="196" width="400" height="176" rx="44" fill="url(#sdl-sky)"/>
+    <rect x="502" y="254" width="204" height="28" rx="14" fill="#F0F9FF"/>
+    <rect x="502" y="302" width="128" height="20" rx="10" fill="#BAE6FD" opacity="0.82"/>
+    <circle cx="440" cy="284" r="28" fill="#0F172A" stroke="#FB923C" stroke-width="14"/>
+    <rect x="184" y="652" width="400" height="176" rx="44" fill="#F8FAFC"/>
+    <rect x="242" y="710" width="196" height="28" rx="14" fill="#0F172A"/>
+    <rect x="242" y="758" width="132" height="20" rx="10" fill="#64748B" opacity="0.72"/>
+    <circle cx="516" cy="724" r="18" fill="#0EA5E9"/>
+  </g>
+
+  <!-- Wordmark + Tagline -->
+  <text x="112" y="62" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="46" font-weight="700" letter-spacing="-1.2" fill="#0F172A">Spec<tspan fill="#EA580C">Draw</tspan></text>
+  <text x="114" y="88" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="500" letter-spacing="0.1" fill="#475569">Declarative IR · Pure-Rust Engineering Diagram Engine</text>
+</svg>

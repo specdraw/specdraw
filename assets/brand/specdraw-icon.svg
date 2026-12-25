@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="SpecDraw">
+  <defs>
+    <linearGradient id="sd-bg" x1="120" y1="48" x2="904" y2="976" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="46%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#080D1A"/>
+    </linearGradient>
+    <linearGradient id="sd-bevel" x1="512" y1="32" x2="512" y2="992" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#94A3B8" stop-opacity="0.55"/>
+      <stop offset="40%" stop-color="#475569" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="sd-sky" x1="440" y1="196" x2="840" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="sd-ivory" x1="184" y1="652" x2="584" y2="828" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+    <linearGradient id="sd-coral" x1="240" y1="284" x2="784" y2="740" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="50%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <clipPath id="sd-clip">
+      <rect x="32" y="32" width="960" height="960" rx="224"/>
+    </clipPath>
+  </defs>
+
+  <!-- Editorial Slate squircle -->
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#sd-bg)"/>
+
+  <!-- Subtle 8px-style architectural blueprint dot matrix -->
+  <g clip-path="url(#sd-clip)" fill="#94A3B8" opacity="0.16">
+    <circle cx="160" cy="160" r="5"/><circle cx="288" cy="160" r="5"/><circle cx="416" cy="160" r="5"/><circle cx="544" cy="160" r="5"/><circle cx="672" cy="160" r="5"/><circle cx="800" cy="160" r="5"/><circle cx="864" cy="160" r="5"/>
+    <circle cx="160" cy="288" r="5"/><circle cx="864" cy="288" r="5"/>
+    <circle cx="160" cy="416" r="5"/><circle cx="416" cy="416" r="5"/><circle cx="544" cy="416" r="5"/><circle cx="672" cy="416" r="5"/><circle cx="864" cy="416" r="5"/>
+    <circle cx="160" cy="544" r="5"/><circle cx="864" cy="544" r="5"/>
+    <circle cx="160" cy="672" r="5"/><circle cx="864" cy="672" r="5"/>
+    <circle cx="160" cy="864" r="5"/><circle cx="288" cy="864" r="5"/><circle cx="416" cy="864" r="5"/><circle cx="544" cy="864" r="5"/><circle cx="672" cy="864" r="5"/><circle cx="800" cy="864" r="5"/><circle cx="864" cy="864" r="5"/>
+  </g>
+
+  <!-- Crisp inner bevel -->
+  <rect x="37" y="37" width="950" height="950" rx="219" fill="none" stroke="url(#sd-bevel)" stroke-width="8"/>
+
+  <!-- Rounded orthogonal Hot-Path Coral S-connector -->
+  <path
+    d="M 440 284 H 304 A 64 64 0 0 0 240 348 V 448 A 64 64 0 0 0 304 512 H 720 A 64 64 0 0 1 784 576 V 676 A 64 64 0 0 1 720 740 H 672"
+    fill="none"
+    stroke="url(#sd-coral)"
+    stroke-width="72"
+    stroke-linecap="butt"
+    stroke-linejoin="round"
+  />
+
+  <!-- Directional arrowhead entering bottom node -->
+  <polygon points="598,740 676,684 676,796" fill="#EA580C"/>
+
+  <!-- Top-right semantic node card (Blueprint Sky) -->
+  <rect x="440" y="196" width="400" height="176" rx="44" fill="url(#sd-sky)"/>
+  <rect x="444" y="200" width="392" height="168" rx="40" fill="none" stroke="#E0F2FE" stroke-width="4" stroke-opacity="0.45"/>
+  <rect x="502" y="254" width="204" height="28" rx="14" fill="#F0F9FF"/>
+  <rect x="502" y="302" width="128" height="20" rx="10" fill="#BAE6FD" opacity="0.8"/>
+  <circle cx="440" cy="284" r="28" fill="#0F172A" stroke="#FB923C" stroke-width="14"/>
+
+  <!-- Bottom-left semantic node card (Editorial Light) -->
+  <rect x="184" y="652" width="400" height="176" rx="44" fill="url(#sd-ivory)"/>
+  <rect x="242" y="710" width="196" height="28" rx="14" fill="#0F172A"/>
+  <rect x="242" y="758" width="132" height="20" rx="10" fill="#64748B" opacity="0.72"/>
+  <circle cx="516" cy="724" r="18" fill="#0EA5E9"/>
+</svg>
