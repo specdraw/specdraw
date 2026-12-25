@@ -182,9 +182,108 @@ jobs:
             dist/specdraw-playground.tar.gz
             dist/specdraw-skill.tar.gz
 
+  build-studio:
+    name: Build SpecDraw Studio (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Cross-compile macOS arm64 on macos-15-intel (universal Apple SDK, zero Homebrew C deps)
+          # to avoid congested macOS arm64 runner pool timeouts.
+          - os: macos-15-intel
+            target: aarch64-apple-darwin
+            ext: dmg
+            bin: specdraw-studio
+            cross_arm64: true
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            ext: dmg
+            bin: specdraw-studio
+            cross_arm64: false
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: tar.gz
+            bin: specdraw-studio
+            cross_arm64: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: zip
+            bin: specdraw-studio.exe
+            cross_arm64: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Linux desktop WebView dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libssl-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev \
+            libxdo-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: Install Rust target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-studio-${{ matrix.target }}
+
+      - name: Build release SpecDraw Studio binary
+        run: cargo build --release --locked -p specdraw-studio --target ${{ matrix.target }}
+
+      - name: Verify cross-compiled macOS arm64 binary architecture
+        if: matrix.cross_arm64
+        run: |
+          BIN="target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          file "$BIN"
+          lipo -archs "$BIN" | grep -qx "arm64"
+
+      - name: Package macOS .app and .dmg
+        if: runner.os == 'macOS'
+        run: |
+          bash scripts/package-studio-macos.sh \
+            --binary "target/${{ matrix.target }}/release/${{ matrix.bin }}" \
+            --target "${{ matrix.target }}" \
+            --out-dir dist
+
+      - name: Package Linux desktop archive
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/package-studio-linux.sh \
+            --binary "target/${{ matrix.target }}/release/${{ matrix.bin }}" \
+            --target "${{ matrix.target }}" \
+            --out-dir dist
+
+      - name: Package Windows desktop zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/studio-pkg | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\${{ matrix.bin }}" dist/studio-pkg/
+          Copy-Item crates/specdraw-studio/assets/icons/app-icon.ico dist/studio-pkg/
+          Copy-Item LICENSE, README.md dist/studio-pkg/
+          Compress-Archive -Path dist/studio-pkg/* -DestinationPath "dist/specdraw-studio-${{ matrix.target }}.zip"
+
+      - name: Upload Studio artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: studio-${{ matrix.target }}
+          path: dist/specdraw-studio-${{ matrix.target }}.${{ matrix.ext }}
+
   publish-release:
     name: Publish GitHub Release
-    needs: [verify-crates-publish, build-cli, build-wasm-playground]
+    needs: [verify-crates-publish, build-cli, build-wasm-playground, build-studio]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -46,7 +46,7 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` �
   - Drag midpoint or bend handles directly on selected orthogonal edges at 60fps (with `Shift` 8px snap, `Escape` cancel, and double-click delete) — persisted cleanly in `overrides.edges[*].waypoints`.
 - **Zero-Backend WASM & Native Dioxus 0.7 Desktop Studio**:
   - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/) with pan/zoom/fit preview, Flow mode switcher, hover dependency focus, Copy IR / Copy SVG / Download 2× PNG & SVG, and live Mermaid import.
-  - `specdraw-studio` delivers a native 3-pane Dioxus 0.7 + [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) workbench with live file watching, zero-IPC 60fps JS pan/zoom/free-drag + live edge rubber-banding & 4-way canvas expansion, OS clipboard copy (**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**), native Save As (SVG / PNG / PDF) & multi-theme batch export, Undo/Redo, inline YAML/JSON editing, and lint-click camera focus.
+  - `specdraw-studio` delivers a native 3-pane Dioxus 0.7 + [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) workbench with collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, IR ↔ Canvas line sync + debounced Auto-Apply, semantic `+ Node` / Quick Connect / `⌘D` duplicate, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, toggleable pure-SVG Minimap (`M`), OS clipboard copy (**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**), native Save As (SVG / PNG / PDF), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
 
 ---
 
@@ -98,6 +98,8 @@ Exposed MCP tools: `specdraw_schema`, `specdraw_init`, `specdraw_import`, `specd
 Pair with the included Agent Skill in [skills/specdraw/SKILL.md](skills/specdraw/SKILL.md).
 
 ### 4. Launch Desktop Studio (Dioxus 0.7)
+
+Download prebuilt **SpecDraw Studio** desktop bundles (`.dmg` for macOS Apple Silicon & Intel, `.tar.gz` + `.desktop` for Linux, `.zip` for Windows) from [GitHub Releases](https://github.com/specdraw/specdraw/releases), or run from source:
 
 ```bash
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml

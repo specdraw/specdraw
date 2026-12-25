@@ -1,0 +1,16 @@
+[application]
+name = "SpecDraw Studio"
+
+[bundle]
+identifier = "dev.specdraw.studio"
+publisher = "SpecDraw Contributors"
+icon = [
+  "assets/icons/icon-32.png",
+  "assets/icons/icon-128.png",
+  "assets/icons/icon-256.png",
+  "assets/icons/icon-512.png",
+  "assets/icons/app-icon.icns",
+  "assets/icons/app-icon.ico",
+]
+short_description = "Declarative engineering diagram workbench powered by SpecDraw IR"
+long_description = "Pure-Rust declarative engineering diagram studio supporting architecture, flowchart, sequence, mindmap, class, ER, and state diagrams with deterministic geometric lint and headless SVG/PNG/PDF export."

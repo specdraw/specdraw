@@ -46,7 +46,7 @@
   - 选中任意正交连线后，可直接以 60fps 拖拽线段中点插入拐点、拖移已有拐点（支持 `Shift` 8px 网格吸附、`Esc` 取消、双击删除），松手后原子写入 `overrides.edges[*].waypoints` 并接入 Undo/Redo。
 - **零后端 WASM 与原生 Dioxus 0.7 桌面 Studio**：
   - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（零 host import、零 `'unsafe-eval'`），[playground/](playground/) 开箱支持平移/缩放/自适应预览、流向模式切换、悬停依赖聚焦、复制 IR/SVG、下载 2× PNG/SVG 与实时 Mermaid 导入。
-  - `specdraw-studio` 基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) 构建三栏桌面工作台，提供文件热重载、零高频 IPC 60fps 平移/缩放/全画布自由拖拽与四向画布自动扩展、系统剪贴板一键复制（**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**）、单文件另存为（SVG / PNG / PDF）与多主题批量导出、内联 IR 编辑、撤销重做及点击质检告警自动居中定位。
+  - `specdraw-studio` 基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui) 构建三栏桌面工作台，提供双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR ↔ 画布行定位与防抖 Auto-Apply、全 7 图种 `+ Node`/快速连线/`⌘D` 复制、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、纯 SVG 缩略导览图（`M`）、系统剪贴板复制（**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**）、单文件另存为（SVG / PNG / PDF）以及开箱即用的 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 原生桌面安装包。
 
 ---
 
@@ -98,6 +98,8 @@ cargo build --release -p specdraw-cli
 搭配仓库自带的开源 Agent Skill（[skills/specdraw/SKILL.md](skills/specdraw/SKILL.md)），即可实现 1–2 轮自愈出图闭环。
 
 ### 4. 启动 Dioxus 0.7 桌面 Studio
+
+可直接从 [GitHub Releases](https://github.com/specdraw/specdraw/releases) 下载原生 **SpecDraw Studio** 安装包（macOS Apple Silicon & Intel `.dmg`、Linux `.tar.gz` + `.desktop`、Windows `.zip`），或从源码运行：
 
 ```bash
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml

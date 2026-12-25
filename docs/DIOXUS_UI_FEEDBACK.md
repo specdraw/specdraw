@@ -96,3 +96,23 @@
 - 上游合入与发版：`dioxus-ui` `main` @ `7ee2084b`（标签 `v0.10.1`）→ crates.io 全 4 个 Crate 发布就绪（`dioxus-shadcn-core 0.10.1`、`dioxus-shadcn-primitives 0.10.1`、`dioxus-shadcn 0.10.1`、`dioxus-shadcn-cli 0.10.1`）
 - 上游通过门禁：`npm run verify:release` 全绿（含 `verify:semver` 对比 `v0.10.0` `202/202` 通过、102 特性与 102 模板源码拷贝冒烟、`verify:fullstack-hydration`、`verify:csp` 59 个严格 CSP 夹具）+ `cargo publish --workspace --dry-run` 全通过
 - 下游接入范围：Node/Edge 8 色 `ColorSwatch`、Edge 自定义色 + Theme 6 Token `ColorPicker`（支持实时预览与单条 Undo 提交）、Canvas 浮动视口与左侧 IR 编辑器 `Toolbar`（`role="toolbar"` 方向键漫游焦点与单 Tab 停留点）
+
+---
+
+## Stage 7（`v0.5.0`）新增上游复核台账
+
+在 Stage 7 期间，`dioxus-shadcn 0.10.1` 的 `ResizablePanel { collapsed }`、`AlertDialog`、`MenubarSub`、`Dialog`、`Kbd`、`Toolbar`、`ColorSwatch`、`ColorPicker` 均零阻塞支撑了折叠/Zen 模式、未保存防丢确认、Recent Files 子菜单、快捷键速查与多选批量调色；同时记录 2 处真实复现的通用增强建议，待下一批次集中反哺上游 `dioxus-ui`：
+
+### FB-diagram-006 — `AlertDialogAction` / `AlertDialogCancel` 缺少 `..attributes` 透传
+- **状态**：`CONFIRMED`（`specdraw-studio` S7.2 在 `dioxus-shadcn 0.10.1` 复现）
+- **上游位置**：`crates/dioxus-shadcn/src/alert_dialog.rs`（及 CLI 模板）
+- **复现证据**：
+  - `specdraw-studio` 使用 `AlertDialog` 拦截 `dirty == true` 时的文档替换操作；`AlertDialogContent` 支持 `#[props(extends = GlobalAttributes)]` 透传 `data-testid`，但 `AlertDialogAction` 与 `AlertDialogCancel` 均未暴露 `#[props(extends = GlobalAttributes)]`，无法在动作按钮上直接附加 `data-testid` 或自定义 `aria-*` 属性。
+- **建议方向**：与 RFC 0085（`FB-diagram-005`）保持一致，为 `AlertDialogAction` / `AlertDialogCancel` 补齐 `#[props(extends = GlobalAttributes)]` 透传。
+
+### FB-diagram-007 — `MenubarSubTrigger` 依赖 Tailwind 任意值 `after:[mask:url(...)]` 生成子菜单箭头
+- **状态**：`CONFIRMED`（`specdraw-studio` S7.3 在 `dioxus-shadcn 0.10.1` 复现）
+- **上游位置**：`crates/dioxus-shadcn/src/menubar.rs`（及 CLI 模板）
+- **复现证据**：
+  - `specdraw-studio` 使用 `MenubarSub` / `MenubarSubTrigger` 实现 `File → Open Recent` 子菜单；`MenubarSubTrigger` 发射任意值类名 `after:[mask:url(...)]`，在脱离 Tailwind JIT 构建管的纯 CSS 桌面 WebView 场景下无法直接渲染右侧展开箭头，下游须额外通过 `[role="menuitem"][aria-haspopup="menu"]::after` 提供回退规则，并在 SSR 工具类守护测试中显式豁免 `after:[mask:`。
+- **建议方向**：上游改为内联轻量 `<svg>` 右箭头图标（与 `Select`/`DropdownMenu` 保持一致），同时消除对 Tailwind 任意 `mask` 语法的隐式依赖。

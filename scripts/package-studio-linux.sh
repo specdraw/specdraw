@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Deterministic Linux Desktop archive packager for SpecDraw Studio.
+# Produces `specdraw-studio-<target>.tar.gz` containing the binary, `.desktop`
+# launcher entry, high-res PNG + Pure-SVG icons, LICENSE, and README.md.
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+BINARY_PATH=""
+TARGET_TRIPLE="x86_64-unknown-linux-gnu"
+OUT_DIR="${ROOT_DIR}/dist"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --binary)
+      BINARY_PATH="$2"
+      shift 2
+      ;;
+    --target)
+      TARGET_TRIPLE="$2"
+      shift 2
+      ;;
+    --out-dir)
+      OUT_DIR="$2"
+      shift 2
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      echo "Usage: $0 [--binary PATH] [--target TRIPLE] [--out-dir DIR]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ -z "${BINARY_PATH}" ]]; then
+  CARGO_TGT="${CARGO_TARGET_DIR:-${ROOT_DIR}/target}"
+  if [[ -f "${CARGO_TGT}/${TARGET_TRIPLE}/release/specdraw-studio" ]]; then
+    BINARY_PATH="${CARGO_TGT}/${TARGET_TRIPLE}/release/specdraw-studio"
+  elif [[ -f "${CARGO_TGT}/release/specdraw-studio" ]]; then
+    BINARY_PATH="${CARGO_TGT}/release/specdraw-studio"
+  else
+    echo "Release binary not found. Pass --binary PATH or build specdraw-studio first." >&2
+    exit 1
+  fi
+fi
+
+if [[ ! -f "${BINARY_PATH}" ]]; then
+  echo "Binary not found at: ${BINARY_PATH}" >&2
+  exit 1
+fi
+
+mkdir -p "${OUT_DIR}"
+STAGE_DIR="$(mktemp -d)"
+trap 'rm -rf "${STAGE_DIR}"' EXIT
+
+PKG_ROOT="${STAGE_DIR}/specdraw-studio-${TARGET_TRIPLE}"
+mkdir -p "${PKG_ROOT}"
+
+cp "${BINARY_PATH}" "${PKG_ROOT}/specdraw-studio"
+chmod +x "${PKG_ROOT}/specdraw-studio"
+cp "${ROOT_DIR}/crates/specdraw-studio/assets/icons/icon-256.png" "${PKG_ROOT}/icon-256.png"
+cp "${ROOT_DIR}/assets/brand/specdraw-icon.svg" "${PKG_ROOT}/specdraw-icon.svg"
+cp "${ROOT_DIR}/LICENSE" "${PKG_ROOT}/LICENSE"
+cp "${ROOT_DIR}/README.md" "${PKG_ROOT}/README.md"
+
+cat > "${PKG_ROOT}/specdraw-studio.desktop" <<'EOF'
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=SpecDraw Studio
+Comment=Declarative Engineering Diagram Studio powered by SpecDraw IR
+Exec=specdraw-studio %f
+Icon=specdraw-studio
+Terminal=false
+Categories=Development;Graphics;
+MimeType=application/x-yaml;application/json;
+StartupWMClass=specdraw-studio
+EOF
+
+ARCHIVE_PATH="${OUT_DIR}/specdraw-studio-${TARGET_TRIPLE}.tar.gz"
+rm -f "${ARCHIVE_PATH}"
+tar -czf "${ARCHIVE_PATH}" -C "${STAGE_DIR}" "specdraw-studio-${TARGET_TRIPLE}"
+ls -lh "${ARCHIVE_PATH}"
