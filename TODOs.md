@@ -155,7 +155,7 @@
 - [x] **S9.4** *(DONE)*: 升级 Studio Node Inspector（全图种形态、UML 类成员与 ER 表列可视化轻编辑）与 Document 布局方向面板（P1 UI） — 让画布编图不切 YAML 即可完成完整模型定义（提交 `d5bda69`；接入 7 图种节点形态、UML 属性/方法与 ER 表列行内 CRUD 及图级方向/导图布局/时序自动编号，全仓 140 项测试与 6 项门禁全绿）
   - 在 Document 面板增加 `Direction`（`TB`/`LR`/`BT`/`RL`）、导图布局（`Balanced`/`Right`/`Left`）与时序 `Autonumber` 开关
   - 在 Node Inspector 增加全 7 类图种语义形态切换、State `entry`/`exit` 动作、Arch `featured`/`dashed`、UML 类属性/方法行内 CRUD 卡片与 ER 表列行内 CRUD 卡片（全部严格隔离 IME 与全局快捷键，零 `backdrop-filter`）
-- [ ] **S9.5** *(TODO)*: 补齐 `dioxus-ssr` 回归测试、登记中英文 UI 切换 Backlog、跑通全仓 6 项强制门禁并重编验收本地 `dist/SpecDraw.app`
+- [x] **S9.5** *(DONE)*: 补齐 `dioxus-ssr` 回归测试、登记中英文 UI 切换 Backlog、跑通全仓 6 项强制门禁并重编验收本地 `dist/SpecDraw.app`（提交 `02152a0`；新增全 7 图种 Stage 9 SSR 回归测试与 CSS utility 守卫扩展，全仓 141 项测试、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 编译签名与 `codesign --verify --deep --strict` 通过）
   - 在 `crates/specdraw-studio/src/app.rs` 补齐覆盖全 7 图种 Edge/Node Inspector、边右键快切、类成员/ER 列与图级方向的 `dioxus-ssr` 回归测试，保证 CSS utility 守卫 100% 通过
   - 在 `docs/vision-and-roadmap.md` 记录中英文 UI 切换（`en`/`zh-CN`）与主题微调至后续演进 Backlog；跑通全仓 6 项门禁并重编签名本地 `dist/SpecDraw.app`
 
