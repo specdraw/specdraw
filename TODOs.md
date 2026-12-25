@@ -90,7 +90,7 @@
 
 > 详细设计规格与验收口径见 [docs/stage7-brand-and-studio-plan.md](docs/stage7-brand-and-studio-plan.md)。
 
-- [ ] **S7.1**: 设计并落地 SpecDraw 统一品牌与 Logo 资产体系并接入 Studio / Playground / README — 以 Pure-SVG 为单一真相源产出多端图标、双主题横版字标与 Social Preview OG 图，绑定桌面原生窗口/Dock 图标与动态文档标题
+- [x] **S7.1** *(DONE)*: 设计并落地 SpecDraw 统一品牌与 Logo 资产体系并接入 Studio / Playground / README — 以 Pure-SVG 为单一真相源产出多端图标、双主题横版字标与 Social Preview OG 图，绑定桌面原生窗口/Dock 图标与动态文档标题（提交 `41ad60b`；锁定 Orthogonal S-Flow 方案并产出 `assets/brand/*` 与 `crates/specdraw-studio/assets/icons/*`，macOS Dock 图标改走 `NSBitmapImageRep` 纯像素路径避开 `ImageIO`/`libTIFF` `SIGBUS`，121 项测试与 6 项门禁全绿）
   - 产出 `assets/brand/{specdraw-icon.svg,specdraw-mark-mono.svg,specdraw-logo-light.svg,specdraw-logo-dark.svg,specdraw-og.svg}`（零 `<foreignObject>`，确认主视觉后经 `resvg` + `iconutil` + `.ico` 派生 `crates/specdraw-studio/assets/icons/{app-icon.icns,app-icon.ico,icon-32.png,icon-128.png,icon-256.png,icon-512.png}` 与 `assets/brand/specdraw-og.png` 并目检）
   - 在 `crates/specdraw-studio/src/main.rs` 绑定 `WindowBuilder::with_window_icon` 与 macOS `NSApplication` Dock 图标；在 `app.rs` 替换顶栏占位 SVG 并同步动态窗口标题（`• <file> — SpecDraw Studio`）
   - 统一 `playground/index.html` Favicon/页眉标识，并在 `README.md` 与 `README.zh-CN.md` 接入 Light/Dark `<picture>` 品牌头图
