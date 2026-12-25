@@ -77,7 +77,7 @@
 - [x] **S5.6** *(DONE)*: 支持选中节点与连线的快捷删除 — 在 `crates/specdraw-studio/src/state.rs` 与 `app.rs` 实现 7 类图种安全删除与一步 Undo（实现 `can_delete_entity`/`delete_entity` 关联边与 `overrides` 级联清理、最小结构保护与原子回滚，接入隔离输入框的 `Delete`/`Backspace`、右键菜单、Edit 菜单、⌘K 与 Inspector 删除按钮，全仓 113 项测试与 6 项门禁全绿）
   - 删除节点时联动清理关联边与 `overrides` 防止悬挂引用，入栈 `HistoryStack` 支持 `⌘Z` 无损恢复
   - 接入画布 `Delete`/`Backspace` 快捷键（严格隔离文本输入框与弹窗焦点）、右键菜单与 Inspector 删除操作，补齐全 7 图种单测与 SSR 回归测试
-- [ ] **S5.7**: 通过 Stage 5 全仓 6 项门禁、Studio 实机视觉验收与 GitHub CI 绿灯验证
+- [x] **S5.7** *(DONE)*: 通过 Stage 5 全仓 6 项门禁、Studio 实机视觉验收与 GitHub CI 绿灯验证（全仓 114/114 Rust 测试、0 告警 `clippy`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿；实机视觉目检与 `0.0%` 空闲 CPU 通过；改用 `macos-15-intel` 并消除 `watcher.rs` FSEvents 启动竞态后，GitHub Actions CI Run `#51746732700` 双 Job 100% 绿灯且 0 注解：`linux-full` 3m26s、`macos-studio` 15m47s 并已落盘 Cargo 缓存）
   - 跑通 `fmt` / `clippy -D warnings` / `cargo test --workspace` / 双 `wasm32` / `viewport_js_test.mjs`
   - 实机启动 `specdraw-studio` 目检 Light/Dark 双主题顶栏、三栏、大纲、Mermaid 按钮与弹窗、YAML/JSON 语法高亮同步滚动及空闲 CPU `0.0%`
 
