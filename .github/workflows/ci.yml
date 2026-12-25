@@ -6,15 +6,33 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check-and-test:
-    name: Format, Clippy, Tests & WASM
-    runs-on: macos-latest
+  linux-full:
+    name: Format, Clippy, Tests, WASM & Strict Lint (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+
+      - name: Install Linux desktop WebView dependencies for specdraw-studio
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libssl-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev \
+            libxdo-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
 
       - name: Install Rust toolchain with wasm32 target
         uses: dtolnay/rust-toolchain@stable
@@ -24,6 +42,8 @@ jobs:
 
       - name: Cache Cargo registry and build artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-full
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -42,7 +62,7 @@ jobs:
           cargo check -p specdraw-core --target wasm32-unknown-unknown
           cargo check -p specdraw-core --no-default-features --features wasm --target wasm32-unknown-unknown
 
-      - name: Verify AI Skill examples pass strict 8-gate geometric lint
+      - name: Verify AI Skill examples and Mermaid corpus pass strict 8-gate geometric lint
         run: |
           cargo build --release -p specdraw-cli
           for f in skills/specdraw/examples/*.specdraw.yaml; do
@@ -53,11 +73,12 @@ jobs:
             ./target/release/specdraw validate /tmp/ci-mermaid.specdraw.yaml --strict > /dev/null
           done
 
-  linux-core-cli:
-    name: Linux Core & CLI Verification
-    runs-on: ubuntu-latest
+  macos-studio:
+    name: macOS Studio & NSPasteboard Verification
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -66,8 +87,10 @@ jobs:
 
       - name: Cache Cargo registry and build artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-studio
 
-      - name: Clippy & test pure-Rust core and CLI on Linux
+      - name: Clippy and test specdraw-studio on macOS (objc2 / NSPasteboardTypePNG)
         run: |
-          cargo clippy -p specdraw-core -p specdraw-cli --all-targets -- -D warnings
-          cargo test -p specdraw-core -p specdraw-cli
+          cargo clippy -p specdraw-studio --all-targets -- -D warnings
+          cargo test -p specdraw-studio
