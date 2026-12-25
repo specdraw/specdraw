@@ -32,7 +32,7 @@ use dioxus_shadcn::{
   TreeItem, resizable_resize_pair,
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
-use specdraw_core::ir::{Corridor, DiagramKind, Side, ThemePreset, Tone};
+use specdraw_core::ir::{Corridor, DiagramKind, Side, ThemeConfig, ThemePreset, Tone};
 use specdraw_core::theme::ResolvedTheme;
 
 use crate::clipboard;
@@ -1319,9 +1319,30 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         class: "studio-topbar",
         div {
           class: "studio-topbar-left",
-          span { class: "studio-brand", "SpecDraw Studio" }
+          div {
+            class: "studio-brand-wrap",
+            span {
+              class: "studio-brand-mark",
+              "aria-hidden": "true",
+              svg {
+                width: "13",
+                height: "13",
+                view_box: "0 0 16 16",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "1.6",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+                rect { x: "2", y: "2", width: "5", height: "4.5", rx: "1" }
+                rect { x: "9", y: "9.5", width: "5", height: "4.5", rx: "1" }
+                path { d: "M7 4.25H11.5V9.5" }
+                path { d: "M4.5 6.5V11.75H9" }
+              }
+            }
+            span { class: "studio-brand", "SpecDraw" }
+          }
           Menubar {
-            class: "h-8 border-none bg-transparent p-0",
+            class: "h-7 border-none bg-transparent p-0 gap-0.5",
             "aria-label": "Studio application menu",
 
             MenubarMenu {
@@ -1493,10 +1514,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             }
           }
 
+          span { class: "studio-topbar-divider", "aria-hidden": "true" }
+
           span {
             class: "studio-file-chip",
             title: "{display_name}",
-            if is_dirty { "• {display_name}" } else { "{display_name}" }
+            span {
+              class: if is_dirty { "studio-status-dot is-dirty" } else { "studio-status-dot" },
+              "aria-hidden": "true",
+            }
+            span {
+              class: "studio-file-chip-name",
+              "{display_name}"
+            }
           }
         }
 
@@ -1505,8 +1535,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           Button {
             variant: ButtonVariant::Outline,
             size: ButtonSize::Xs,
+            class: "gap-1.5",
+            "data-testid": "btn-open-command",
             onclick: move |_| command_open.set(true),
-            "Search "
+            svg {
+              class: "size-3 text-muted-foreground shrink-0",
+              "aria-hidden": "true",
+              view_box: "0 0 24 24",
+              fill: "none",
+              stroke: "currentColor",
+              stroke_width: "2",
+              stroke_linecap: "round",
+              stroke_linejoin: "round",
+              circle { cx: "11", cy: "11", r: "8" }
+              path { d: "m21 21-4.3-4.3" }
+            }
+            span { "Search" }
             Kbd { size: KbdSize::Sm, "⌘K" }
           }
           Badge {
@@ -1522,32 +1566,40 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             "data-testid": "badge-dimensions",
             "{canvas_w}×{canvas_h}"
           }
-          if error_count > 0 {
-            Badge {
-              variant: BadgeVariant::Destructive,
-              size: BadgeSize::Sm,
-              "data-testid": "badge-lint-status",
-              "{error_count} errors"
-            }
-          } else if warning_count > 0 {
-            Badge {
-              variant: BadgeVariant::Warning,
-              size: BadgeSize::Sm,
-              "data-testid": "badge-lint-status",
-              "{warning_count} warnings"
-            }
-          } else {
-            Badge {
-              variant: BadgeVariant::Success,
-              style: BadgeStyle::Soft,
-              size: BadgeSize::Sm,
-              "data-testid": "badge-lint-status",
-              "0 issues"
+          button {
+            r#type: "button",
+            class: "studio-status-badge-btn",
+            title: "Open Lint Diagnostics",
+            onclick: move |_| right_tab.set("lint".to_owned()),
+            if error_count > 0 {
+              Badge {
+                variant: BadgeVariant::Destructive,
+                size: BadgeSize::Sm,
+                "data-testid": "badge-lint-status",
+                "{error_count} errors"
+              }
+            } else if warning_count > 0 {
+              Badge {
+                variant: BadgeVariant::Warning,
+                size: BadgeSize::Sm,
+                "data-testid": "badge-lint-status",
+                "{warning_count} warnings"
+              }
+            } else {
+              Badge {
+                variant: BadgeVariant::Success,
+                style: BadgeStyle::Soft,
+                size: BadgeSize::Sm,
+                "data-testid": "badge-lint-status",
+                "0 issues"
+              }
             }
           }
           Button {
             variant: ButtonVariant::Outline,
             size: ButtonSize::Xs,
+            class: "gap-1.5",
+            "data-testid": "btn-toggle-theme",
             onclick: move |_| {
               let next = if doc_preset.is_dark() {
                 ThemePreset::EditorialLight
@@ -1556,7 +1608,41 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               };
               toggle_doc_theme(next);
             },
-            if doc_preset.is_dark() { "Light" } else { "Dark" }
+            if doc_preset.is_dark() {
+              svg {
+                class: "size-3 shrink-0",
+                "aria-hidden": "true",
+                view_box: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "2",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+                circle { cx: "12", cy: "12", r: "4" }
+                path { d: "M12 2v2" }
+                path { d: "M12 20v2" }
+                path { d: "m4.93 4.93 1.41 1.41" }
+                path { d: "m17.66 17.66 1.41 1.41" }
+                path { d: "M2 12h2" }
+                path { d: "M20 12h2" }
+                path { d: "m6.34 17.66-1.41 1.41" }
+                path { d: "m19.07 4.93-1.41 1.41" }
+              }
+              span { "Light" }
+            } else {
+              svg {
+                class: "size-3 shrink-0",
+                "aria-hidden": "true",
+                view_box: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "2",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+                path { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" }
+              }
+              span { "Dark" }
+            }
           }
         }
       }
@@ -1620,7 +1706,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 class: "flex flex-1 min-h-0 flex-col",
 
                 TabsList {
-                  class: "px-3 pt-1",
+                  class: "studio-tabs-bar px-3 pt-1",
                   TabsTrigger { value: "outline".to_owned(), "Outline" }
                   TabsTrigger { value: "source".to_owned(), "IR ({format_label})" }
                 }
@@ -1639,20 +1725,35 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       "aria-label": "Filter outline",
                     }
                   }
-                  Tree {
-                    expanded: Some(expanded_outline()),
-                    on_expanded_change: move |next| expanded_outline.set(next),
-                    selected: Some(selected_id_for_tree.clone()),
-                    on_selected_change: move |id: String| {
-                      let found = find_outline_entity(&workspace.read().outline, &id);
-                      if let Some(sel) = found {
-                        focus_and_sync(&sel.id);
+                  if filtered_outline.is_empty() {
+                    div {
+                      class: "studio-empty-card",
+                      span { "No matching elements" }
+                      if !outline_query().is_empty() {
+                        Button {
+                          variant: ButtonVariant::Outline,
+                          size: ButtonSize::Xs,
+                          onclick: move |_| outline_query.set(String::new()),
+                          "Clear Filter"
+                        }
                       }
-                    },
-                    toggle_on_select: false,
-                    "aria-label": "Diagram outline",
-                    for entry in &filtered_outline {
-                      OutlineTreeBranch { entry: entry.clone() }
+                    }
+                  } else {
+                    Tree {
+                      expanded: Some(expanded_outline()),
+                      on_expanded_change: move |next| expanded_outline.set(next),
+                      selected: Some(selected_id_for_tree.clone()),
+                      on_selected_change: move |id: String| {
+                        let found = find_outline_entity(&workspace.read().outline, &id);
+                        if let Some(sel) = found {
+                          focus_and_sync(&sel.id);
+                        }
+                      },
+                      toggle_on_select: false,
+                      "aria-label": "Diagram outline",
+                      for entry in &filtered_outline {
+                        OutlineTreeBranch { entry: entry.clone() }
+                      }
                     }
                   }
                 }
@@ -1893,7 +1994,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 class: "flex flex-1 min-h-0 flex-col",
 
                 TabsList {
-                  class: "px-2 pt-1",
+                  class: "studio-tabs-bar px-3 pt-1",
                   TabsTrigger { value: "inspector".to_owned(), "Inspector" }
                   TabsTrigger {
                     value: "lint".to_owned(),
@@ -1907,6 +2008,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 TabsContent {
                   value: "inspector".to_owned(),
                   class: "studio-pane-body mt-0",
+                  div {
+                    class: "studio-pane-stack",
                   div {
                     class: "studio-section",
                     div {
@@ -1992,7 +2095,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         let display_heading = selected_text_fields
                           .as_ref()
                           .filter(|f| !f.primary.trim().is_empty())
-                          .map(|f| f.primary.replace('\n', " "))
+                          .map(|f| strip_display_backticks(&f.primary.replace('\n', " ")))
                           .unwrap_or_else(|| sel.id.clone());
                         rsx! {
                           div {
@@ -2669,11 +2772,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         }
                       }
                     } else {
-                      p {
-                        class: "text-xs text-muted-foreground",
-                        "Select any node, edge, or group in the outline or canvas to inspect and tweak its overrides."
+                      div {
+                        class: "studio-empty-card",
+                        span { class: "font-medium text-foreground", "No Selection" }
+                        span { "Click any node, edge, or group on the canvas or outline to inspect, rename, recolor, or fine-tune layout." }
                       }
                     }
+                  }
                   }
                 }
 
@@ -2682,7 +2787,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   value: "lint".to_owned(),
                   class: "studio-pane-body mt-0",
                   div {
-                    class: "flex flex-col gap-2",
+                    class: "studio-pane-stack",
                     if has_orphan_warnings {
                       Button {
                         variant: ButtonVariant::Outline,
@@ -2693,9 +2798,26 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     }
                     if report.diagnostics.is_empty() {
                       div {
-                        class: "studio-kv",
-                        span { class: "studio-kv-val", "All 8 geometric quality gates passed." }
-                        span { class: "studio-kv-label", "0 errors · 0 warnings · {crossings} crossings" }
+                        class: "studio-lint-ok-card",
+                        span {
+                          class: "studio-lint-ok-icon",
+                          "aria-hidden": "true",
+                          svg {
+                            class: "size-3",
+                            view_box: "0 0 24 24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2.5",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            path { d: "M20 6 9 17l-5-5" }
+                          }
+                        }
+                        div {
+                          class: "flex flex-col gap-0.5",
+                          span { class: "text-xs font-semibold text-foreground", "All 8 geometric quality gates passed." }
+                          span { class: "studio-kv-label", "0 errors · 0 warnings · {crossings} crossings" }
+                        }
                       }
                     } else {
                       for diag in &report.diagnostics {
@@ -2739,21 +2861,38 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   value: "theme".to_owned(),
                   class: "studio-pane-body mt-0",
                   div {
+                    class: "studio-pane-stack",
+                  div {
                     class: "studio-section",
                     div { class: "studio-section-title", "Preset" }
                     div {
                       class: "studio-field-grid",
                       for preset in ThemePreset::ALL {
-                        Button {
-                          key: "{preset.as_str()}",
-                          variant: if doc_preset == preset {
-                            ButtonVariant::Primary
-                          } else {
-                            ButtonVariant::Outline
-                          },
-                          size: ButtonSize::Sm,
-                          onclick: move |_| toggle_doc_theme(preset),
-                          "{preset.label()}"
+                        {
+                          let preview = ResolvedTheme::resolve(&ThemeConfig {
+                            preset,
+                            ..ThemeConfig::default()
+                          });
+                          rsx! {
+                            Button {
+                              key: "{preset.as_str()}",
+                              variant: if doc_preset == preset {
+                                ButtonVariant::Primary
+                              } else {
+                                ButtonVariant::Outline
+                              },
+                              size: ButtonSize::Sm,
+                              class: "studio-theme-preset-btn",
+                              onclick: move |_| toggle_doc_theme(preset),
+                              span {
+                                class: "studio-preset-dots",
+                                "aria-hidden": "true",
+                                span { class: "studio-preset-dot", style: "background: {preview.bg};" }
+                                span { class: "studio-preset-dot", style: "background: {preview.accent};" }
+                              }
+                              span { class: "truncate", "{preset.label()}" }
+                            }
+                          }
                         }
                       }
                     }
@@ -2865,12 +3004,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       "5 SIL OFL 1.1 bundled font faces embedded via @font-face (Inter, JetBrains Mono, Noto Sans SC)."
                     }
                   }
+                  }
                 }
 
                 // Tab 4: Clipboard, Single-File & Multi-Theme SVG / PNG / PDF Export.
                 TabsContent {
                   value: "export".to_owned(),
                   class: "studio-pane-body mt-0",
+                  div {
+                    class: "studio-pane-stack",
                   div {
                     class: "studio-section",
                     div { class: "studio-section-title", "Quick Clipboard" }
@@ -3041,6 +3183,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         }
                       }
                     }
+                  }
                   }
                 }
               }
@@ -3331,7 +3474,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       on_open_change: move |next| command_open.set(next),
       DialogOverlay {}
       DialogContent {
-        class: "p-0 overflow-hidden",
+        class: "p-0 overflow-hidden rounded-xl",
         "data-studio-command-dialog": "true",
         DialogTitle { class: "sr-only", "Studio Command Palette" }
         DialogDescription { class: "sr-only", "Search entities, themes, and export actions" }
@@ -3339,6 +3482,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           "data-testid": "studio-command-palette",
           on_select: move |action_id: String| execute_command(action_id),
           CommandInput {
+            class: "border-b border-border rounded-none",
             value: command_query(),
             placeholder: "Search nodes, themes, export actions...".to_owned(),
             oninput: move |e: FormEvent| command_query.set(e.value()),
@@ -3350,13 +3494,18 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               CommandGroup {
                 CommandLabel { "Commands & Entities" }
                 for action in &matching_commands {
-                  CommandItem {
-                    id: format!("cmd-item-{}", action.id.replace(':', "-")),
-                    value: Some(action.id.clone()),
-                    "data-testid": format!("cmd-action-{}", action.id.replace(':', "-")),
-                    span { "{action.label}" }
-                    if let Some(sc) = action.shortcut {
-                      CommandShortcut { "{sc}" }
+                  {
+                    let display_cmd_label = strip_display_backticks(&action.label);
+                    rsx! {
+                      CommandItem {
+                        id: format!("cmd-item-{}", action.id.replace(':', "-")),
+                        value: Some(action.id.clone()),
+                        "data-testid": format!("cmd-action-{}", action.id.replace(':', "-")),
+                        span { "{display_cmd_label}" }
+                        if let Some(sc) = action.shortcut {
+                          CommandShortcut { "{sc}" }
+                        }
+                      }
                     }
                   }
                 }
@@ -3378,7 +3527,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       },
       DialogOverlay {}
       DialogContent {
-        class: "p-4 overflow-hidden",
+        class: "p-4 overflow-hidden rounded-xl",
         "data-studio-mermaid-dialog": "true",
         "data-testid": "studio-mermaid-dialog",
         div {
@@ -3525,6 +3674,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 #[component]
 fn OutlineTreeBranch(entry: OutlineEntry) -> Element {
   let detail = entry.detail.clone();
+  let display_label = strip_display_backticks(&entry.label);
   let group = if entry.children.is_empty() {
     None
   } else {
@@ -3539,12 +3689,47 @@ fn OutlineTreeBranch(entry: OutlineEntry) -> Element {
     TreeItem {
       value: entry.id.clone(),
       group,
-      span { class: "truncate", "{entry.label}" }
+      span { class: "truncate", "{display_label}" }
       if let Some(meta) = detail {
-        span { class: "ml-auto text-xs text-muted-foreground", "{meta}" }
+        span { class: "studio-outline-meta", "{meta}" }
       }
     }
   }
+}
+
+/// Strips inline markdown backtick delimiters (`\`code\`` -> `code`) for clean
+/// UI chrome display (Outline tree, Selection heading) while keeping raw IR values untouched.
+fn strip_display_backticks(raw: &str) -> String {
+  if !raw.contains('`') {
+    return raw.to_owned();
+  }
+  let mut out = String::with_capacity(raw.len());
+  let mut chars = raw.chars().peekable();
+  while let Some(ch) = chars.next() {
+    if ch == '`' {
+      let mut inner = String::new();
+      let mut closed = false;
+      for next in chars.by_ref() {
+        if next == '`' {
+          closed = true;
+          break;
+        }
+        inner.push(next);
+      }
+      if closed && !inner.is_empty() {
+        out.push_str(&inner);
+      } else {
+        out.push('`');
+        out.push_str(&inner);
+        if closed {
+          out.push('`');
+        }
+      }
+    } else {
+      out.push(ch);
+    }
+  }
+  out
 }
 
 fn stop_arrow_key_bubble(event: &KeyboardEvent) {
@@ -4099,6 +4284,52 @@ mod tests {
       closed_dom.contains("hidden"),
       "closed dialogs must emit the HTML hidden attribute"
     );
+
+    // 6. Performance & visual invariants: zero backdrop-filter regressions, thin scrollbars,
+    // spaced Search ⌘K trigger, and clean backtick stripping in Outline display.
+    assert!(
+      !css.contains("backdrop-filter"),
+      "studio.css must NOT re-introduce backdrop-filter GPU/CPU overhead"
+    );
+    assert!(
+      css.contains("scrollbar-width: thin;") && css.contains("scrollbar-color:"),
+      "studio.css must use standard thin scrollbars with WebKit fallback"
+    );
+    assert!(
+      closed_dom.contains(r#"data-testid="btn-open-command""#) && closed_dom.contains("gap-1.5"),
+      "Search ⌘K button must space label and shortcut cleanly"
+    );
+    let tree_start = closed_dom
+      .find(r#"aria-label="Diagram outline""#)
+      .expect("diagram outline tree");
+    let tree_end = closed_dom[tree_start..]
+      .find(r#"data-testid="ir-editor-toolbar""#)
+      .map(|offset| tree_start + offset)
+      .expect("end of outline tree");
+    let outline_tree_html = &closed_dom[tree_start..tree_end];
+    assert!(
+      outline_tree_html.contains("specdraw + MCP")
+        && !outline_tree_html.contains("`specdraw` + MCP"),
+      "Outline tree should strip inline markdown backticks for display while preserving raw IR"
+    );
+    assert!(
+      closed_dom.contains("`specdraw` + MCP"),
+      "Raw IR editor source must keep original inline backtick syntax intact"
+    );
+  }
+
+  #[test]
+  fn strip_display_backticks_cleans_inline_code_spans_safely() {
+    assert_eq!(
+      strip_display_backticks("`specdraw` + MCP"),
+      "specdraw + MCP"
+    );
+    assert_eq!(
+      strip_display_backticks("`resvg` + `svg2pdf`"),
+      "resvg + svg2pdf"
+    );
+    assert_eq!(strip_display_backticks("Plain label"), "Plain label");
+    assert_eq!(strip_display_backticks("unclosed `tick"), "unclosed `tick");
   }
 
   #[test]

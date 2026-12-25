@@ -64,7 +64,7 @@
   - 改用独立 CSS `translate` 属性修复 `.-translate-x-1/2` 与 `.-translate-y-1/2` 相互覆盖导致的弹窗右偏问题
   - 补齐 `button`/`input`/`select`/`textarea`/`ul, ol`/`h1–h6, p` Preflight 重置，消除 `Menubar`、`Tabs`、`Ghost Button`、`NumberInput` 的 macOS WKWebView 原生凸边框与大纲树 `•`/`○` 列表圆点
   - 在 `crates/specdraw-studio/src/app.rs` 补强 CSS 契约回归测试，锁死 `[hidden]`、独立 `translate`、`button`/`ul` 重置与 SSR utility 覆盖
-- [ ] **S5.3**: 全面美化 Studio 三栏工作台视觉体系与信息层次 — 重构 `crates/specdraw-studio/src/app.rs` 与 `assets/studio.css` 的顶栏、三栏、大纲、检查器与弹窗观感
+- [x] **S5.3** *(DONE)*: 全面美化 Studio 三栏工作台视觉体系与信息层次 — 重构 `crates/specdraw-studio/src/app.rs` 与 `assets/studio.css` 的顶栏、三栏、大纲、检查器与弹窗观感（完成三层 OKLCH 表面对比、标准细滚动条与 WebKit 回退、品牌图标与单行顶栏、大纲与命令面板反引号剥离、检查器分组卡片与 5 主题色点预览，零 `backdrop-filter` 回退，107 项测试与 6 项门禁全绿）
   - 重构顶栏为精致单行桌面工具栏：品牌标识 + 扁平无边框 `Menubar` + 状态文件芯片 + 带合理间距的 `Search ⌘K` + 高频动作按钮 + Light/Dark 快速切换
   - 优化三栏视觉层次：自定义细滚动条、OKLCH 表面/边框/留白密度、大纲树层级缩进与显示层剥离内联反引号装饰（保留原始值可编辑）、右侧 Inspector/Lint/Theme/Export 分组卡片与空状态提示、弹窗柔和遮罩
   - 严守红线：零 `<foreignObject>`、零高频帧 IPC、全部 Overlay 置于 Transform 与 `ResizablePanelGroup` 外部、零 `backdrop-filter` 功耗回退
