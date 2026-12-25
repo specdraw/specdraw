@@ -18,18 +18,20 @@ use std::time::Duration;
 use dioxus::document::Eval;
 use dioxus::prelude::*;
 use dioxus_shadcn::{
-  Badge, BadgeSize, BadgeStyle, BadgeVariant, Button, ButtonSize, ButtonVariant, ColorPicker,
-  ColorPickerSize, ColorSwatch, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem,
-  CommandLabel, CommandList, CommandShortcut, ContextMenu, ContextMenuContent, ContextMenuItem,
-  ContextMenuLabel, ContextMenuSeparator, Dialog, DialogContent, DialogDescription, DialogOverlay,
-  DialogTitle, Input, InputSize, Kbd, KbdSize, LayoutOrientation, Menubar, MenubarContent,
-  MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarTrigger, NativeSelect,
-  NativeSelectOption, NativeSelectSize, NumberInput, NumberInputSize, ResizableHandle,
-  ResizablePanel, ResizablePanelGroup, ResizablePanelState, SonnerClose, SonnerContent,
-  SonnerDescription, SonnerIcon, SonnerPlacement, SonnerTitle, SonnerToast, SonnerVariant,
-  SonnerViewport, Switch, SwitchSize, Tabs, TabsContent, TabsList, TabsTrigger, TabsVariant, Theme,
-  ThemeController, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator, ToolbarToggle, Tree,
-  TreeItem, resizable_resize_pair,
+  AlertDialog, AlertDialogAction, AlertDialogActionVariant, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogOverlay,
+  AlertDialogTitle, Badge, BadgeSize, BadgeStyle, BadgeVariant, Button, ButtonSize, ButtonVariant,
+  ColorPicker, ColorPickerSize, ColorSwatch, Command, CommandEmpty, CommandGroup, CommandInput,
+  CommandItem, CommandLabel, CommandList, CommandShortcut, ContextMenu, ContextMenuContent,
+  ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, Dialog, DialogContent,
+  DialogDescription, DialogOverlay, DialogTitle, Input, InputSize, Kbd, KbdSize, LayoutOrientation,
+  Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut,
+  MenubarTrigger, NativeSelect, NativeSelectOption, NativeSelectSize, NumberInput, NumberInputSize,
+  ResizableHandle, ResizablePanel, ResizablePanelGroup, ResizablePanelState, SonnerClose,
+  SonnerContent, SonnerDescription, SonnerIcon, SonnerPlacement, SonnerTitle, SonnerToast,
+  SonnerVariant, SonnerViewport, Switch, SwitchSize, Tabs, TabsContent, TabsList, TabsTrigger,
+  TabsVariant, Theme, ThemeController, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
+  ToolbarToggle, Tree, TreeItem, resizable_resize_pair,
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
 use specdraw_core::ir::{Corridor, DiagramKind, Side, ThemeConfig, ThemePreset, Tone};
@@ -68,6 +70,26 @@ pub struct CanvasContextMenuState {
   pub entity: Option<EntitySelection>,
 }
 
+/// Deferred document-replacing action waiting on the unsaved-changes confirmation dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PendingReplaceAction {
+  SwitchSample(BuiltInSample),
+  OpenNewDialog,
+  OpenFileDialog,
+  OpenMermaidDialog,
+}
+
+impl PendingReplaceAction {
+  fn verb_phrase(&self) -> String {
+    match self {
+      Self::SwitchSample(sample) => format!("switch to the {} sample", sample.label()),
+      Self::OpenNewDialog => "start a new diagram".to_owned(),
+      Self::OpenFileDialog => "open another file".to_owned(),
+      Self::OpenMermaidDialog => "import a Mermaid diagram".to_owned(),
+    }
+  }
+}
+
 /// Launch parameters for [`StudioApp`], supporting both CLI file startup and
 /// deterministic `dioxus-ssr` component tests across every workbench state.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,11 +99,14 @@ pub struct StudioLaunchConfig {
   pub initial_selected: Option<EntitySelection>,
   pub initial_left_tab: Option<String>,
   pub initial_right_tab: Option<String>,
+  pub initial_left_collapsed: bool,
+  pub initial_right_collapsed: bool,
   pub initial_context_menu: Option<CanvasContextMenuState>,
   pub initial_command_open: bool,
   pub initial_command_query: Option<String>,
   pub initial_mermaid_open: bool,
   pub initial_new_dialog_open: bool,
+  pub initial_unsaved_guard_open: bool,
 }
 
 impl Default for StudioLaunchConfig {
@@ -92,11 +117,14 @@ impl Default for StudioLaunchConfig {
       initial_selected: None,
       initial_left_tab: None,
       initial_right_tab: None,
+      initial_left_collapsed: false,
+      initial_right_collapsed: false,
       initial_context_menu: None,
       initial_command_open: false,
       initial_command_query: None,
       initial_mermaid_open: false,
       initial_new_dialog_open: false,
+      initial_unsaved_guard_open: false,
     }
   }
 }
@@ -108,10 +136,16 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut workspace = use_signal(move || init_workspace(&initial_config));
   let mut ui_theme = use_signal(move || theme_from_preset(workspace.read().doc.theme.preset));
 
-  // 3-pane widths (left outline | center canvas | right inspector) summing to 100%.
+  // 3-pane widths (left outline | center canvas | right inspector) summing to 100%,
+  // plus native collapsible sidebar & Zen focus-mode restoration state.
   let mut left_size = use_signal(|| 22.0_f64);
   let mut center_size = use_signal(|| 52.0_f64);
   let mut right_size = use_signal(|| 26.0_f64);
+  let initial_left_col = config.initial_left_collapsed;
+  let initial_right_col = config.initial_right_collapsed;
+  let mut left_collapsed = use_signal(move || initial_left_col);
+  let mut right_collapsed = use_signal(move || initial_right_col);
+  let mut zen_restore = use_signal(|| Option::<(bool, bool)>::None);
 
   let initial_ltab = config
     .initial_left_tab
@@ -169,6 +203,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut mermaid_error = use_signal(|| Option::<String>::None);
   let initial_new_open = config.initial_new_dialog_open;
   let mut new_dialog_open = use_signal(move || initial_new_open);
+  let initial_unsaved_open = config.initial_unsaved_guard_open;
+  let mut pending_replace =
+    use_signal(move || initial_unsaved_open.then_some(PendingReplaceAction::OpenNewDialog));
 
   // Export panel configuration & last exported artifact summary.
   let mut export_dir = use_signal(move || {
@@ -267,7 +304,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       let ws = workspace.peek();
                       (f64::from(ws.rendered.width), f64::from(ws.rendered.height))
                     };
-                    let next = ViewportCamera::fit_canvas(cw, ch, width, height, 28.0);
+                    let next = ViewportCamera::fit_stage(cw, ch, width, height);
                     workspace.write().camera = next;
                     sync_camera_to_js(next);
                   }
@@ -280,7 +317,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 let ws = workspace.peek();
                 (f64::from(ws.rendered.width), f64::from(ws.rendered.height))
               };
-              let next = ViewportCamera::fit_canvas(cw, ch, vw, vh, 28.0);
+              let next = ViewportCamera::fit_stage(cw, ch, vw, vh);
               workspace.write().camera = next;
               sync_camera_to_js(next);
             }
@@ -580,12 +617,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             ws.camera
           } else {
             let (vw, vh) = *stage_size.peek();
-            ViewportCamera::fit_canvas(
+            ViewportCamera::fit_stage(
               f64::from(ws.rendered.width),
               f64::from(ws.rendered.height),
               vw,
               vh,
-              28.0,
             )
           }
         };
@@ -687,12 +723,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 ws.camera
               } else {
                 let (vw, vh) = *stage_size.peek();
-                ViewportCamera::fit_canvas(
+                ViewportCamera::fit_stage(
                   f64::from(ws.rendered.width),
                   f64::from(ws.rendered.height),
                   vw,
                   vh,
-                  28.0,
                 )
               }
             };
@@ -793,12 +828,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let (vw, vh) = *stage_size.peek();
         let next_cam = {
           let ws = workspace.read();
-          ViewportCamera::fit_canvas(
+          ViewportCamera::fit_stage(
             f64::from(ws.rendered.width),
             f64::from(ws.rendered.height),
             vw,
             vh,
-            28.0,
           )
         };
         workspace.write().camera = next_cam;
@@ -826,12 +860,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let (vw, vh) = *stage_size.peek();
         let next_cam = {
           let ws = workspace.read();
-          ViewportCamera::fit_canvas(
+          ViewportCamera::fit_stage(
             f64::from(ws.rendered.width),
             f64::from(ws.rendered.height),
             vw,
             vh,
-            28.0,
           )
         };
         workspace.write().camera = next_cam;
@@ -852,7 +885,108 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
-  let on_reload = move |_| {
+  let mut execute_replace_action = move |action: PendingReplaceAction| match action {
+    PendingReplaceAction::SwitchSample(sample) => switch_sample(sample),
+    PendingReplaceAction::OpenNewDialog => new_dialog_open.set(true),
+    PendingReplaceAction::OpenFileDialog => do_open_file(),
+    PendingReplaceAction::OpenMermaidDialog => {
+      mermaid_error.set(None);
+      mermaid_open.set(true);
+    }
+  };
+
+  let mut request_replace_action = move |action: PendingReplaceAction| {
+    if workspace.read().dirty {
+      pending_replace.set(Some(action));
+    } else {
+      execute_replace_action(action);
+    }
+  };
+
+  let mut do_save_then_replace = move |action: PendingReplaceAction| {
+    if workspace.read().file_path.is_some() {
+      let res = workspace.write().save_to_disk();
+      match res {
+        Ok(path) => {
+          push_notice(
+            "Saved",
+            format!("Atomically wrote {}.", path.display()),
+            NoticeLevel::Success,
+          );
+          execute_replace_action(action);
+        }
+        Err(err) => push_notice("Save Failed", err, NoticeLevel::Error),
+      }
+      return;
+    }
+    let (default_name, is_json) = {
+      let ws = workspace.read();
+      let ext = match ws.format {
+        SourceFormat::Yaml => "specdraw.yaml",
+        SourceFormat::Json => "specdraw.json",
+      };
+      (
+        format!("{}.{ext}", ws.doc.meta.slug),
+        ws.format == SourceFormat::Json,
+      )
+    };
+    spawn(async move {
+      let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title("Save SpecDraw IR Before Continuing")
+        .set_file_name(&default_name);
+      dialog = if is_json {
+        dialog
+          .add_filter("SpecDraw JSON", &["json"])
+          .add_filter("SpecDraw YAML", &["yaml", "yml"])
+      } else {
+        dialog
+          .add_filter("SpecDraw YAML", &["yaml", "yml"])
+          .add_filter("SpecDraw JSON", &["json"])
+      };
+      if let Some(handle) = dialog.save_file().await {
+        let target = handle.path().to_path_buf();
+        let res = workspace.write().save_as(&target);
+        match res {
+          Ok(()) => {
+            export_dir.set(
+              workspace
+                .read()
+                .default_export_dir()
+                .to_string_lossy()
+                .into_owned(),
+            );
+            push_notice(
+              "Saved As",
+              format!("Atomically wrote {}.", target.display()),
+              NoticeLevel::Success,
+            );
+            execute_replace_action(action);
+          }
+          Err(err) => push_notice("Save Failed", err, NoticeLevel::Error),
+        }
+      }
+    });
+  };
+
+  let mut do_toggle_left_panel = move || {
+    zen_restore.set(None);
+    left_collapsed.set(!left_collapsed());
+  };
+
+  let mut do_toggle_right_panel = move || {
+    zen_restore.set(None);
+    right_collapsed.set(!right_collapsed());
+  };
+
+  let mut do_toggle_zen_mode = move || {
+    let (next_left, next_right, next_restore) =
+      toggle_zen_panels(left_collapsed(), right_collapsed(), zen_restore());
+    left_collapsed.set(next_left);
+    right_collapsed.set(next_right);
+    zen_restore.set(next_restore);
+  };
+
+  let mut do_reload_from_disk = move || {
     let outcome = workspace.write().reload_from_disk();
     match outcome {
       ReloadOutcome::Reloaded {
@@ -946,7 +1080,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       let ws = workspace.read();
       (f64::from(ws.rendered.width), f64::from(ws.rendered.height))
     };
-    let next = ViewportCamera::fit_canvas(cw, ch, vw, vh, 28.0);
+    let next = ViewportCamera::fit_stage(cw, ch, vw, vh);
     workspace.write().camera = next;
     sync_camera_to_js(next);
   };
@@ -1210,22 +1344,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     if let Some(sample_id) = action_id.strip_prefix("sample:")
       && let Some(sample) = BuiltInSample::from_id(sample_id)
     {
-      switch_sample(sample);
+      request_replace_action(PendingReplaceAction::SwitchSample(sample));
       return;
     }
     if let Some(target_id) = action_id.strip_prefix("focus:") {
       focus_and_sync(target_id);
+      right_collapsed.set(false);
       right_tab.set("inspector".to_owned());
       return;
     }
     match action_id.as_str() {
-      "cmd:new-diagram" => new_dialog_open.set(true),
-      "cmd:open-file" => do_open_file(),
+      "cmd:new-diagram" => request_replace_action(PendingReplaceAction::OpenNewDialog),
+      "cmd:open-file" => request_replace_action(PendingReplaceAction::OpenFileDialog),
       "cmd:save-as" => do_save_as(),
-      "cmd:import-mermaid" => {
-        mermaid_error.set(None);
-        mermaid_open.set(true);
-      }
+      "cmd:import-mermaid" => request_replace_action(PendingReplaceAction::OpenMermaidDialog),
       "cmd:copy-png" => do_copy_png(),
       "cmd:copy-svg" => do_copy_svg(),
       "cmd:copy-ir" => do_copy_ir(),
@@ -1233,15 +1365,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "cmd:export-png-as" => do_export_single_as(SingleExportFormat::Png),
       "cmd:export-pdf-as" => do_export_single_as(SingleExportFormat::Pdf),
       "cmd:export-dual" => {
+        right_collapsed.set(false);
         right_tab.set("export".to_owned());
         do_export_bundle();
       }
       "cmd:export-all" => {
         export_themes.set(ExportThemeMode::All);
+        right_collapsed.set(false);
         right_tab.set("export".to_owned());
         do_export_bundle();
       }
       "cmd:fit" => apply_fit(),
+      "cmd:reload-disk" => do_reload_from_disk(),
+      "cmd:toggle-left-panel" => do_toggle_left_panel(),
+      "cmd:toggle-right-panel" => do_toggle_right_panel(),
+      "cmd:toggle-zen-mode" => do_toggle_zen_mode(),
       "cmd:flow-hover" => flow_mode.set(FlowPreviewMode::Hover),
       "cmd:flow-auto" => flow_mode.set(FlowPreviewMode::Auto),
       "cmd:flow-all" => flow_mode.set(FlowPreviewMode::All),
@@ -1280,6 +1418,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let ctx_anchor_point = ctx_snapshot.as_ref().map(|c| (c.client_x, c.client_y));
 
   let window_title = format_window_title(&display_name, is_dirty);
+  let left_is_collapsed = left_collapsed();
+  let right_is_collapsed = right_collapsed();
+  let zen_active = left_is_collapsed && right_is_collapsed;
+  let (eff_left_size, eff_center_size, eff_right_size) = compute_panel_layout(
+    left_size(),
+    right_size(),
+    left_is_collapsed,
+    right_is_collapsed,
+  );
+  let pending_replace_snapshot = pending_replace();
+  let unsaved_guard_open = pending_replace_snapshot.is_some();
 
   rsx! {
     document::Title { "{window_title}" }
@@ -1298,7 +1447,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       onkeydown: move |event: KeyboardEvent| {
         let mods = event.modifiers();
         if event.key() == Key::Escape {
-          if context_menu.read().is_some() {
+          if pending_replace.read().is_some() {
+            pending_replace.set(None);
+          } else if context_menu.read().is_some() {
             context_menu.set(None);
           } else if new_dialog_open() {
             new_dialog_open.set(false);
@@ -1312,7 +1463,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           }
           return;
         }
-        let overlays_open = context_menu.read().is_some()
+        let overlays_open = pending_replace.read().is_some()
+          || context_menu.read().is_some()
           || new_dialog_open()
           || mermaid_open()
           || command_open();
@@ -1360,16 +1512,33 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("n") && !mods.shift() => {
             event.prevent_default();
-            new_dialog_open.set(true);
+            request_replace_action(PendingReplaceAction::OpenNewDialog);
           }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("m") && mods.shift() => {
             event.prevent_default();
-            mermaid_error.set(None);
-            mermaid_open.set(true);
+            request_replace_action(PendingReplaceAction::OpenMermaidDialog);
           }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("o") => {
             event.prevent_default();
-            do_open_file();
+            request_replace_action(PendingReplaceAction::OpenFileDialog);
+          }
+          Key::Character(ref ch) if ch.eq_ignore_ascii_case("r") && !mods.shift() => {
+            event.prevent_default();
+            if workspace.read().file_path.is_some() {
+              do_reload_from_disk();
+            }
+          }
+          Key::Character(ref ch) if ch == "[" => {
+            event.prevent_default();
+            do_toggle_left_panel();
+          }
+          Key::Character(ref ch) if ch == "]" => {
+            event.prevent_default();
+            do_toggle_right_panel();
+          }
+          Key::Character(ref ch) if ch == "\\" => {
+            event.prevent_default();
+            do_toggle_zen_mode();
           }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") && mods.shift() => {
             event.prevent_default();
@@ -1510,12 +1679,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               MenubarTrigger { "File" }
               MenubarContent {
                 MenubarItem {
-                  onclick: move |_| new_dialog_open.set(true),
+                  onclick: move |_| request_replace_action(PendingReplaceAction::OpenNewDialog),
                   "New Diagram..."
                   MenubarShortcut { "⌘N" }
                 }
                 MenubarItem {
-                  onclick: move |_| do_open_file(),
+                  onclick: move |_| request_replace_action(PendingReplaceAction::OpenFileDialog),
                   "Open File..."
                   MenubarShortcut { "⌘O" }
                 }
@@ -1531,16 +1700,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 }
                 MenubarItem {
                   disabled: !has_file,
-                  onclick: on_reload,
+                  onclick: move |_| do_reload_from_disk(),
                   "Reload from Disk"
                   MenubarShortcut { "⌘R" }
                 }
                 MenubarSeparator {}
                 MenubarItem {
-                  onclick: move |_| {
-                    mermaid_error.set(None);
-                    mermaid_open.set(true);
-                  },
+                  onclick: move |_| request_replace_action(PendingReplaceAction::OpenMermaidDialog),
                   "Import Mermaid..."
                   MenubarShortcut { "⇧⌘M" }
                 }
@@ -1582,7 +1748,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 MenubarSeparator {}
                 for sample in BuiltInSample::ALL {
                   MenubarItem {
-                    onclick: move |_| switch_sample(sample),
+                    onclick: move |_| request_replace_action(PendingReplaceAction::SwitchSample(sample)),
                     "Open Sample: {sample.label()}"
                   }
                 }
@@ -1658,6 +1824,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 }
                 MenubarSeparator {}
                 MenubarItem {
+                  onclick: move |_| do_toggle_left_panel(),
+                  if left_is_collapsed { "Show Left Sidebar" } else { "Hide Left Sidebar" }
+                  MenubarShortcut { "⌘[" }
+                }
+                MenubarItem {
+                  onclick: move |_| do_toggle_right_panel(),
+                  if right_is_collapsed { "Show Right Inspector" } else { "Hide Right Inspector" }
+                  MenubarShortcut { "⌘]" }
+                }
+                MenubarItem {
+                  onclick: move |_| do_toggle_zen_mode(),
+                  if zen_active { "Exit Zen Focus Mode" } else { "Zen Focus Mode" }
+                  MenubarShortcut { "⌘\\" }
+                }
+                MenubarSeparator {}
+                MenubarItem {
                   onclick: move |_| show_grid.set(!show_grid()),
                   if show_grid() { "Hide Dot Grid" } else { "Show Dot Grid" }
                 }
@@ -1711,12 +1893,58 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         div {
           class: "studio-topbar-right",
           Button {
+            variant: if left_is_collapsed { ButtonVariant::Soft } else { ButtonVariant::Ghost },
+            size: ButtonSize::Xs,
+            title: if left_is_collapsed { "Show Left Sidebar (⌘[)" } else { "Hide Left Sidebar (⌘[)" },
+            "aria-label": "Toggle Left Sidebar",
+            "aria-pressed": (!left_is_collapsed).to_string(),
+            "data-testid": "btn-toggle-left-panel",
+            onclick: move |_| do_toggle_left_panel(),
+            svg {
+              class: "size-3.5 shrink-0",
+              width: "14",
+              height: "14",
+              "aria-hidden": "true",
+              view_box: "0 0 24 24",
+              fill: "none",
+              stroke: "currentColor",
+              stroke_width: "2",
+              stroke_linecap: "round",
+              stroke_linejoin: "round",
+              rect { x: "3", y: "3", width: "18", height: "18", rx: "2" }
+              path { d: "M9 3v18" }
+            }
+          }
+          Button {
+            variant: if right_is_collapsed { ButtonVariant::Soft } else { ButtonVariant::Ghost },
+            size: ButtonSize::Xs,
+            title: if right_is_collapsed { "Show Right Inspector (⌘])" } else { "Hide Right Inspector (⌘])" },
+            "aria-label": "Toggle Right Inspector",
+            "aria-pressed": (!right_is_collapsed).to_string(),
+            "data-testid": "btn-toggle-right-panel",
+            onclick: move |_| do_toggle_right_panel(),
+            svg {
+              class: "size-3.5 shrink-0",
+              width: "14",
+              height: "14",
+              "aria-hidden": "true",
+              view_box: "0 0 24 24",
+              fill: "none",
+              stroke: "currentColor",
+              stroke_width: "2",
+              stroke_linecap: "round",
+              stroke_linejoin: "round",
+              rect { x: "3", y: "3", width: "18", height: "18", rx: "2" }
+              path { d: "M15 3v18" }
+            }
+          }
+          Button {
             variant: ButtonVariant::Outline,
             size: ButtonSize::Xs,
             class: "gap-1",
             title: "Create new diagram from starter template (⌘N)",
             "data-testid": "btn-new-diagram",
-            onclick: move |_| new_dialog_open.set(true),
+            onclick: move |_| request_replace_action(PendingReplaceAction::OpenNewDialog),
             svg {
               class: "size-3 shrink-0",
               "aria-hidden": "true",
@@ -1737,10 +1965,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             class: "gap-1.5",
             title: "Import Mermaid flowchart, sequence, class, ER, or state diagram (⇧⌘M)",
             "data-testid": "btn-import-mermaid",
-            onclick: move |_| {
-              mermaid_error.set(None);
-              mermaid_open.set(true);
-            },
+            onclick: move |_| request_replace_action(PendingReplaceAction::OpenMermaidDialog),
             svg {
               class: "size-3 shrink-0",
               "aria-hidden": "true",
@@ -1880,9 +2105,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
           // Left Pane: Built-in samples + searchable Outline Tree / Source preview.
           ResizablePanel {
-            size: left_size(),
-            min_size: 14.0,
+            size: eff_left_size,
+            min_size: if left_is_collapsed { 0.0 } else { 14.0 },
             max_size: 36.0,
+            collapsed: left_is_collapsed,
+            "data-testid": "studio-left-panel",
             div {
               class: "studio-pane",
               div {
@@ -1894,7 +2121,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     "aria-label": "Select built-in diagram sample",
                     on_value_change: move |v: String| {
                       if let Some(sample) = BuiltInSample::from_id(&v) {
-                        switch_sample(sample);
+                        request_replace_action(PendingReplaceAction::SwitchSample(sample));
                       }
                     },
                     if active_sample.is_none() {
@@ -1918,7 +2145,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 Button {
                   variant: ButtonVariant::Outline,
                   size: ButtonSize::Xs,
-                  onclick: move |_| do_open_file(),
+                  onclick: move |_| request_replace_action(PendingReplaceAction::OpenFileDialog),
                   "Open"
                 }
               }
@@ -2105,26 +2332,31 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             }
           }
 
-          ResizableHandle {
-            orientation: LayoutOrientation::Horizontal,
-            value: left_size(),
-            min: 14.0,
-            max: 36.0,
-            step: 2.0,
-            on_resize: move |delta| {
-              let left_state = ResizablePanelState::new(left_size(), 14.0, 36.0);
-              let center_state = ResizablePanelState::new(center_size(), 30.0, 75.0);
-              let (next_left, next_center) = resizable_resize_pair(left_state, center_state, delta);
-              left_size.set(next_left.size);
-              center_size.set(next_center.size);
-            },
+          if !left_is_collapsed {
+            ResizableHandle {
+              orientation: LayoutOrientation::Horizontal,
+              value: left_size(),
+              min: 14.0,
+              max: 36.0,
+              step: 2.0,
+              on_resize: move |delta| {
+                let left_state = ResizablePanelState::new(left_size(), 14.0, 36.0);
+                let center_max = if right_collapsed() { 86.0 } else { 75.0 };
+                let center_state = ResizablePanelState::new(eff_center_size, 30.0, center_max);
+                let (next_left, next_center) =
+                  resizable_resize_pair(left_state, center_state, delta);
+                left_size.set(next_left.size);
+                center_size.set(next_center.size);
+              },
+            }
           }
 
           // Center Pane: Pure-SVG interactive stage.
           ResizablePanel {
-            size: center_size(),
+            size: eff_center_size,
             min_size: 30.0,
-            max_size: 75.0,
+            max_size: 100.0,
+            "data-testid": "studio-center-panel",
             div {
               class: "{stage_class}",
               "data-studio-canvas-stage": "true",
@@ -2230,27 +2462,32 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             }
           }
 
-          ResizableHandle {
-            orientation: LayoutOrientation::Horizontal,
-            value: center_size(),
-            min: 30.0,
-            max: 75.0,
-            step: 2.0,
-            on_resize: move |delta| {
-              let center_state = ResizablePanelState::new(center_size(), 30.0, 75.0);
-              let right_state = ResizablePanelState::new(right_size(), 16.0, 40.0);
-              let (next_center, next_right) =
-                resizable_resize_pair(center_state, right_state, delta);
-              center_size.set(next_center.size);
-              right_size.set(next_right.size);
-            },
+          if !right_is_collapsed {
+            ResizableHandle {
+              orientation: LayoutOrientation::Horizontal,
+              value: eff_center_size,
+              min: 30.0,
+              max: if left_is_collapsed { 84.0 } else { 75.0 },
+              step: 2.0,
+              on_resize: move |delta| {
+                let center_max = if left_collapsed() { 84.0 } else { 75.0 };
+                let center_state = ResizablePanelState::new(eff_center_size, 30.0, center_max);
+                let right_state = ResizablePanelState::new(right_size(), 16.0, 40.0);
+                let (next_center, next_right) =
+                  resizable_resize_pair(center_state, right_state, delta);
+                center_size.set(next_center.size);
+                right_size.set(next_right.size);
+              },
+            }
           }
 
           // Right Pane: Inspector / Lint Diagnostics / Theme / Export.
           ResizablePanel {
-            size: right_size(),
-            min_size: 16.0,
+            size: eff_right_size,
+            min_size: if right_is_collapsed { 0.0 } else { 16.0 },
             max_size: 40.0,
+            collapsed: right_is_collapsed,
+            "data-testid": "studio-right-panel",
             div {
               class: "studio-pane",
               Tabs {
@@ -4011,7 +4248,57 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       }
     }
 
-    // 5. Toast notification viewport (mounted outside workbench & Transform container).
+    // 5. Unsaved-Changes Confirmation Guard AlertDialog (mounted outside workbench & Transform container).
+    AlertDialog {
+      open: Some(unsaved_guard_open),
+      on_open_change: move |next| {
+        if !next {
+          pending_replace.set(None);
+        }
+      },
+      AlertDialogOverlay {}
+      AlertDialogContent {
+        "data-testid": "studio-unsaved-dialog",
+        AlertDialogHeader {
+          AlertDialogTitle { "Unsaved Changes" }
+          AlertDialogDescription {
+            if let Some(action) = &pending_replace_snapshot {
+              "You have unsaved edits in \"{display_name}\". Save before you {action.verb_phrase()}?"
+            } else {
+              "You have unsaved edits in \"{display_name}\". Save before continuing?"
+            }
+          }
+        }
+        AlertDialogFooter {
+          AlertDialogCancel {
+            onclick: move |_| pending_replace.set(None),
+            "Cancel"
+          }
+          AlertDialogAction {
+            variant: AlertDialogActionVariant::Destructive,
+            onclick: move |_| {
+              let action = pending_replace.write().take();
+              if let Some(act) = action {
+                execute_replace_action(act);
+              }
+            },
+            "Discard & Continue"
+          }
+          AlertDialogAction {
+            variant: AlertDialogActionVariant::Default,
+            onclick: move |_| {
+              let action = pending_replace.write().take();
+              if let Some(act) = action {
+                do_save_then_replace(act);
+              }
+            },
+            "Save & Continue"
+          }
+        }
+      }
+    }
+
+    // 6. Toast notification viewport (mounted outside workbench & Transform container).
     SonnerViewport {
       placement: SonnerPlacement::BottomRight,
       "data-studio-overlays": "true",
@@ -4218,6 +4505,46 @@ fn focus_entity_label_input() {
   let _ = dioxus::document::eval(
     "requestAnimationFrame(() => requestAnimationFrame(() => { const el = document.getElementById('studio-entity-label-input'); if (el) { el.focus(); if (typeof el.select === 'function') el.select(); } }));",
   );
+}
+
+/// Computes effective `(left, center, right)` panel basis percentages summing to
+/// `100%` while preserving user-dragged sidebar widths across collapse/Zen toggles.
+fn compute_panel_layout(
+  left_size: f64,
+  right_size: f64,
+  left_collapsed: bool,
+  right_collapsed: bool,
+) -> (f64, f64, f64) {
+  let eff_left = if left_collapsed {
+    0.0
+  } else {
+    left_size.clamp(14.0, 36.0)
+  };
+  let eff_right = if right_collapsed {
+    0.0
+  } else {
+    right_size.clamp(16.0, 40.0)
+  };
+  let eff_center = (100.0 - eff_left - eff_right).clamp(20.0, 100.0);
+  (eff_left, eff_center, eff_right)
+}
+
+/// Pure Zen-mode state transition: hides both sidebars while remembering their
+/// prior visibility, and restores the remembered layout on exit.
+fn toggle_zen_panels(
+  left_collapsed: bool,
+  right_collapsed: bool,
+  restore: Option<(bool, bool)>,
+) -> (bool, bool, Option<(bool, bool)>) {
+  if left_collapsed && right_collapsed {
+    let (prev_left, prev_right) = match restore {
+      Some((true, true)) | None => (false, false),
+      Some(pair) => pair,
+    };
+    (prev_left, prev_right, None)
+  } else {
+    (true, true, Some((left_collapsed, right_collapsed)))
+  }
 }
 
 /// Formats the native OS window title reflecting the current file/sample and dirty indicator.
@@ -4868,5 +5195,96 @@ mod tests {
         "{rel} must be a valid standalone SVG"
       );
     }
+  }
+
+  #[test]
+  fn panel_layout_and_zen_mode_transitions_preserve_sidebar_preferences() {
+    assert_eq!(
+      compute_panel_layout(22.0, 26.0, false, false),
+      (22.0, 52.0, 26.0)
+    );
+    assert_eq!(
+      compute_panel_layout(22.0, 26.0, true, false),
+      (0.0, 74.0, 26.0)
+    );
+    assert_eq!(
+      compute_panel_layout(22.0, 26.0, false, true),
+      (22.0, 78.0, 0.0)
+    );
+    assert_eq!(
+      compute_panel_layout(22.0, 26.0, true, true),
+      (0.0, 100.0, 0.0)
+    );
+
+    // Entering Zen from left-collapsed remembers (true, false), exiting restores (true, false).
+    let (l1, r1, mem1) = toggle_zen_panels(true, false, None);
+    assert_eq!((l1, r1, mem1), (true, true, Some((true, false))));
+    let (l2, r2, mem2) = toggle_zen_panels(l1, r1, mem1);
+    assert_eq!((l2, r2, mem2), (true, false, None));
+
+    // Exiting Zen with no saved snapshot always opens both sidebars.
+    assert_eq!(toggle_zen_panels(true, true, None), (false, false, None));
+  }
+
+  #[test]
+  fn ssr_renders_collapsed_zen_panels_and_outside_workbench_unsaved_alert_dialog() {
+    let zen_html = render_with_config(StudioLaunchConfig {
+      initial_left_collapsed: true,
+      initial_right_collapsed: true,
+      ..StudioLaunchConfig::default()
+    });
+    assert!(
+      zen_html.contains(r#"data-collapsed="true""#),
+      "Collapsed sidebars must use dioxus-shadcn native ResizablePanel collapsed prop"
+    );
+    assert!(
+      zen_html.contains("flex-basis: 100%;"),
+      "Zen mode must expand center canvas ResizablePanel to 100%"
+    );
+    let zen_main =
+      &zen_html[zen_html.find("<main").expect("<main")..zen_html.find("</main>").expect("</main>")];
+    assert!(
+      !zen_main.contains("data-dxui-resizable-handle"),
+      "Zen mode must hide both ResizableHandles when sidebars are collapsed"
+    );
+    let open_html = render_with_config(StudioLaunchConfig::default());
+    let open_main = &open_html
+      [open_html.find("<main").expect("<main")..open_html.find("</main>").expect("</main>")];
+    assert!(
+      open_main.contains("data-dxui-resizable-handle"),
+      "Expanded 3-pane mode must render ResizableHandles"
+    );
+
+    let alert_html = render_with_config(StudioLaunchConfig {
+      initial_unsaved_guard_open: true,
+      ..StudioLaunchConfig::default()
+    });
+    let wb_end = alert_html.find("</main>").expect("</main> boundary");
+    let alert_pos = alert_html
+      .find(r#"data-testid="studio-unsaved-dialog""#)
+      .expect("unsaved guard AlertDialog");
+    assert!(
+      alert_pos > wb_end,
+      "Unsaved-changes AlertDialog must be mounted strictly outside ResizablePanelGroup"
+    );
+    assert!(alert_html.contains(r#"role="alertdialog""#));
+    let alert_slice = &alert_html[alert_pos..(alert_pos + 1600).min(alert_html.len())];
+    assert!(
+      alert_slice.contains("Save") && alert_slice.contains("Continue"),
+      "AlertDialog must offer Save & Continue, got: {alert_slice}"
+    );
+    assert!(
+      alert_slice.contains("Discard") && alert_slice.contains("Continue"),
+      "AlertDialog must offer Discard & Continue, got: {alert_slice}"
+    );
+    assert!(alert_slice.contains("Cancel"));
+
+    // Verify root onkeydown wires Cmd+R reload and panel collapse shortcuts.
+    let src = include_str!("app.rs");
+    assert!(src.contains(r#"ch.eq_ignore_ascii_case("r")"#));
+    assert!(src.contains("do_reload_from_disk()"));
+    assert!(src.contains(r#"ch == "[""#));
+    assert!(src.contains(r#"ch == "]""#));
+    assert!(src.contains(r#"ch == "\\""#));
   }
 }

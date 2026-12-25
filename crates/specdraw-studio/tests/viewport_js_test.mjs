@@ -539,9 +539,11 @@ stage.dispatch("pointerup", { pointerId: 3, clientX: 201, clientY: 200 });
 assert.deepEqual(sent, [{ type: "select_entity", entity_id: "e1", entity_kind: "edge" }]);
 sent.length = 0;
 
-// 9. Right-click contextmenu forwards exact viewport coordinates and hit target.
+// 9. Right-click contextmenu forwards exact viewport coordinates and hit target,
+//    and never enters waypoint drag mode even when triggered on a waypoint handle.
 let prevented = false;
 stage.dispatch("contextmenu", {
+  button: 2,
   clientX: 432,
   clientY: 278,
   target: nodeB,
@@ -559,6 +561,42 @@ assert.deepEqual(sent, [
     entity_kind: "node",
   },
 ]);
+sent.length = 0;
+
+const fakeWpHandle = new MockElement("circle", {
+  "data-edge-handle": "waypoint",
+  "data-edge-key": "e1",
+  "data-wp-idx": "0",
+  cx: "260",
+  cy: "180",
+});
+edgeE1.appendChild(fakeWpHandle);
+let wpCtxPrevented = false;
+stage.dispatch("contextmenu", {
+  button: 0,
+  pointerId: 99,
+  clientX: 260,
+  clientY: 180,
+  target: fakeWpHandle,
+  preventDefault() {
+    wpCtxPrevented = true;
+  },
+});
+assert.equal(wpCtxPrevented, true);
+assert.deepEqual(sent, [
+  {
+    type: "context_menu_request",
+    client_x: 260,
+    client_y: 180,
+    entity_id: "e1",
+    entity_kind: "edge",
+  },
+]);
+sent.length = 0;
+stage.dispatch("pointermove", { pointerId: 99, clientX: 300, clientY: 210 });
+stage.dispatch("pointerup", { pointerId: 99, clientX: 300, clientY: 210 });
+assert.equal(sent.length, 0, "contextmenu on waypoint handle must never start a waypoint drag");
+edgeE1.children.pop();
 
 // 10. Space inside an input must NOT activate pan-mode, and double-click on empty background emits fit_request.
 const fakeInput = new MockElement("input");
