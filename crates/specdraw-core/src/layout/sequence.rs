@@ -246,13 +246,17 @@ pub fn render_sequence(
     }
   }
 
-  let header_bottom =
-    measure_header_height(&doc.meta, base_canvas_w_u32, padding, theme, text_engine);
-
-  // Apply participant horizontal `dx` overrides independently (arbitrary X, Y stays locked to timeline).
+  // Apply participant horizontal absolute `x` pins and `dx` overrides independently
+  // (arbitrary X; Y stays locked to the sequence timeline).
+  let mut any_pinned = false;
   for i in 0..p_count {
     if let Some(ov) = overrides.nodes.get(&seq.participants[i].id) {
-      center_xs[i] += ov.dx;
+      if let Some(px) = ov.x {
+        center_xs[i] = px + p_widths[i] * 0.5 + ov.dx;
+        any_pinned = true;
+      } else {
+        center_xs[i] += ov.dx;
+      }
     }
   }
 
@@ -276,12 +280,29 @@ pub fn render_sequence(
     }
   }
 
-  let needed_w = if max_right.is_finite() {
-    (max_right + expand_left + right_margin_extra + padding).max(base_canvas_w + expand_left)
+  let (mut canvas_w_u32, header_bottom) = if any_pinned {
+    let min_pinned_w = if max_right.is_finite() {
+      (max_right + expand_left + right_margin_extra + padding).max(760.0)
+    } else {
+      760.0
+    };
+    let w = doc
+      .canvas
+      .width
+      .map(|cw| cw.max(snap_to_grid(min_pinned_w) as u32))
+      .unwrap_or_else(|| snap_to_grid(min_pinned_w) as u32);
+    let h = measure_header_height(&doc.meta, w, padding, theme, text_engine);
+    (w, h)
   } else {
-    base_canvas_w + expand_left
+    let needed_w = if max_right.is_finite() {
+      (max_right + expand_left + right_margin_extra + padding).max(base_canvas_w + expand_left)
+    } else {
+      base_canvas_w + expand_left
+    };
+    let w = base_canvas_w_u32.max(needed_w.ceil() as u32);
+    let h = measure_header_height(&doc.meta, base_canvas_w_u32, padding, theme, text_engine);
+    (w, h)
   };
-  let mut canvas_w_u32 = base_canvas_w_u32.max(needed_w.ceil() as u32);
   let canvas_w = f64::from(canvas_w_u32);
 
   let top_box_y = snap_to_grid(header_bottom + 4.0);

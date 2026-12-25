@@ -386,16 +386,33 @@ pub fn render_flowchart(
     gr.rect.y += shift_y;
   }
 
-  // 4b. Apply `overrides.nodes` `dx`/`dy` directly (arbitrary pixel placement, zero re-centering)
-  //     and tightly refit any subgraph whose members moved.
+  // 4b. Apply `overrides.nodes` absolute `(x, y)` pins and `dx`/`dy` offsets directly
+  //     (arbitrary pixel placement, zero re-centering) and tightly refit any subgraph
+  //     whose members moved or were pinned.
   let mut moved_nodes: HashSet<&str> = HashSet::new();
+  let mut any_pinned = false;
   for n in &mut raw_nodes {
-    if let Some(ov) = overrides.nodes.get(&n.node.id)
-      && (ov.dx.abs() > f64::EPSILON || ov.dy.abs() > f64::EPSILON)
-    {
-      n.rect.x += ov.dx;
-      n.rect.y += ov.dy;
-      moved_nodes.insert(n.node.id.as_str());
+    if let Some(ov) = overrides.nodes.get(&n.node.id) {
+      let mut changed = false;
+      if let Some(px) = ov.x {
+        n.rect.x = px + ov.dx;
+        any_pinned = true;
+        changed = true;
+      } else if ov.dx.abs() > f64::EPSILON {
+        n.rect.x += ov.dx;
+        changed = true;
+      }
+      if let Some(py) = ov.y {
+        n.rect.y = py + ov.dy;
+        any_pinned = true;
+        changed = true;
+      } else if ov.dy.abs() > f64::EPSILON {
+        n.rect.y += ov.dy;
+        changed = true;
+      }
+      if changed {
+        moved_nodes.insert(n.node.id.as_str());
+      }
     }
   }
   if !moved_nodes.is_empty() && !raw_groups.is_empty() {
@@ -426,7 +443,10 @@ pub fn render_flowchart(
     enclose_nested_flow_groups(&mut raw_groups);
   }
 
-  // 4c. Uniform 4-direction canvas expansion when dragged nodes/groups/waypoints go past base bounds.
+  // 4c. Uniform 4-direction canvas expansion when dragged/pinned nodes, groups, or
+  //     waypoints extend past bounds. When nodes are pinned, derive canvas dimensions
+  //     from `post_bounds` rather than discarded unpinned Dagre ranks so topology edits
+  //     never bloat canvas width/height or shift header wrapping.
   let mut post_rects: Vec<Rect> = raw_nodes.iter().map(|n| n.rect).collect();
   post_rects.extend(raw_groups.iter().map(|g| g.rect));
   for ov in overrides.edges.values() {
@@ -444,12 +464,26 @@ pub fn render_flowchart(
   ));
 
   let safe_left = padding + corridor_margin;
-  let safe_top = header_bottom + 8.0;
   let expand_left = if post_bounds.x < safe_left {
     snap_to_grid((safe_left - post_bounds.x).ceil())
   } else {
     0.0
   };
+  let (mut canvas_w_u32, effective_header_bottom) = if any_pinned {
+    let min_pinned_w = (post_bounds.right() + expand_left + padding + corridor_margin).max(680.0);
+    let w = doc
+      .canvas
+      .width
+      .map(|cw| cw.max(snap_to_grid(min_pinned_w) as u32))
+      .unwrap_or_else(|| snap_to_grid(min_pinned_w) as u32);
+    let h_bottom = measure_header_height(&doc.meta, w, padding, theme, text_engine);
+    (w, h_bottom)
+  } else {
+    let needed_w = (post_bounds.right() + expand_left + padding + corridor_margin)
+      .max(base_canvas_w + expand_left);
+    (base_canvas_w_u32.max(needed_w.ceil() as u32), header_bottom)
+  };
+  let safe_top = effective_header_bottom + 8.0;
   let expand_top = if post_bounds.y < safe_top {
     snap_to_grid((safe_top - post_bounds.y).ceil())
   } else {
@@ -467,12 +501,19 @@ pub fn render_flowchart(
     }
   }
 
-  let needed_w = (post_bounds.right() + expand_left + padding + corridor_margin)
-    .max(base_canvas_w + expand_left);
-  let needed_h =
-    (post_bounds.bottom() + expand_top + padding + 24.0).max(base_canvas_h + expand_top);
-  let mut canvas_w_u32 = base_canvas_w_u32.max(needed_w.ceil() as u32);
-  let mut canvas_h_u32 = base_canvas_h_u32.max(needed_h.ceil() as u32);
+  let mut canvas_h_u32 = if any_pinned {
+    let min_pinned_h =
+      (post_bounds.bottom() + expand_top + padding + 24.0).max(effective_header_bottom + 120.0);
+    doc
+      .canvas
+      .height
+      .map(|ch| ch.max(snap_to_grid(min_pinned_h) as u32))
+      .unwrap_or_else(|| snap_to_grid(min_pinned_h) as u32)
+  } else {
+    let needed_h =
+      (post_bounds.bottom() + expand_top + padding + 24.0).max(base_canvas_h + expand_top);
+    base_canvas_h_u32.max(needed_h.ceil() as u32)
+  };
   let canvas_w = f64::from(canvas_w_u32);
   let canvas_h = f64::from(canvas_h_u32);
 

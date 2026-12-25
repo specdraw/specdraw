@@ -264,15 +264,29 @@ pub fn render_mindmap(
     p.rect.y += shift_y;
   }
 
-  // 4b. Apply per-node `dx`/`dy` overrides independently (no cascading child jumps!).
+  // 4b. Apply per-node absolute `(x, y)` pins and `dx`/`dy` overrides independently
+  //     (no cascading child jumps!).
+  let mut any_pinned = false;
   for p in &mut placed {
     if let Some(ov) = overrides.nodes.get(&p.node.id) {
-      p.rect.x += ov.dx;
-      p.rect.y += ov.dy;
+      if let Some(px) = ov.x {
+        p.rect.x = px + ov.dx;
+        any_pinned = true;
+      } else {
+        p.rect.x += ov.dx;
+      }
+      if let Some(py) = ov.y {
+        p.rect.y = py + ov.dy;
+        any_pinned = true;
+      } else {
+        p.rect.y += ov.dy;
+      }
     }
   }
 
-  // 4c. Uniform 4-direction canvas expansion whenever dragged nodes or relation waypoints extend beyond bounds.
+  // 4c. Uniform 4-direction canvas expansion whenever dragged/pinned nodes or relation
+  //     waypoints extend beyond bounds. When nodes are pinned, derive canvas dimensions
+  //     from `post_bounds` rather than unpinned `tree_bounds`.
   let mut post_rects: Vec<Rect> = placed.iter().map(|p| p.rect).collect();
   for ov in overrides.edges.values() {
     for wp in &ov.waypoints {
@@ -284,12 +298,26 @@ pub fn render_mindmap(
   let post_bounds = Rect::union_all(&post_rects).unwrap_or(root_rect);
 
   let safe_left = padding + rel_side_pad;
-  let safe_top = header_bottom + 8.0;
   let expand_left = if post_bounds.x < safe_left {
     snap_to_grid((safe_left - post_bounds.x).ceil())
   } else {
     0.0
   };
+  let (mut canvas_w_u32, effective_header_bottom) = if any_pinned {
+    let min_pinned_w = (post_bounds.right() + expand_left + padding + rel_side_pad).max(760.0);
+    let w = doc
+      .canvas
+      .width
+      .map(|cw| cw.max(snap_to_grid(min_pinned_w) as u32))
+      .unwrap_or_else(|| snap_to_grid(min_pinned_w) as u32);
+    let h_bottom = measure_header_height(&doc.meta, w, padding, theme, text_engine);
+    (w, h_bottom)
+  } else {
+    let needed_w =
+      (post_bounds.right() + expand_left + padding + rel_side_pad).max(base_canvas_w + expand_left);
+    (base_canvas_w_u32.max(needed_w.ceil() as u32), header_bottom)
+  };
+  let safe_top = effective_header_bottom + 8.0;
   let expand_top = if post_bounds.y < safe_top {
     snap_to_grid((safe_top - post_bounds.y).ceil())
   } else {
@@ -303,12 +331,19 @@ pub fn render_mindmap(
     }
   }
 
-  let needed_w =
-    (post_bounds.right() + expand_left + padding + rel_side_pad).max(base_canvas_w + expand_left);
-  let needed_h = (post_bounds.bottom() + expand_top + padding + extra_relation_pad + 16.0)
-    .max(base_canvas_h + expand_top);
-  let mut canvas_w_u32 = base_canvas_w_u32.max(needed_w.ceil() as u32);
-  let mut canvas_h_u32 = base_canvas_h_u32.max(needed_h.ceil() as u32);
+  let mut canvas_h_u32 = if any_pinned {
+    let min_pinned_h = (post_bounds.bottom() + expand_top + padding + extra_relation_pad + 16.0)
+      .max(effective_header_bottom + 120.0);
+    doc
+      .canvas
+      .height
+      .map(|ch| ch.max(snap_to_grid(min_pinned_h) as u32))
+      .unwrap_or_else(|| snap_to_grid(min_pinned_h) as u32)
+  } else {
+    let needed_h = (post_bounds.bottom() + expand_top + padding + extra_relation_pad + 16.0)
+      .max(base_canvas_h + expand_top);
+    base_canvas_h_u32.max(needed_h.ceil() as u32)
+  };
   let canvas_w = f64::from(canvas_w_u32);
   let canvas_h = f64::from(canvas_h_u32);
 
