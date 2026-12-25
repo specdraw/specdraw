@@ -117,7 +117,7 @@
 - [x] **S7.7** *(DONE)*: 实现大图可开关纯 SVG Minimap 缩略导览图 — 解决 25+ 节点大图局部放大微调时的空间迷失问题（提交 `7cf0c0d`；在 `app.rs`/`studio.css` 落地默认收起的纯 SVG Minimap、底栏 `Map` 开关、`View` 菜单、`⌘K` 与 `M` 键切换及 `>= 20` 节点轻提示，在 `viewport.js` 实现同 `rAF` 双向视口同步与零高频 IPC 拖拽平移，134 项测试与 6 项门禁全绿）
   - 基于现有 `PeerNodeBox` 与画布包围盒渲染极简纯 SVG 缩略图，默认收起，支持底部工具栏图标、`View` 菜单、`⌘K` 与 `M` 键切换（节点 `>= 20` 给出轻提示）
   - 在 `viewport.js` 同帧同步蓝框视口并支持点击/拖拽 Minimap 视口框实时平移主画布（零高频 IPC、仅释放时 `viewport_commit`、零 `backdrop-filter` 与 `0.0%` 空闲 CPU）
-- [ ] **S7.8**: 落地 Studio 原生桌面安装包打包流水线并完成 Stage 7 全量门禁与实机验收 (`v0.5.0`) — 让非 Rust 用户可从 GitHub Release 直接安装运行 Studio
+- [x] **S7.8** *(DONE)*: 落地 Studio 原生桌面安装包打包流水线并完成 Stage 7 全量门禁与实机验收 (`v0.5.0`) — 让非 Rust 用户可从 GitHub Release 直接安装运行 Studio（提交 `69b7e2e`；新增 `Dioxus.toml`、`tauri-winres` Windows 图标 `build.rs`、`scripts/package-studio-{macos,linux}.sh` 与 `release.yml` 四端 `build-studio` 矩阵，更新 `docs/DIOXUS_UI_FEEDBACK.md`（`FB-diagram-006/007`）；实测 Release `.app`/`.dmg`（15 MiB，`plutil`/`codesign`/`hdiutil verify` 全绿）、启动空闲 CPU 稳定 `0.0%`（103 MB RSS）、`LD_LIBRARY_PATH=/opt/homebrew/lib` 剪贴板与 Dock 图标零崩溃，134 项测试与 6 项门禁全绿）
   - 新增 `crates/specdraw-studio/Dioxus.toml`、`scripts/package-studio-macos.sh`（生成含 `app-icon.icns` 与文档关联的 `SpecDraw Studio.app` + `.dmg`）、Windows `.ico` 资源嵌入与 Linux `.desktop` 归档打包
   - 扩展 `.github/workflows/release.yml` 增加 `build-studio` 多平台桌面打包任务并纳入 `SHA256SUMS.txt`；复核 Stage 7 通用 UI 反馈更新 `docs/DIOXUS_UI_FEEDBACK.md`
   - 跑通全仓 6 项强制门禁 + Release 实机视觉/图标/`0.0%` 空闲 CPU/Copy PNG 回归与本地 `.app`/`.dmg` 启动冒烟验收
