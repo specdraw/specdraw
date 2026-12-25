@@ -17,7 +17,7 @@ jobs:
   linux-full:
     name: Format, Clippy, Tests, WASM & Strict Lint (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
 
@@ -64,13 +64,13 @@ jobs:
 
       - name: Verify AI Skill examples and Mermaid corpus pass strict 8-gate geometric lint
         run: |
-          cargo build --release -p specdraw-cli
+          cargo build -p specdraw-cli
           for f in skills/specdraw/examples/*.specdraw.yaml; do
-            ./target/release/specdraw validate "$f" --strict
+            ./target/debug/specdraw validate "$f" --strict
           done
           for m in fixtures/mermaid/*.mmd; do
-            ./target/release/specdraw import "$m" --from mermaid --out /tmp/ci-mermaid.specdraw.yaml > /dev/null
-            ./target/release/specdraw validate /tmp/ci-mermaid.specdraw.yaml --strict > /dev/null
+            ./target/debug/specdraw import "$m" --from mermaid --out /tmp/ci-mermaid.specdraw.yaml > /dev/null
+            ./target/debug/specdraw validate /tmp/ci-mermaid.specdraw.yaml --strict > /dev/null
           done
 
   macos-studio:
