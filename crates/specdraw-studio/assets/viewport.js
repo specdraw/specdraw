@@ -1357,7 +1357,9 @@ export async function run(dioxus) {
     }
   };
 
-  // Zero-IPC synced scroll + Tab/Shift+Tab 2-space indent for Studio's IR syntax-highlighted editor.
+  // Zero-IPC synced scroll + Tab/Shift+Tab 2-space indent + discrete line-scroll sync for IR editor.
+  let irAutoApplyTimer = null;
+
   function syncCodeEditorScroll(ta) {
     if (!ta || typeof ta.closest !== "function") return;
     const host = ta.closest("[data-studio-code-host]");
@@ -1371,6 +1373,24 @@ export async function run(dioxus) {
     if (gutter) {
       gutter.scrollTop = ta.scrollTop || 0;
     }
+  }
+
+  function scrollIrEditorToLine(lineNo) {
+    if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
+    const line = Math.max(1, Math.floor(Number(lineNo) || 1));
+    const applyScroll = () => {
+      const ta = document.querySelector('[data-testid="studio-ir-editor"]');
+      if (!ta) return;
+      const lineHeight = 18;
+      const viewH = Number(ta.clientHeight) || 320;
+      const targetTop = Math.max(0, (line - 1) * lineHeight - viewH * 0.38);
+      ta.scrollTop = Math.round(targetTop);
+      syncCodeEditorScroll(ta);
+    };
+    applyScroll();
+    requestAnimationFrame(() => {
+      if (!stopped) applyScroll();
+    });
   }
 
   function onDocumentScroll(e) {
@@ -1481,6 +1501,21 @@ export async function run(dioxus) {
           kind: cmd.entity_kind || null,
         };
         applySelectionHighlight();
+      } else if (cmd.type === "scroll_ir_line") {
+        scrollIrEditorToLine(cmd.line);
+      } else if (cmd.type === "schedule_ir_auto_apply") {
+        if (irAutoApplyTimer !== null) {
+          clearTimeout(irAutoApplyTimer);
+          irAutoApplyTimer = null;
+        }
+        const seq = Number(cmd.seq) || 0;
+        const delayMs = clamp(Number(cmd.delay_ms) || 300, 50, 2000);
+        irAutoApplyTimer = setTimeout(() => {
+          irAutoApplyTimer = null;
+          if (!stopped) {
+            dioxus.send({ type: "ir_auto_apply_due", seq });
+          }
+        }, delayMs);
       }
     }
   })();
@@ -1504,6 +1539,10 @@ export async function run(dioxus) {
     if (resizeTimer !== null) {
       clearTimeout(resizeTimer);
       resizeTimer = null;
+    }
+    if (irAutoApplyTimer !== null) {
+      clearTimeout(irAutoApplyTimer);
+      irAutoApplyTimer = null;
     }
     if (resizeObserver) {
       resizeObserver.disconnect();

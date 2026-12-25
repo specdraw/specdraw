@@ -465,6 +465,14 @@
   line-height: 18px;
 }
 
+.hl-ln.is-selected {
+  color: var(--primary);
+  font-weight: 700;
+  background: var(--studio-selected-bg);
+  border-radius: 2px;
+  padding-right: 3px;
+}
+
 .hl-ln.is-err {
   color: var(--destructive);
   font-weight: 700;
@@ -523,6 +531,11 @@
 .hl-line {
   display: inline-block;
   min-width: 100%;
+}
+
+.hl-line.is-selected {
+  background: var(--studio-selected-bg);
+  border-radius: 2px;
 }
 
 .hl-line.is-err {
