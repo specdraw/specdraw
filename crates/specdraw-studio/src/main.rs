@@ -2,17 +2,31 @@
 
 use std::path::PathBuf;
 
+use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
+use specdraw_core::render::RgbaImage;
+use specdraw_core::render::export::{build_usvg_fontdb, parse_usvg_tree, tree_to_rgba};
+use specdraw_core::text::FontBundle;
 use specdraw_studio::BuiltInSample;
 use specdraw_studio::app::{StudioApp, StudioLaunchConfig};
 
+/// Canonical Pure-SVG brand icon (`1024x1024`, zero `<foreignObject>`, zero text).
+const APP_ICON_SVG: &str = include_str!("../../../assets/brand/specdraw-icon.svg");
+const WINDOW_ICON_SIZE_PX: f32 = 256.0;
+
 fn main() {
   let config = parse_launch_config(std::env::args().skip(1));
-  let window = WindowBuilder::new()
+  let mut window = WindowBuilder::new()
     .with_title("SpecDraw Studio")
     .with_inner_size(LogicalSize::new(1440.0, 920.0))
     .with_min_inner_size(LogicalSize::new(960.0, 640.0));
+
+  if let Some(rgba) = rasterize_brand_icon_rgba(WINDOW_ICON_SIZE_PX)
+    && let Ok(icon) = Icon::from_rgba(rgba.rgba, rgba.width, rgba.height)
+  {
+    window = window.with_window_icon(Some(icon));
+  }
 
   dioxus::LaunchBuilder::desktop()
     .with_cfg(Config::new().with_window(window))
@@ -21,10 +35,113 @@ fn main() {
 }
 
 fn desktop_root() -> Element {
+  #[cfg(target_os = "macos")]
+  use_hook(|| {
+    if let Some(rgba) = rasterize_brand_icon_rgba(WINDOW_ICON_SIZE_PX) {
+      apply_macos_dock_icon(&rgba);
+    }
+  });
+
   let config = try_use_context::<StudioLaunchConfig>().unwrap_or_default();
   rsx! {
     StudioApp { config }
   }
+}
+
+/// Rasterizes the embedded Pure-SVG brand mark into straight RGBA pixels via
+/// `specdraw-core`'s pure-Rust `resvg` pipeline (zero `ImageIO` / C codecs).
+fn rasterize_brand_icon_rgba(target_px: f32) -> Option<RgbaImage> {
+  let fontdb = build_usvg_fontdb(&FontBundle::empty());
+  let tree = parse_usvg_tree(APP_ICON_SVG, fontdb).ok()?;
+  let width = tree.size().width();
+  if !width.is_finite() || width <= 0.0 {
+    return None;
+  }
+  let scale = target_px / width;
+  tree_to_rgba(&tree, scale).ok()
+}
+
+/// Builds a macOS `NSImage` directly from straight RGBA pixels via
+/// `NSBitmapImageRep` — completely bypassing `NSImage::initWithData` / `ImageIO`
+/// / `libTIFF` so Studio never hits Homebrew `LD_LIBRARY_PATH` `SIGBUS` crashes.
+#[cfg(target_os = "macos")]
+fn build_macos_nsimage_from_rgba(
+  image: &RgbaImage,
+) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
+  use objc2::AnyThread;
+  use objc2_app_kit::{NSBitmapFormat, NSBitmapImageRep, NSCalibratedRGBColorSpace, NSImage};
+  use objc2_foundation::NSSize;
+
+  let width = isize::try_from(image.width).ok()?;
+  let height = isize::try_from(image.height).ok()?;
+  let expected_len = usize::try_from(image.width)
+    .ok()?
+    .checked_mul(usize::try_from(image.height).ok()?)?
+    .checked_mul(4)?;
+  if width <= 0 || height <= 0 || image.rgba.len() != expected_len {
+    return None;
+  }
+  let bytes_per_row = width.checked_mul(4)?;
+
+  // SAFETY: Passing null `planes` instructs AppKit to allocate and own the
+  // bitmap backing buffer of `bytes_per_row * height` bytes.
+  let rep = unsafe {
+    NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bitmapFormat_bytesPerRow_bitsPerPixel(
+      NSBitmapImageRep::alloc(),
+      std::ptr::null_mut(),
+      width,
+      height,
+      8,
+      4,
+      true,
+      false,
+      NSCalibratedRGBColorSpace,
+      NSBitmapFormat::AlphaNonpremultiplied,
+      bytes_per_row,
+      32,
+    )
+  }?;
+
+  let dst = rep.bitmapData();
+  if dst.is_null() {
+    return None;
+  }
+  // SAFETY: `dst` points to AppKit's freshly allocated buffer of exact length
+  // `expected_len` (`width * height * 4`), non-overlapping with `image.rgba`.
+  unsafe {
+    std::ptr::copy_nonoverlapping(image.rgba.as_ptr(), dst, expected_len);
+  }
+
+  let ns_image = NSImage::initWithSize(
+    NSImage::alloc(),
+    NSSize::new(f64::from(image.width), f64::from(image.height)),
+  );
+  ns_image.addRepresentation(&rep);
+  Some(ns_image)
+}
+
+/// Applies the SpecDraw brand icon to the macOS Dock at runtime so bare
+/// `cargo run` binaries display the native app icon alongside `.app` bundles.
+#[cfg(target_os = "macos")]
+fn apply_macos_dock_icon(rgba: &RgbaImage) {
+  use objc2::MainThreadMarker;
+  use objc2::rc::autoreleasepool;
+  use objc2_app_kit::NSApplication;
+
+  autoreleasepool(|_| {
+    let Some(mtm) = MainThreadMarker::new() else {
+      return;
+    };
+    let Some(image) = build_macos_nsimage_from_rgba(rgba) else {
+      return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: `image` is a valid retained `NSImage` built from raw RGBA pixels
+    // and we are executing on the macOS main thread.
+    unsafe {
+      app.setApplicationIconImage(Some(&image));
+    }
+  });
 }
 
 fn parse_launch_config(args: impl Iterator<Item = String>) -> StudioLaunchConfig {
@@ -64,5 +181,30 @@ mod tests {
       cfg2.initial_file,
       Some(PathBuf::from("fixtures/arch-engine.specdraw.yaml"))
     );
+  }
+
+  #[test]
+  fn embedded_brand_svg_rasterizes_to_valid_window_icon() {
+    let rgba = rasterize_brand_icon_rgba(WINDOW_ICON_SIZE_PX).expect("rasterized brand RGBA");
+    assert_eq!(rgba.width, 256);
+    assert_eq!(rgba.height, 256);
+    assert_eq!(rgba.rgba.len(), 256 * 256 * 4);
+    let icon = Icon::from_rgba(rgba.rgba, rgba.width, rgba.height);
+    assert!(icon.is_ok(), "brand RGBA must build valid tao window Icon");
+  }
+
+  #[cfg(target_os = "macos")]
+  #[test]
+  fn macos_nsimage_builds_from_rgba_without_imageio() {
+    use objc2::rc::autoreleasepool;
+
+    let rgba = rasterize_brand_icon_rgba(64.0).expect("64px brand RGBA");
+    autoreleasepool(|_| {
+      let img = build_macos_nsimage_from_rgba(&rgba);
+      assert!(
+        img.is_some(),
+        "NSBitmapImageRep -> NSImage must build cleanly without ImageIO"
+      );
+    });
   }
 }

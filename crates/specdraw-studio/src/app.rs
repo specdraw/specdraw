@@ -1279,7 +1279,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let ctx_open = ctx_snapshot.is_some();
   let ctx_anchor_point = ctx_snapshot.as_ref().map(|c| (c.client_x, c.client_y));
 
+  let window_title = format_window_title(&display_name, is_dirty);
+
   rsx! {
+    document::Title { "{window_title}" }
     StaticStudioStyles {}
 
     ThemeController {
@@ -1426,19 +1429,74 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             span {
               class: "studio-brand-mark",
               "aria-hidden": "true",
+              "data-testid": "studio-brand-mark",
               svg {
-                width: "13",
-                height: "13",
-                view_box: "0 0 16 16",
+                width: "22",
+                height: "22",
+                view_box: "0 0 1024 1024",
                 fill: "none",
-                stroke: "currentColor",
-                stroke_width: "1.6",
-                stroke_linecap: "round",
-                stroke_linejoin: "round",
-                rect { x: "2", y: "2", width: "5", height: "4.5", rx: "1" }
-                rect { x: "9", y: "9.5", width: "5", height: "4.5", rx: "1" }
-                path { d: "M7 4.25H11.5V9.5" }
-                path { d: "M4.5 6.5V11.75H9" }
+                defs {
+                  linearGradient {
+                    id: "sd-topbar-bg",
+                    x1: "120",
+                    y1: "48",
+                    x2: "904",
+                    y2: "976",
+                    gradient_units: "userSpaceOnUse",
+                    stop { offset: "0%", stop_color: "#1E293B" }
+                    stop { offset: "48%", stop_color: "#0F172A" }
+                    stop { offset: "100%", stop_color: "#080D1A" }
+                  }
+                  linearGradient {
+                    id: "sd-topbar-sky",
+                    x1: "440",
+                    y1: "196",
+                    x2: "840",
+                    y2: "372",
+                    gradient_units: "userSpaceOnUse",
+                    stop { offset: "0%", stop_color: "#38BDF8" }
+                    stop { offset: "100%", stop_color: "#0284C7" }
+                  }
+                  linearGradient {
+                    id: "sd-topbar-coral",
+                    x1: "240",
+                    y1: "284",
+                    x2: "784",
+                    y2: "740",
+                    gradient_units: "userSpaceOnUse",
+                    stop { offset: "0%", stop_color: "#FB923C" }
+                    stop { offset: "100%", stop_color: "#EA580C" }
+                  }
+                }
+                rect { x: "32", y: "32", width: "960", height: "960", rx: "224", fill: "url(#sd-topbar-bg)" }
+                rect {
+                  x: "40",
+                  y: "40",
+                  width: "944",
+                  height: "944",
+                  rx: "216",
+                  fill: "none",
+                  stroke: "#64748B",
+                  stroke_width: "22",
+                  stroke_opacity: "0.45",
+                }
+                path {
+                  d: "M 440 284 H 304 A 64 64 0 0 0 240 348 V 448 A 64 64 0 0 0 304 512 H 720 A 64 64 0 0 1 784 576 V 676 A 64 64 0 0 1 720 740 H 672",
+                  fill: "none",
+                  stroke: "url(#sd-topbar-coral)",
+                  stroke_width: "76",
+                  stroke_linecap: "butt",
+                  stroke_linejoin: "round",
+                }
+                polygon { points: "598,740 676,684 676,796", fill: "#EA580C" }
+                rect { x: "440", y: "196", width: "400", height: "176", rx: "44", fill: "url(#sd-topbar-sky)" }
+                rect { x: "502", y: "254", width: "204", height: "28", rx: "14", fill: "#F0F9FF" }
+                rect { x: "502", y: "302", width: "128", height: "20", rx: "10", fill: "#BAE6FD", opacity: "0.8" }
+                circle { cx: "440", cy: "284", r: "28", fill: "#0F172A", stroke: "#FB923C", stroke_width: "14" }
+                rect { x: "184", y: "652", width: "400", height: "176", rx: "44", fill: "#F8FAFC" }
+                rect { x: "242", y: "710", width: "196", height: "28", rx: "14", fill: "#0F172A" }
+                rect { x: "242", y: "758", width: "132", height: "20", rx: "10", fill: "#64748B", opacity: "0.72" }
+                circle { cx: "516", cy: "724", r: "18", fill: "#0EA5E9" }
               }
             }
             span { class: "studio-brand", "SpecDraw" }
@@ -4162,6 +4220,19 @@ fn focus_entity_label_input() {
   );
 }
 
+/// Formats the native OS window title reflecting the current file/sample and dirty indicator.
+fn format_window_title(display_name: &str, dirty: bool) -> String {
+  let trimmed = display_name.trim();
+  if trimmed.is_empty() {
+    return "SpecDraw Studio".to_owned();
+  }
+  if dirty {
+    format!("• {trimmed} — SpecDraw Studio")
+  } else {
+    format!("{trimmed} — SpecDraw Studio")
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -4746,5 +4817,56 @@ mod tests {
       edge_html.contains(r#"data-testid="studio-entity-label-input""#),
       "Inspector must render editable Edge Label input for selected edge"
     );
+  }
+
+  #[test]
+  fn window_title_reflects_active_document_and_dirty_state() {
+    assert_eq!(
+      format_window_title("arch-engine.specdraw.yaml", false),
+      "arch-engine.specdraw.yaml — SpecDraw Studio"
+    );
+    assert_eq!(
+      format_window_title("arch-engine.specdraw.yaml", true),
+      "• arch-engine.specdraw.yaml — SpecDraw Studio"
+    );
+    assert_eq!(format_window_title("", false), "SpecDraw Studio");
+    assert_eq!(format_window_title("   ", true), "SpecDraw Studio");
+  }
+
+  #[test]
+  fn ssr_renders_flagship_brand_mark_and_brand_svgs_have_zero_foreign_object() {
+    let html = render_with_config(StudioLaunchConfig::default());
+    assert!(
+      html.contains(r#"data-testid="studio-brand-mark""#),
+      "Topbar must render the official SpecDraw brand mark"
+    );
+    assert!(
+      html.contains("sd-topbar-coral"),
+      "Topbar brand mark must embed the Orthogonal S-Flow flagship artwork"
+    );
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+      .parent()
+      .and_then(|p| p.parent())
+      .expect("workspace root");
+    for rel in [
+      "assets/brand/specdraw-icon.svg",
+      "assets/brand/specdraw-mark-mono.svg",
+      "assets/brand/specdraw-logo-light.svg",
+      "assets/brand/specdraw-logo-dark.svg",
+      "assets/brand/specdraw-og.svg",
+    ] {
+      let path = root.join(rel);
+      let svg = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+      assert!(
+        !svg.to_ascii_lowercase().contains("<foreignobject"),
+        "{rel} must never contain <foreignObject> elements"
+      );
+      assert!(
+        svg.contains("<svg") && svg.contains("</svg>"),
+        "{rel} must be a valid standalone SVG"
+      );
+    }
   }
 }

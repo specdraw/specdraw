@@ -1,4 +1,10 @@
-# SpecDraw
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/specdraw-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/specdraw-logo-light.svg" />
+    <img alt="SpecDraw — Declarative IR · Pure-Rust Engineering Diagram Engine" src="assets/brand/specdraw-logo-light.svg" width="380" />
+  </picture>
+</p>
 
 **English** | [简体中文](README.zh-CN.md)
 

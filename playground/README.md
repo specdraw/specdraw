@@ -1,3 +1,11 @@
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/brand/specdraw-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="../assets/brand/specdraw-logo-light.svg" />
+    <img alt="SpecDraw" src="../assets/brand/specdraw-logo-light.svg" width="320" />
+  </picture>
+</p>
+
 # SpecDraw Zero-Backend WASM Browser Playground
 
 Runs the exact same Pure-Rust `specdraw-core` engine (IR parser, Mermaid one-way importer, `cosmic-text` shaper, all 7 diagram layouts `arch`/`mindmap`/`sequence`/`flowchart`/`class`/`er`/`state`, 8px A* orthogonal router, 8-gate geometric linter, 5 WCAG-AA themes, and pure-SVG emitter) directly inside any modern browser with **zero backend** and **zero `'unsafe-eval'`**.
