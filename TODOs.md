@@ -71,7 +71,7 @@
 - [x] **S5.4** *(DONE)*: 将 Mermaid 导入升级为顶栏独立按钮并新增 `New Diagram` 7 类图起步模板 — 提升导入与新建可达性，优化弹窗分段切换体验（将 7 类图零质检模板下沉至 `specdraw-core::templates` 与 CLI 共用，顶栏新增 `Import Mermaid` (`⇧⌘M`) 与 `+ New` (`⌘N`) 入口，升级 Mermaid 分段预设切换与 `Clear`，108 项全仓测试与 6 项门禁全绿）
   - 在顶栏快捷区新增显眼的 `Import Mermaid` 按钮（附快捷键 `⇧⌘M`），优化弹窗内 `Flow / Sequence / Class / ER / State` 分段切换与一键清空，保留 `File` 菜单与 `⌘K` 入口
   - 新增 `File → New Diagram`（及顶栏/命令面板入口）支持一键创建 7 类图干净模板，接入完整 Undo 快照与大纲/视口自动适配
-- [ ] **S5.5**: 左侧 IR 面板落地纯 Rust YAML / JSON 语法高亮编辑器 — 新增 `crates/specdraw-studio/src/highlight.rs` 零依赖词法高亮与同步滚动编辑层
+- [x] **S5.5** *(DONE)*: 左侧 IR 面板落地纯 Rust YAML / JSON 语法高亮编辑器 — 新增 `crates/specdraw-studio/src/highlight.rs` 零依赖词法高亮与同步滚动编辑层（支持 Light/Dark 语义色板、行号槽、解析错误行高亮、`viewport.js` 零 IPC 同步滚动与 `Tab`/`Shift+Tab` 2 空格缩进，4 项词法单测 + SSR + JS 仿真 + Clippy + 双 `wasm32` 全绿）
   - 精准着色 YAML（key、string、number、bool/null、comment、list marker、标点）与 JSON（key、string、number、bool/null、标点），自动跟随 Light/Dark 语义主题色板
   - 提供行号槽、透明文本 `<textarea>` 与高亮层像素级同步滚动、语法错误行标示、Tab 2 空格缩进与 `⌘↵` 即时应用，补齐词法单测与 SSR 验证
 - [ ] **S5.6**: 支持选中节点与连线的快捷删除 — 在 `crates/specdraw-studio/src/state.rs` 与 `app.rs` 实现 7 类图种安全删除与一步 Undo

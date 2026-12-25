@@ -785,6 +785,57 @@ docHidden = false;
 document.dispatch("visibilitychange", {});
 assert.equal(stage.getAttribute("data-studio-paused"), null, "visible focused document must resume SVG flow animations");
 
+// 11f. Zero-IPC code editor scroll sync and Tab / Shift+Tab 2-space indentation.
+const codeHost = new MockElement("div", { "data-studio-code-host": "true" });
+const codeGutter = new MockElement("div", { "data-studio-code-gutter": "true" });
+const codePre = new MockElement("pre", { "data-studio-code-pre": "true" });
+const codeTextarea = new MockElement("textarea", { "data-testid": "studio-ir-editor" });
+codeTextarea.scrollTop = 144;
+codeTextarea.scrollLeft = 36;
+codeTextarea.value = "meta:\ntitle: demo";
+codeTextarea.selectionStart = 6;
+codeTextarea.selectionEnd = 6;
+let inputEvents = 0;
+codeTextarea.dispatchEvent = (ev) => {
+  if (ev && ev.type === "input") inputEvents += 1;
+};
+codeHost.appendChild(codeGutter);
+codeHost.appendChild(codePre);
+codeHost.appendChild(codeTextarea);
+
+document.dispatch("scroll", { target: codeTextarea });
+assert.equal(codePre.scrollTop, 144, "scroll must mirror scrollTop to syntax highlight pre");
+assert.equal(codePre.scrollLeft, 36, "scroll must mirror scrollLeft to syntax highlight pre");
+assert.equal(codeGutter.scrollTop, 144, "scroll must mirror scrollTop to line-number gutter");
+
+let tabPrevented = false;
+document.dispatch("keydown", {
+  key: "Tab",
+  shiftKey: false,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  target: codeTextarea,
+  preventDefault() { tabPrevented = true; },
+});
+assert.equal(tabPrevented, true, "Tab in IR editor must call preventDefault()");
+assert.equal(codeTextarea.value, "meta:\n  title: demo", "Tab must insert 2 spaces");
+assert.equal(codeTextarea.selectionStart, 8);
+assert.equal(inputEvents, 1, "Tab indent must dispatch input event for Dioxus reactivity");
+
+document.dispatch("keydown", {
+  key: "Tab",
+  shiftKey: true,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  target: codeTextarea,
+  preventDefault() {},
+});
+assert.equal(codeTextarea.value, "meta:\ntitle: demo", "Shift+Tab must outdent 2 spaces");
+assert.equal(codeTextarea.selectionStart, 6);
+assert.equal(inputEvents, 2);
+
 // 12. Unmount cleanup via guarded MutationObserver.
 stage.isConnected = false;
 observerCb([{ removedNodes: [stage] }]);
@@ -792,5 +843,7 @@ await runPromise2;
 assert.equal(stage.listeners.get("pointermove")?.size || 0, 0, "must remove pointermove listener on unmount");
 assert.equal(window.listeners.get("focus")?.size || 0, 0, "must remove window focus listener on unmount");
 assert.equal(docListeners.get("visibilitychange")?.size || 0, 0, "must remove visibilitychange listener on unmount");
+assert.equal(docListeners.get("scroll")?.size || 0, 0, "must remove document scroll listener on unmount");
+assert.equal(docListeners.get("keydown")?.size || 0, 0, "must remove document keydown listener on unmount");
 
 console.log("PASS: viewport.js singleton guard, free 1px drag, same-edge guides, live-edge rubber-band, Escape cancel, hover focus, sequence lock, and zero-IPC verified.");

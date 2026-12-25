@@ -37,6 +37,7 @@ use specdraw_core::theme::ResolvedTheme;
 
 use crate::clipboard;
 use crate::fonts::bundled_font_face_css;
+use crate::highlight;
 use crate::state::{
   BuiltInSample, EntityKind, EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode,
   FlowPreviewMode, NoticeLevel, OutlineEntry, ReloadOutcome, SingleExportFormat, SourceFormat,
@@ -1869,8 +1870,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   value: "source".to_owned(),
                   class: "studio-pane-body mt-0",
                   {
-                    let draft_modified = editor_draft() != raw_source;
+                    let draft_text = editor_draft();
+                    let draft_modified = draft_text != raw_source;
                     let raw_revert = raw_source.clone();
+                    let err_line = highlight::extract_error_line(parse_error.as_deref());
+                    let highlighted_html =
+                      highlight::highlight_ir_html(&draft_text, format_enum, err_line);
+                    let gutter_html = highlight::gutter_html(&draft_text, err_line);
                     rsx! {
                       div {
                         class: "studio-editor-wrap",
@@ -1920,23 +1926,60 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                             }
                           }
                         }
-                        textarea {
-                          class: "studio-code-editor",
-                          "data-testid": "studio-ir-editor",
-                          "aria-label": "Live IR source editor",
-                          spellcheck: "false",
-                          value: "{editor_draft()}",
-                          oninput: move |e: FormEvent| editor_draft.set(e.value()),
-                          onkeydown: move |e: KeyboardEvent| {
-                            let mods = e.modifiers();
-                            if (mods.meta() || mods.ctrl()) && e.key() == Key::Enter {
-                              e.prevent_default();
-                              e.stop_propagation();
-                              do_apply_editor();
-                              return;
-                            }
-                            stop_text_input_shortcut_bubble(&e);
+                        div {
+                          class: if parse_error.is_some() {
+                            "studio-code-host has-error"
+                          } else {
+                            "studio-code-host"
                           },
+                          "data-studio-code-host": "true",
+                          div {
+                            class: "studio-code-gutter",
+                            "data-studio-code-gutter": "true",
+                            "aria-hidden": "true",
+                            dangerous_inner_html: "{gutter_html}",
+                          }
+                          div {
+                            class: "studio-code-stack",
+                            pre {
+                              class: "studio-code-pre",
+                              "data-studio-code-pre": "true",
+                              "aria-hidden": "true",
+                              code {
+                                "data-testid": "studio-ir-highlight",
+                                dangerous_inner_html: "{highlighted_html}",
+                              }
+                            }
+                            textarea {
+                              class: "studio-code-editor",
+                              "data-testid": "studio-ir-editor",
+                              "aria-label": "Live IR source editor",
+                              spellcheck: "false",
+                              autocomplete: "off",
+                              value: "{draft_text}",
+                              oninput: move |e: FormEvent| editor_draft.set(e.value()),
+                              onkeydown: move |e: KeyboardEvent| {
+                                let mods = e.modifiers();
+                                if (mods.meta() || mods.ctrl()) && e.key() == Key::Enter {
+                                  e.prevent_default();
+                                  e.stop_propagation();
+                                  do_apply_editor();
+                                  return;
+                                }
+                                stop_text_input_shortcut_bubble(&e);
+                              },
+                            }
+                          }
+                        }
+                        if let Some(err) = &parse_error {
+                          div {
+                            class: "studio-code-error-hint",
+                            role: "alert",
+                            if let Some(ln) = err_line {
+                              span { class: "font-mono font-semibold shrink-0", "L{ln}" }
+                            }
+                            span { class: "truncate", title: "{err}", "{err}" }
+                          }
                         }
                       }
                     }
@@ -4218,6 +4261,12 @@ mod tests {
     assert!(export_cmd_html.contains(r#"data-testid="btn-save-png""#));
     assert!(export_cmd_html.contains(r#"data-testid="btn-save-pdf""#));
     assert!(export_cmd_html.contains(r#"data-testid="studio-ir-editor""#));
+    assert!(export_cmd_html.contains(r#"data-testid="studio-ir-highlight""#));
+    assert!(export_cmd_html.contains(r#"data-studio-code-host="true""#));
+    assert!(export_cmd_html.contains(r#"data-studio-code-gutter="true""#));
+    assert!(export_cmd_html.contains(r#"class="hl-key""#));
+    assert!(export_cmd_html.contains(r#"class="hl-str""#));
+    assert!(export_cmd_html.contains(r#"class="hl-ln""#));
     assert!(export_cmd_html.contains(r#"data-testid="ir-editor-toolbar""#));
     assert!(export_cmd_html.contains(r#"data-testid="tb-format-yaml""#));
     assert!(export_cmd_html.contains(r#"data-testid="tb-format-json""#));

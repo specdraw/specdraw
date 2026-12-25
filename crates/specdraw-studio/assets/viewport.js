@@ -1410,6 +1410,68 @@ export async function run(dioxus) {
     }
   };
 
+  // Zero-IPC synced scroll + Tab/Shift+Tab 2-space indent for Studio's IR syntax-highlighted editor.
+  function syncCodeEditorScroll(ta) {
+    if (!ta || typeof ta.closest !== "function") return;
+    const host = ta.closest("[data-studio-code-host]");
+    if (!host) return;
+    const pre = host.querySelector("[data-studio-code-pre]");
+    const gutter = host.querySelector("[data-studio-code-gutter]");
+    if (pre) {
+      pre.scrollTop = ta.scrollTop || 0;
+      pre.scrollLeft = ta.scrollLeft || 0;
+    }
+    if (gutter) {
+      gutter.scrollTop = ta.scrollTop || 0;
+    }
+  }
+
+  function onDocumentScroll(e) {
+    const target = e && e.target;
+    if (
+      target &&
+      typeof target.getAttribute === "function" &&
+      target.getAttribute("data-testid") === "studio-ir-editor"
+    ) {
+      syncCodeEditorScroll(target);
+    }
+  }
+
+  function onDocumentKeyDown(e) {
+    const target = e && e.target;
+    if (
+      !target ||
+      typeof target.getAttribute !== "function" ||
+      target.getAttribute("data-testid") !== "studio-ir-editor"
+    ) {
+      return;
+    }
+    if (e.key !== "Tab" || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    const val = typeof target.value === "string" ? target.value : "";
+    const start = Number(target.selectionStart) || 0;
+    const end = Number(target.selectionEnd) || 0;
+    if (!e.shiftKey) {
+      target.value = val.slice(0, start) + "  " + val.slice(end);
+      target.selectionStart = start + 2;
+      target.selectionEnd = start + 2;
+    } else {
+      const lineStart = val.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+      const prefix = val.slice(lineStart);
+      let removeCount = 0;
+      if (prefix.startsWith("  ")) removeCount = 2;
+      else if (prefix.startsWith(" ") || prefix.startsWith("\t")) removeCount = 1;
+      if (removeCount === 0) return;
+      target.value = val.slice(0, lineStart) + val.slice(lineStart + removeCount);
+      target.selectionStart = Math.max(lineStart, start - removeCount);
+      target.selectionEnd = Math.max(lineStart, end - removeCount);
+    }
+    if (typeof target.dispatchEvent === "function" && typeof Event === "function") {
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    syncCodeEditorScroll(target);
+  }
+
   applyTransform();
   reportStageSize(true);
   syncAnimationPause();
@@ -1428,6 +1490,8 @@ export async function run(dioxus) {
   window.addEventListener("focus", onWindowFocus);
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener("scroll", onDocumentScroll, true);
+    document.addEventListener("keydown", onDocumentKeyDown);
   }
 
   let resizeObserver = null;
@@ -1517,6 +1581,8 @@ export async function run(dioxus) {
     window.removeEventListener("focus", onWindowFocus);
     if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("scroll", onDocumentScroll, true);
+      document.removeEventListener("keydown", onDocumentKeyDown);
     }
     if (resolveLifecycle) {
       const r = resolveLifecycle;
