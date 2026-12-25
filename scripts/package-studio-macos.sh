@@ -2,11 +2,11 @@
 set -euo pipefail
 
 # Deterministic, zero-external-dependency macOS `.app` bundle & `.dmg` packager
-# for SpecDraw Studio. Uses only built-in macOS tools (`plutil`, `codesign`, `hdiutil`).
+# for SpecDraw. Uses only built-in macOS tools (`plutil`, `codesign`, `hdiutil`).
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="SpecDraw Studio"
-BUNDLE_ID="dev.specdraw.studio"
+APP_NAME="SpecDraw"
+BUNDLE_ID="dev.specdraw.app"
 BINARY_PATH=""
 TARGET_TRIPLE=""
 VERSION=""
@@ -88,8 +88,8 @@ APP_DIR="${OUT_DIR}/${APP_NAME}.app"
 rm -rf "${APP_DIR}"
 mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
 
-cp "${BINARY_PATH}" "${APP_DIR}/Contents/MacOS/specdraw-studio"
-chmod +x "${APP_DIR}/Contents/MacOS/specdraw-studio"
+cp "${BINARY_PATH}" "${APP_DIR}/Contents/MacOS/SpecDraw"
+chmod +x "${APP_DIR}/Contents/MacOS/SpecDraw"
 cp "${ICNS_PATH}" "${APP_DIR}/Contents/Resources/app-icon.icns"
 
 cat > "${APP_DIR}/Contents/Info.plist" <<EOF
@@ -102,7 +102,7 @@ cat > "${APP_DIR}/Contents/Info.plist" <<EOF
   <key>CFBundleDisplayName</key>
   <string>${APP_NAME}</string>
   <key>CFBundleExecutable</key>
-  <string>specdraw-studio</string>
+  <string>SpecDraw</string>
   <key>CFBundleIconFile</key>
   <string>app-icon</string>
   <key>CFBundleIdentifier</key>
@@ -180,7 +180,7 @@ fi
 echo "Assembled macOS bundle: ${APP_DIR}"
 
 if [[ "${SKIP_DMG}" -eq 0 ]]; then
-  DMG_PATH="${OUT_DIR}/specdraw-studio-${TARGET_TRIPLE}.dmg"
+  DMG_PATH="${OUT_DIR}/SpecDraw-${TARGET_TRIPLE}.dmg"
   STAGE_DIR="$(mktemp -d)"
   trap 'rm -rf "${STAGE_DIR}"' EXIT
 

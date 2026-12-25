@@ -119,7 +119,7 @@ jobs:
           mkdir -p dist/pkg
           cp target/${{ matrix.target }}/release/${{ matrix.bin }} dist/pkg/
           cp LICENSE README.md dist/pkg/
-          tar -czf dist/specdraw-${{ matrix.target }}.tar.gz -C dist/pkg .
+          tar -czf dist/specdraw-cli-${{ matrix.target }}.tar.gz -C dist/pkg .
 
       - name: Package Windows archive
         if: runner.os == 'Windows'
@@ -128,13 +128,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/pkg | Out-Null
           Copy-Item target/${{ matrix.target }}/release/${{ matrix.bin }} dist/pkg/
           Copy-Item LICENSE, README.md dist/pkg/
-          Compress-Archive -Path dist/pkg/* -DestinationPath dist/specdraw-${{ matrix.target }}.zip
+          Compress-Archive -Path dist/pkg/* -DestinationPath dist/specdraw-cli-${{ matrix.target }}.zip
 
       - name: Upload CLI artifact
         uses: actions/upload-artifact@v7
         with:
           name: cli-${{ matrix.target }}
-          path: dist/specdraw-${{ matrix.target }}.${{ matrix.ext }}
+          path: dist/specdraw-cli-${{ matrix.target }}.${{ matrix.ext }}
 
   build-wasm-playground:
     name: Build Zero-Backend WASM Playground & AI Skill Bundles
@@ -183,7 +183,7 @@ jobs:
             dist/specdraw-skill.tar.gz
 
   build-studio:
-    name: Build SpecDraw Studio (${{ matrix.target }})
+    name: Build SpecDraw Desktop App (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
@@ -239,7 +239,7 @@ jobs:
         with:
           key: release-studio-${{ matrix.target }}
 
-      - name: Build release SpecDraw Studio binary
+      - name: Build release SpecDraw desktop binary
         run: cargo build --release --locked -p specdraw-studio --target ${{ matrix.target }}
 
       - name: Verify cross-compiled macOS arm64 binary architecture
@@ -269,17 +269,17 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist/studio-pkg | Out-Null
-          Copy-Item "target\${{ matrix.target }}\release\${{ matrix.bin }}" dist/studio-pkg/
-          Copy-Item crates/specdraw-studio/assets/icons/app-icon.ico dist/studio-pkg/
-          Copy-Item LICENSE, README.md dist/studio-pkg/
-          Compress-Archive -Path dist/studio-pkg/* -DestinationPath "dist/specdraw-studio-${{ matrix.target }}.zip"
+          New-Item -ItemType Directory -Force -Path dist/desktop-pkg | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\${{ matrix.bin }}" "dist/desktop-pkg/SpecDraw.exe"
+          Copy-Item crates/specdraw-studio/assets/icons/app-icon.ico dist/desktop-pkg/
+          Copy-Item LICENSE, README.md dist/desktop-pkg/
+          Compress-Archive -Path dist/desktop-pkg/* -DestinationPath "dist/SpecDraw-${{ matrix.target }}.zip"
 
-      - name: Upload Studio artifact
+      - name: Upload Desktop artifact
         uses: actions/upload-artifact@v7
         with:
-          name: studio-${{ matrix.target }}
-          path: dist/specdraw-studio-${{ matrix.target }}.${{ matrix.ext }}
+          name: desktop-${{ matrix.target }}
+          path: dist/SpecDraw-${{ matrix.target }}.${{ matrix.ext }}
 
   publish-release:
     name: Publish GitHub Release

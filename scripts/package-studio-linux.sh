@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deterministic Linux Desktop archive packager for SpecDraw Studio.
-# Produces `specdraw-studio-<target>.tar.gz` containing the binary, `.desktop`
-# launcher entry, high-res PNG + Pure-SVG icons, LICENSE, and README.md.
+# Deterministic Linux Desktop archive packager for SpecDraw.
+# Produces `SpecDraw-<target>.tar.gz` containing the `specdraw-desktop` binary
+# (avoiding PATH collision with the headless `specdraw` CLI), `.desktop` launcher
+# entry, high-res PNG + Pure-SVG icons, LICENSE, and README.md.
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BINARY_PATH=""
@@ -53,31 +54,31 @@ mkdir -p "${OUT_DIR}"
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "${STAGE_DIR}"' EXIT
 
-PKG_ROOT="${STAGE_DIR}/specdraw-studio-${TARGET_TRIPLE}"
+PKG_ROOT="${STAGE_DIR}/SpecDraw-${TARGET_TRIPLE}"
 mkdir -p "${PKG_ROOT}"
 
-cp "${BINARY_PATH}" "${PKG_ROOT}/specdraw-studio"
-chmod +x "${PKG_ROOT}/specdraw-studio"
+cp "${BINARY_PATH}" "${PKG_ROOT}/specdraw-desktop"
+chmod +x "${PKG_ROOT}/specdraw-desktop"
 cp "${ROOT_DIR}/crates/specdraw-studio/assets/icons/icon-256.png" "${PKG_ROOT}/icon-256.png"
 cp "${ROOT_DIR}/assets/brand/specdraw-icon.svg" "${PKG_ROOT}/specdraw-icon.svg"
 cp "${ROOT_DIR}/LICENSE" "${PKG_ROOT}/LICENSE"
 cp "${ROOT_DIR}/README.md" "${PKG_ROOT}/README.md"
 
-cat > "${PKG_ROOT}/specdraw-studio.desktop" <<'EOF'
+cat > "${PKG_ROOT}/specdraw.desktop" <<'EOF'
 [Desktop Entry]
 Version=1.5
 Type=Application
-Name=SpecDraw Studio
-Comment=Declarative Engineering Diagram Studio powered by SpecDraw IR
-Exec=specdraw-studio %f
-Icon=specdraw-studio
+Name=SpecDraw
+Comment=Declarative Engineering Diagram App powered by SpecDraw IR
+Exec=specdraw-desktop %f
+Icon=specdraw
 Terminal=false
 Categories=Development;Graphics;
 MimeType=application/x-yaml;application/json;
-StartupWMClass=specdraw-studio
+StartupWMClass=specdraw-desktop
 EOF
 
-ARCHIVE_PATH="${OUT_DIR}/specdraw-studio-${TARGET_TRIPLE}.tar.gz"
+ARCHIVE_PATH="${OUT_DIR}/SpecDraw-${TARGET_TRIPLE}.tar.gz"
 rm -f "${ARCHIVE_PATH}"
-tar -czf "${ARCHIVE_PATH}" -C "${STAGE_DIR}" "specdraw-studio-${TARGET_TRIPLE}"
+tar -czf "${ARCHIVE_PATH}" -C "${STAGE_DIR}" "SpecDraw-${TARGET_TRIPLE}"
 ls -lh "${ARCHIVE_PATH}"

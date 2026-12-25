@@ -13,10 +13,10 @@ fn main() {
       let mut res = tauri_winres::WindowsResource::new();
       res
         .set_icon("assets/icons/app-icon.ico")
-        .set("ProductName", "SpecDraw Studio")
+        .set("ProductName", "SpecDraw")
         .set(
           "FileDescription",
-          "SpecDraw — Declarative Engineering Diagram Studio",
+          "SpecDraw — Declarative Engineering Diagram App",
         );
       if let Err(err) = res.compile() {
         panic!("failed to compile Windows icon resource: {err}");
