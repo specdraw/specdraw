@@ -9178,6 +9178,22 @@ mod tests {
         initial_new_dialog_open: true,
         ..StudioLaunchConfig::default()
       }),
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Class,
+        initial_selected: Some(EntitySelection {
+          id: "order".to_owned(),
+          kind: EntityKind::Node,
+        }),
+        ..StudioLaunchConfig::default()
+      }),
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Er,
+        initial_selected: Some(EntitySelection {
+          id: "users".to_owned(),
+          kind: EntityKind::Node,
+        }),
+        ..StudioLaunchConfig::default()
+      }),
     ];
 
     let mut emitted = BTreeSet::new();
@@ -9871,5 +9887,209 @@ mod tests {
       !open_html.to_ascii_lowercase().contains("<foreignobject"),
       "minimap must remain pure SVG with zero foreignObject"
     );
+  }
+
+  #[test]
+  fn ssr_renders_stage9_edge_and_node_semantics_members_columns_and_layout_controls() {
+    // 1. UML Class: all 7 relationship chips (including `link`), multiplicity, context switcher,
+    //    Quick Connect style, stereotype + attributes/methods editors, and Document Direction.
+    let class_ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
+    let class_edge = class_ws.rendered.scene.edges[0].key.clone();
+    let class_node = class_ws.connectable_node_options()[0].0.clone();
+
+    let class_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Class,
+      initial_selected: Some(EntitySelection {
+        id: class_edge.clone(),
+        kind: EntityKind::Edge,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 260.0,
+        client_y: 220.0,
+        svg_x: Some(260.0),
+        svg_y: Some(220.0),
+        entity: Some(EntitySelection {
+          id: class_edge,
+          kind: EntityKind::Edge,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(class_edge_html.contains(r#"data-testid="doc-layout-direction""#));
+    assert!(class_edge_html.contains(r#"data-testid="doc-dir-lr""#));
+    assert!(class_edge_html.contains(r#"data-testid="edge-semantics-card""#));
+    for rk in ClassRelationKind::ALL {
+      assert!(
+        class_edge_html.contains(&format!(r#"data-testid="edge-class-kind-{}""#, rk.as_str())),
+        "missing class relation chip for {}",
+        rk.as_str()
+      );
+      assert!(
+        class_edge_html.contains(&format!(r#"data-testid="ctx-edge-type-{}""#, rk.as_str())),
+        "missing class relation context menu button for {}",
+        rk.as_str()
+      );
+    }
+    assert!(class_edge_html.contains(r#"data-testid="class-from-card-input""#));
+    assert!(class_edge_html.contains(r#"data-testid="class-to-card-input""#));
+
+    let class_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Class,
+      initial_selected: Some(EntitySelection {
+        id: class_node,
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(class_node_html.contains(r#"data-testid="node-class-stereotype""#));
+    assert!(class_node_html.contains(r#"data-testid="class-attributes-editor""#));
+    assert!(class_node_html.contains(r#"data-testid="class-methods-editor""#));
+    assert!(class_node_html.contains(r#"data-testid="class-add-attr-input""#));
+    assert!(class_node_html.contains(r#"data-testid="class-add-method-input""#));
+    assert!(class_node_html.contains(r#"data-testid="inspector-connect-style""#));
+
+    // 2. ER Schema: Crow's-Foot presets, from/to selects, identifying toggle, context switcher, and columns CRUD.
+    let er_ws = StudioWorkspace::from_sample(BuiltInSample::Er).expect("load er");
+    let er_edge = er_ws.rendered.scene.edges[0].key.clone();
+    let er_node = er_ws.connectable_node_options()[0].0.clone();
+
+    let er_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Er,
+      initial_selected: Some(EntitySelection {
+        id: er_edge.clone(),
+        kind: EntityKind::Edge,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 260.0,
+        client_y: 220.0,
+        svg_x: Some(260.0),
+        svg_y: Some(220.0),
+        entity: Some(EntitySelection {
+          id: er_edge,
+          kind: EntityKind::Edge,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(er_edge_html.contains(r#"data-testid="er-preset-1:1""#));
+    assert!(er_edge_html.contains(r#"data-testid="er-preset-1:0..*""#));
+    assert!(er_edge_html.contains(r#"data-testid="er-from-card""#));
+    assert!(er_edge_html.contains(r#"data-testid="er-to-card""#));
+    assert!(er_edge_html.contains(r#"data-testid="er-identifying-switch""#));
+    assert!(er_edge_html.contains(r#"data-testid="ctx-edge-type-identifying""#));
+
+    let er_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Er,
+      initial_selected: Some(EntitySelection {
+        id: er_node,
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(er_node_html.contains(r#"data-testid="er-columns-editor""#));
+    assert!(er_node_html.contains(r#"data-testid="er-add-col-name""#));
+    assert!(er_node_html.contains(r#"data-testid="er-add-col-type""#));
+
+    // 3. UML Sequence: message kinds, activate/deactivate, autonumber, participant kind,
+    //    AND hides inapplicable A* routing options (From Side, Outer Corridor, Waypoints).
+    let seq_ws = StudioWorkspace::from_sample(BuiltInSample::Sequence).expect("load seq");
+    let seq_edge = seq_ws.rendered.scene.labels[0].target_id.clone();
+    let seq_node = seq_ws.connectable_node_options()[0].0.clone();
+
+    let seq_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Sequence,
+      initial_selected: Some(EntitySelection {
+        id: seq_edge.clone(),
+        kind: EntityKind::Edge,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 260.0,
+        client_y: 220.0,
+        svg_x: Some(260.0),
+        svg_y: Some(220.0),
+        entity: Some(EntitySelection {
+          id: seq_edge,
+          kind: EntityKind::Edge,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(seq_edge_html.contains(r#"data-testid="doc-seq-autonumber""#));
+    assert!(seq_edge_html.contains(r#"data-testid="edge-seq-kind-sync""#));
+    assert!(seq_edge_html.contains(r#"data-testid="edge-seq-kind-async""#));
+    assert!(seq_edge_html.contains(r#"data-testid="seq-activate-switch""#));
+    assert!(seq_edge_html.contains(r#"data-testid="seq-deactivate-switch""#));
+    assert!(!seq_edge_html.contains("Outer Corridor"));
+    assert!(!seq_edge_html.contains("Manual Bend Waypoints"));
+    assert!(!seq_edge_html.contains(r#"data-testid="ctx-corridor-right""#));
+
+    let seq_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Sequence,
+      initial_selected: Some(EntitySelection {
+        id: seq_node,
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(seq_node_html.contains(r#"data-testid="node-seq-kind""#));
+
+    // 4. Flowchart, Arch, State, Mindmap semantic controls spot checks.
+    let flow_ws = StudioWorkspace::from_sample(BuiltInSample::Flowchart).expect("load flow");
+    let flow_edge = flow_ws.rendered.scene.edges[0].key.clone();
+    let flow_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_selected: Some(EntitySelection {
+        id: flow_edge,
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(flow_html.contains(r#"data-testid="edge-kind-main""#));
+    assert!(flow_html.contains(r#"data-testid="edge-bidirectional-switch""#));
+
+    let arch_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Arch,
+      initial_selected: Some(EntitySelection {
+        id: "e1".to_owned(),
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(arch_edge_html.contains(r#"data-testid="arch-edge-step""#));
+
+    let state_ws = StudioWorkspace::from_sample(BuiltInSample::State).expect("load state");
+    let state_edge = state_ws.rendered.scene.edges[0].key.clone();
+    let state_node = state_ws.connectable_node_options()[1].0.clone();
+    let state_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::State,
+      initial_selected: Some(EntitySelection {
+        id: state_edge,
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(state_edge_html.contains(r#"data-testid="state-transition-action-input""#));
+    let state_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::State,
+      initial_selected: Some(EntitySelection {
+        id: state_node,
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(state_node_html.contains(r#"data-testid="node-state-kind""#));
+    assert!(state_node_html.contains(r#"data-testid="node-state-entry""#));
+
+    let mm_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Mindmap,
+      initial_selected: Some(EntitySelection {
+        id: "b_ir".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(mm_node_html.contains(r#"data-testid="doc-mindmap-layout""#));
+    assert!(mm_node_html.contains(r#"data-testid="node-mm-side-left""#));
+    assert!(mm_node_html.contains(r#"data-testid="node-mm-badge""#));
   }
 }
