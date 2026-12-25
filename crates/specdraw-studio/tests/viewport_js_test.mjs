@@ -557,6 +557,8 @@ assert.deepEqual(sent, [
     type: "context_menu_request",
     client_x: 432,
     client_y: 278,
+    svg_x: 332,
+    svg_y: 228,
     entity_id: "desktop",
     entity_kind: "node",
   },
@@ -588,6 +590,8 @@ assert.deepEqual(sent, [
     type: "context_menu_request",
     client_x: 260,
     client_y: 180,
+    svg_x: 160,
+    svg_y: 130,
     entity_id: "e1",
     entity_kind: "edge",
   },
@@ -1015,6 +1019,216 @@ stage.dispatch("pointerup", { pointerId: 88, clientX: 735, clientY: 540 });
 assert.equal(sent2.length, 1, "minimap release must emit single viewport_commit");
 assert.equal(sent2[0].type, "viewport_commit");
 assert.equal(sent2[0].zoom, 1.5);
+sent2.length = 0;
+
+// 11e. Stage 8: macOS Ctrl+Click guard, Text-node hit normalization, 4-side node port
+//      drag-to-connect & drag-to-new-node, click-to-connect mode, and edge endpoint reconnect/disconnect!
+pushCommand2({ type: "set_camera", camera: { zoom: 1.0, pan_x: 0.0, pan_y: 0.0 } });
+pushCommand2({
+  type: "update_peers",
+  peers: [
+    { id: "ir_codec", x: 100, y: 100, w: 120, h: 60 },
+    { id: "desktop", x: 320, y: 150, w: 120, h: 60 },
+    { id: "isolated", x: 600, y: 100, w: 100, h: 60 },
+  ],
+});
+await new Promise((r) => setTimeout(r, 10));
+sent2.length = 0;
+
+// 11e-1. macOS Ctrl+Click (button=0, ctrlKey=true) must NOT start drag/pan or emit select_entity on pointerup.
+stage.dispatch("pointerdown", {
+  button: 0,
+  ctrlKey: true,
+  pointerId: 90,
+  clientX: 250,
+  clientY: 180,
+  target: nodeA,
+  preventDefault() {},
+});
+stage.dispatch("pointerup", { pointerId: 90, clientX: 250, clientY: 180 });
+assert.equal(sent2.length, 0, "macOS Ctrl+Click must never trigger drag or select_entity on pointerup");
+
+// 11e-2. Text node (nodeType === 3) inside <g data-node> must resolve to parent node on contextmenu + report exact svg coords.
+const textChild = { nodeType: 3, parentElement: nodeA, parentNode: nodeA };
+stage.dispatch("contextmenu", {
+  button: 2,
+  clientX: 260,
+  clientY: 180,
+  target: textChild,
+  preventDefault() {},
+});
+assert.deepEqual(sent2, [
+  {
+    type: "context_menu_request",
+    client_x: 260,
+    client_y: 180,
+    svg_x: 160,
+    svg_y: 130,
+    entity_id: "ir_codec",
+    entity_kind: "node",
+  },
+]);
+sent2.length = 0;
+
+// 11e-3. Hovering a node renders 4 connection ports; dragging right port onto `desktop` across 25 frames
+//        emits ZERO per-frame IPC and commits `connect_nodes_commit` on pointerup.
+stage.dispatch("pointermove", { pointerId: 91, clientX: 250, clientY: 180, target: nodeA });
+const portsLayer = svg.querySelector("[data-studio-node-ports]");
+assert.ok(portsLayer, "hovering a node must render 4-side node connection ports");
+const rightPort = portsLayer.querySelector('[data-node-port="right"]');
+assert.ok(rightPort, "must render right port handle on hovered node");
+
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 92,
+  clientX: 320, // stage.left(100) + port.x(220)
+  clientY: 180, // stage.top(50) + port.y(130)
+  target: rightPort,
+  preventDefault() {},
+});
+for (let f = 1; f <= 25; f++) {
+  const frac = f / 25;
+  // Drag from (220, 130) to desktop left edge (320, 180) -> clientX = 100 + x, clientY = 50 + y
+  stage.dispatch("pointermove", {
+    pointerId: 92,
+    clientX: 320 + 100 * frac,
+    clientY: 180 + 50 * frac,
+  });
+}
+flushRaf();
+assert.equal(sent2.length, 0, "port drag pointermove MUST emit ZERO Rust IPC");
+const previewLayer = svg.querySelector("[data-studio-connect-preview]");
+assert.ok(previewLayer && previewLayer.querySelector(".specdraw-connect-wire"), "must draw live orthogonal connect wire");
+assert.ok(previewLayer.querySelector(".specdraw-connect-snap"), "must draw target node magnetic snap ring");
+stage.dispatch("pointerup", { pointerId: 92, clientX: 420, clientY: 230 });
+assert.deepEqual(sent2, [
+  {
+    type: "connect_nodes_commit",
+    from_id: "ir_codec",
+    to_id: "desktop",
+    from_side: "right",
+    to_side: "left",
+  },
+]);
+sent2.length = 0;
+
+// 11e-4. Dragging a port onto empty canvas (>= 48px away) shows new-node ghost & commits `connect_to_new_node_commit`.
+stage.dispatch("pointermove", { pointerId: 93, clientX: 250, clientY: 180, target: nodeA });
+const bottomPort = svg.querySelector('[data-node-port="bottom"]');
+assert.ok(bottomPort, "must render bottom port handle");
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 94,
+  clientX: 260, // stage.left(100) + 160
+  clientY: 210, // stage.top(50) + 160
+  target: bottomPort,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 94, clientX: 260, clientY: 360 }); // svg (160, 310), dist=150 >= 48
+flushRaf();
+assert.equal(sent2.length, 0, "drag-to-new-node pointermove MUST emit ZERO IPC");
+assert.ok(
+  svg.querySelector(".specdraw-connect-new-hint"),
+  "dragging >= 48px into empty canvas must show ghost new-node box"
+);
+stage.dispatch("pointerup", { pointerId: 94, clientX: 260, clientY: 360 });
+assert.deepEqual(sent2, [
+  {
+    type: "connect_to_new_node_commit",
+    from_id: "ir_codec",
+    svg_x: 160,
+    svg_y: 310,
+    from_side: "bottom",
+  },
+]);
+sent2.length = 0;
+
+// 11e-5. Click-to-connect mode (`start_connect_mode`): live wire follows cursor with 0 IPC, click commits; Esc/right-click cancels.
+pushCommand2({ type: "start_connect_mode", from_id: "ir_codec", from_side: "right" });
+await new Promise((r) => setTimeout(r, 10));
+assert.equal(stage.getAttribute("data-studio-connect-mode"), "true");
+for (let f = 1; f <= 15; f++) {
+  stage.dispatch("pointermove", { pointerId: 95, clientX: 350 + f * 5, clientY: 220 });
+}
+flushRaf();
+assert.equal(sent2.length, 0, "connect mode pointermove MUST emit ZERO IPC");
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 95,
+  clientX: 460, // inside desktop (x: 320..440 -> client 420..540)
+  clientY: 230, // inside desktop (y: 150..210 -> client 200..260)
+  target: nodeB,
+  preventDefault() {},
+});
+assert.equal(stage.getAttribute("data-studio-connect-mode"), null, "connect mode must exit after target click");
+assert.equal(sent2.length, 1);
+assert.equal(sent2[0].type, "connect_nodes_commit");
+assert.equal(sent2[0].from_id, "ir_codec");
+assert.equal(sent2[0].to_id, "desktop");
+sent2.length = 0;
+
+// Right-click during connect mode cancels without opening a context menu.
+pushCommand2({ type: "start_connect_mode", from_id: "ir_codec" });
+await new Promise((r) => setTimeout(r, 10));
+stage.dispatch("contextmenu", { button: 2, clientX: 300, clientY: 200, target: stage, preventDefault() {} });
+assert.equal(stage.getAttribute("data-studio-connect-mode"), null, "right-click must cancel connect mode");
+assert.equal(sent2.length, 0, "cancelling connect mode via right-click must emit ZERO IPC");
+
+// 11e-6. Selected edge renders `from`/`to` endpoint handles: drag `to` onto `isolated` -> `reconnect_edge_commit`;
+//        drag `to` far into empty space (>= 32px from any node) -> red disconnect wire & `disconnect_edge_commit`.
+pushCommand2({ type: "set_selection", entity_id: "e1", entity_kind: "edge" });
+await new Promise((r) => setTimeout(r, 10));
+const toEndpoint = svg.querySelector('[data-edge-handle="endpoint"][data-edge-end="to"]');
+const allEndpoints = svg.querySelectorAll('[data-edge-handle="endpoint"]');
+assert.equal(allEndpoints.length, 2, "selected edge must render both from & to endpoint handles");
+const toEp = allEndpoints.find((el) => el.getAttribute("data-edge-end") === "to");
+assert.ok(toEp, "selected edge must render draggable `to` endpoint handle");
+assert.equal(toEndpoint, null); // MockElement matchesSingle handles single attribute selector
+
+// Drag `to` endpoint onto `isolated` (x: 600..700, y: 100..160 -> client 700..800, 150..210).
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 96,
+  clientX: 400,
+  clientY: 230,
+  target: toEp,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 96, clientX: 720, clientY: 180 });
+flushRaf();
+assert.equal(sent2.length, 0, "endpoint reconnect drag MUST emit ZERO per-frame IPC");
+stage.dispatch("pointerup", { pointerId: 96, clientX: 720, clientY: 180 });
+assert.deepEqual(sent2, [
+  {
+    type: "reconnect_edge_commit",
+    edge_key: "e1",
+    end: "to",
+    new_node_id: "isolated",
+  },
+]);
+sent2.length = 0;
+
+// Drag `to` endpoint into empty space (svg 400, 420 -> > 200px from every node) -> red disconnect preview & commit!
+const freshToEp = svg
+  .querySelectorAll('[data-edge-handle="endpoint"]')
+  .find((el) => el.getAttribute("data-edge-end") === "to");
+stage.dispatch("pointerdown", {
+  button: 0,
+  pointerId: 97,
+  clientX: 400,
+  clientY: 230,
+  target: freshToEp,
+  preventDefault() {},
+});
+stage.dispatch("pointermove", { pointerId: 97, clientX: 500, clientY: 470 });
+flushRaf();
+assert.equal(sent2.length, 0, "endpoint disconnect drag MUST emit ZERO per-frame IPC");
+assert.ok(
+  svg.querySelector(".specdraw-connect-disconnect-ring"),
+  "dragging endpoint >= 32px into empty space must show red disconnect indicator"
+);
+stage.dispatch("pointerup", { pointerId: 97, clientX: 500, clientY: 470 });
+assert.deepEqual(sent2, [{ type: "disconnect_edge_commit", edge_key: "e1" }]);
 sent2.length = 0;
 
 // 12. Unmount cleanup via guarded MutationObserver.

@@ -32,8 +32,10 @@ export async function run(dioxus) {
   let multiSelectedIds = new Set();
   let marqueeEl = null;
 
-  let active = null; // { mode: "pan" | "drag", pointerId, startX, startY, moved, ... }
+  let active = null; // { mode: "pan" | "drag" | "multi_drag" | "marquee" | "waypoint" | "port_connect" | "endpoint_reconnect" | "minimap", ... }
+  let connectMode = null; // { fromId, fromSide, curPt, targetNodeId, targetSide }
   let hoveredNodeId = null;
+  let portHoverNodeId = null;
   let rafId = null;
   let wheelTimer = null;
   let resizeTimer = null;
@@ -814,6 +816,266 @@ export async function run(dioxus) {
     else if (layer && typeof layer.remove === "function") layer.remove();
   }
 
+  function normalizeElement(target) {
+    if (!target) return null;
+    if (target.nodeType === 3) return target.parentElement || target.parentNode || null;
+    return target;
+  }
+
+  function clientToSvg(clientX, clientY) {
+    const rect =
+      typeof stage.getBoundingClientRect === "function"
+        ? stage.getBoundingClientRect()
+        : { left: 0, top: 0 };
+    return {
+      x: (clientX - rect.left - camera.pan_x) / camera.zoom,
+      y: (clientY - rect.top - camera.pan_y) / camera.zoom,
+    };
+  }
+
+  function distanceToBox(pt, box) {
+    const dx = Math.max(box.x - pt.x, 0, pt.x - (box.x + box.w));
+    const dy = Math.max(box.y - pt.y, 0, pt.y - (box.y + box.h));
+    return Math.hypot(dx, dy);
+  }
+
+  function closestPortSide(box, pt, diagramKind) {
+    const sides = diagramKind === "sequence" ? ["left", "right"] : ["top", "right", "bottom", "left"];
+    let bestSide = sides[0];
+    let bestDist = Infinity;
+    for (const side of sides) {
+      const p = portOnSide(box, side);
+      const d = Math.hypot(pt.x - p.x, pt.y - p.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestSide = side;
+      }
+    }
+    return bestSide;
+  }
+
+  function inferSideBetweenBoxes(fromBox, toPt, diagramKind) {
+    const fcx = fromBox.x + fromBox.w * 0.5;
+    const fcy = fromBox.y + fromBox.h * 0.5;
+    const dx = toPt.x - fcx;
+    const dy = toPt.y - fcy;
+    if (diagramKind === "sequence") {
+      return dx >= 0 ? "right" : "left";
+    }
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      return dx >= 0 ? "right" : "left";
+    }
+    return dy >= 0 ? "bottom" : "top";
+  }
+
+  function allowsSelfLoop(diagramKind) {
+    return (
+      diagramKind === "flowchart" ||
+      diagramKind === "sequence" ||
+      diagramKind === "class" ||
+      diagramKind === "state"
+    );
+  }
+
+  function findPeerAtPoint(pt, pad, excludeId, diagramKind) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const peer of peers) {
+      if (excludeId && peer.id === excludeId) continue;
+      if (
+        pt.x >= peer.x - pad &&
+        pt.x <= peer.x + peer.w + pad &&
+        pt.y >= peer.y - pad &&
+        pt.y <= peer.y + peer.h + pad
+      ) {
+        const d = distanceToBox(pt, peer);
+        if (d < bestDist) {
+          bestDist = d;
+          best = peer;
+        }
+      }
+    }
+    if (!best) return null;
+    return {
+      peer: best,
+      side: closestPortSide(best, pt, diagramKind),
+    };
+  }
+
+  function minDistanceToAnyPeer(pt) {
+    let minD = Infinity;
+    for (const peer of peers) {
+      const d = distanceToBox(pt, peer);
+      if (d < minD) minD = d;
+    }
+    return minD;
+  }
+
+  function buildLiveConnectPath(startPt, fromSide, endPt, toSide) {
+    const pts = [startPt];
+    const stub = 18;
+    const s1 =
+      fromSide === "top"
+        ? { x: startPt.x, y: startPt.y - stub }
+        : fromSide === "bottom"
+          ? { x: startPt.x, y: startPt.y + stub }
+          : fromSide === "left"
+            ? { x: startPt.x - stub, y: startPt.y }
+            : fromSide === "right"
+              ? { x: startPt.x + stub, y: startPt.y }
+              : null;
+    if (s1) pts.push(s1);
+    const a = s1 || startPt;
+    if (toSide === "top" || toSide === "bottom") {
+      const midY = (a.y + endPt.y) * 0.5;
+      pts.push({ x: a.x, y: midY }, { x: endPt.x, y: midY });
+    } else if (toSide === "left" || toSide === "right") {
+      const midX = (a.x + endPt.x) * 0.5;
+      pts.push({ x: midX, y: a.y }, { x: midX, y: endPt.y });
+    } else if (fromSide === "top" || fromSide === "bottom") {
+      pts.push({ x: a.x, y: endPt.y });
+    } else {
+      pts.push({ x: endPt.x, y: a.y });
+    }
+    pts.push(endPt);
+    return roundedOrthogonalSvgPath(pts).d;
+  }
+
+  function clearNodePorts() {
+    const svg = getSvg();
+    if (!svg) return;
+    const layer = svg.querySelector("[data-studio-node-ports]");
+    if (layer && layer.parent) layer.parent.removeChild(layer);
+    else if (layer && typeof layer.remove === "function") layer.remove();
+  }
+
+  function syncNodePorts() {
+    clearNodePorts();
+    if (active || connectMode) return;
+    const targetNodeId =
+      portHoverNodeId ||
+      (selectedEntity.kind === "node" && multiSelectedIds.size <= 1 ? selectedEntity.id : null);
+    if (!targetNodeId) return;
+    const svg = getSvg();
+    if (!svg) return;
+    const box = peers.find((p) => p.id === targetNodeId);
+    if (!box) return;
+    const diagramKind = getDiagramKind(svg);
+    const sides = diagramKind === "sequence" ? ["left", "right"] : ["top", "right", "bottom", "left"];
+
+    const layer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    layer.setAttribute("data-studio-node-ports", "true");
+    layer.setAttribute("data-port-node", targetNodeId);
+    for (const side of sides) {
+      const pt = portOnSide(box, side);
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("class", "specdraw-node-port");
+      circle.setAttribute("data-node-port", side);
+      circle.setAttribute("data-port-node", targetNodeId);
+      circle.setAttribute("cx", pt.x.toFixed(1));
+      circle.setAttribute("cy", pt.y.toFixed(1));
+      circle.setAttribute("r", "5.5");
+      layer.appendChild(circle);
+    }
+    svg.appendChild(layer);
+  }
+
+  function ensureConnectPreviewLayer() {
+    const svg = getSvg();
+    if (!svg) return null;
+    let layer = svg.querySelector("[data-studio-connect-preview]");
+    if (!layer) {
+      layer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      layer.setAttribute("data-studio-connect-preview", "true");
+      layer.setAttribute("pointer-events", "none");
+      svg.appendChild(layer);
+    }
+    return layer;
+  }
+
+  function clearConnectPreview() {
+    const svg = getSvg();
+    const layer = svg ? svg.querySelector("[data-studio-connect-preview]") : null;
+    if (layer) {
+      while (layer.firstChild) layer.removeChild(layer.firstChild);
+    }
+  }
+
+  function renderConnectPreview(opts) {
+    const layer = ensureConnectPreviewLayer();
+    if (!layer) return;
+    while (layer.firstChild) layer.removeChild(layer.firstChild);
+    const wire = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    wire.setAttribute(
+      "class",
+      opts.isDisconnect ? "specdraw-connect-wire is-disconnect" : "specdraw-connect-wire"
+    );
+    wire.setAttribute(
+      "d",
+      buildLiveConnectPath(opts.startPt, opts.fromSide, opts.endPt, opts.toSide)
+    );
+    layer.appendChild(wire);
+
+    if (opts.targetBox) {
+      const snapRect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      snapRect.setAttribute("class", "specdraw-connect-snap");
+      snapRect.setAttribute("x", (opts.targetBox.x - 4).toFixed(1));
+      snapRect.setAttribute("y", (opts.targetBox.y - 4).toFixed(1));
+      snapRect.setAttribute("width", (opts.targetBox.w + 8).toFixed(1));
+      snapRect.setAttribute("height", (opts.targetBox.h + 8).toFixed(1));
+      snapRect.setAttribute("rx", "8");
+      layer.appendChild(snapRect);
+
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("class", "specdraw-connect-snap-dot");
+      dot.setAttribute("cx", opts.endPt.x.toFixed(1));
+      dot.setAttribute("cy", opts.endPt.y.toFixed(1));
+      dot.setAttribute("r", "5");
+      layer.appendChild(dot);
+    } else if (opts.isDisconnect) {
+      const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      ring.setAttribute("class", "specdraw-connect-disconnect-ring");
+      ring.setAttribute("cx", opts.endPt.x.toFixed(1));
+      ring.setAttribute("cy", opts.endPt.y.toFixed(1));
+      ring.setAttribute("r", "9");
+      layer.appendChild(ring);
+    } else if (opts.showNewNodeHint) {
+      const ghost = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      ghost.setAttribute("class", "specdraw-connect-new-hint");
+      ghost.setAttribute("x", (opts.endPt.x - 60).toFixed(1));
+      ghost.setAttribute("y", (opts.endPt.y - 22).toFixed(1));
+      ghost.setAttribute("width", "120");
+      ghost.setAttribute("height", "44");
+      ghost.setAttribute("rx", "8");
+      layer.appendChild(ghost);
+    }
+  }
+
+  function startConnectMode(fromId, fromSide) {
+    const box = peers.find((p) => p.id === fromId);
+    if (!box) return;
+    clearHoverFocus();
+    portHoverNodeId = null;
+    connectMode = {
+      fromId,
+      fromSide: fromSide || null,
+      curPt: null,
+      targetNodeId: null,
+      targetSide: null,
+    };
+    stage.setAttribute("data-studio-connect-mode", "true");
+    clearNodePorts();
+    clearConnectPreview();
+  }
+
+  function cancelConnectMode() {
+    if (!connectMode) return;
+    connectMode = null;
+    stage.removeAttribute("data-studio-connect-mode");
+    clearConnectPreview();
+    syncNodePorts();
+  }
+
   function renderEdgeWaypointHandles() {
     clearEdgeHandles();
     if (selectedEntity.kind !== "edge" || !selectedEntity.id) return;
@@ -823,46 +1085,82 @@ export async function run(dioxus) {
       (el) => el.getAttribute("data-edge") === selectedEntity.id
     );
     if (!edgeEl) return;
-    const routedPts = parsePointList(edgeEl.getAttribute("data-edge-points"));
-    if (routedPts.length < 2) return;
-    const userWaypoints = parsePointList(edgeEl.getAttribute("data-edge-waypoints"));
+    let routedPts = parsePointList(edgeEl.getAttribute("data-edge-points"));
+    let isSeqEdge = false;
+    if (routedPts.length < 2) {
+      const line = parseHorizontalLineD(edgeEl.getAttribute("d") || "");
+      if (line) {
+        routedPts = [
+          { x: line.x1, y: line.y },
+          { x: line.x2, y: line.y },
+        ];
+        isSeqEdge = true;
+      } else {
+        return;
+      }
+    }
+    const userWaypoints = isSeqEdge ? [] : parsePointList(edgeEl.getAttribute("data-edge-waypoints"));
+    const fromId = edgeEl.getAttribute("data-from") || "";
+    const toId = edgeEl.getAttribute("data-to") || "";
 
     const layer = document.createElementNS("http://www.w3.org/2000/svg", "g");
     layer.setAttribute("data-studio-edge-handles", "true");
     layer.setAttribute("data-edge-key", selectedEntity.id);
 
-    // Midpoint insert handles on every straight segment long enough to bend cleanly.
-    for (let i = 0; i < routedPts.length - 1; i++) {
-      const a = routedPts[i];
-      const b = routedPts[i + 1];
-      if (Math.hypot(b.x - a.x, b.y - a.y) < 28) continue;
-      const mx = (a.x + b.x) * 0.5;
-      const my = (a.y + b.y) * 0.5;
-      if (userWaypoints.some((wp) => Math.hypot(wp.x - mx, wp.y - my) < 14)) continue;
-      const insertIdx = computeInsertIndex(routedPts, userWaypoints, i);
-      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      circle.setAttribute("class", "specdraw-wp-insert");
-      circle.setAttribute("data-edge-handle", "insert");
-      circle.setAttribute("data-edge-key", selectedEntity.id);
-      circle.setAttribute("data-insert-idx", String(insertIdx));
-      circle.setAttribute("cx", mx.toFixed(1));
-      circle.setAttribute("cy", my.toFixed(1));
-      circle.setAttribute("r", "5.5");
-      layer.appendChild(circle);
+    if (!isSeqEdge) {
+      // Midpoint insert handles on every straight segment long enough to bend cleanly.
+      for (let i = 0; i < routedPts.length - 1; i++) {
+        const a = routedPts[i];
+        const b = routedPts[i + 1];
+        if (Math.hypot(b.x - a.x, b.y - a.y) < 28) continue;
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        if (userWaypoints.some((wp) => Math.hypot(wp.x - mx, wp.y - my) < 14)) continue;
+        const insertIdx = computeInsertIndex(routedPts, userWaypoints, i);
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("class", "specdraw-wp-insert");
+        circle.setAttribute("data-edge-handle", "insert");
+        circle.setAttribute("data-edge-key", selectedEntity.id);
+        circle.setAttribute("data-insert-idx", String(insertIdx));
+        circle.setAttribute("cx", mx.toFixed(1));
+        circle.setAttribute("cy", my.toFixed(1));
+        circle.setAttribute("r", "5.5");
+        layer.appendChild(circle);
+      }
+
+      // Solid draggable handles for each explicit user waypoint (double-click to remove).
+      for (let i = 0; i < userWaypoints.length; i++) {
+        const wp = userWaypoints[i];
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("class", "specdraw-wp-handle");
+        circle.setAttribute("data-edge-handle", "waypoint");
+        circle.setAttribute("data-edge-key", selectedEntity.id);
+        circle.setAttribute("data-wp-idx", String(i));
+        circle.setAttribute("cx", wp.x.toFixed(1));
+        circle.setAttribute("cy", wp.y.toFixed(1));
+        circle.setAttribute("r", "6");
+        layer.appendChild(circle);
+      }
     }
 
-    // Solid draggable handles for each explicit user waypoint (double-click to remove).
-    for (let i = 0; i < userWaypoints.length; i++) {
-      const wp = userWaypoints[i];
-      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      circle.setAttribute("class", "specdraw-wp-handle");
-      circle.setAttribute("data-edge-handle", "waypoint");
-      circle.setAttribute("data-edge-key", selectedEntity.id);
-      circle.setAttribute("data-wp-idx", String(i));
-      circle.setAttribute("cx", wp.x.toFixed(1));
-      circle.setAttribute("cy", wp.y.toFixed(1));
-      circle.setAttribute("r", "6");
-      layer.appendChild(circle);
+    // Draggable start & end reconnect/disconnect endpoint handles.
+    if (fromId && toId) {
+      const startPt = routedPts[0];
+      const endPt = routedPts[routedPts.length - 1];
+      for (const [endName, pt] of [
+        ["from", startPt],
+        ["to", endPt],
+      ]) {
+        const ep = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        ep.setAttribute("class", "specdraw-edge-endpoint");
+        ep.setAttribute("data-edge-handle", "endpoint");
+        ep.setAttribute("data-edge-end", endName);
+        ep.setAttribute("data-edge-key", selectedEntity.id);
+        ep.setAttribute("cx", pt.x.toFixed(1));
+        ep.setAttribute("cy", pt.y.toFixed(1));
+        ep.setAttribute("r", "6");
+        layer.appendChild(ep);
+      }
     }
 
     svg.appendChild(layer);
@@ -914,6 +1212,7 @@ export async function run(dioxus) {
 
     if (selectedEntity.kind !== "edge" || !selectedEntity.id) {
       clearEdgeHandles();
+      syncNodePorts();
       return;
     }
     for (const el of queryAll(svg, ".specdraw-edge")) {
@@ -927,25 +1226,27 @@ export async function run(dioxus) {
       }
     }
     renderEdgeWaypointHandles();
+    syncNodePorts();
   }
 
   function findHitEntity(target) {
-    if (!target || typeof target.closest !== "function") return null;
-    const nodeEl = target.closest("[data-node]");
+    const el = normalizeElement(target);
+    if (!el || typeof el.closest !== "function") return null;
+    const nodeEl = el.closest("[data-node]");
     if (nodeEl && transformEl.contains(nodeEl)) {
       const rawId = nodeEl.getAttribute("data-node") || "";
       const cleanId = rawId.endsWith("_footer") ? rawId.slice(0, -7) : rawId;
       return { id: cleanId, kind: "node", element: nodeEl };
     }
-    const edgeEl = target.closest("[data-edge]");
+    const edgeEl = el.closest("[data-edge]");
     if (edgeEl && transformEl.contains(edgeEl)) {
       return { id: edgeEl.getAttribute("data-edge") || "", kind: "edge", element: edgeEl };
     }
-    const groupEl = target.closest("[data-group]");
+    const groupEl = el.closest("[data-group]");
     if (groupEl && transformEl.contains(groupEl)) {
       return { id: groupEl.getAttribute("data-group") || "", kind: "group", element: groupEl };
     }
-    const layerEl = target.closest("[data-layer]");
+    const layerEl = el.closest("[data-layer]");
     if (layerEl && transformEl.contains(layerEl)) {
       return { id: layerEl.getAttribute("data-layer") || "", kind: "layer", element: layerEl };
     }
@@ -953,11 +1254,12 @@ export async function run(dioxus) {
   }
 
   function isEditableTarget(target) {
-    if (!target) return false;
-    const tag = String(target.tagName || target.tag || "").toUpperCase();
+    const el = normalizeElement(target);
+    if (!el) return false;
+    const tag = String(el.tagName || el.tag || "").toUpperCase();
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-    if (target.isContentEditable) return true;
-    if (typeof target.closest === "function" && target.closest("input, textarea, select, [contenteditable]")) {
+    if (el.isContentEditable) return true;
+    if (typeof el.closest === "function" && el.closest("input, textarea, select, [contenteditable]")) {
       return true;
     }
     return false;
@@ -1371,6 +1673,64 @@ export async function run(dioxus) {
           const ldy = midY - l.origCy;
           l.el.setAttribute("transform", `translate(${ldx.toFixed(1)}, ${ldy.toFixed(1)})`);
         }
+      } else if (active && active.mode === "port_connect") {
+        const targetBox = active.targetNodeId
+          ? peers.find((p) => p.id === active.targetNodeId) || null
+          : null;
+        const endPt =
+          targetBox && active.targetSide ? portOnSide(targetBox, active.targetSide) : active.curPt;
+        const distFromStart = Math.hypot(
+          active.curPt.x - active.startPt.x,
+          active.curPt.y - active.startPt.y
+        );
+        renderConnectPreview({
+          startPt: active.startPt,
+          fromSide: active.fromSide,
+          endPt,
+          toSide: active.targetSide,
+          targetBox,
+          isDisconnect: false,
+          showNewNodeHint: !targetBox && distFromStart >= 48,
+        });
+      } else if (active && active.mode === "endpoint_reconnect") {
+        const targetBox = active.targetNodeId
+          ? peers.find((p) => p.id === active.targetNodeId) || null
+          : null;
+        const endPt =
+          targetBox && active.targetSide ? portOnSide(targetBox, active.targetSide) : active.curPt;
+        renderConnectPreview({
+          startPt: active.fixedEndPt,
+          fromSide: active.fixedSide,
+          endPt,
+          toSide: active.targetSide,
+          targetBox,
+          isDisconnect: active.willDisconnect,
+          showNewNodeHint: false,
+        });
+      } else if (connectMode && connectMode.curPt) {
+        const fromBox = peers.find((p) => p.id === connectMode.fromId);
+        if (fromBox) {
+          const diagramKind = getDiagramKind(getSvg());
+          const targetBox = connectMode.targetNodeId
+            ? peers.find((p) => p.id === connectMode.targetNodeId) || null
+            : null;
+          const endPt =
+            targetBox && connectMode.targetSide
+              ? portOnSide(targetBox, connectMode.targetSide)
+              : connectMode.curPt;
+          const fromSide =
+            connectMode.fromSide || inferSideBetweenBoxes(fromBox, endPt, diagramKind);
+          const startPt = portOnSide(fromBox, fromSide);
+          renderConnectPreview({
+            startPt,
+            fromSide,
+            endPt,
+            toSide: connectMode.targetSide,
+            targetBox,
+            isDisconnect: false,
+            showNewNodeHint: false,
+          });
+        }
       } else {
         applyTransform();
       }
@@ -1379,12 +1739,57 @@ export async function run(dioxus) {
 
   function onPointerDown(event) {
     if (event.button !== 0 && event.button !== 1) return;
+    // macOS Ctrl+Click triggers contextmenu; never start drag/pan or emit select_entity on pointerup!
+    if (event.ctrlKey && event.button === 0) return;
+    const targetEl = normalizeElement(event.target);
+
+    if (connectMode && event.button === 0) {
+      if (targetEl && typeof targetEl.closest === "function" && targetEl.closest("[data-studio-no-pan]")) {
+        return;
+      }
+      event.preventDefault();
+      const svg = getSvg();
+      const diagramKind = getDiagramKind(svg);
+      const pt = clientToSvg(event.clientX, event.clientY);
+      const hit = findHitEntity(targetEl);
+      const excludeSelf = allowsSelfLoop(diagramKind) ? null : connectMode.fromId;
+      const peerHit =
+        hit && hit.kind === "node" && (!excludeSelf || hit.id !== excludeSelf)
+          ? {
+              peer: peers.find((p) => p.id === hit.id) || null,
+              side: null,
+            }
+          : findPeerAtPoint(pt, 10, excludeSelf, diagramKind);
+      const fromId = connectMode.fromId;
+      const fromBox = peers.find((p) => p.id === fromId);
+      const explicitFromSide = connectMode.fromSide;
+      cancelConnectMode();
+      if (peerHit && peerHit.peer) {
+        const toSide = peerHit.side || closestPortSide(peerHit.peer, pt, diagramKind);
+        const fromSide =
+          explicitFromSide ||
+          (fromBox
+            ? inferSideBetweenBoxes(fromBox, portOnSide(peerHit.peer, toSide), diagramKind)
+            : null);
+        dioxus.send({
+          type: "connect_nodes_commit",
+          from_id: fromId,
+          to_id: peerHit.peer.id,
+          from_side: fromSide,
+          to_side: toSide,
+        });
+      }
+      return;
+    }
+
     const mmSvg =
-      event.button === 0 && event.target && typeof event.target.closest === "function"
-        ? event.target.closest("[data-studio-minimap-svg]")
+      event.button === 0 && targetEl && typeof targetEl.closest === "function"
+        ? targetEl.closest("[data-studio-minimap-svg]")
         : null;
     if (mmSvg && stage.contains(mmSvg)) {
       clearHoverFocus();
+      portHoverNodeId = null;
+      clearNodePorts();
       event.preventDefault();
       if (typeof stage.setPointerCapture === "function") {
         try {
@@ -1403,22 +1808,111 @@ export async function run(dioxus) {
       scheduleFrame();
       return;
     }
-    if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-studio-no-pan]")) {
+    if (targetEl && typeof targetEl.closest === "function" && targetEl.closest("[data-studio-no-pan]")) {
       return;
     }
 
     clearHoverFocus();
+    const portEl =
+      event.button === 0 &&
+      !spaceHeld &&
+      targetEl &&
+      typeof targetEl.closest === "function"
+        ? targetEl.closest("[data-node-port]")
+        : null;
+    if (portEl && transformEl.contains(portEl)) {
+      const fromId = portEl.getAttribute("data-port-node") || "";
+      const fromSide = portEl.getAttribute("data-node-port") || "right";
+      const fromBox = peers.find((p) => p.id === fromId);
+      if (fromBox) {
+        event.preventDefault();
+        if (typeof stage.setPointerCapture === "function") {
+          try {
+            stage.setPointerCapture(event.pointerId);
+          } catch {}
+        }
+        const startPt = portOnSide(fromBox, fromSide);
+        clearNodePorts();
+        active = {
+          mode: "port_connect",
+          pointerId: event.pointerId,
+          fromId,
+          fromSide,
+          diagramKind: getDiagramKind(getSvg()),
+          startX: event.clientX,
+          startY: event.clientY,
+          startPt,
+          curPt: { x: startPt.x, y: startPt.y },
+          targetNodeId: null,
+          targetSide: null,
+          moved: false,
+        };
+        return;
+      }
+    }
+
     const wpHandleEl =
       event.button === 0 &&
       !spaceHeld &&
-      event.target &&
-      typeof event.target.closest === "function"
-        ? event.target.closest("[data-edge-handle]")
+      targetEl &&
+      typeof targetEl.closest === "function"
+        ? targetEl.closest("[data-edge-handle]")
         : null;
     if (wpHandleEl && transformEl.contains(wpHandleEl)) {
       const svg = getSvg();
       const edgeKey = wpHandleEl.getAttribute("data-edge-key") || "";
       const handleKind = wpHandleEl.getAttribute("data-edge-handle") || "";
+      if (handleKind === "endpoint") {
+        const edgeEl = queryAll(svg, ".specdraw-edge").find(
+          (el) => el.getAttribute("data-edge") === edgeKey
+        );
+        if (edgeEl) {
+          const end = wpHandleEl.getAttribute("data-edge-end") === "from" ? "from" : "to";
+          let pts = parsePointList(edgeEl.getAttribute("data-edge-points"));
+          if (pts.length < 2) {
+            const line = parseHorizontalLineD(edgeEl.getAttribute("d") || "");
+            if (line) pts = [{ x: line.x1, y: line.y }, { x: line.x2, y: line.y }];
+          }
+          if (pts.length >= 2) {
+            event.preventDefault();
+            if (typeof stage.setPointerCapture === "function") {
+              try {
+                stage.setPointerCapture(event.pointerId);
+              } catch {}
+            }
+            const fromId = edgeEl.getAttribute("data-from") || "";
+            const toId = edgeEl.getAttribute("data-to") || "";
+            const origNodeId = end === "from" ? fromId : toId;
+            const fixedNodeId = end === "from" ? toId : fromId;
+            const startPt = end === "from" ? pts[0] : pts[pts.length - 1];
+            const fixedEndPt = end === "from" ? pts[pts.length - 1] : pts[0];
+            const fixedSide =
+              end === "from"
+                ? edgeEl.getAttribute("data-to-side") || null
+                : edgeEl.getAttribute("data-from-side") || null;
+            active = {
+              mode: "endpoint_reconnect",
+              pointerId: event.pointerId,
+              edgeKey,
+              end,
+              origNodeId,
+              fixedNodeId,
+              fixedEndPt,
+              fixedSide,
+              diagramKind: getDiagramKind(svg),
+              startX: event.clientX,
+              startY: event.clientY,
+              startPt,
+              curPt: { x: startPt.x, y: startPt.y },
+              targetNodeId: null,
+              targetSide: null,
+              willDisconnect: false,
+              moved: false,
+            };
+            return;
+          }
+        }
+      }
       const target = collectEdgeWaypointTarget(svg, edgeKey);
       if (target) {
         event.preventDefault();
@@ -1461,8 +1955,10 @@ export async function run(dioxus) {
       }
     }
 
-    const hit = findHitEntity(event.target);
+    const hit = findHitEntity(targetEl);
     const shouldDragNode = event.button === 0 && !spaceHeld && hit && hit.kind === "node";
+    portHoverNodeId = null;
+    clearNodePorts();
 
     event.preventDefault();
     if (typeof stage.setPointerCapture === "function") {
@@ -1568,11 +2064,43 @@ export async function run(dioxus) {
   // Strictly zero dioxus.send() calls inside pointermove!
   function onPointerMove(event) {
     if (!active) {
-      const hit = findHitEntity(event.target);
+      if (connectMode) {
+        const pt = clientToSvg(event.clientX, event.clientY);
+        const diagramKind = getDiagramKind(getSvg());
+        const excludeSelf = allowsSelfLoop(diagramKind) ? null : connectMode.fromId;
+        const found = findPeerAtPoint(pt, 10, excludeSelf, diagramKind);
+        connectMode.curPt = pt;
+        connectMode.targetNodeId = found ? found.peer.id : null;
+        connectMode.targetSide = found ? found.side : null;
+        scheduleFrame();
+        return;
+      }
+      const targetEl = normalizeElement(event.target);
+      const portEl =
+        targetEl && typeof targetEl.closest === "function"
+          ? targetEl.closest("[data-node-port]")
+          : null;
+      if (portEl && transformEl.contains(portEl)) {
+        const pNode = portEl.getAttribute("data-port-node") || null;
+        if (portHoverNodeId !== pNode) {
+          portHoverNodeId = pNode;
+          syncNodePorts();
+        }
+        return;
+      }
+      const hit = findHitEntity(targetEl);
       if (hit && hit.kind === "node") {
         applyHoverFocus(hit.id);
-      } else if (hoveredNodeId !== null) {
-        clearHoverFocus();
+        if (portHoverNodeId !== hit.id) {
+          portHoverNodeId = hit.id;
+          syncNodePorts();
+        }
+      } else {
+        if (hoveredNodeId !== null) clearHoverFocus();
+        if (portHoverNodeId !== null) {
+          portHoverNodeId = null;
+          syncNodePorts();
+        }
       }
       return;
     }
@@ -1586,6 +2114,32 @@ export async function run(dioxus) {
 
     if (active.mode === "minimap") {
       applyMinimapPointer(active.mmSvg, event.clientX, event.clientY);
+    } else if (active.mode === "port_connect") {
+      const pt = clientToSvg(event.clientX, event.clientY);
+      const excludeSelf = allowsSelfLoop(active.diagramKind) ? null : active.fromId;
+      const found = findPeerAtPoint(pt, 10, excludeSelf, active.diagramKind);
+      // Avoid instant accidental self-loop before pointer leaves the source node.
+      const distStart = Math.hypot(pt.x - active.startPt.x, pt.y - active.startPt.y);
+      const validFound =
+        found && (found.peer.id !== active.fromId || distStart >= 28) ? found : null;
+      active.curPt = pt;
+      active.targetNodeId = validFound ? validFound.peer.id : null;
+      active.targetSide = validFound ? validFound.side : null;
+    } else if (active.mode === "endpoint_reconnect") {
+      const pt = clientToSvg(event.clientX, event.clientY);
+      const excludeSelf = allowsSelfLoop(active.diagramKind) ? null : active.fixedNodeId;
+      const found = findPeerAtPoint(pt, 10, excludeSelf, active.diagramKind);
+      active.curPt = pt;
+      if (found) {
+        active.targetNodeId = found.peer.id;
+        active.targetSide = found.side;
+        active.willDisconnect = false;
+      } else {
+        active.targetNodeId = null;
+        active.targetSide = null;
+        const distStart = Math.hypot(pt.x - active.startPt.x, pt.y - active.startPt.y);
+        active.willDisconnect = distStart >= 24 && minDistanceToAnyPeer(pt) >= 32;
+      }
     } else if (active.mode === "pan") {
       camera.pan_x = active.startPanX + screenDx;
       camera.pan_y = active.startPanY + screenDy;
@@ -1653,6 +2207,60 @@ export async function run(dioxus) {
 
     clearGuides();
     clearMarquee();
+    clearConnectPreview();
+
+    if (state.mode === "port_connect") {
+      if (cancelled) {
+        syncNodePorts();
+        return;
+      }
+      if (!state.moved) {
+        startConnectMode(state.fromId, state.fromSide);
+        return;
+      }
+      if (state.targetNodeId) {
+        dioxus.send({
+          type: "connect_nodes_commit",
+          from_id: state.fromId,
+          to_id: state.targetNodeId,
+          from_side: state.fromSide,
+          to_side: state.targetSide,
+        });
+      } else if (Math.hypot(state.curPt.x - state.startPt.x, state.curPt.y - state.startPt.y) >= 48) {
+        dioxus.send({
+          type: "connect_to_new_node_commit",
+          from_id: state.fromId,
+          svg_x: Math.round(state.curPt.x),
+          svg_y: Math.round(state.curPt.y),
+          from_side: state.fromSide,
+        });
+      }
+      syncNodePorts();
+      return;
+    }
+
+    if (state.mode === "endpoint_reconnect") {
+      if (cancelled || !state.moved) {
+        renderEdgeWaypointHandles();
+        return;
+      }
+      if (state.targetNodeId && state.targetNodeId !== state.origNodeId) {
+        dioxus.send({
+          type: "reconnect_edge_commit",
+          edge_key: state.edgeKey,
+          end: state.end,
+          new_node_id: state.targetNodeId,
+        });
+      } else if (state.willDisconnect) {
+        dioxus.send({
+          type: "disconnect_edge_commit",
+          edge_key: state.edgeKey,
+        });
+      } else {
+        renderEdgeWaypointHandles();
+      }
+      return;
+    }
 
     if (state.mode === "minimap") {
       applyTransform();
@@ -1811,24 +2419,32 @@ export async function run(dioxus) {
 
   function onContextMenu(event) {
     event.preventDefault();
+    if (connectMode) {
+      cancelConnectMode();
+      return;
+    }
     clearHoverFocus();
     const hit = findHitEntity(event.target);
+    const svgPt = clientToSvg(event.clientX, event.clientY);
     dioxus.send({
       type: "context_menu_request",
       client_x: event.clientX,
       client_y: event.clientY,
+      svg_x: Math.round(svgPt.x * 10) / 10,
+      svg_y: Math.round(svgPt.y * 10) / 10,
       entity_id: hit ? hit.id : null,
       entity_kind: hit ? hit.kind : null,
     });
   }
 
   function onDoubleClick(event) {
-    if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-studio-no-pan]")) {
+    const targetEl = normalizeElement(event.target);
+    if (targetEl && typeof targetEl.closest === "function" && targetEl.closest("[data-studio-no-pan]")) {
       return;
     }
     const wpEl =
-      event.target && typeof event.target.closest === "function"
-        ? event.target.closest('[data-edge-handle="waypoint"]')
+      targetEl && typeof targetEl.closest === "function"
+        ? targetEl.closest('[data-edge-handle="waypoint"]')
         : null;
     if (wpEl && transformEl.contains(wpEl)) {
       const edgeKey = wpEl.getAttribute("data-edge-key") || "";
@@ -1844,7 +2460,7 @@ export async function run(dioxus) {
       }
       return;
     }
-    const hit = findHitEntity(event.target);
+    const hit = findHitEntity(targetEl);
     if (!hit) {
       dioxus.send({ type: "fit_request" });
       return;
@@ -1859,10 +2475,17 @@ export async function run(dioxus) {
   }
 
   function onKeyDown(event) {
-    if (event.code === "Escape" && active && (active.mode === "drag" || active.mode === "waypoint")) {
-      event.preventDefault();
-      finishPointer({ pointerId: active.pointerId }, true);
-      return;
+    if (event.code === "Escape") {
+      if (active) {
+        event.preventDefault();
+        finishPointer({ pointerId: active.pointerId }, true);
+        return;
+      }
+      if (connectMode) {
+        event.preventDefault();
+        cancelConnectMode();
+        return;
+      }
     }
     if (event.code === "Space" && !isEditableTarget(event.target)) {
       spaceHeld = true;
@@ -1891,6 +2514,9 @@ export async function run(dioxus) {
   function onWindowBlur() {
     spaceHeld = false;
     clearHoverFocus();
+    portHoverNodeId = null;
+    clearNodePorts();
+    cancelConnectMode();
     if (active) finishPointer({ pointerId: active.pointerId }, true);
     setAnimationPaused(true);
   }
@@ -1905,7 +2531,11 @@ export async function run(dioxus) {
   }
 
   function onPointerLeave() {
-    if (!active) clearHoverFocus();
+    if (!active) {
+      clearHoverFocus();
+      portHoverNodeId = null;
+      syncNodePorts();
+    }
   }
 
   const onPointerUp = (e) => finishPointer(e, false);
@@ -2063,6 +2693,10 @@ export async function run(dioxus) {
         applySelectionHighlight();
       } else if (cmd.type === "scroll_ir_line") {
         scrollIrEditorToLine(cmd.line);
+      } else if (cmd.type === "start_connect_mode" && cmd.from_id) {
+        startConnectMode(String(cmd.from_id), cmd.from_side || null);
+      } else if (cmd.type === "cancel_connect_mode") {
+        cancelConnectMode();
       } else if (cmd.type === "schedule_ir_auto_apply") {
         if (irAutoApplyTimer !== null) {
           clearTimeout(irAutoApplyTimer);

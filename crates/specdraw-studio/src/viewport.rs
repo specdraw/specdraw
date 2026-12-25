@@ -8,8 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 use specdraw_core::geometry::{Rect, snap_to_grid};
+use specdraw_core::ir::Side;
 
-use crate::state::EntityKind;
+use crate::state::{EdgeEnd, EntityKind};
 
 /// Default Studio stage fit insets (px) leaving extra bottom clearance for the
 /// floating bottom `Toolbar` (`bottom: 14px` + ~40px height + 18px breathing room).
@@ -395,6 +396,12 @@ pub enum ViewportCommand {
     seq: u64,
     delay_ms: u32,
   },
+  StartConnectMode {
+    from_id: String,
+    #[serde(default)]
+    from_side: Option<Side>,
+  },
+  CancelConnectMode,
 }
 
 /// Discrete semantic events sent from `viewport.js` back to Rust.
@@ -444,9 +451,36 @@ pub enum ViewportEvent {
     edge_key: String,
     waypoints: Vec<(f64, f64)>,
   },
+  ConnectNodesCommit {
+    from_id: String,
+    to_id: String,
+    #[serde(default)]
+    from_side: Option<Side>,
+    #[serde(default)]
+    to_side: Option<Side>,
+  },
+  ConnectToNewNodeCommit {
+    from_id: String,
+    svg_x: f64,
+    svg_y: f64,
+    #[serde(default)]
+    from_side: Option<Side>,
+  },
+  ReconnectEdgeCommit {
+    edge_key: String,
+    end: EdgeEnd,
+    new_node_id: String,
+  },
+  DisconnectEdgeCommit {
+    edge_key: String,
+  },
   ContextMenuRequest {
     client_x: f64,
     client_y: f64,
+    #[serde(default)]
+    svg_x: Option<f64>,
+    #[serde(default)]
+    svg_y: Option<f64>,
     entity_id: Option<String>,
     entity_kind: Option<String>,
   },
@@ -706,6 +740,83 @@ mod tests {
       ViewportEvent::EdgeWaypointsCommit {
         edge_key: "e1".to_owned(),
         waypoints: vec![(120.0, 240.0), (260.0, 240.0)],
+      }
+    );
+
+    let start_conn = ViewportCommand::StartConnectMode {
+      from_id: "start".to_owned(),
+      from_side: Some(Side::Right),
+    };
+    let start_conn_json = serde_json::to_string(&start_conn).expect("serialize start connect");
+    assert_eq!(
+      serde_json::from_str::<ViewportCommand>(&start_conn_json).expect("parse start connect"),
+      start_conn
+    );
+
+    let ev_conn: ViewportEvent = serde_json::from_str(
+      r#"{"type":"connect_nodes_commit","from_id":"a","to_id":"b","from_side":"right","to_side":"left"}"#,
+    )
+    .expect("parse connect nodes");
+    assert_eq!(
+      ev_conn,
+      ViewportEvent::ConnectNodesCommit {
+        from_id: "a".to_owned(),
+        to_id: "b".to_owned(),
+        from_side: Some(Side::Right),
+        to_side: Some(Side::Left),
+      }
+    );
+
+    let ev_conn_new: ViewportEvent = serde_json::from_str(
+      r#"{"type":"connect_to_new_node_commit","from_id":"a","svg_x":420.0,"svg_y":280.0,"from_side":"bottom"}"#,
+    )
+    .expect("parse connect new node");
+    assert_eq!(
+      ev_conn_new,
+      ViewportEvent::ConnectToNewNodeCommit {
+        from_id: "a".to_owned(),
+        svg_x: 420.0,
+        svg_y: 280.0,
+        from_side: Some(Side::Bottom),
+      }
+    );
+
+    let ev_reconn: ViewportEvent = serde_json::from_str(
+      r#"{"type":"reconnect_edge_commit","edge_key":"e1","end":"to","new_node_id":"c"}"#,
+    )
+    .expect("parse reconnect edge");
+    assert_eq!(
+      ev_reconn,
+      ViewportEvent::ReconnectEdgeCommit {
+        edge_key: "e1".to_owned(),
+        end: EdgeEnd::To,
+        new_node_id: "c".to_owned(),
+      }
+    );
+
+    let ev_disc: ViewportEvent =
+      serde_json::from_str(r#"{"type":"disconnect_edge_commit","edge_key":"e1"}"#)
+        .expect("parse disconnect edge");
+    assert_eq!(
+      ev_disc,
+      ViewportEvent::DisconnectEdgeCommit {
+        edge_key: "e1".to_owned(),
+      }
+    );
+
+    let ev_ctx: ViewportEvent = serde_json::from_str(
+      r#"{"type":"context_menu_request","client_x":200.0,"client_y":150.0,"svg_x":120.0,"svg_y":90.0,"entity_id":null,"entity_kind":null}"#,
+    )
+    .expect("parse context menu with svg coords");
+    assert_eq!(
+      ev_ctx,
+      ViewportEvent::ContextMenuRequest {
+        client_x: 200.0,
+        client_y: 150.0,
+        svg_x: Some(120.0),
+        svg_y: Some(90.0),
+        entity_id: None,
+        entity_kind: None,
       }
     );
   }

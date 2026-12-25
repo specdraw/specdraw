@@ -690,6 +690,77 @@
   fill: rgba(37, 99, 235, 0.36);
 }
 
+/* 4-side node connection ports & selected-edge reconnect/disconnect endpoint handles */
+.studio-canvas-svg-host .specdraw-node-port {
+  fill: #ffffff;
+  stroke: #2563eb;
+  stroke-width: 2;
+  cursor: crosshair;
+  transition: fill 120ms ease, stroke-width 120ms ease;
+}
+
+.studio-canvas-svg-host .specdraw-node-port:hover {
+  fill: #2563eb;
+  stroke: #ffffff;
+  stroke-width: 2.25;
+}
+
+.studio-canvas-svg-host .specdraw-edge-endpoint {
+  fill: #ffffff;
+  stroke: #2563eb;
+  stroke-width: 2.25;
+  cursor: grab;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.28));
+}
+
+.studio-canvas-svg-host .specdraw-edge-endpoint:hover {
+  fill: #2563eb;
+  stroke: #ffffff;
+}
+
+.studio-canvas-svg-host .specdraw-connect-wire {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 2.25;
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+}
+
+.studio-canvas-svg-host .specdraw-connect-wire.is-disconnect {
+  stroke: #dc2626;
+  stroke-dasharray: 4 4;
+}
+
+.studio-canvas-svg-host .specdraw-connect-snap {
+  fill: rgba(37, 99, 235, 0.1);
+  stroke: #2563eb;
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+}
+
+.studio-canvas-svg-host .specdraw-connect-snap-dot {
+  fill: #2563eb;
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.studio-canvas-svg-host .specdraw-connect-new-hint {
+  fill: rgba(37, 99, 235, 0.08);
+  stroke: #2563eb;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.studio-canvas-svg-host .specdraw-connect-disconnect-ring {
+  fill: rgba(220, 38, 38, 0.16);
+  stroke: #dc2626;
+  stroke-width: 2;
+}
+
+[data-studio-connect-mode="true"] {
+  cursor: crosshair !important;
+}
+
 .studio-error-banner {
   position: absolute;
   top: 12px;

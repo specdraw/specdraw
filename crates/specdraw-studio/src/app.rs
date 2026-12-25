@@ -74,6 +74,8 @@ const MERMAID_SAMPLE_STATE: &str = include_str!("../../../fixtures/mermaid/order
 pub struct CanvasContextMenuState {
   pub client_x: f64,
   pub client_y: f64,
+  pub svg_x: Option<f64>,
+  pub svg_y: Option<f64>,
   pub entity: Option<EntitySelection>,
 }
 
@@ -524,9 +526,118 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 Err(err) => push_notice("Waypoint Update Failed", err, NoticeLevel::Error),
               }
             }
+            ViewportEvent::ConnectNodesCommit {
+              from_id,
+              to_id,
+              from_side,
+              to_side,
+            } => {
+              context_menu.set(None);
+              let res = workspace.write().add_edge_with_sides(
+                &from_id,
+                &to_id,
+                None,
+                EdgeKind::Normal,
+                from_side,
+                to_side,
+              );
+              match res {
+                Ok(edge_id) => {
+                  let ws = workspace.peek();
+                  sync_peers_to_js(&ws);
+                  let sel = ws.selected.clone();
+                  drop(ws);
+                  sync_selection_to_js(sel.as_ref());
+                  push_notice(
+                    "Connected",
+                    format!("Created edge {edge_id} ({from_id} → {to_id})."),
+                    NoticeLevel::Success,
+                  );
+                }
+                Err(err) => push_notice("Connect Failed", err, NoticeLevel::Error),
+              }
+            }
+            ViewportEvent::ConnectToNewNodeCommit {
+              from_id,
+              svg_x,
+              svg_y,
+              from_side,
+            } => {
+              context_menu.set(None);
+              let res =
+                workspace
+                  .write()
+                  .add_connected_node(&from_id, Some((svg_x, svg_y)), from_side);
+              match res {
+                Ok((new_id, edge_id)) => {
+                  let ws = workspace.peek();
+                  sync_peers_to_js(&ws);
+                  let sel = ws.selected.clone();
+                  let next_expanded = default_expanded_outline_ids(&ws.outline);
+                  drop(ws);
+                  expanded_outline.set(next_expanded);
+                  sync_selection_to_js(sel.as_ref());
+                  push_notice(
+                    "Node Created & Connected",
+                    format!("Added {new_id} connected via {edge_id}."),
+                    NoticeLevel::Success,
+                  );
+                }
+                Err(err) => push_notice("Create & Connect Failed", err, NoticeLevel::Error),
+              }
+            }
+            ViewportEvent::ReconnectEdgeCommit {
+              edge_key,
+              end,
+              new_node_id,
+            } => {
+              context_menu.set(None);
+              let res = workspace
+                .write()
+                .reconnect_edge(&edge_key, end, &new_node_id);
+              match res {
+                Ok(new_key) => {
+                  let ws = workspace.peek();
+                  sync_peers_to_js(&ws);
+                  let sel = ws.selected.clone();
+                  drop(ws);
+                  sync_selection_to_js(sel.as_ref());
+                  push_notice(
+                    "Edge Reconnected",
+                    format!("Rewired {new_key} to {new_node_id}."),
+                    NoticeLevel::Info,
+                  );
+                }
+                Err(err) => push_notice("Reconnect Failed", err, NoticeLevel::Error),
+              }
+            }
+            ViewportEvent::DisconnectEdgeCommit { edge_key } => {
+              context_menu.set(None);
+              let sel = EntitySelection {
+                id: edge_key.clone(),
+                kind: EntityKind::Edge,
+              };
+              let res = workspace.write().delete_entity(&sel);
+              match res {
+                Ok(_) => {
+                  let ws = workspace.peek();
+                  sync_peers_to_js(&ws);
+                  drop(ws);
+                  sync_selection_to_js(None);
+                  push_notice(
+                    "Edge Disconnected",
+                    format!("Removed edge {edge_key} (node positions preserved)."),
+                    NoticeLevel::Info,
+                  );
+                }
+                Err(err) => push_notice("Disconnect Failed", err, NoticeLevel::Error),
+              }
+            }
             ViewportEvent::ContextMenuRequest {
               client_x,
               client_y,
+              svg_x,
+              svg_y,
               entity_id,
               entity_kind,
             } => {
@@ -535,12 +646,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 kind: ViewportEvent::parse_entity_kind(entity_kind.as_deref()),
               });
               if let Some(ref sel) = entity {
-                workspace.write().selected = Some(sel.clone());
+                let keep_multi = sel.kind == EntityKind::Node
+                  && workspace.peek().multi_selected_nodes.len() >= 2
+                  && workspace
+                    .peek()
+                    .multi_selected_nodes
+                    .iter()
+                    .any(|id| id == &sel.id);
+                if keep_multi {
+                  workspace.write().selected = Some(sel.clone());
+                } else {
+                  workspace.write().set_single_selection(Some(sel.clone()));
+                }
                 sync_selection_to_js(Some(sel));
               }
               context_menu.set(Some(CanvasContextMenuState {
                 client_x,
                 client_y,
+                svg_x,
+                svg_y,
                 entity,
               }));
             }
@@ -5924,6 +6048,8 @@ mod tests {
       initial_context_menu: Some(CanvasContextMenuState {
         client_x: 320.0,
         client_y: 240.0,
+        svg_x: Some(320.0),
+        svg_y: Some(240.0),
         entity: Some(EntitySelection {
           id: "b_ir".to_owned(),
           kind: EntityKind::Node,
@@ -5978,6 +6104,8 @@ mod tests {
       initial_context_menu: Some(CanvasContextMenuState {
         client_x: 410.0,
         client_y: 190.0,
+        svg_x: Some(410.0),
+        svg_y: Some(190.0),
         entity: Some(EntitySelection {
           id: "e1".to_owned(),
           kind: EntityKind::Edge,
@@ -6135,6 +6263,8 @@ mod tests {
         initial_context_menu: Some(CanvasContextMenuState {
           client_x: 320.0,
           client_y: 240.0,
+          svg_x: Some(320.0),
+          svg_y: Some(240.0),
           entity: Some(EntitySelection {
             id: "b_ir".to_owned(),
             kind: EntityKind::Node,
@@ -6371,6 +6501,8 @@ mod tests {
       initial_context_menu: Some(CanvasContextMenuState {
         client_x: 240.0,
         client_y: 180.0,
+        svg_x: Some(240.0),
+        svg_y: Some(180.0),
         entity: Some(EntitySelection {
           id: "start".to_owned(),
           kind: EntityKind::Node,
@@ -6624,6 +6756,8 @@ mod tests {
       initial_context_menu: Some(CanvasContextMenuState {
         client_x: 180.0,
         client_y: 140.0,
+        svg_x: Some(180.0),
+        svg_y: Some(140.0),
         entity: Some(EntitySelection {
           id: "start".to_owned(),
           kind: EntityKind::Node,
