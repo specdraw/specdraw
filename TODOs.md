@@ -110,7 +110,7 @@
   - 在 `crates/specdraw-studio/src/state.rs` 实现全 7 类图种无冲突 ID 生成器与 `add_node` / `add_edge` / `duplicate_selected_node`（均保持 `diagram` 语义纯洁与 0 悬挂 `overrides`）
   - 接入顶栏/右键菜单/Inspector/`Edit` 菜单/`⌘K` 与 `⌘D` 快捷键，支持选中节点后「Connect to…」快速建边（`sequence` 建消息、`mindmap` 建跨分支关联）
   - 补齐全 7 图种增/连/复制单测、单步 Undo 往返测试与 8 项几何质检验证
-- [ ] **S7.6**: 实现多选、60fps 批量移动/改色与 6 向对齐/等距分布 — 支撑复杂工程图的批量精修并保持零高频帧 IPC 红线
+- [x] **S7.6** *(DONE)*: 实现多选、60fps 批量移动/改色与 6 向对齐/等距分布 — 支撑复杂工程图的批量精修并保持零高频帧 IPC 红线（提交 `58877cb`；落地 `Shift+Click`、`Shift+Drag` 框选与 `⌘A` 全选、`viewport.js` 60fps 多节点同步拖拽与单次 `nodes_move_commit`、右侧 Multi-Selection 检查器 6 向对齐/等距分布/批量 8 色/批量重置删除及单步原子 Undo，133 项测试与 6 项门禁全绿）
   - 扩展选择模型支持 `Shift+Click`、`Shift+Drag` 框选（marquee）与 `⌘A` 全选节点，保留空白拖画布平移零冲突
   - 在 `viewport.js` 实现多节点 60fps 同步拖拽与全部关联边实时橡皮筋重绘，`pointerup` 一次性提交 `nodes_move_commit` 落盘单条原子 Undo 快照
   - 右侧 Inspector 新增 Multi-Selection 卡片：批量 8 色 `ColorSwatch`、6 向对齐（左/水平中/右/顶/垂直中/底）、水平/垂直等距分布（`>= 3` 节点）与批量重置/删除，补齐几何数学单测与 JS 仿真测试
