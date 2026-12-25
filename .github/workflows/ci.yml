@@ -75,7 +75,10 @@ jobs:
 
   macos-studio:
     name: macOS Studio & NSPasteboard Verification
-    runs-on: macos-15
+    # Use the x86_64 Intel macOS 15 pool (supported through Nov 2027) to avoid
+    # GitHub's globally congested macOS arm64 runner queue timeouts while still
+    # verifying native macOS 15 AppKit / objc2 / NSPasteboardTypePNG paths.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
