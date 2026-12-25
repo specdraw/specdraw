@@ -495,6 +495,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let active_sample = ws_read.active_sample;
   let filtered_outline = filter_outline(&ws_read.outline, &outline_query());
   let selected_entity = ws_read.selected.clone();
+  let can_delete_selected = selected_entity
+    .as_ref()
+    .is_some_and(|sel| ws_read.can_delete_entity(sel));
   let selected_text_fields = selected_entity
     .as_ref()
     .and_then(|sel| ws_read.entity_text_fields(sel));
@@ -973,6 +976,33 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let mut do_delete_entity = move |sel: EntitySelection| {
+    let res = workspace.write().delete_entity(&sel);
+    match res {
+      Ok(outcome) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        sync_selection_to_js(None);
+        sync_peers_to_js(&workspace.read());
+        let suffix = if outcome.kind == EntityKind::Node && outcome.removed_edges > 0 {
+          format!(" and {} incident edge(s)", outcome.removed_edges)
+        } else {
+          String::new()
+        };
+        push_notice(
+          "Deleted",
+          format!(
+            "Removed {} {}{suffix}. Press ⌘Z to undo.",
+            outcome.kind.label(),
+            outcome.id
+          ),
+          NoticeLevel::Info,
+        );
+      }
+      Err(err) => push_notice("Delete Blocked", err, NoticeLevel::Warning),
+    }
+  };
+
   let mut do_commit_doc_title = move || {
     let draft = doc_title_draft();
     let res = workspace.write().set_doc_title(&draft);
@@ -1223,6 +1253,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "cmd:theme-sketch" => toggle_doc_theme(ThemePreset::Sketch),
       "cmd:undo" => do_undo(),
       "cmd:redo" => do_redo(),
+      "cmd:delete-selected" => {
+        if let Some(sel) = workspace.read().selected.clone() {
+          do_delete_entity(sel);
+        }
+      }
       "cmd:prune-orphans" => do_prune_orphans(),
       "cmd:reset-overrides" => do_reset_overrides(),
       _ => {}
@@ -1280,6 +1315,16 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let accel = mods.meta() || mods.ctrl();
         if !accel {
           if !overlays_open {
+            if matches!(event.key(), Key::Delete | Key::Backspace) {
+              let target_sel = workspace.read().selected.clone();
+              if let Some(sel) = target_sel
+                && workspace.read().can_delete_entity(&sel)
+              {
+                event.prevent_default();
+                do_delete_entity(sel);
+              }
+              return;
+            }
             let step = if mods.shift() { 24.0 } else { 8.0 };
             let delta = match event.key() {
               Key::ArrowLeft => Some((-step, 0.0)),
@@ -1508,6 +1553,18 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     "Redo"
                   }
                   MenubarShortcut { "⇧⌘Z" }
+                }
+                MenubarSeparator {}
+                MenubarItem {
+                  disabled: !can_delete_selected,
+                  destructive: true,
+                  onclick: move |_| {
+                    if let Some(sel) = workspace.read().selected.clone() {
+                      do_delete_entity(sel);
+                    }
+                  },
+                  "Delete Selected"
+                  MenubarShortcut { "⌫" }
                 }
                 MenubarSeparator {}
                 MenubarItem {
@@ -2399,6 +2456,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               rsx! {
                                 div {
                                   class: "studio-field-grid",
+                                  onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
                                   div {
                                     label { class: "studio-kv-label", "Offset X (px)" }
                                     NumberInput {
@@ -2483,6 +2541,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                   }
                                 }
                                 div {
+                                  onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
                                   label { class: "studio-kv-label", "Override Width (px)" }
                                   NumberInput {
                                     value: cur_w,
@@ -2613,6 +2672,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     "Reset Node"
                                   }
                                 }
+                                if can_delete_selected {
+                                  {
+                                    let del_sel = sel.clone();
+                                    rsx! {
+                                      Button {
+                                        variant: ButtonVariant::Destructive,
+                                        size: ButtonSize::Xs,
+                                        class: "w-full",
+                                        "data-testid": "btn-delete-entity",
+                                        onclick: move |_| do_delete_entity(del_sel.clone()),
+                                        "Delete Node"
+                                      }
+                                    }
+                                  }
+                                }
                               }
                             }
                           } else if let Some(edge_ov) = &selected_edge_ov {
@@ -2685,6 +2759,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                 }
                                 div {
                                   class: "studio-field-grid",
+                                  onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
                                   div {
                                     label { class: "studio-kv-label", "Label dX" }
                                     NumberInput {
@@ -2914,6 +2989,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                       }
                                     },
                                     "Reset Edge"
+                                  }
+                                }
+                                if can_delete_selected {
+                                  {
+                                    let del_sel = sel.clone();
+                                    rsx! {
+                                      Button {
+                                        variant: ButtonVariant::Destructive,
+                                        size: ButtonSize::Xs,
+                                        class: "w-full",
+                                        "data-testid": "btn-delete-entity",
+                                        onclick: move |_| do_delete_entity(del_sel.clone()),
+                                        "Delete Edge"
+                                      }
+                                    }
                                   }
                                 }
                               }
@@ -3397,6 +3487,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             let sel_cor_r = sel.id.clone();
             let sel_cor_l = sel.id.clone();
             let sel_renameable = workspace.read().entity_text_fields(&sel).is_some();
+            let sel_deletable = workspace.read().can_delete_entity(&sel);
+            let sel_delete_target = sel.clone();
             rsx! {
               if sel_renameable {
                 ContextMenuItem {
@@ -3577,6 +3669,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   }
                 },
                 "Reset Override"
+              }
+              if sel_deletable {
+                ContextMenuItem {
+                  destructive: true,
+                  "data-testid": "ctx-delete",
+                  onclick: move |_| {
+                    context_menu.set(None);
+                    do_delete_entity(sel_delete_target.clone());
+                  },
+                  "Delete {sel_kind.label()}"
+                }
               }
             }
           }
@@ -3957,7 +4060,7 @@ fn stop_arrow_key_bubble(event: &KeyboardEvent) {
 fn stop_text_input_shortcut_bubble(event: &KeyboardEvent) {
   if matches!(
     event.key(),
-    Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
+    Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown | Key::Backspace | Key::Delete
   ) {
     event.stop_propagation();
     return;
@@ -4194,6 +4297,9 @@ mod tests {
     assert!(node_dom.contains(r#"data-testid="ctx-focus""#));
     assert!(node_dom.contains(r#"data-testid="ctx-toggle-collapse""#));
     assert!(node_dom.contains(r#"data-testid="ctx-reset-override""#));
+    assert!(node_dom.contains(r#"data-testid="ctx-delete""#));
+    assert!(node_dom.contains(r#"data-testid="btn-delete-entity""#));
+    assert!(node_dom.contains("Delete Node"));
     assert!(node_dom.contains(r#"data-testid="ctx-fit""#));
     assert!(node_dom.contains(r#"data-testid="ctx-copy-png""#));
     assert!(node_dom.contains(r#"data-testid="ctx-copy-svg""#));
@@ -4233,6 +4339,9 @@ mod tests {
     assert!(edge_dom.contains(r#"data-testid="ctx-corridor-right""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-corridor-left""#));
     assert!(edge_dom.contains(r#"data-testid="ctx-clear-waypoints""#));
+    assert!(edge_dom.contains(r#"data-testid="ctx-delete""#));
+    assert!(edge_dom.contains(r#"data-testid="btn-delete-entity""#));
+    assert!(edge_dom.contains("Delete Edge"));
     assert!(edge_dom.contains("Manual Bend Waypoints:"));
     assert!(
       !edge_dom.contains(r#"data-studio-highlight="true""#),

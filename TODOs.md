@@ -51,7 +51,7 @@
 - [x] **S4.3** *(DONE)*: 支持节点、连线与文档标题直接重命名（覆盖全 7 类图种） — 检查器顶部提供防 IME 抖动的标题/副标题编辑框（支持 Enter 提交、Esc 撤销、保留稳定 `id` 与全部 `overrides`/Undo 历史），并支持画布双击节点/连线及右键菜单直达编辑（全 7 类图种节点/连线/分组/标题单测 + `dioxus-ssr` + `viewport_js_test.mjs` + `clippy -D warnings` 全绿）
   - 覆盖 `arch` / `mindmap` / `sequence` / `flowchart` / `class` / `er` / `state` 全 7 类图种单元测试与 `dioxus-ssr` + `viewport_js_test.mjs` 验证
 - [x] **S4.4** *(DONE)*: 通过全仓 6 项验证门禁与 Release 实机回归验证 — 跑通 `fmt` / `clippy` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，实测 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下 Copy PNG 无闪退且空闲 CPU 降至目标阈值以下（默认升级为 `Flow: Hover` 悬停流动并修复虚线边 CSS 优先级；全仓 103 项 Rust 测试 + 双 `wasm32` + JS 仿真全绿；Release 实机前台聚焦与后台失焦 `top` 实测全 4 进程均为 `0.0%` CPU、`< 1 csw/s`；实机 `NSPasteboardTypePNG` 在 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下 0 闪退往返通过）
-- [x] **S4.5** *(DONE)*: 上游发布 `dioxus-shadcn 0.10.1` 并完成 `specdraw-studio` 原生 `ColorPicker` / `ColorSwatch` / `Toolbar` 接入 — 上游 PR #37/#38 合入并发布 4 个 Crate 至 crates.io（标签 `v0.10.1`），下游在分支 `feat/adopt-dioxus-shadcn-0.10.1`（`66c550d`）全面替换 3 处色板/拾色器与 2 处工具栏，105 项全仓测试 + 双 `wasm32` + JS 仿真全绿（待合入 `main`）
+- [x] **S4.5** *(DONE)*: 上游发布 `dioxus-shadcn 0.10.1` 并完成 `specdraw-studio` 原生 `ColorPicker` / `ColorSwatch` / `Toolbar` 接入 — 上游 PR #37/#38 合入并发布 4 个 Crate 至 crates.io（标签 `v0.10.1`），下游在分支 `feat/adopt-dioxus-shadcn-0.10.1`（`66c550d`）全面替换 3 处色板/拾色器与 2 处工具栏，105 项全仓测试 + 双 `wasm32` + JS 仿真全绿（已本地合入 `main`）
 
 ## Stage 5: CI 稳定性修复、Studio 美学重构与高效编辑闭环 (v0.3.2)
 
@@ -74,7 +74,7 @@
 - [x] **S5.5** *(DONE)*: 左侧 IR 面板落地纯 Rust YAML / JSON 语法高亮编辑器 — 新增 `crates/specdraw-studio/src/highlight.rs` 零依赖词法高亮与同步滚动编辑层（支持 Light/Dark 语义色板、行号槽、解析错误行高亮、`viewport.js` 零 IPC 同步滚动与 `Tab`/`Shift+Tab` 2 空格缩进，4 项词法单测 + SSR + JS 仿真 + Clippy + 双 `wasm32` 全绿）
   - 精准着色 YAML（key、string、number、bool/null、comment、list marker、标点）与 JSON（key、string、number、bool/null、标点），自动跟随 Light/Dark 语义主题色板
   - 提供行号槽、透明文本 `<textarea>` 与高亮层像素级同步滚动、语法错误行标示、Tab 2 空格缩进与 `⌘↵` 即时应用，补齐词法单测与 SSR 验证
-- [ ] **S5.6**: 支持选中节点与连线的快捷删除 — 在 `crates/specdraw-studio/src/state.rs` 与 `app.rs` 实现 7 类图种安全删除与一步 Undo
+- [x] **S5.6** *(DONE)*: 支持选中节点与连线的快捷删除 — 在 `crates/specdraw-studio/src/state.rs` 与 `app.rs` 实现 7 类图种安全删除与一步 Undo（实现 `can_delete_entity`/`delete_entity` 关联边与 `overrides` 级联清理、最小结构保护与原子回滚，接入隔离输入框的 `Delete`/`Backspace`、右键菜单、Edit 菜单、⌘K 与 Inspector 删除按钮，全仓 113 项测试与 6 项门禁全绿）
   - 删除节点时联动清理关联边与 `overrides` 防止悬挂引用，入栈 `HistoryStack` 支持 `⌘Z` 无损恢复
   - 接入画布 `Delete`/`Backspace` 快捷键（严格隔离文本输入框与弹窗焦点）、右键菜单与 Inspector 删除操作，补齐全 7 图种单测与 SSR 回归测试
 - [ ] **S5.7**: 通过 Stage 5 全仓 6 项门禁、Studio 实机视觉验收与 GitHub CI 绿灯验证

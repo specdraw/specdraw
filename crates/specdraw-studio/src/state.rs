@@ -4,7 +4,7 @@
 //! Keeping all document/layout/override state in a pure Rust module makes every
 //! workflow deterministically unit-testable without requiring a live WebView.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -183,6 +183,14 @@ pub struct EntityTextFields {
   pub allow_empty_primary: bool,
   pub secondary_label_title: Option<&'static str>,
   pub secondary: Option<String>,
+}
+
+/// Summary of a completed node or edge deletion for toast feedback and testing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeleteOutcome {
+  pub id: String,
+  pub kind: EntityKind,
+  pub removed_edges: usize,
 }
 
 /// Hierarchical outline tree item built directly from a [`Document`].
@@ -1680,6 +1688,302 @@ impl StudioWorkspace {
     Ok(true)
   }
 
+  /// Returns `true` when `sel` refers to a node or edge that can be safely deleted
+  /// without violating diagram-level minimum invariants (e.g. mindmap root, last node).
+  #[must_use]
+  pub fn can_delete_entity(&self, sel: &EntitySelection) -> bool {
+    let (clean_id, eff_kind) = normalize_entity_target(sel);
+    match (&self.doc.diagram, eff_kind) {
+      (Diagram::Arch(arch), EntityKind::Node) => {
+        let total: usize = arch.layers.iter().map(|l| l.nodes.len()).sum();
+        total > 1
+          && arch
+            .layers
+            .iter()
+            .any(|l| l.nodes.iter().any(|n| n.id == clean_id))
+      }
+      (Diagram::Arch(arch), EntityKind::Edge) => find_edge_by_key(&arch.edges, clean_id, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .is_some(),
+      (Diagram::Mindmap(mm), EntityKind::Node) => {
+        clean_id != mm.root.id && find_mindmap_node(&mm.root, clean_id).is_some()
+      }
+      (Diagram::Mindmap(mm), EntityKind::Edge) => find_edge_by_key(&mm.relations, clean_id, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .is_some(),
+      (Diagram::Sequence(seq), EntityKind::Node) => {
+        seq.participants.len() > 1 && seq.participants.iter().any(|p| p.id == clean_id)
+      }
+      (Diagram::Sequence(seq), EntityKind::Edge) => {
+        let mut pair_counts: HashMap<(&str, &str), usize> = HashMap::new();
+        find_seq_message(&seq.events, clean_id, &mut pair_counts).is_some()
+      }
+      (Diagram::Flowchart(flow), EntityKind::Node) => {
+        flow.nodes.len() > 1 && flow.nodes.iter().any(|n| n.id == clean_id)
+      }
+      (Diagram::Flowchart(flow), EntityKind::Edge) => {
+        find_edge_by_key(&flow.edges, clean_id, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        })
+        .is_some()
+      }
+      (Diagram::Class(cd), EntityKind::Node) => {
+        cd.classes.len() > 1 && cd.classes.iter().any(|c| c.id == clean_id)
+      }
+      (Diagram::Class(cd), EntityKind::Edge) => find_edge_by_key(&cd.relations, clean_id, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .is_some(),
+      (Diagram::Er(er), EntityKind::Node) => {
+        er.entities.len() > 1 && er.entities.iter().any(|e| e.id == clean_id)
+      }
+      (Diagram::Er(er), EntityKind::Edge) => find_edge_by_key(&er.relations, clean_id, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .is_some(),
+      (Diagram::State(sd), EntityKind::Node) => {
+        sd.states.len() > 1 && sd.states.iter().any(|s| s.id == clean_id)
+      }
+      (Diagram::State(sd), EntityKind::Edge) => find_edge_by_key(&sd.transitions, clean_id, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .is_some(),
+      _ => false,
+    }
+  }
+
+  /// Safely deletes a selected node or edge across all 7 diagram kinds, cascade-removing
+  /// incident edges/relations and stale `overrides`, with atomic rollback on constraint
+  /// violation and single-step `HistoryStack` Undo support.
+  pub fn delete_entity(&mut self, sel: &EntitySelection) -> Result<DeleteOutcome, String> {
+    self.flush_pending_history();
+    let (clean_id_ref, eff_kind) = normalize_entity_target(sel);
+    let clean_id = clean_id_ref.to_owned();
+    let before = self.doc.clone();
+    let mut removed_edges = 0usize;
+
+    let deleted = match (&mut self.doc.diagram, eff_kind) {
+      (Diagram::Arch(arch), EntityKind::Node) => {
+        let total: usize = arch.layers.iter().map(|l| l.nodes.len()).sum();
+        if total <= 1 {
+          return Err("Cannot delete the last remaining node in the diagram.".to_owned());
+        }
+        let mut found = false;
+        let mut emptied_layers: HashSet<String> = HashSet::new();
+        for layer in &mut arch.layers {
+          let before_len = layer.nodes.len();
+          layer.nodes.retain(|n| n.id != clean_id);
+          if layer.nodes.len() < before_len {
+            found = true;
+          }
+          for n in &mut layer.nodes {
+            n.enclose.retain(|enc| enc != &clean_id);
+          }
+          if layer.nodes.is_empty() {
+            emptied_layers.insert(format!("layer:{}", layer.id));
+          }
+        }
+        if found {
+          arch.layers.retain(|l| !l.nodes.is_empty());
+          let prev_edges = arch.edges.len();
+          arch.edges.retain(|e| {
+            e.from != clean_id
+              && e.to != clean_id
+              && e.via.as_deref() != Some(clean_id.as_str())
+              && !emptied_layers.contains(&e.from)
+              && !emptied_layers.contains(&e.to)
+          });
+          removed_edges = prev_edges - arch.edges.len();
+        }
+        found
+      }
+      (Diagram::Arch(arch), EntityKind::Edge) => {
+        let removed = remove_edge_by_key(&mut arch.edges, &clean_id, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        });
+        if removed {
+          removed_edges = 1;
+        }
+        removed
+      }
+      (Diagram::Mindmap(mm), EntityKind::Node) => {
+        if clean_id == mm.root.id {
+          return Err("Cannot delete the root node of a mindmap.".to_owned());
+        }
+        let mut removed_ids = HashSet::new();
+        let found = remove_mindmap_subtree(&mut mm.root, &clean_id, &mut removed_ids);
+        if found {
+          let prev_rels = mm.relations.len();
+          mm.relations
+            .retain(|r| !removed_ids.contains(&r.from) && !removed_ids.contains(&r.to));
+          removed_edges = prev_rels - mm.relations.len();
+        }
+        found
+      }
+      (Diagram::Mindmap(mm), EntityKind::Edge) => {
+        let removed = remove_edge_by_key(&mut mm.relations, &clean_id, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        });
+        if removed {
+          removed_edges = 1;
+        }
+        removed
+      }
+      (Diagram::Sequence(seq), EntityKind::Node) => {
+        if seq.participants.len() <= 1 {
+          return Err("Cannot delete the last remaining participant.".to_owned());
+        }
+        let before_len = seq.participants.len();
+        seq.participants.retain(|p| p.id != clean_id);
+        let found = seq.participants.len() < before_len;
+        if found {
+          removed_edges = prune_seq_events_for_participant(&mut seq.events, &clean_id);
+          if seq.events.is_empty() {
+            self.doc = before;
+            return Err(
+              "Cannot delete this participant because no sequence events would remain.".to_owned(),
+            );
+          }
+        }
+        found
+      }
+      (Diagram::Sequence(seq), EntityKind::Edge) => {
+        let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+        let removed = remove_seq_message_by_key(&mut seq.events, &clean_id, &mut pair_counts);
+        if removed {
+          if seq.events.is_empty() {
+            self.doc = before;
+            return Err("Cannot delete the last remaining event in a sequence diagram.".to_owned());
+          }
+          removed_edges = 1;
+        }
+        removed
+      }
+      (Diagram::Flowchart(flow), EntityKind::Node) => {
+        if flow.nodes.len() <= 1 {
+          return Err("Cannot delete the last remaining node in the flowchart.".to_owned());
+        }
+        let before_len = flow.nodes.len();
+        flow.nodes.retain(|n| n.id != clean_id);
+        let found = flow.nodes.len() < before_len;
+        if found {
+          let prev_edges = flow.edges.len();
+          flow
+            .edges
+            .retain(|e| e.from != clean_id && e.to != clean_id);
+          removed_edges = prev_edges - flow.edges.len();
+        }
+        found
+      }
+      (Diagram::Flowchart(flow), EntityKind::Edge) => {
+        let removed = remove_edge_by_key(&mut flow.edges, &clean_id, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        });
+        if removed {
+          removed_edges = 1;
+        }
+        removed
+      }
+      (Diagram::Class(cd), EntityKind::Node) => {
+        if cd.classes.len() <= 1 {
+          return Err("Cannot delete the last remaining class in the diagram.".to_owned());
+        }
+        let before_len = cd.classes.len();
+        cd.classes.retain(|c| c.id != clean_id);
+        let found = cd.classes.len() < before_len;
+        if found {
+          let prev_rels = cd.relations.len();
+          cd.relations
+            .retain(|r| r.from != clean_id && r.to != clean_id);
+          removed_edges = prev_rels - cd.relations.len();
+        }
+        found
+      }
+      (Diagram::Class(cd), EntityKind::Edge) => {
+        let removed = remove_edge_by_key(&mut cd.relations, &clean_id, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        });
+        if removed {
+          removed_edges = 1;
+        }
+        removed
+      }
+      (Diagram::Er(er), EntityKind::Node) => {
+        if er.entities.len() <= 1 {
+          return Err("Cannot delete the last remaining entity in the ER diagram.".to_owned());
+        }
+        let before_len = er.entities.len();
+        er.entities.retain(|e| e.id != clean_id);
+        let found = er.entities.len() < before_len;
+        if found {
+          let prev_rels = er.relations.len();
+          er.relations
+            .retain(|r| r.from != clean_id && r.to != clean_id);
+          removed_edges = prev_rels - er.relations.len();
+        }
+        found
+      }
+      (Diagram::Er(er), EntityKind::Edge) => {
+        let removed = remove_edge_by_key(&mut er.relations, &clean_id, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        });
+        if removed {
+          removed_edges = 1;
+        }
+        removed
+      }
+      (Diagram::State(sd), EntityKind::Node) => {
+        if sd.states.len() <= 1 {
+          return Err("Cannot delete the last remaining state in the diagram.".to_owned());
+        }
+        let before_len = sd.states.len();
+        sd.states.retain(|s| s.id != clean_id);
+        let found = sd.states.len() < before_len;
+        if found {
+          let prev_tr = sd.transitions.len();
+          sd.transitions
+            .retain(|t| t.from != clean_id && t.to != clean_id);
+          removed_edges = prev_tr - sd.transitions.len();
+        }
+        found
+      }
+      (Diagram::State(sd), EntityKind::Edge) => {
+        let removed = remove_edge_by_key(&mut sd.transitions, &clean_id, |t| {
+          (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+        });
+        if removed {
+          removed_edges = 1;
+        }
+        removed
+      }
+      _ => false,
+    };
+
+    if !deleted {
+      self.doc = before;
+      return Err(format!("Selected entity '{}' cannot be deleted.", sel.id));
+    }
+
+    // Cascade-clean overrides for the deleted node and any removed edges so zero orphan warnings linger.
+    let _ = self.doc.prune_orphan_overrides();
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+
+    self.selected = None;
+    self
+      .history
+      .push(before, format!("Delete {} {}", eff_kind.label(), clean_id));
+    Ok(DeleteOutcome {
+      id: clean_id,
+      kind: eff_kind,
+      removed_edges,
+    })
+  }
+
   /// Sets or clears a node's semantic tone override (`overrides.nodes[id].tone`) with Undo support.
   pub fn set_node_tone(&mut self, node_id: &str, tone: Option<Tone>) -> Result<(), String> {
     let mut ov = self
@@ -2369,6 +2673,12 @@ impl StudioWorkspace {
         shortcut: Some("⇧⌘Z"),
       },
       CommandAction {
+        id: "cmd:delete-selected".to_owned(),
+        group: "Actions",
+        label: "Delete Selected Node / Edge".to_owned(),
+        shortcut: Some("⌫"),
+      },
+      CommandAction {
         id: "cmd:prune-orphans".to_owned(),
         group: "Actions",
         label: "Prune Orphan Overrides".to_owned(),
@@ -2579,6 +2889,145 @@ fn find_mindmap_node_mut<'a>(node: &'a mut MindmapNode, id: &str) -> Option<&'a 
     }
   }
   None
+}
+
+fn collect_mindmap_ids(node: &MindmapNode, out: &mut HashSet<String>) {
+  out.insert(node.id.clone());
+  for child in &node.children {
+    collect_mindmap_ids(child, out);
+  }
+}
+
+fn remove_mindmap_subtree(
+  parent: &mut MindmapNode,
+  target_id: &str,
+  removed_ids: &mut HashSet<String>,
+) -> bool {
+  if let Some(pos) = parent.children.iter().position(|c| c.id == target_id) {
+    let removed = parent.children.remove(pos);
+    collect_mindmap_ids(&removed, removed_ids);
+    return true;
+  }
+  for child in &mut parent.children {
+    if remove_mindmap_subtree(child, target_id, removed_ids) {
+      return true;
+    }
+  }
+  false
+}
+
+fn remove_edge_by_key<T>(
+  items: &mut Vec<T>,
+  target_key: &str,
+  extract: impl Fn(&T) -> (Option<&str>, &str, &str),
+) -> bool {
+  let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+  let mut target_idx = None;
+  for (idx, item) in items.iter().enumerate() {
+    let (id, from, to) = extract(item);
+    let occ = {
+      let count = pair_counts
+        .entry((from.to_owned(), to.to_owned()))
+        .or_insert(0);
+      let cur = *count;
+      *count += 1;
+      cur
+    };
+    if deterministic_edge_key(id, from, to, occ) == target_key {
+      target_idx = Some(idx);
+      break;
+    }
+  }
+  if let Some(idx) = target_idx {
+    items.remove(idx);
+    true
+  } else {
+    false
+  }
+}
+
+fn prune_seq_events_for_participant(events: &mut Vec<SeqEvent>, participant_id: &str) -> usize {
+  let mut removed_msgs = 0usize;
+  let mut kept = Vec::with_capacity(events.len());
+  for ev in events.drain(..) {
+    match ev {
+      SeqEvent::Message(m) => {
+        if m.from == participant_id || m.to == participant_id {
+          removed_msgs += 1;
+        } else {
+          kept.push(SeqEvent::Message(m));
+        }
+      }
+      SeqEvent::Note(mut n) => {
+        n.over.retain(|p| p != participant_id);
+        if !n.over.is_empty() {
+          kept.push(SeqEvent::Note(n));
+        }
+      }
+      SeqEvent::Group(mut g) => {
+        removed_msgs += prune_seq_events_for_participant(&mut g.events, participant_id);
+        for b in &mut g.else_branches {
+          removed_msgs += prune_seq_events_for_participant(&mut b.events, participant_id);
+        }
+        g.else_branches.retain(|b| !b.events.is_empty());
+        if !g.events.is_empty() || !g.else_branches.is_empty() {
+          kept.push(SeqEvent::Group(g));
+        }
+      }
+      SeqEvent::Divider(d) => kept.push(SeqEvent::Divider(d)),
+    }
+  }
+  *events = kept;
+  removed_msgs
+}
+
+fn remove_seq_message_by_key(
+  events: &mut Vec<SeqEvent>,
+  target_key: &str,
+  pair_counts: &mut HashMap<(String, String), usize>,
+) -> bool {
+  let mut removed = false;
+  let mut kept = Vec::with_capacity(events.len());
+  for ev in events.drain(..) {
+    match ev {
+      SeqEvent::Message(m) => {
+        if !removed {
+          let occ = if m.id.is_some() {
+            0
+          } else {
+            let count = pair_counts
+              .entry((m.from.clone(), m.to.clone()))
+              .or_insert(0);
+            let cur = *count;
+            *count += 1;
+            cur
+          };
+          if deterministic_edge_key(m.id.as_deref(), &m.from, &m.to, occ) == target_key {
+            removed = true;
+            continue;
+          }
+        }
+        kept.push(SeqEvent::Message(m));
+      }
+      SeqEvent::Group(mut g) => {
+        if !removed && remove_seq_message_by_key(&mut g.events, target_key, pair_counts) {
+          removed = true;
+        }
+        for b in &mut g.else_branches {
+          if !removed && remove_seq_message_by_key(&mut b.events, target_key, pair_counts) {
+            removed = true;
+          }
+        }
+        g.else_branches.retain(|b| !b.events.is_empty());
+        if !g.events.is_empty() || !g.else_branches.is_empty() {
+          kept.push(SeqEvent::Group(g));
+        }
+      }
+      other => kept.push(other),
+    }
+  }
+  *events = kept;
+  removed
 }
 
 fn find_edge_by_key<'a, T>(
@@ -4627,5 +5076,99 @@ mod tests {
       assert!(undone.is_some());
       assert_eq!(ws.doc.meta.title, baseline_title);
     }
+  }
+
+  #[test]
+  fn delete_nodes_and_edges_cascade_cleanly_across_all_seven_kinds_with_undo() {
+    let cases: &[(BuiltInSample, &str, &str)] = &[
+      (BuiltInSample::Arch, "cli_mcp", "e1"),
+      (BuiltInSample::Mindmap, "b_ir", "ai_lint->c_route"),
+      (BuiltInSample::Sequence, "studio", "user->agent"),
+      (BuiltInSample::Flowchart, "risk", "start->auth"),
+      (BuiltInSample::Class, "order_item", "order->order_item"),
+      (BuiltInSample::Er, "payments", "invoices->payments"),
+      (BuiltInSample::State, "authorizing", "created->authorizing"),
+    ];
+
+    for &(sample, node_id, edge_key) in cases {
+      let mut ws = StudioWorkspace::from_sample(sample).expect("load sample");
+      // Attach overrides to both node and edge to verify cascade override cleanup (0 orphan warnings).
+      ws.set_node_tone(node_id, Some(Tone::Blue))
+        .expect("set node tone");
+      let edge_sel = EntitySelection {
+        id: edge_key.to_owned(),
+        kind: EntityKind::Edge,
+      };
+      assert!(
+        ws.can_delete_entity(&edge_sel),
+        "expected edge {edge_key} in {sample:?} to be deletable"
+      );
+      let orig_edges = ws.rendered.report.metrics.edge_count;
+      let out = ws.delete_entity(&edge_sel).expect("delete edge");
+      assert_eq!(out.kind, EntityKind::Edge);
+      assert_eq!(out.removed_edges, 1);
+      assert!(ws.selected.is_none());
+      assert_eq!(ws.rendered.report.error_count, 0);
+      assert!(ws.rendered.report.metrics.edge_count < orig_edges);
+      ws.undo().expect("undo edge delete");
+      assert_eq!(ws.rendered.report.metrics.edge_count, orig_edges);
+
+      let node_sel = EntitySelection {
+        id: node_id.to_owned(),
+        kind: EntityKind::Node,
+      };
+      assert!(
+        ws.can_delete_entity(&node_sel),
+        "expected {node_id} in {sample:?} to be deletable"
+      );
+      let orig_nodes = ws.rendered.report.metrics.node_count;
+      let outcome = ws.delete_entity(&node_sel).expect("delete node");
+      assert_eq!(outcome.kind, EntityKind::Node);
+      assert!(ws.selected.is_none());
+      assert!(!ws.doc.overrides.nodes.contains_key(node_id));
+      assert_eq!(ws.rendered.report.error_count, 0);
+      assert!(
+        !ws
+          .rendered
+          .report
+          .diagnostics
+          .iter()
+          .any(|d| d.code == DiagnosticCode::OrphanOverride),
+        "cascade delete must leave zero orphan override warnings ({sample:?})"
+      );
+      assert!(ws.rendered.report.metrics.node_count < orig_nodes);
+
+      // Single Undo restores node, incident edges, and overrides cleanly.
+      ws.undo().expect("undo node delete");
+      assert_eq!(ws.rendered.report.metrics.node_count, orig_nodes);
+      assert!(ws.doc.overrides.nodes.contains_key(node_id));
+    }
+
+    // Reverse verification: mindmap root cannot be deleted.
+    let mut mm = StudioWorkspace::from_sample(BuiltInSample::Mindmap).expect("load mindmap");
+    let root_sel = EntitySelection {
+      id: "root".to_owned(),
+      kind: EntityKind::Node,
+    };
+    assert!(!mm.can_delete_entity(&root_sel));
+    assert!(mm.delete_entity(&root_sel).is_err());
+
+    // Reverse verification: deleting the last node in a 1-node flowchart is rejected cleanly.
+    let single_flow = r#"version: "0.1"
+meta:
+  slug: "single"
+  title: "Single Node"
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "only", label: "Only Node" }
+"#;
+    let mut single_ws = StudioWorkspace::from_source_str(single_flow, None).expect("single flow");
+    let only_sel = EntitySelection {
+      id: "only".to_owned(),
+      kind: EntityKind::Node,
+    };
+    assert!(!single_ws.can_delete_entity(&only_sel));
+    assert!(single_ws.delete_entity(&only_sel).is_err());
   }
 }
