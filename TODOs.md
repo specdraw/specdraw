@@ -51,3 +51,37 @@
 - [x] **S4.3** *(DONE)*: 支持节点、连线与文档标题直接重命名（覆盖全 7 类图种） — 检查器顶部提供防 IME 抖动的标题/副标题编辑框（支持 Enter 提交、Esc 撤销、保留稳定 `id` 与全部 `overrides`/Undo 历史），并支持画布双击节点/连线及右键菜单直达编辑（全 7 类图种节点/连线/分组/标题单测 + `dioxus-ssr` + `viewport_js_test.mjs` + `clippy -D warnings` 全绿）
   - 覆盖 `arch` / `mindmap` / `sequence` / `flowchart` / `class` / `er` / `state` 全 7 类图种单元测试与 `dioxus-ssr` + `viewport_js_test.mjs` 验证
 - [x] **S4.4** *(DONE)*: 通过全仓 6 项验证门禁与 Release 实机回归验证 — 跑通 `fmt` / `clippy` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，实测 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下 Copy PNG 无闪退且空闲 CPU 降至目标阈值以下（默认升级为 `Flow: Hover` 悬停流动并修复虚线边 CSS 优先级；全仓 103 项 Rust 测试 + 双 `wasm32` + JS 仿真全绿；Release 实机前台聚焦与后台失焦 `top` 实测全 4 进程均为 `0.0%` CPU、`< 1 csw/s`；实机 `NSPasteboardTypePNG` 在 `LD_LIBRARY_PATH=/opt/homebrew/lib` 下 0 闪退往返通过）
+- [x] **S4.5** *(DONE)*: 上游发布 `dioxus-shadcn 0.10.1` 并完成 `specdraw-studio` 原生 `ColorPicker` / `ColorSwatch` / `Toolbar` 接入 — 上游 PR #37/#38 合入并发布 4 个 Crate 至 crates.io（标签 `v0.10.1`），下游在分支 `feat/adopt-dioxus-shadcn-0.10.1`（`66c550d`）全面替换 3 处色板/拾色器与 2 处工具栏，105 项全仓测试 + 双 `wasm32` + JS 仿真全绿（待合入 `main`）
+
+## Stage 5: CI 稳定性修复、Studio 美学重构与高效编辑闭环 (v0.3.2)
+
+- [ ] **S5.1**: 修复 GitHub CI `macos-latest` Runner 分配失败与 Node 20 弃用告警（Run `#51616027997`） — 拆分高速主门禁至 `ubuntu-latest`，保留轻量 `macos-studio` 独立校验并升级 `.github/workflows/{ci,release}.yml`
+  - 根因：Run `#51616027997` 中 `Linux Core & CLI Verification` 59s 通过，而 `Format, Clippy, Tests & WASM` 独占 `macos-latest` arm64 配额排队 15m 后 `The job was not acquired by Runner` 失败，且 `actions/checkout@v4` 触发 Node.js 20 弃用告警
+  - 将 `fmt`、核心与 CLI `clippy`/`test`、`viewport_js_test.mjs`、双 `wasm32` 检查、AI Skill 与 Mermaid `--strict` 质检全部迁至 `ubuntu-latest`（并配置 `webkit2gtk` 验证 Linux 下 `specdraw-studio` 单元测试）
+  - 保留轻量 `macos-studio` Job 专门验证 macOS `objc2`/`NSPasteboardTypePNG` 剪贴板与桌面编译，新增 `concurrency` 取消陈旧排队，升级 Actions 至支持 Node 24 的版本并核查 `release.yml` runner 标签
+- [ ] **S5.2**: 补齐 `studio.css` Tailwind Preflight 并根除弹窗常驻/偏斜、原生丑边框与大纲圆点 — 修复 `crates/specdraw-studio/assets/studio.css` 并补自动化 CSS 守卫测试
+  - 补齐 `[hidden]:where(:not([hidden="until-found"])) { display: none !important; }`，根除 `DialogContent` 的 `.grid` 覆盖 `hidden` 导致 Mermaid 与 `⌘K` 弹窗启动即常驻画布且无遮罩的缺陷
+  - 改用独立 CSS `translate` 属性修复 `.-translate-x-1/2` 与 `.-translate-y-1/2` 相互覆盖导致的弹窗右偏问题
+  - 补齐 `button`/`input`/`select`/`textarea`/`ul, ol`/`h1–h6, p` Preflight 重置，消除 `Menubar`、`Tabs`、`Ghost Button`、`NumberInput` 的 macOS WKWebView 原生凸边框与大纲树 `•`/`○` 列表圆点
+  - 在 `crates/specdraw-studio/src/app.rs` 补强 CSS 契约回归测试，锁死 `[hidden]`、独立 `translate`、`button`/`ul` 重置与 SSR utility 覆盖
+- [ ] **S5.3**: 全面美化 Studio 三栏工作台视觉体系与信息层次 — 重构 `crates/specdraw-studio/src/app.rs` 与 `assets/studio.css` 的顶栏、三栏、大纲、检查器与弹窗观感
+  - 重构顶栏为精致单行桌面工具栏：品牌标识 + 扁平无边框 `Menubar` + 状态文件芯片 + 带合理间距的 `Search ⌘K` + 高频动作按钮 + Light/Dark 快速切换
+  - 优化三栏视觉层次：自定义细滚动条、OKLCH 表面/边框/留白密度、大纲树层级缩进与显示层剥离内联反引号装饰（保留原始值可编辑）、右侧 Inspector/Lint/Theme/Export 分组卡片与空状态提示、弹窗柔和遮罩
+  - 严守红线：零 `<foreignObject>`、零高频帧 IPC、全部 Overlay 置于 Transform 与 `ResizablePanelGroup` 外部、零 `backdrop-filter` 功耗回退
+- [ ] **S5.4**: 将 Mermaid 导入升级为顶栏独立按钮并新增 `New Diagram` 7 类图起步模板 — 提升导入与新建可达性，优化弹窗分段切换体验
+  - 在顶栏快捷区新增显眼的 `Import Mermaid` 按钮（附快捷键 `⇧⌘M`），优化弹窗内 `Flow / Sequence / Class / ER / State` 分段切换与一键清空，保留 `File` 菜单与 `⌘K` 入口
+  - 新增 `File → New Diagram`（及顶栏/命令面板入口）支持一键创建 7 类图干净模板，接入完整 Undo 快照与大纲/视口自动适配
+- [ ] **S5.5**: 左侧 IR 面板落地纯 Rust YAML / JSON 语法高亮编辑器 — 新增 `crates/specdraw-studio/src/highlight.rs` 零依赖词法高亮与同步滚动编辑层
+  - 精准着色 YAML（key、string、number、bool/null、comment、list marker、标点）与 JSON（key、string、number、bool/null、标点），自动跟随 Light/Dark 语义主题色板
+  - 提供行号槽、透明文本 `<textarea>` 与高亮层像素级同步滚动、语法错误行标示、Tab 2 空格缩进与 `⌘↵` 即时应用，补齐词法单测与 SSR 验证
+- [ ] **S5.6**: 支持选中节点与连线的快捷删除 — 在 `crates/specdraw-studio/src/state.rs` 与 `app.rs` 实现 7 类图种安全删除与一步 Undo
+  - 删除节点时联动清理关联边与 `overrides` 防止悬挂引用，入栈 `HistoryStack` 支持 `⌘Z` 无损恢复
+  - 接入画布 `Delete`/`Backspace` 快捷键（严格隔离文本输入框与弹窗焦点）、右键菜单与 Inspector 删除操作，补齐全 7 图种单测与 SSR 回归测试
+- [ ] **S5.7**: 通过 Stage 5 全仓 6 项门禁、Studio 实机视觉验收与 GitHub CI 绿灯验证
+  - 跑通 `fmt` / `clippy -D warnings` / `cargo test --workspace` / 双 `wasm32` / `viewport_js_test.mjs`
+  - 实机启动 `specdraw-studio` 目检 Light/Dark 双主题顶栏、三栏、大纲、Mermaid 按钮与弹窗、YAML/JSON 语法高亮同步滚动及空闲 CPU `0.0%`
+
+## Stage 6: 核心导入增强与开源生态正式发布 (v0.4)
+
+- [ ] **S6.1**: 增强 `import --from mermaid` 野生语法覆盖度 — 扩展 `crates/specdraw-core/src/import/mermaid/` 支持 `mindmap` 语法及 `flowchart` `classDef`/`style` 配色映射，全量语料通过 `--strict` 8 项几何质检
+- [ ] **S6.2**: 完成 `specdraw-core` / `specdraw-cli` crates.io 发布校验与 `v0.4.0` GitHub Release 流水线验收 — 核查包元数据与产物瘦身、通过 `cargo publish --dry-run` 与多平台 Release 打包验证
