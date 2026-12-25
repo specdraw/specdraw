@@ -98,7 +98,7 @@
   - 基于 `dioxus-shadcn` 原生 `ResizablePanel { collapsed }` 实现左栏（`⌘[`）、右栏（`⌘]`）与双侧栏 Zen 专注模式（`⌘\`）折叠切换，同步顶栏、`View` 菜单与 `⌘K`
   - 新增 `ViewportCamera::fit_canvas_insets`（`viewport.rs` + `viewport.js`）为底部悬浮 `Toolbar` 预留 `72px` 下边距，防止高图 Fit 后被底栏遮挡
   - 补接根 `onkeydown` 遗漏的 `⌘R`（Reload from Disk）；引入 Transform 外部挂载的 `AlertDialog` 拦截 `dirty == true` 时的切图/新建/打开/导入；删除 `viewport.js` `onContextMenu` 残留死代码并补全单元/SSR/JS 回归测试
-- [ ] **S7.3**: 完善 Studio 桌面日常工作流（窗口拖拽打开/导入、持久化 Recent Files 与快捷键速查面板） — 打通原生桌面文件流转与高频快捷键可发现性
+- [x] **S7.3** *(DONE)*: 完善 Studio 桌面日常工作流（窗口拖拽打开/导入、持久化 Recent Files 与快捷键速查面板） — 打通原生桌面文件流转与高频快捷键可发现性（提交 `ded6bd0`；落地零依赖 `recent.rs` 原子持久化 8 条最近路径并接入 `Open Recent`/`⌘K`、接入 `dioxus-desktop` 拖放打开与 `.mmd` 自动导入及无模糊遮罩、落地 `?`/`⌘/` 5 组快捷键速查弹窗与单键输入隔离，127 项测试与 6 项门禁全绿）
   - 接入 `dioxus-desktop` 文件拖放（`.specdraw.yaml`/`.json` 直接打开监听，`.mmd`/`.mermaid` 自动走 Mermaid 导入，均过 `dirty` 防丢确认），挂载零 `backdrop-filter` 拖放指示遮罩
   - 实现零外部依赖的持久化 Recent Files（最近 8 条路径原子写入 OS 配置目录），接入 `File → Open Recent` 与 `⌘K`（自动剔除失效路径 + Clear Recent）
   - 基于 `dioxus-shadcn` `Dialog` + `Kbd` 实现分组快捷键速查弹窗（`?` / `⌘/`、`View` 菜单与 `⌘K`，严格隔离输入焦点）
