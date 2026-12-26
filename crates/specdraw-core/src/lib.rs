@@ -3,6 +3,7 @@
 //! Designed with zero GUI/Dioxus dependencies so the exact same layout, routing,
 //! linting, and SVG rendering pipeline runs in CLI, Desktop Studio, and `wasm32`.
 
+pub mod convert;
 pub mod diagnostics;
 pub mod geometry;
 pub mod import;
@@ -16,6 +17,8 @@ pub mod text;
 pub mod theme;
 #[cfg(feature = "wasm")]
 pub mod wasm;
+
+pub use convert::convert_flowchart_to_arch;
 
 /// Canonical IR specification version supported by this crate.
 pub const IR_VERSION: &str = "0.1";

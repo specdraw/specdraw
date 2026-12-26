@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
@@ -269,6 +270,12 @@ fn tool_definitions() -> Value {
             "type": "boolean",
             "default": false,
             "description": "Opt-in SpecDraw visual polish: assign semantic tones by node shape/role and animate primary paths without altering topology or explicit Mermaid colors."
+          },
+          "target_kind": {
+            "type": "string",
+            "enum": ["auto", "arch"],
+            "default": "auto",
+            "description": "Optional target IR kind. Set `arch` to upgrade a Mermaid flowchart into a 12-column layered architecture diagram."
           }
         },
         "required": ["source"],
@@ -370,10 +377,25 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
       .and_then(Value::as_bool)
       .unwrap_or(false),
   };
-  let imported = match import_mermaid(source, &opts) {
+  let mut imported = match import_mermaid(source, &opts) {
     Ok(r) => r,
     Err(err) => return tool_error(id, err.to_string()),
   };
+  let target_kind = args
+    .get("target_kind")
+    .and_then(Value::as_str)
+    .unwrap_or("auto");
+  if target_kind.eq_ignore_ascii_case("arch") {
+    match convert_flowchart_to_arch(&imported.document) {
+      Ok(converted) => imported.document = converted,
+      Err(err) => return tool_error(id, err),
+    }
+  } else if !target_kind.eq_ignore_ascii_case("auto") {
+    return tool_error(
+      id,
+      format!("Unsupported target_kind '{target_kind}'; expected 'auto' or 'arch'."),
+    );
+  }
   let report = engine.validate(&imported.document);
   let output = if as_json {
     imported.document.to_json_pretty()
