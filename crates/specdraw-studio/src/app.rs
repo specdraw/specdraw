@@ -312,6 +312,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let initial_mmd_open = config.initial_mermaid_open;
   let mut mermaid_open = use_signal(move || initial_mmd_open);
   let mut mermaid_draft = use_signal(|| MERMAID_SAMPLE_FLOW.to_owned());
+  let mut mermaid_enhance = use_signal(|| false);
   let mut mermaid_error = use_signal(|| Option::<String>::None);
   let initial_new_open = config.initial_new_dialog_open;
   let mut new_dialog_open = use_signal(move || initial_new_open);
@@ -1357,7 +1358,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
   let mut do_import_mermaid = move || {
     let src = mermaid_draft();
-    let res = workspace.write().import_mermaid_source(&src);
+    let enhance = mermaid_enhance();
+    let res = workspace
+      .write()
+      .import_mermaid_source_with_options(&src, enhance);
     match res {
       Ok(warn_count) => {
         mermaid_error.set(None);
@@ -1377,6 +1381,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         workspace.write().camera = next_cam;
         sync_camera_to_js(next_cam);
         sync_peers_to_js(&workspace.read());
+        let mode_note = if enhance {
+          " with SpecDraw enhance"
+        } else {
+          ""
+        };
         let suffix = if warn_count > 0 {
           format!(" ({warn_count} import warning(s))")
         } else {
@@ -1384,7 +1393,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         };
         push_notice(
           "Mermaid Imported",
-          format!("Converted Mermaid diagram into canonical IR{suffix}."),
+          format!("Converted Mermaid diagram into canonical IR{mode_note}{suffix}."),
           NoticeLevel::Success,
         );
       }
@@ -3904,6 +3913,61 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         }
                       },
                       DiagramLayoutConfig::ArchFixed => rsx! {},
+                    }
+                    if doc_kind_enum == DiagramKind::Flowchart {
+                      div {
+                        class: "studio-section-card",
+                        "data-testid": "flowchart-upgrade-arch-card",
+                        div {
+                          class: "studio-field-row",
+                          div {
+                            class: "flex flex-1 min-w-0 flex-col gap-1",
+                            span { class: "text-xs font-semibold", "Layered Architecture" }
+                            span {
+                              class: "text-xs text-muted-foreground",
+                              "Upgrade into a 12-column swimlane arch diagram (⌘Z to undo)."
+                            }
+                          }
+                          Button {
+                            variant: ButtonVariant::Outline,
+                            size: ButtonSize::Xs,
+                            "data-testid": "btn-convert-flowchart-to-arch",
+                            title: "Convert this flowchart into a 12-column layered architecture diagram (Undoable with ⌘Z)",
+                            onclick: move |_| {
+                              let res = workspace.write().convert_flowchart_to_arch();
+                              match res {
+                                Ok(()) => {
+                                  let next_expanded =
+                                    default_expanded_outline_ids(&workspace.read().outline);
+                                  expanded_outline.set(next_expanded);
+                                  let (vw, vh) = *stage_size.peek();
+                                  let next_cam = {
+                                    let ws = workspace.read();
+                                    ViewportCamera::fit_stage(
+                                      f64::from(ws.rendered.width),
+                                      f64::from(ws.rendered.height),
+                                      vw,
+                                      vh,
+                                    )
+                                  };
+                                  workspace.write().camera = next_cam;
+                                  sync_camera_to_js(next_cam);
+                                  sync_peers_to_js(&workspace.read());
+                                  push_notice(
+                                    "Upgraded to Layered Architecture",
+                                    "Converted flowchart to 12-column swimlane `arch` IR. Press ⌘Z to revert.".to_owned(),
+                                    NoticeLevel::Success,
+                                  );
+                                }
+                                Err(err) => {
+                                  push_notice("Conversion Failed", err, NoticeLevel::Error);
+                                }
+                              }
+                            },
+                            "Upgrade to Arch"
+                          }
+                        }
+                      }
                     }
                     div {
                       class: "studio-field-grid",
@@ -8495,6 +8559,28 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             }
           }
           div {
+            class: "studio-section-card",
+            "data-testid": "mermaid-enhance-card",
+            div {
+              class: "studio-field-row",
+              div {
+                class: "flex flex-1 min-w-0 flex-col gap-1",
+                span { class: "text-xs font-semibold", "SpecDraw Auto-Enhance" }
+                span {
+                  class: "text-xs text-muted-foreground",
+                  "Assign semantic tones by shape/role and animate primary paths while keeping explicit Mermaid colors."
+                }
+              }
+              Switch {
+                checked: mermaid_enhance(),
+                size: SwitchSize::Sm,
+                "aria-label": "SpecDraw Auto-Enhance imported Mermaid diagram",
+                "data-testid": "mermaid-enhance-switch",
+                on_checked_change: move |next| mermaid_enhance.set(next),
+              }
+            }
+          }
+          div {
             class: "flex items-center justify-between gap-2",
             Button {
               variant: ButtonVariant::Ghost,
@@ -11295,6 +11381,42 @@ mod tests {
       assert!(
         !html.to_ascii_lowercase().contains("<foreignobject"),
         "{kind_name}: must remain pure SVG with zero foreignObject"
+      );
+    }
+  }
+
+  #[test]
+  fn ssr_renders_stage10_mermaid_enhance_toggle_and_flowchart_arch_upgrade_control() {
+    let mmd_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_mermaid_open: true,
+      ..StudioLaunchConfig::default()
+    });
+    assert!(mmd_html.contains(r#"data-testid="mermaid-enhance-card""#));
+    assert!(mmd_html.contains(r#"data-testid="mermaid-enhance-switch""#));
+    assert!(mmd_html.contains("SpecDraw Auto-Enhance"));
+    assert!(mmd_html.contains(r#"data-testid="flowchart-upgrade-arch-card""#));
+    assert!(mmd_html.contains(r#"data-testid="btn-convert-flowchart-to-arch""#));
+    assert!(mmd_html.contains("Upgrade to Arch"));
+    assert!(!mmd_html.to_ascii_lowercase().contains("<foreignobject"));
+
+    // Non-flowchart diagrams must not show the Flowchart -> Arch upgrade card.
+    for sample in [
+      BuiltInSample::Arch,
+      BuiltInSample::Sequence,
+      BuiltInSample::Class,
+      BuiltInSample::Er,
+      BuiltInSample::State,
+      BuiltInSample::Mindmap,
+    ] {
+      let html = render_with_config(StudioLaunchConfig {
+        initial_sample: sample,
+        ..StudioLaunchConfig::default()
+      });
+      assert!(
+        !html.contains(r#"data-testid="btn-convert-flowchart-to-arch""#),
+        "{:?}: non-flowchart should not render flowchart-to-arch upgrade button",
+        sample
       );
     }
   }
