@@ -1,4 +1,4 @@
-//! Zero-dependency pure-Rust YAML & JSON syntax highlighter for Studio's IR editor.
+//! Zero-dependency pure-Rust YAML, JSON & Mermaid syntax highlighter for Studio's code editors.
 //!
 //! Renders exact character-aligned HTML inside a `<pre><code>` layer positioned
 //! directly beneath a transparent `<textarea>` so caret alignment, horizontal
@@ -99,6 +99,74 @@ pub fn highlight_ir_html(
       SourceFormat::Json => highlight_json_line(line, &mut out),
       SourceFormat::Yaml => highlight_yaml_line(line, &mut out),
     }
+    if is_last && line.is_empty() {
+      // Prevent HTML `<pre>` from collapsing a trailing empty line after `\n`.
+      out.push(' ');
+    }
+    out.push_str("</span>");
+    if !is_last {
+      out.push('\n');
+    }
+  }
+  out
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MermaidDialect {
+  Unknown,
+  Flowchart,
+  Sequence,
+  Mindmap,
+  Class,
+  Er,
+  State,
+}
+
+/// Renders line-by-line syntax-highlighted HTML for Mermaid diagram source
+/// (`flowchart`/`graph`, `sequenceDiagram`, `mindmap`, `classDiagram`,
+/// `erDiagram`, `stateDiagram-v2`, including YAML frontmatter and `%%` comments),
+/// optionally marking 1-based `error_line` with `.is-err`.
+#[must_use]
+pub fn highlight_mermaid_html(source: &str, error_line: Option<usize>) -> String {
+  if source.is_empty() {
+    return String::new();
+  }
+
+  let has_frontmatter = has_closed_yaml_frontmatter(source);
+  let mut frontmatter_state: u8 = if has_frontmatter { 1 } else { 0 };
+  let mut dialect = MermaidDialect::Unknown;
+
+  let mut out = String::with_capacity(source.len().saturating_mul(2).max(64));
+  let mut lines = source.split('\n').enumerate().peekable();
+
+  while let Some((idx, line)) = lines.next() {
+    let line_no = idx + 1;
+    let is_last = lines.peek().is_none();
+    if error_line == Some(line_no) {
+      out.push_str(r#"<span class="hl-line is-err">"#);
+    } else {
+      out.push_str(r#"<span class="hl-line">"#);
+    }
+
+    let trimmed = line.trim();
+    if frontmatter_state == 1 {
+      // Opening `---` fence on line 1.
+      highlight_mermaid_fence_line(line, &mut out);
+      frontmatter_state = 2;
+    } else if frontmatter_state == 2 {
+      if trimmed == "---" {
+        highlight_mermaid_fence_line(line, &mut out);
+        frontmatter_state = 0;
+      } else {
+        highlight_yaml_line(line, &mut out);
+      }
+    } else {
+      if dialect == MermaidDialect::Unknown && !trimmed.is_empty() && !trimmed.starts_with("%%") {
+        dialect = detect_mermaid_dialect(trimmed);
+      }
+      highlight_mermaid_line(line, dialect, &mut out);
+    }
+
     if is_last && line.is_empty() {
       // Prevent HTML `<pre>` from collapsing a trailing empty line after `\n`.
       out.push(' ');
@@ -1014,6 +1082,666 @@ fn next_char_boundary(s: &str, idx: usize) -> usize {
   next.min(s.len())
 }
 
+fn has_closed_yaml_frontmatter(source: &str) -> bool {
+  let mut lines = source.split('\n');
+  let Some(first) = lines.next() else {
+    return false;
+  };
+  if first.trim() != "---" {
+    return false;
+  }
+  lines.any(|line| line.trim() == "---")
+}
+
+fn highlight_mermaid_fence_line(line: &str, out: &mut String) {
+  let indent = line_indent(line);
+  if indent > 0 {
+    push_escaped(out, &line[..indent]);
+  }
+  let rest = &line[indent..];
+  if let Some(after) = rest.strip_prefix("---") {
+    push_span(out, "hl-punct", "---");
+    if !after.is_empty() {
+      push_escaped(out, after);
+    }
+  } else {
+    push_escaped(out, rest);
+  }
+}
+
+fn detect_mermaid_dialect(trimmed: &str) -> MermaidDialect {
+  let first = trimmed.split_whitespace().next().unwrap_or("");
+  match first {
+    "flowchart" | "graph" => MermaidDialect::Flowchart,
+    "sequenceDiagram" => MermaidDialect::Sequence,
+    "mindmap" => MermaidDialect::Mindmap,
+    "classDiagram" | "classDiagram-v2" => MermaidDialect::Class,
+    "erDiagram" => MermaidDialect::Er,
+    "stateDiagram" | "stateDiagram-v2" => MermaidDialect::State,
+    _ => MermaidDialect::Unknown,
+  }
+}
+
+fn split_mermaid_inline_comment(rest: &str) -> (&str, Option<&str>) {
+  let bytes = rest.as_bytes();
+  let len = bytes.len();
+  let mut i = 0;
+  let mut in_double = false;
+
+  while i < len {
+    let b = bytes[i];
+    if in_double {
+      if b == b'\\' && i + 1 < len {
+        i += 2;
+        continue;
+      }
+      if b == b'"' {
+        in_double = false;
+      }
+      i += 1;
+      continue;
+    }
+    if b == b'"' {
+      in_double = true;
+      i += 1;
+      continue;
+    }
+    if b == b'%' && i + 1 < len && bytes[i + 1] == b'%' {
+      return (&rest[..i], Some(&rest[i..]));
+    }
+    i += 1;
+  }
+  (rest, None)
+}
+
+fn highlight_mermaid_line(line: &str, dialect: MermaidDialect, out: &mut String) {
+  let indent = line_indent(line);
+  if indent > 0 {
+    push_escaped(out, &line[..indent]);
+  }
+  let rest = &line[indent..];
+  if rest.is_empty() {
+    return;
+  }
+
+  if rest.starts_with("%%{") {
+    push_span(out, "hl-bool", rest);
+    return;
+  }
+  if rest.starts_with("%%") {
+    push_span(out, "hl-comment", rest);
+    return;
+  }
+
+  let (code, comment) = split_mermaid_inline_comment(rest);
+  let bytes = code.as_bytes();
+  let len = bytes.len();
+  let mut i = 0;
+  let mut is_first_token = true;
+  let mut seen_arrow = false;
+
+  while i < len {
+    let b = bytes[i];
+    if b.is_ascii_whitespace() {
+      let start = i;
+      while i < len && bytes[i].is_ascii_whitespace() {
+        i += 1;
+      }
+      push_escaped(out, &code[start..i]);
+      continue;
+    }
+
+    // After a relationship/message/transition arrow, highlight `: message/label` as string.
+    if seen_arrow
+      && b == b':'
+      && matches!(
+        dialect,
+        MermaidDialect::Sequence
+          | MermaidDialect::Class
+          | MermaidDialect::Er
+          | MermaidDialect::State
+      )
+    {
+      push_span(out, "hl-punct", ":");
+      i += 1;
+      let ws_start = i;
+      while i < len && bytes[i].is_ascii_whitespace() {
+        i += 1;
+      }
+      if i > ws_start {
+        push_escaped(out, &code[ws_start..i]);
+      }
+      if i < len {
+        let tail = &code[i..];
+        let trimmed_end = tail.trim_end_matches([' ', '\t']);
+        if !trimmed_end.is_empty() {
+          push_span(out, "hl-str", trimmed_end);
+        }
+        if trimmed_end.len() < tail.len() {
+          push_escaped(out, &tail[trimmed_end.len()..]);
+        }
+      }
+      break;
+    }
+
+    // Quoted strings (`"..."`).
+    if b == b'"' {
+      let end = scan_double_quoted(bytes, i);
+      push_span(out, "hl-str", &code[i..end]);
+      i = end;
+      is_first_token = false;
+      continue;
+    }
+
+    let tail = &code[i..];
+
+    // Mermaid class shorthand `:::className` and `::icon(...)`.
+    if let Some(after_colons) = tail.strip_prefix(":::") {
+      let id_len = after_colons
+        .bytes()
+        .take_while(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        .count();
+      let end = i + 3 + id_len;
+      push_span(out, "hl-bool", &code[i..end]);
+      i = end;
+      is_first_token = false;
+      continue;
+    }
+    if tail.starts_with("::icon(")
+      && let Some(close) = tail[7..].find(')')
+    {
+      let end = i + 7 + close + 1;
+      push_span(out, "hl-bool", &code[i..end]);
+      i = end;
+      is_first_token = false;
+      continue;
+    }
+
+    // State start/end pseudostate `[*]`.
+    if tail.starts_with("[*]") {
+      push_span(out, "hl-bool", "[*]");
+      i += 3;
+      is_first_token = false;
+      continue;
+    }
+
+    // ER crow's-foot connectors (e.g. `||--o{`, `||..o{`, `}|--||`, `}o--o{`).
+    if dialect == MermaidDialect::Er
+      && let Some(er_len) = scan_er_connector(tail)
+    {
+      push_span(out, "hl-num", &code[i..i + er_len]);
+      i += er_len;
+      seen_arrow = true;
+      is_first_token = false;
+      continue;
+    }
+
+    // Arrows & connectors (must run before stereotypes so `<<->>` / `<<-->>` match as arrows).
+    let prev_byte = i.checked_sub(1).map(|p| bytes[p]);
+    if let Some(arrow_len) = scan_mermaid_arrow(tail, prev_byte, dialect) {
+      push_span(out, "hl-num", &code[i..i + arrow_len]);
+      i += arrow_len;
+      seen_arrow = true;
+      is_first_token = false;
+      continue;
+    }
+
+    // Stereotypes & annotations (`<<interface>>`, `<<service>>`, `<<choice>>`, ...).
+    if let Some(stereo_len) = scan_mermaid_stereotype(tail) {
+      push_span(out, "hl-bool", &code[i..i + stereo_len]);
+      i += stereo_len;
+      is_first_token = false;
+      continue;
+    }
+
+    // Hex colors (`#rgb`, `#rrggbb`, `#rrggbbaa`).
+    if b == b'#'
+      && let Some(hex_len) = scan_hex_color(bytes, i)
+    {
+      push_span(out, "hl-str", &code[i..i + hex_len]);
+      i += hex_len;
+      is_first_token = false;
+      continue;
+    }
+
+    // Flowchart pipe edge label `|...|`.
+    if b == b'|'
+      && (dialect == MermaidDialect::Flowchart || seen_arrow)
+      && let Some(close) = tail[1..].find('|')
+    {
+      push_span(out, "hl-punct", "|");
+      let inner = &tail[1..1 + close];
+      if !inner.is_empty() {
+        push_span(out, "hl-str", inner);
+      }
+      push_span(out, "hl-punct", "|");
+      i += close + 2;
+      is_first_token = false;
+      continue;
+    }
+
+    // Flowchart & Mindmap node shape delimiters with inline label text.
+    if matches!(dialect, MermaidDialect::Flowchart | MermaidDialect::Mindmap)
+      && let Some((open_len, inner_len, close_len)) =
+        scan_mermaid_shape_label(tail, prev_byte, dialect)
+    {
+      let open_end = i + open_len;
+      let inner_end = open_end + inner_len;
+      let close_end = inner_end + close_len;
+      push_span(out, "hl-punct", &code[i..open_end]);
+      if inner_len > 0 {
+        push_span(out, "hl-str", &code[open_end..inner_end]);
+      }
+      push_span(out, "hl-punct", &code[inner_end..close_end]);
+      i = close_end;
+      is_first_token = false;
+      continue;
+    }
+
+    // Class member visibility prefix (`+`, `-`, `#`, `~`) at start of member line.
+    if dialect == MermaidDialect::Class
+      && is_first_token
+      && matches!(b, b'+' | b'-' | b'#' | b'~')
+      && i + 1 < len
+      && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'_')
+    {
+      push_span(out, "hl-bool", &code[i..i + 1]);
+      i += 1;
+      is_first_token = false;
+      continue;
+    }
+
+    // Standalone numbers.
+    if b.is_ascii_digit()
+      && prev_byte.is_none_or(|p| !p.is_ascii_alphanumeric() && p != b'_')
+      && let Some(num_end) = scan_mermaid_number(bytes, i)
+    {
+      push_span(out, "hl-num", &code[i..num_end]);
+      i = num_end;
+      is_first_token = false;
+      continue;
+    }
+
+    // ASCII identifier / keyword tokens.
+    if b.is_ascii_alphabetic() || b == b'_' {
+      let start = i;
+      i += 1;
+      while i < len {
+        let ch = bytes[i];
+        if ch.is_ascii_alphanumeric() || ch == b'_' || (ch == b'-' && is_identifier_hyphen(code, i))
+        {
+          i += 1;
+        } else {
+          break;
+        }
+      }
+      let word = &code[start..i];
+      let followed_by_colon = i < len && bytes[i] == b':';
+      if is_mermaid_keyword(word)
+        || (followed_by_colon && is_mermaid_style_key(word))
+        || (dialect == MermaidDialect::Er
+          && is_first_token
+          && indent > 0
+          && is_er_column_type(word))
+      {
+        push_span(out, "hl-key", word);
+      } else if is_mermaid_constant(word) {
+        push_span(out, "hl-bool", word);
+      } else {
+        push_escaped(out, word);
+      }
+      is_first_token = false;
+      continue;
+    }
+
+    // Punctuation delimiters.
+    if matches!(
+      b,
+      b'{' | b'}' | b'[' | b']' | b'(' | b')' | b':' | b',' | b';' | b'/' | b'~' | b'|'
+    ) {
+      push_span(out, "hl-punct", &code[i..i + 1]);
+      i += 1;
+      is_first_token = false;
+      continue;
+    }
+
+    let next = next_char_boundary(code, i);
+    push_escaped(out, &code[i..next]);
+    i = next;
+    is_first_token = false;
+  }
+
+  if let Some(c) = comment {
+    let class = if c.starts_with("%%{") {
+      "hl-bool"
+    } else {
+      "hl-comment"
+    };
+    push_span(out, class, c);
+  }
+}
+
+fn is_identifier_hyphen(code: &str, idx: usize) -> bool {
+  let bytes = code.as_bytes();
+  // Never consume `-` if it begins an arrow (`->`, `--`, `-.`, `-x`, `-)`).
+  let Some(&next) = bytes.get(idx + 1) else {
+    return false;
+  };
+  if !next.is_ascii_alphanumeric() {
+    return false;
+  }
+  // Avoid eating `-x` sequence cross-arrow (e.g. `User-xAPI` -> wait: `-x ` or `-x` followed by space/colon).
+  if next == b'x' && bytes.get(idx + 2).is_none_or(|&b| b.is_ascii_whitespace()) {
+    return false;
+  }
+  true
+}
+
+fn is_mermaid_keyword(word: &str) -> bool {
+  matches!(
+    word,
+    "flowchart"
+      | "graph"
+      | "sequenceDiagram"
+      | "mindmap"
+      | "classDiagram"
+      | "classDiagram-v2"
+      | "erDiagram"
+      | "stateDiagram"
+      | "stateDiagram-v2"
+      | "direction"
+      | "subgraph"
+      | "end"
+      | "participant"
+      | "actor"
+      | "autonumber"
+      | "activate"
+      | "deactivate"
+      | "loop"
+      | "alt"
+      | "else"
+      | "opt"
+      | "par"
+      | "and"
+      | "critical"
+      | "option"
+      | "break"
+      | "rect"
+      | "Note"
+      | "note"
+      | "over"
+      | "box"
+      | "create"
+      | "destroy"
+      | "namespace"
+      | "class"
+      | "state"
+      | "as"
+      | "style"
+      | "classDef"
+      | "linkStyle"
+      | "click"
+      | "accTitle"
+      | "accDescr"
+  )
+}
+
+fn is_mermaid_style_key(word: &str) -> bool {
+  matches!(
+    word,
+    "fill"
+      | "stroke"
+      | "color"
+      | "stroke-width"
+      | "stroke-dasharray"
+      | "font-size"
+      | "font-weight"
+      | "rx"
+      | "ry"
+  )
+}
+
+fn is_mermaid_constant(word: &str) -> bool {
+  matches!(
+    word,
+    "TB" | "TD" | "LR" | "RL" | "BT" | "PK" | "FK" | "UK" | "entry" | "exit" | "true" | "false"
+  )
+}
+
+fn is_er_column_type(word: &str) -> bool {
+  matches!(
+    word.to_ascii_lowercase().as_str(),
+    "uuid"
+      | "varchar"
+      | "char"
+      | "text"
+      | "string"
+      | "int"
+      | "integer"
+      | "bigint"
+      | "smallint"
+      | "float"
+      | "double"
+      | "decimal"
+      | "numeric"
+      | "bool"
+      | "boolean"
+      | "date"
+      | "time"
+      | "timestamp"
+      | "timestamptz"
+      | "json"
+      | "jsonb"
+      | "bytea"
+  )
+}
+
+fn is_er_card_pair(pair: &[u8]) -> bool {
+  matches!(pair, b"||" | b"|o" | b"o|" | b"}|" | b"|{" | b"}o" | b"o{")
+}
+
+fn scan_er_connector(tail: &str) -> Option<usize> {
+  let bytes = tail.as_bytes();
+  if bytes.len() < 6 {
+    return None;
+  }
+  if is_er_card_pair(&bytes[0..2])
+    && (&bytes[2..4] == b"--" || &bytes[2..4] == b"..")
+    && is_er_card_pair(&bytes[4..6])
+  {
+    return Some(6);
+  }
+  None
+}
+
+fn scan_mermaid_arrow(tail: &str, prev_byte: Option<u8>, dialect: MermaidDialect) -> Option<usize> {
+  const LONG_ARROWS: &[&str] = &[
+    "<<-->>", "<<->>", "<-.->", "-.->", "-.-x", "-.-o", "<==>", "<-->", "<..>", "<|--", "<|..",
+    "--|>", "..|>", "*--*", "o--o", "x--x", "-->>", "->>", "==>", "===", "-->", "<--", "---",
+    "-.-", "--x", "--o", "x--", "o--", "*--", "--*", "..>", "<..", "--)",
+  ];
+  for &op in LONG_ARROWS {
+    if let Some(after) = tail.strip_prefix(op) {
+      // Avoid matching `o--` inside a word like `foo--bar`; require non-alnum before `o`/`x`.
+      if (op.starts_with('o') || op.starts_with('x'))
+        && prev_byte.is_some_and(|p| p.is_ascii_alphanumeric() || p == b'_')
+      {
+        continue;
+      }
+      // Avoid matching `--o` / `--x` if followed by identifier char (e.g. `--option`).
+      if (op.ends_with('o') || op.ends_with('x'))
+        && after
+          .as_bytes()
+          .first()
+          .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_')
+      {
+        continue;
+      }
+      return Some(op.len());
+    }
+  }
+
+  // Sequence 2-char arrows (`->`, `-x`, `-)`).
+  if dialect == MermaidDialect::Sequence {
+    for &op in &["->", "-x", "-)"] {
+      if tail.starts_with(op) {
+        return Some(op.len());
+      }
+    }
+  }
+
+  // Bare 2-char `--` or `..` connectors when surrounded by whitespace (e.g. `A -- B`, `A .. B`).
+  if prev_byte.is_some_and(|p| p.is_ascii_whitespace()) {
+    for &op in &["--", ".."] {
+      if let Some(after) = tail.strip_prefix(op)
+        && after
+          .as_bytes()
+          .first()
+          .is_none_or(|&c| c.is_ascii_whitespace())
+      {
+        return Some(2);
+      }
+    }
+  }
+
+  None
+}
+
+fn scan_mermaid_stereotype(tail: &str) -> Option<usize> {
+  if !tail.starts_with("<<") {
+    return None;
+  }
+  let close = tail[2..].find(">>")?;
+  if close == 0 {
+    return None;
+  }
+  let inner = &tail[2..2 + close];
+  if inner
+    .bytes()
+    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' '))
+  {
+    Some(close + 4)
+  } else {
+    None
+  }
+}
+
+fn scan_hex_color(bytes: &[u8], start: usize) -> Option<usize> {
+  let mut i = start + 1;
+  while i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+    i += 1;
+  }
+  let digits = i - (start + 1);
+  if matches!(digits, 3 | 6 | 8)
+    && bytes
+      .get(i)
+      .is_none_or(|&b| !b.is_ascii_alphanumeric() && b != b'_')
+  {
+    Some(1 + digits)
+  } else {
+    None
+  }
+}
+
+fn scan_mermaid_number(bytes: &[u8], start: usize) -> Option<usize> {
+  let mut i = start;
+  while i < bytes.len() && bytes[i].is_ascii_digit() {
+    i += 1;
+  }
+  if i == start {
+    return None;
+  }
+  if i + 1 < bytes.len() && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
+    i += 1;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+      i += 1;
+    }
+  }
+  // Optional CSS unit suffix (`px`, `em`, `%`) in style directives.
+  if bytes.get(i..i + 2) == Some(b"px") {
+    i += 2;
+  }
+  if bytes
+    .get(i)
+    .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_')
+  {
+    return None;
+  }
+  Some(i)
+}
+
+fn scan_mermaid_shape_label(
+  tail: &str,
+  prev_byte: Option<u8>,
+  dialect: MermaidDialect,
+) -> Option<(usize, usize, usize)> {
+  // In flowchart, node shape brackets immediately follow a node identifier (no leading space),
+  // avoiding false matches on standalone `{` block openers.
+  if dialect == MermaidDialect::Flowchart
+    && !prev_byte.is_some_and(|p| p.is_ascii_alphanumeric() || p == b'_')
+  {
+    return None;
+  }
+
+  let pairs: &[(&str, &str)] = match dialect {
+    MermaidDialect::Mindmap => &[
+      ("((", "))"),
+      ("))", "(("),
+      ("([", "])"),
+      ("{{", "}}"),
+      ("[", "]"),
+      ("(", ")"),
+      (")", "("),
+    ],
+    _ => &[
+      ("([", "])"),
+      ("[(", ")]"),
+      ("((", "))"),
+      ("{{", "}}"),
+      ("[/", "/]"),
+      ("[\\", "\\]"),
+      ("[[", "]]"),
+      ("[", "]"),
+      ("{", "}"),
+      ("(", ")"),
+    ],
+  };
+
+  for &(open, close) in pairs {
+    if let Some(after_open) = tail.strip_prefix(open) {
+      // Find matching closing delimiter on the same line, respecting double quotes.
+      let bytes = after_open.as_bytes();
+      let close_bytes = close.as_bytes();
+      let mut j = 0;
+      let mut in_double = false;
+      while j + close_bytes.len() <= bytes.len() {
+        let b = bytes[j];
+        if in_double {
+          if b == b'\\' && j + 1 < bytes.len() {
+            j += 2;
+            continue;
+          }
+          if b == b'"' {
+            in_double = false;
+          }
+          j += 1;
+          continue;
+        }
+        if b == b'"' {
+          in_double = true;
+          j += 1;
+          continue;
+        }
+        if &bytes[j..j + close_bytes.len()] == close_bytes {
+          return Some((open.len(), j, close.len()));
+        }
+        j += 1;
+      }
+    }
+  }
+  None
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -1183,5 +1911,84 @@ mod tests {
     assert!(lines[0].contains("is-selected"));
     assert!(lines[1].contains("is-err") && !lines[1].contains("is-selected"));
     assert!(lines[2].contains("is-selected"));
+  }
+
+  #[test]
+  fn mermaid_highlighter_preserves_exact_text_across_all_six_grammars() {
+    let flow = "flowchart TB\n  %% primary path\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| risk{Risk <Check> & Verify}\n  risk -.->|High| rev[/Manual Review/]\n  style start fill:#dcfce7,stroke:#10b981,stroke-width:2px\n";
+    let seq = "sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  User->>API: POST /orders\n  API-->>User: 201 Created\n";
+    let mindmap = include_str!("../../../fixtures/mermaid/specdraw-mindmap.mmd");
+    let class_src = include_str!("../../../fixtures/mermaid/payment-class.mmd");
+    let er_src = include_str!("../../../fixtures/mermaid/saas-billing-er.mmd");
+    let state_src = include_str!("../../../fixtures/mermaid/order-state.mmd");
+
+    for (name, src) in [
+      ("flowchart", flow),
+      ("sequence", seq),
+      ("mindmap", mindmap),
+      ("class", class_src),
+      ("er", er_src),
+      ("state", state_src),
+    ] {
+      let html = highlight_mermaid_html(src, Some(2));
+      assert!(
+        html.contains(r#"<span class="hl-line is-err">"#),
+        "{name}: must mark requested error line"
+      );
+      let stripped = strip_html_tags(&html);
+      assert_eq!(
+        stripped.trim_end_matches(' '),
+        src,
+        "{name}: highlighted HTML text must match source character-for-character"
+      );
+    }
+
+    // Spot-check semantic token classification across dialects.
+    let flow_html = highlight_mermaid_html(flow, None);
+    assert!(flow_html.contains(r#"<span class="hl-key">flowchart</span>"#));
+    assert!(flow_html.contains(r#"<span class="hl-bool">TB</span>"#));
+    assert!(flow_html.contains(r#"<span class="hl-comment">%% primary path</span>"#));
+    assert!(flow_html.contains(r#"<span class="hl-str">Start Order</span>"#));
+    assert!(flow_html.contains(r#"<span class="hl-num">==&gt;</span>"#));
+    assert!(flow_html.contains(r#"<span class="hl-str">OK</span>"#));
+    assert!(flow_html.contains(r#"Risk &lt;Check&gt; &amp; Verify"#));
+    assert!(flow_html.contains(r##"<span class="hl-str">#dcfce7</span>"##));
+    assert!(flow_html.contains(r#"<span class="hl-num">2px</span>"#));
+
+    let seq_html = highlight_mermaid_html(seq, None);
+    assert!(seq_html.contains(r#"<span class="hl-key">sequenceDiagram</span>"#));
+    assert!(seq_html.contains(r#"<span class="hl-key">participant</span>"#));
+    assert!(seq_html.contains(r#"<span class="hl-num">-&gt;&gt;</span>"#));
+    assert!(seq_html.contains(r#"<span class="hl-str">POST /orders</span>"#));
+
+    let mm_html = highlight_mermaid_html(mindmap, None);
+    assert!(mm_html.contains(r#"<span class="hl-key">title</span>"#));
+    assert!(mm_html.contains(r#"<span class="hl-key">mindmap</span>"#));
+    assert!(mm_html.contains(r#"<span class="hl-bool">:::blue</span>"#));
+    assert!(mm_html.contains(r#"<span class="hl-str">SpecDraw</span>"#));
+
+    let cls_html = highlight_mermaid_html(class_src, None);
+    assert!(cls_html.contains(r#"<span class="hl-key">classDiagram</span>"#));
+    assert!(cls_html.contains(r#"<span class="hl-bool">&lt;&lt;interface&gt;&gt;</span>"#));
+    assert!(cls_html.contains(r#"<span class="hl-num">&lt;|..</span>"#));
+    assert!(cls_html.contains(r#"<span class="hl-str">"0..*"</span>"#));
+    assert!(cls_html.contains(r#"<span class="hl-str">implements</span>"#));
+
+    let er_html = highlight_mermaid_html(er_src, None);
+    assert!(er_html.contains(r#"<span class="hl-key">erDiagram</span>"#));
+    assert!(er_html.contains(r#"<span class="hl-key">uuid</span>"#));
+    assert!(er_html.contains(r#"<span class="hl-bool">PK</span>"#));
+    assert!(er_html.contains(r#"<span class="hl-num">||--o{</span>"#));
+    assert!(er_html.contains(r#"<span class="hl-str">owns</span>"#));
+
+    let st_html = highlight_mermaid_html(state_src, None);
+    assert!(st_html.contains(r#"<span class="hl-key">stateDiagram-v2</span>"#));
+    assert!(st_html.contains(r#"<span class="hl-bool">[*]</span>"#));
+    assert!(st_html.contains(r#"<span class="hl-bool">&lt;&lt;choice&gt;&gt;</span>"#));
+    assert!(st_html.contains(r#"<span class="hl-bool">entry</span>"#));
+    assert!(st_html.contains(r#"<span class="hl-key">classDef</span>"#));
+
+    // Empty input stays empty so textarea placeholder renders cleanly.
+    assert_eq!(highlight_mermaid_html("", None), "");
   }
 }

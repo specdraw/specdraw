@@ -878,8 +878,13 @@ assert.equal(codeTextarea.value, "meta:\ntitle: demo", "Shift+Tab must outdent 2
 assert.equal(codeTextarea.selectionStart, 6);
 assert.equal(inputEvents, 2);
 
-// Tab / Shift+Tab 2-space indent must also work in the Mermaid import textarea.
+// Tab / Shift+Tab 2-space indent and synced scroll must also work in the highlighted Mermaid editor.
+const mmdHost = new MockElement("div", { "data-studio-code-host": "true" });
+const mmdGutter = new MockElement("div", { "data-studio-code-gutter": "true" });
+const mmdPre = new MockElement("pre", { "data-studio-code-pre": "true" });
 const mermaidTextarea = new MockElement("textarea", { "data-testid": "studio-mermaid-input" });
+mermaidTextarea.scrollTop = 96;
+mermaidTextarea.scrollLeft = 24;
 mermaidTextarea.value = "flowchart TB\nA --> B";
 mermaidTextarea.selectionStart = 13;
 mermaidTextarea.selectionEnd = 13;
@@ -887,6 +892,13 @@ let mmdInputs = 0;
 mermaidTextarea.dispatchEvent = (ev) => {
   if (ev && ev.type === "input") mmdInputs += 1;
 };
+mmdHost.appendChild(mmdGutter);
+mmdHost.appendChild(mmdPre);
+mmdHost.appendChild(mermaidTextarea);
+document.dispatch("scroll", { target: mermaidTextarea });
+assert.equal(mmdPre.scrollTop, 96, "Mermaid scroll must mirror scrollTop to syntax highlight pre");
+assert.equal(mmdPre.scrollLeft, 24, "Mermaid scroll must mirror scrollLeft to syntax highlight pre");
+assert.equal(mmdGutter.scrollTop, 96, "Mermaid scroll must mirror scrollTop to line-number gutter");
 document.dispatch("keydown", {
   key: "Tab",
   shiftKey: false,

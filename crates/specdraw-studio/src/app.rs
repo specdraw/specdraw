@@ -8773,27 +8773,63 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             class: "text-xs text-muted-foreground",
             "Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, or stateDiagram-v2 to convert into canonical IR v0.1 and run all 8 geometric lint gates."
           }
-          textarea {
-            class: "studio-mermaid-textarea",
-            "data-testid": "studio-mermaid-input",
-            "aria-label": "Mermaid diagram source",
-            placeholder: "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2)...",
-            spellcheck: "false",
-            value: "{mermaid_draft()}",
-            oninput: move |e: FormEvent| {
-              mermaid_error.set(None);
-              mermaid_draft.set(e.value());
-            },
-            onkeydown: move |e: KeyboardEvent| {
-              let mods = e.modifiers();
-              if (mods.meta() || mods.ctrl()) && e.key() == Key::Enter {
-                e.prevent_default();
-                e.stop_propagation();
-                do_import_mermaid();
-                return;
+          {
+            let mmd_draft = mermaid_draft();
+            let mmd_err = mermaid_error();
+            let mmd_err_line = highlight::extract_error_line(mmd_err.as_deref());
+            let mmd_highlighted_html = highlight::highlight_mermaid_html(&mmd_draft, mmd_err_line);
+            let mmd_gutter_html = highlight::gutter_html(&mmd_draft, mmd_err_line, None);
+            rsx! {
+              div {
+                class: if mmd_err.is_some() {
+                  "studio-code-host is-mermaid has-error"
+                } else {
+                  "studio-code-host is-mermaid"
+                },
+                "data-studio-code-host": "true",
+                div {
+                  class: "studio-code-gutter",
+                  "data-studio-code-gutter": "true",
+                  "aria-hidden": "true",
+                  dangerous_inner_html: "{mmd_gutter_html}",
+                }
+                div {
+                  class: "studio-code-stack",
+                  pre {
+                    class: "studio-code-pre",
+                    "data-studio-code-pre": "true",
+                    "aria-hidden": "true",
+                    code {
+                      "data-testid": "studio-mermaid-highlight",
+                      dangerous_inner_html: "{mmd_highlighted_html}",
+                    }
+                  }
+                  textarea {
+                    class: "studio-code-editor",
+                    "data-testid": "studio-mermaid-input",
+                    "aria-label": "Mermaid diagram source",
+                    placeholder: "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2)...",
+                    spellcheck: "false",
+                    autocomplete: "off",
+                    value: "{mmd_draft}",
+                    oninput: move |e: FormEvent| {
+                      mermaid_error.set(None);
+                      mermaid_draft.set(e.value());
+                    },
+                    onkeydown: move |e: KeyboardEvent| {
+                      let mods = e.modifiers();
+                      if (mods.meta() || mods.ctrl()) && e.key() == Key::Enter {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        do_import_mermaid();
+                        return;
+                      }
+                      stop_text_input_shortcut_bubble(&e);
+                    },
+                  }
+                }
               }
-              stop_text_input_shortcut_bubble(&e);
-            },
+            }
           }
           if let Some(err) = mermaid_error() {
             div {
@@ -11849,6 +11885,13 @@ diagram:
         && font_html.contains("whitespace-nowrap")
         && font_html.contains("studio-mermaid-enhance-row"),
       "Mermaid dialog must render widened max-w-xl layout with non-wrapping title and spacious enhance row"
+    );
+    assert!(
+      font_html.contains(r#"class="studio-code-host is-mermaid""#)
+        && font_html.contains(r#"data-testid="studio-mermaid-highlight""#)
+        && font_html.contains(r#"<span class="hl-key">flowchart</span>"#)
+        && font_html.contains(r#"<span class="hl-num">==&gt;</span>"#),
+      "Mermaid dialog must render syntax-highlighted code layer and synchronized line gutter"
     );
   }
 }

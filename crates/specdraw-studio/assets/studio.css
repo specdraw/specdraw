@@ -470,6 +470,15 @@
   border-color: color-mix(in oklab, var(--destructive) 65%, transparent);
 }
 
+.studio-code-host.is-mermaid {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 248px;
+  min-height: 180px;
+  max-height: 48vh;
+  resize: vertical;
+}
+
 .studio-code-gutter {
   flex: 0 0 auto;
   min-width: 36px;
@@ -566,6 +575,12 @@
   background: color-mix(in oklab, var(--info) 26%, transparent);
 }
 
+.studio-code-editor::placeholder {
+  color: var(--muted-foreground);
+  -webkit-text-fill-color: var(--muted-foreground);
+  opacity: 1;
+}
+
 .hl-line {
   display: inline-block;
   min-width: 100%;
@@ -599,27 +614,6 @@
   color: var(--destructive);
   font-size: 11px;
   line-height: 1.35;
-}
-
-.studio-mermaid-textarea {
-  width: 100%;
-  min-height: 210px;
-  resize: vertical;
-  padding: 10px 12px;
-  font-family: var(--studio-code-font);
-  font-size: var(--studio-code-size);
-  line-height: var(--studio-code-line-height);
-  letter-spacing: 0;
-  font-kerning: none;
-  font-variant-ligatures: none;
-  tab-size: 2;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--studio-surface-elevated);
-  color: var(--foreground);
-  outline: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 .studio-mermaid-enhance-row {
@@ -673,28 +667,20 @@
   line-height: 1.35;
 }
 
-.studio-mermaid-textarea:focus {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 25%, transparent);
-}
-
 @supports not (scrollbar-color: auto) {
   .studio-pane-body,
-  .studio-code-editor,
-  .studio-mermaid-textarea {
+  .studio-code-editor {
     scrollbar-width: auto;
   }
 
   .studio-pane-body::-webkit-scrollbar,
-  .studio-code-editor::-webkit-scrollbar,
-  .studio-mermaid-textarea::-webkit-scrollbar {
+  .studio-code-editor::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
 
   .studio-pane-body::-webkit-scrollbar-thumb,
-  .studio-code-editor::-webkit-scrollbar-thumb,
-  .studio-mermaid-textarea::-webkit-scrollbar-thumb {
+  .studio-code-editor::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
     border-radius: 9999px;
     border: 2px solid transparent;
@@ -702,8 +688,7 @@
   }
 
   .studio-pane-body::-webkit-scrollbar-track,
-  .studio-code-editor::-webkit-scrollbar-track,
-  .studio-mermaid-textarea::-webkit-scrollbar-track {
+  .studio-code-editor::-webkit-scrollbar-track {
     background: var(--scrollbar-track);
   }
 }

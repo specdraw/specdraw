@@ -2592,11 +2592,11 @@ export async function run(dioxus) {
 
   function onDocumentScroll(e) {
     const target = e && e.target;
-    if (
-      target &&
-      typeof target.getAttribute === "function" &&
-      target.getAttribute("data-testid") === "studio-ir-editor"
-    ) {
+    const testId =
+      target && typeof target.getAttribute === "function"
+        ? target.getAttribute("data-testid")
+        : null;
+    if (testId === "studio-ir-editor" || testId === "studio-mermaid-input") {
       syncCodeEditorScroll(target);
     }
   }
@@ -2633,9 +2633,7 @@ export async function run(dioxus) {
     if (typeof target.dispatchEvent === "function" && typeof Event === "function") {
       target.dispatchEvent(new Event("input", { bubbles: true }));
     }
-    if (testId === "studio-ir-editor") {
-      syncCodeEditorScroll(target);
-    }
+    syncCodeEditorScroll(target);
   }
 
   applyTransform();
