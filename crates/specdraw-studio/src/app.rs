@@ -38,8 +38,9 @@ use dioxus_shadcn::{
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
 use specdraw_core::ir::{
   ArchShape, Cardinality, ClassMember, ClassRelationKind, ClassStereotype, Corridor, DiagramKind,
-  EdgeKind, ErColumn, ErKeyKind, FlowDirection, FlowShape, MessageKind, MindmapLayout, MindmapSide,
-  ParticipantKind, Side, StateKind, ThemeConfig, ThemePreset, Tone, Visibility,
+  EdgeKind, EdgeLineStyle, EdgeMarker, ErColumn, ErKeyKind, FlowDirection, FlowShape, MessageKind,
+  MindmapLayout, MindmapSide, ParticipantKind, Side, StateKind, ThemeConfig, ThemePreset, Tone,
+  Visibility,
 };
 use specdraw_core::theme::ResolvedTheme;
 
@@ -273,6 +274,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut new_er_col_key = use_signal(|| Option::<ErKeyKind>::None);
   let mut new_er_col_name = use_signal(String::new);
   let mut new_er_col_type = use_signal(|| "varchar".to_owned());
+  let mut show_more_start_markers = use_signal(|| false);
+  let mut show_more_end_markers = use_signal(|| false);
 
   // IME-safe Inspector rename drafts for Document Title and Selected Entity Label/Subtitle.
   let mut doc_title_draft = use_signal(move || workspace.read().doc.meta.title.clone());
@@ -966,6 +969,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     .as_ref()
     .filter(|s| s.kind == EntityKind::Edge)
     .and_then(|s| ws_read.edge_semantics(&s.id));
+  let selected_edge_visual = selected_entity
+    .as_ref()
+    .filter(|s| s.kind == EntityKind::Edge)
+    .and_then(|s| ws_read.edge_visual_style(&s.id));
   let selected_node_semantics = selected_entity
     .as_ref()
     .filter(|s| s.kind == EntityKind::Node)
@@ -5659,12 +5666,322 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               let ov_to = edge_ov.clone();
                               let ov_cor = edge_ov.clone();
                               let sem_snapshot = selected_edge_semantics.clone();
+                              let vis_snapshot = selected_edge_visual.clone();
                               let is_seq_edge = doc_kind_enum == DiagramKind::Sequence;
                               rsx! {
                                 if let Some(sem) = sem_snapshot {
                                   div {
                                     class: "studio-section-card",
                                     "data-testid": "edge-semantics-card",
+                                    if let Some(vis) = vis_snapshot {
+                                      {
+                                        let from_display = strip_display_backticks(&vis.from_label);
+                                        let to_display = strip_display_backticks(&vis.to_label);
+                                        let id_swap = sel_id.clone();
+                                        let can_swap = vis.start_marker != vis.end_marker;
+                                        let (primary_markers, extra_markers): (&[EdgeMarker], &[EdgeMarker]) =
+                                          match doc_kind_enum {
+                                            DiagramKind::Er => (&EdgeMarker::ER_PRIMARY, &EdgeMarker::ER_EXTRA),
+                                            DiagramKind::Class => (&EdgeMarker::UML, &[]),
+                                            DiagramKind::Sequence => {
+                                              (&EdgeMarker::SEQUENCE_PRIMARY, &EdgeMarker::SEQUENCE_EXTRA)
+                                            }
+                                            _ => (&EdgeMarker::GENERAL, &[]),
+                                          };
+                                        let start_in_extra = extra_markers.contains(&vis.start_marker);
+                                        let end_in_extra = extra_markers.contains(&vis.end_marker);
+                                        let show_start_extra =
+                                          !extra_markers.is_empty() && (show_more_start_markers() || start_in_extra);
+                                        let show_end_extra =
+                                          !extra_markers.is_empty() && (show_more_end_markers() || end_in_extra);
+                                        let primary_grid_class = if primary_markers.len() == 5 {
+                                          "studio-marker-grid is-er-5"
+                                        } else {
+                                          "studio-marker-grid"
+                                        };
+                                        rsx! {
+                                          div {
+                                            class: "studio-connector-preview",
+                                            "data-testid": "edge-visual-preview",
+                                            div {
+                                              class: "studio-connector-endpoints",
+                                              div {
+                                                class: "studio-connector-route",
+                                                title: "{from_display} → {to_display}",
+                                                span { class: "studio-connector-node-name", "{from_display}" }
+                                                span { class: "text-muted-foreground", "→" }
+                                                span { class: "studio-connector-node-name", "{to_display}" }
+                                              }
+                                              span {
+                                                class: "studio-connector-badge",
+                                                "data-testid": "edge-visual-badge",
+                                                "{vis.semantic_badge}"
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-connector-stage",
+                                              div {
+                                                class: "studio-connector-svg-box",
+                                                EdgeConnectorMiniSvg {
+                                                  line_style: vis.line_style,
+                                                  start: vis.start_marker,
+                                                  end: vis.end_marker,
+                                                  wide: true,
+                                                }
+                                              }
+                                              button {
+                                                r#type: "button",
+                                                class: "studio-swap-btn",
+                                                disabled: !can_swap,
+                                                title: "Swap Start and End arrows (keeps From/To unchanged)",
+                                                "aria-label": "Swap start and end arrows",
+                                                "data-testid": "btn-swap-edge-markers",
+                                                onclick: move |_| {
+                                                  if workspace
+                                                    .write()
+                                                    .swap_edge_markers(&id_swap)
+                                                    .unwrap_or(false)
+                                                  {
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                                "⇄"
+                                              }
+                                            }
+                                          }
+
+                                          div {
+                                            class: "flex flex-col gap-1",
+                                            div { class: "studio-kv-label", "Line Style" }
+                                            div {
+                                              class: "studio-line-style-grid",
+                                              role: "group",
+                                              "aria-label": "Connector line style",
+                                              "data-testid": "edge-line-style-grid",
+                                              for ls in EdgeLineStyle::ALL {
+                                                {
+                                                  let id_ls = sel_id.clone();
+                                                  let active = vis.line_style == ls;
+                                                  rsx! {
+                                                    button {
+                                                      key: "ls-{ls.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-line-style-btn is-active"
+                                                      } else {
+                                                        "studio-line-style-btn"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-line-style-{ls.as_str()}",
+                                                      title: "{ls.label()} line",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_line_style(&id_ls, ls)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeLineStyleIcon { style: ls }
+                                                      span { "{ls.label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+
+                                          div {
+                                            class: "flex flex-col gap-1",
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "studio-kv-label", "Start Arrow · {vis.start_marker.label()}" }
+                                              if !extra_markers.is_empty() {
+                                                button {
+                                                  r#type: "button",
+                                                  class: "studio-marker-more-btn",
+                                                  "data-testid": "btn-toggle-more-start-markers",
+                                                  onclick: move |_| {
+                                                    show_more_start_markers.set(!show_more_start_markers());
+                                                  },
+                                                  if show_start_extra { "Less" } else { "+ Arrows" }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "{primary_grid_class}",
+                                              role: "group",
+                                              "aria-label": "Start endpoint arrow",
+                                              "data-testid": "edge-start-marker-grid",
+                                              for mk in primary_markers.iter().copied() {
+                                                {
+                                                  let id_sm = sel_id.clone();
+                                                  let active = vis.start_marker == mk;
+                                                  rsx! {
+                                                    button {
+                                                      key: "sm-{mk.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-marker-btn is-active"
+                                                      } else {
+                                                        "studio-marker-btn"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-start-marker-{mk.as_str()}",
+                                                      title: "Start: {mk.label()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_start_marker(&id_sm, mk)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeMarkerEndpointSvg { marker: mk, at_start: true }
+                                                      span { class: "studio-marker-btn-label", "{mk.short_label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            if show_start_extra {
+                                              div {
+                                                class: "studio-marker-grid",
+                                                role: "group",
+                                                "aria-label": "More start endpoint arrows",
+                                                for mk in extra_markers.iter().copied() {
+                                                  {
+                                                    let id_sm = sel_id.clone();
+                                                    let active = vis.start_marker == mk;
+                                                    rsx! {
+                                                      button {
+                                                        key: "sm-ex-{mk.as_str()}",
+                                                        r#type: "button",
+                                                        class: if active {
+                                                          "studio-marker-btn is-active"
+                                                        } else {
+                                                          "studio-marker-btn"
+                                                        },
+                                                        "aria-pressed": active.to_string(),
+                                                        "data-testid": "edge-start-marker-{mk.as_str()}",
+                                                        title: "Start: {mk.label()}",
+                                                        onclick: move |_| {
+                                                          if workspace
+                                                            .write()
+                                                            .set_edge_start_marker(&id_sm, mk)
+                                                            .unwrap_or(false)
+                                                          {
+                                                            sync_peers_to_js(&workspace.read());
+                                                          }
+                                                        },
+                                                        EdgeMarkerEndpointSvg { marker: mk, at_start: true }
+                                                        span { class: "studio-marker-btn-label", "{mk.short_label()}" }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+
+                                          div {
+                                            class: "flex flex-col gap-1",
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "studio-kv-label", "End Arrow · {vis.end_marker.label()}" }
+                                              if !extra_markers.is_empty() {
+                                                button {
+                                                  r#type: "button",
+                                                  class: "studio-marker-more-btn",
+                                                  "data-testid": "btn-toggle-more-end-markers",
+                                                  onclick: move |_| {
+                                                    show_more_end_markers.set(!show_more_end_markers());
+                                                  },
+                                                  if show_end_extra { "Less" } else { "+ Arrows" }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "{primary_grid_class}",
+                                              role: "group",
+                                              "aria-label": "End endpoint arrow",
+                                              "data-testid": "edge-end-marker-grid",
+                                              for mk in primary_markers.iter().copied() {
+                                                {
+                                                  let id_em = sel_id.clone();
+                                                  let active = vis.end_marker == mk;
+                                                  rsx! {
+                                                    button {
+                                                      key: "em-{mk.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-marker-btn is-active"
+                                                      } else {
+                                                        "studio-marker-btn"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-end-marker-{mk.as_str()}",
+                                                      title: "End: {mk.label()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_end_marker(&id_em, mk)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeMarkerEndpointSvg { marker: mk, at_start: false }
+                                                      span { class: "studio-marker-btn-label", "{mk.short_label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            if show_end_extra {
+                                              div {
+                                                class: "studio-marker-grid",
+                                                role: "group",
+                                                "aria-label": "More end endpoint arrows",
+                                                for mk in extra_markers.iter().copied() {
+                                                  {
+                                                    let id_em = sel_id.clone();
+                                                    let active = vis.end_marker == mk;
+                                                    rsx! {
+                                                      button {
+                                                        key: "em-ex-{mk.as_str()}",
+                                                        r#type: "button",
+                                                        class: if active {
+                                                          "studio-marker-btn is-active"
+                                                        } else {
+                                                          "studio-marker-btn"
+                                                        },
+                                                        "aria-pressed": active.to_string(),
+                                                        "data-testid": "edge-end-marker-{mk.as_str()}",
+                                                        title: "End: {mk.label()}",
+                                                        onclick: move |_| {
+                                                          if workspace
+                                                            .write()
+                                                            .set_edge_end_marker(&id_em, mk)
+                                                            .unwrap_or(false)
+                                                          {
+                                                            sync_peers_to_js(&workspace.read());
+                                                          }
+                                                        },
+                                                        EdgeMarkerEndpointSvg { marker: mk, at_start: false }
+                                                        span { class: "studio-marker-btn-label", "{mk.short_label()}" }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
                                     match sem {
                                       EdgeSemantics::Class { kind, from_cardinality, to_cardinality } => {
                                         let id_fc_blur = sel_id.clone();
@@ -5685,16 +6002,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                           ("*:*", Some("*"), Some("*")),
                                           ("Clear", None, None),
                                         ];
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
                                         rsx! {
-                                          div { class: "studio-field-label", "UML Relationship Type" }
+                                          div { class: "studio-kv-label mt-1", "UML Quick Presets" }
                                           div {
                                             class: "studio-edge-type-grid",
                                             role: "group",
-                                            "aria-label": "UML class relationship type",
+                                            "aria-label": "UML class relationship presets",
                                             for rk in ClassRelationKind::ALL {
                                               {
                                                 let id_k = sel_id.clone();
-                                                let active = kind == rk;
+                                                let active = kind == rk && !has_ov;
+                                                let (pls, pstart, pend) = class_preset_visual_tuple(rk);
                                                 rsx! {
                                                   button {
                                                     key: "cls-rel-{rk.as_str()}",
@@ -5706,7 +6027,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                                     },
                                                     "aria-pressed": active.to_string(),
                                                     "data-testid": "edge-class-kind-{rk.as_str()}",
-                                                    title: "{rk.label()} ({rk.symbol()})",
+                                                    title: "{rk.label()}",
                                                     onclick: move |_| {
                                                       if workspace
                                                         .write()
@@ -5716,14 +6037,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                                         sync_peers_to_js(&workspace.read());
                                                       }
                                                     },
-                                                    span { class: "studio-edge-glyph", "{rk.symbol()}" }
+                                                    EdgeConnectorMiniSvg {
+                                                      line_style: pls,
+                                                      start: pstart,
+                                                      end: pend,
+                                                      wide: false,
+                                                    }
                                                     span { class: "truncate", "{rk.label()}" }
                                                   }
                                                 }
                                               }
                                             }
                                           }
-                                          div { class: "studio-field-label mt-1", "Multiplicity" }
+                                          div { class: "studio-kv-label mt-1", "Multiplicity" }
                                           div {
                                             class: "studio-preset-strip",
                                             for (plabel, pfrom, pto) in class_mult_presets {
@@ -5822,8 +6148,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                         }
                                       }
                                       EdgeSemantics::Er { from_card, to_card, identifying } => {
-                                        let id_fc = sel_id.clone();
-                                        let id_tc = sel_id.clone();
                                         let id_ident = sel_id.clone();
                                         let er_presets = [
                                           ("1:1", Cardinality::One, Cardinality::One),
@@ -5832,22 +6156,30 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                           ("1:0..*", Cardinality::One, Cardinality::ZeroOrMore),
                                           ("N:M", Cardinality::ZeroOrMore, Cardinality::ZeroOrMore),
                                         ];
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
                                         rsx! {
-                                          div { class: "studio-field-label", "ER Crow's-Foot Cardinality" }
+                                          div { class: "studio-kv-label mt-1", "ER Cardinality Presets" }
                                           div {
-                                            class: "studio-preset-strip",
+                                            class: "studio-edge-type-grid",
                                             for (plabel, fc, tc) in er_presets {
                                               {
                                                 let id_p = sel_id.clone();
-                                                let active = from_card == fc && to_card == tc;
+                                                let active = from_card == fc && to_card == tc && !has_ov;
+                                                let line_style = if identifying {
+                                                  EdgeLineStyle::Solid
+                                                } else {
+                                                  EdgeLineStyle::Dashed
+                                                };
                                                 rsx! {
                                                   button {
                                                     key: "er-preset-{plabel}",
                                                     r#type: "button",
                                                     class: if active {
-                                                      "studio-preset-chip is-active"
+                                                      "studio-edge-type-chip is-active"
                                                     } else {
-                                                      "studio-preset-chip"
+                                                      "studio-edge-type-chip"
                                                     },
                                                     "aria-pressed": active.to_string(),
                                                     "data-testid": "er-preset-{plabel}",
@@ -5860,69 +6192,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                                         sync_peers_to_js(&workspace.read());
                                                       }
                                                     },
-                                                    "{plabel}"
+                                                    EdgeConnectorMiniSvg {
+                                                      line_style,
+                                                      start: EdgeMarker::from_cardinality(fc),
+                                                      end: EdgeMarker::from_cardinality(tc),
+                                                      wide: false,
+                                                    }
+                                                    span { class: "truncate", "{plabel}" }
                                                   }
                                                 }
                                               }
                                             }
                                           }
                                           div {
-                                            class: "studio-field-grid",
-                                            div {
-                                              label { class: "studio-kv-label", "From End" }
-                                              NativeSelect {
-                                                size: NativeSelectSize::Sm,
-                                                "aria-label": "ER source cardinality",
-                                                "data-testid": "er-from-card",
-                                                on_value_change: move |v: String| {
-                                                  if let Some(next_fc) = Cardinality::parse(&v)
-                                                    && workspace
-                                                      .write()
-                                                      .set_er_relation_cardinalities(&id_fc, next_fc, to_card)
-                                                      .unwrap_or(false)
-                                                  {
-                                                    sync_peers_to_js(&workspace.read());
-                                                  }
-                                                },
-                                                for c in Cardinality::ALL {
-                                                  NativeSelectOption {
-                                                    key: "er-fc-{c.as_str()}",
-                                                    value: c.as_str().to_owned(),
-                                                    selected: from_card == c,
-                                                    "{c.crow_symbol()}  {c.label()}"
-                                                  }
-                                                }
-                                              }
-                                            }
-                                            div {
-                                              label { class: "studio-kv-label", "To End" }
-                                              NativeSelect {
-                                                size: NativeSelectSize::Sm,
-                                                "aria-label": "ER target cardinality",
-                                                "data-testid": "er-to-card",
-                                                on_value_change: move |v: String| {
-                                                  if let Some(next_tc) = Cardinality::parse(&v)
-                                                    && workspace
-                                                      .write()
-                                                      .set_er_relation_cardinalities(&id_tc, from_card, next_tc)
-                                                      .unwrap_or(false)
-                                                  {
-                                                    sync_peers_to_js(&workspace.read());
-                                                  }
-                                                },
-                                                for c in Cardinality::ALL {
-                                                  NativeSelectOption {
-                                                    key: "er-tc-{c.as_str()}",
-                                                    value: c.as_str().to_owned(),
-                                                    selected: to_card == c,
-                                                    "{c.crow_symbol()}  {c.label()}"
-                                                  }
-                                                }
-                                              }
-                                            }
-                                          }
-                                          div {
-                                            class: "studio-field-row",
+                                            class: "studio-field-row mt-1",
                                             span { class: "text-xs", "Identifying (Solid Line)" }
                                             Switch {
                                               checked: identifying,
@@ -5945,16 +6228,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                       EdgeSemantics::Sequence { kind, activate, deactivate } => {
                                         let id_act = sel_id.clone();
                                         let id_deact = sel_id.clone();
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
                                         rsx! {
-                                          div { class: "studio-field-label", "UML Message Type" }
+                                          div { class: "studio-kv-label mt-1", "Sequence Message Presets" }
                                           div {
                                             class: "studio-edge-type-grid",
                                             role: "group",
-                                            "aria-label": "Sequence message arrow type",
+                                            "aria-label": "Sequence message arrow presets",
                                             for mk in MessageKind::ALL {
                                               {
                                                 let id_m = sel_id.clone();
-                                                let active = kind == mk;
+                                                let active = kind == mk && !has_ov;
+                                                let (pls, pstart, pend) = seq_preset_visual_tuple(mk);
                                                 rsx! {
                                                   button {
                                                     key: "seq-msg-{mk.as_str()}",
@@ -5975,7 +6262,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                                         sync_peers_to_js(&workspace.read());
                                                       }
                                                     },
-                                                    span { class: "studio-edge-glyph", "{mk.symbol()}" }
+                                                    EdgeConnectorMiniSvg {
+                                                      line_style: pls,
+                                                      start: pstart,
+                                                      end: pend,
+                                                      wide: false,
+                                                    }
                                                     span { class: "truncate", "{mk.label()}" }
                                                   }
                                                 }
@@ -5983,7 +6275,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                             }
                                           }
                                           div {
-                                            class: "studio-field-row",
+                                            class: "studio-field-row mt-1",
                                             span { class: "text-xs", "Activate Target" }
                                             Switch {
                                               checked: activate,
@@ -6024,16 +6316,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                       }
                                       EdgeSemantics::Flowchart { kind, bidirectional } => {
                                         let id_bi = sel_id.clone();
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
                                         rsx! {
-                                          div { class: "studio-field-label", "Connector Line Type" }
+                                          div { class: "studio-kv-label mt-1", "Semantic Presets" }
                                           div {
                                             class: "studio-edge-type-grid",
                                             role: "group",
-                                            "aria-label": "Flowchart edge line type",
+                                            "aria-label": "Flowchart edge presets",
                                             for ek in EdgeKind::ALL {
                                               {
                                                 let id_k = sel_id.clone();
-                                                let active = kind == ek;
+                                                let active = kind == ek && !has_ov;
+                                                let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, bidirectional);
                                                 rsx! {
                                                   button {
                                                     key: "flow-ek-{ek.as_str()}",
@@ -6054,7 +6350,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                                         sync_peers_to_js(&workspace.read());
                                                       }
                                                     },
-                                                    span { class: "studio-edge-glyph", "{ek.symbol()}" }
+                                                    EdgeConnectorMiniSvg {
+                                                      line_style: pls,
+                                                      start: pstart,
+                                                      end: pend,
+                                                      wide: false,
+                                                    }
                                                     span { class: "truncate", "{ek.label()}" }
                                                   }
                                                 }
@@ -6062,8 +6363,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                             }
                                           }
                                           div {
-                                            class: "studio-field-row",
-                                            span { class: "text-xs", "Bidirectional (⇄)" }
+                                            class: "studio-field-row mt-1",
+                                            span { class: "text-xs", "Bidirectional" }
                                             Switch {
                                               checked: bidirectional,
                                               size: SwitchSize::Sm,
@@ -6086,16 +6387,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                         let id_bi = sel_id.clone();
                                         let id_step_commit = sel_id.clone();
                                         let id_step_clear = sel_id.clone();
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
                                         rsx! {
-                                          div { class: "studio-field-label", "Connector Line Type" }
+                                          div { class: "studio-kv-label mt-1", "Semantic Presets" }
                                           div {
                                             class: "studio-edge-type-grid",
                                             role: "group",
-                                            "aria-label": "Architecture edge line type",
+                                            "aria-label": "Architecture edge presets",
                                             for ek in EdgeKind::ALL {
                                               {
                                                 let id_k = sel_id.clone();
-                                                let active = kind == ek;
+                                                let active = kind == ek && !has_ov;
+                                                let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, bidirectional);
                                                 rsx! {
                                                   button {
                                                     key: "arch-ek-{ek.as_str()}",
@@ -6116,7 +6421,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                                         sync_peers_to_js(&workspace.read());
                                                       }
                                                     },
-                                                    span { class: "studio-edge-glyph", "{ek.symbol()}" }
+                                                    EdgeConnectorMiniSvg {
+                                                      line_style: pls,
+                                                      start: pstart,
+                                                      end: pend,
+                                                      wide: false,
+                                                    }
                                                     span { class: "truncate", "{ek.label()}" }
                                                   }
                                                 }
@@ -6124,8 +6434,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                             }
                                           }
                                           div {
-                                            class: "studio-field-row",
-                                            span { class: "text-xs", "Bidirectional (⇄)" }
+                                            class: "studio-field-row mt-1",
+                                            span { class: "text-xs", "Bidirectional" }
                                             Switch {
                                               checked: bidirectional,
                                               size: SwitchSize::Sm,
@@ -6191,16 +6501,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                         let id_act_blur = sel_id.clone();
                                         let id_act_enter = sel_id.clone();
                                         let orig_act = action.unwrap_or_default();
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
                                         rsx! {
-                                          div { class: "studio-field-label", "Transition Line Type" }
+                                          div { class: "studio-kv-label mt-1", "Semantic Presets" }
                                           div {
                                             class: "studio-edge-type-grid",
                                             role: "group",
-                                            "aria-label": "State transition line type",
+                                            "aria-label": "State transition presets",
                                             for ek in EdgeKind::ALL {
                                               {
                                                 let id_k = sel_id.clone();
-                                                let active = kind == ek;
+                                                let active = kind == ek && !has_ov;
+                                                let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, false);
                                                 rsx! {
                                                   button {
                                                     key: "state-ek-{ek.as_str()}",
@@ -6221,7 +6535,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                                         sync_peers_to_js(&workspace.read());
                                                       }
                                                     },
-                                                    span { class: "studio-edge-glyph", "{ek.symbol()}" }
+                                                    EdgeConnectorMiniSvg {
+                                                      line_style: pls,
+                                                      start: pstart,
+                                                      end: pend,
+                                                      wide: false,
+                                                    }
                                                     span { class: "truncate", "{ek.label()}" }
                                                   }
                                                 }
@@ -6261,16 +6580,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                         }
                                       }
                                       EdgeSemantics::Mindmap { kind } => {
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
                                         rsx! {
-                                          div { class: "studio-field-label", "Cross-Branch Link Type" }
+                                          div { class: "studio-kv-label mt-1", "Semantic Presets" }
                                           div {
                                             class: "studio-edge-type-grid",
                                             role: "group",
-                                            "aria-label": "Mindmap relation line type",
+                                            "aria-label": "Mindmap relation presets",
                                             for ek in EdgeKind::ALL {
                                               {
                                                 let id_k = sel_id.clone();
-                                                let active = kind == ek;
+                                                let active = kind == ek && !has_ov;
+                                                let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, false);
                                                 rsx! {
                                                   button {
                                                     key: "mm-ek-{ek.as_str()}",
@@ -6291,7 +6614,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                                         sync_peers_to_js(&workspace.read());
                                                       }
                                                     },
-                                                    span { class: "studio-edge-glyph", "{ek.symbol()}" }
+                                                    EdgeConnectorMiniSvg {
+                                                      line_style: pls,
+                                                      start: pstart,
+                                                      end: pend,
+                                                      wide: false,
+                                                    }
                                                     span { class: "truncate", "{ek.label()}" }
                                                   }
                                                 }
@@ -7385,6 +7713,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               {
                                 let id_k = sel_id.clone();
                                 let active = kind == rk;
+                                let (pls, pstart, pend) = class_preset_visual_tuple(rk);
                                 rsx! {
                                   button {
                                     key: "ctx-cls-{rk.as_str()}",
@@ -7406,7 +7735,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                         sync_peers_to_js(&workspace.read());
                                       }
                                     },
-                                    span { class: "studio-edge-glyph", "{rk.symbol()}" }
+                                    EdgeConnectorMiniSvg {
+                                      line_style: pls,
+                                      start: pstart,
+                                      end: pend,
+                                      wide: false,
+                                      compact_ctx: true,
+                                    }
                                     span { class: "truncate", "{rk.label()}" }
                                   }
                                 }
@@ -7423,6 +7758,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                             ("1:0..*", Cardinality::One, Cardinality::ZeroOrMore),
                             ("N:M", Cardinality::ZeroOrMore, Cardinality::ZeroOrMore),
                           ];
+                          let cur_ls = if identifying {
+                            EdgeLineStyle::Solid
+                          } else {
+                            EdgeLineStyle::Dashed
+                          };
                           rsx! {
                             div {
                               class: "studio-ctx-type-grid",
@@ -7451,7 +7791,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                           sync_peers_to_js(&workspace.read());
                                         }
                                       },
-                                      span { class: "studio-edge-glyph", "{fc.crow_symbol()}:{tc.crow_symbol()}" }
+                                      EdgeConnectorMiniSvg {
+                                        line_style: cur_ls,
+                                        start: EdgeMarker::from_cardinality(fc),
+                                        end: EdgeMarker::from_cardinality(tc),
+                                        wide: false,
+                                        compact_ctx: true,
+                                      }
                                       span { class: "truncate", "{plabel}" }
                                     }
                                   }
@@ -7476,7 +7822,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     sync_peers_to_js(&workspace.read());
                                   }
                                 },
-                                span { class: "studio-edge-glyph", if identifying { "───" } else { "- - -" } }
+                                EdgeConnectorMiniSvg {
+                                  line_style: cur_ls,
+                                  start: EdgeMarker::None,
+                                  end: EdgeMarker::None,
+                                  wide: false,
+                                  compact_ctx: true,
+                                }
                                 span { class: "truncate", if identifying { "Solid" } else { "Dashed" } }
                               }
                             }
@@ -7489,6 +7841,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               {
                                 let id_m = sel_id.clone();
                                 let active = kind == mk;
+                                let (pls, pstart, pend) = seq_preset_visual_tuple(mk);
                                 rsx! {
                                   button {
                                     key: "ctx-seq-{mk.as_str()}",
@@ -7510,7 +7863,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                         sync_peers_to_js(&workspace.read());
                                       }
                                     },
-                                    span { class: "studio-edge-glyph", "{mk.symbol()}" }
+                                    EdgeConnectorMiniSvg {
+                                      line_style: pls,
+                                      start: pstart,
+                                      end: pend,
+                                      wide: false,
+                                      compact_ctx: true,
+                                    }
                                     span { class: "truncate", "{mk.label()}" }
                                   }
                                 }
@@ -7528,6 +7887,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               {
                                 let id_k = sel_id.clone();
                                 let active = kind == ek;
+                                let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, false);
                                 rsx! {
                                   button {
                                     key: "ctx-ek-{ek.as_str()}",
@@ -7549,7 +7909,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                         sync_peers_to_js(&workspace.read());
                                       }
                                     },
-                                    span { class: "studio-edge-glyph", "{ek.symbol()}" }
+                                    EdgeConnectorMiniSvg {
+                                      line_style: pls,
+                                      start: pstart,
+                                      end: pend,
+                                      wide: false,
+                                      compact_ctx: true,
+                                    }
                                     span { class: "truncate", "{ek.label()}" }
                                   }
                                 }
@@ -8585,6 +8951,502 @@ const fn next_er_key(cur: Option<ErKeyKind>) -> Option<ErKeyKind> {
     Some(ErKeyKind::Pk) => Some(ErKeyKind::Fk),
     Some(ErKeyKind::Fk) => Some(ErKeyKind::Uk),
     Some(ErKeyKind::Uk) => None,
+  }
+}
+
+const fn class_preset_visual_tuple(
+  kind: ClassRelationKind,
+) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  match kind {
+    ClassRelationKind::Inheritance => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::None,
+      EdgeMarker::HollowTriangle,
+    ),
+    ClassRelationKind::Realization => (
+      EdgeLineStyle::Dashed,
+      EdgeMarker::None,
+      EdgeMarker::HollowTriangle,
+    ),
+    ClassRelationKind::Composition => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::FilledDiamond,
+      EdgeMarker::OpenArrow,
+    ),
+    ClassRelationKind::Aggregation => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::HollowDiamond,
+      EdgeMarker::OpenArrow,
+    ),
+    ClassRelationKind::Association => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::None,
+      EdgeMarker::OpenArrow,
+    ),
+    ClassRelationKind::Link => (EdgeLineStyle::Solid, EdgeMarker::None, EdgeMarker::None),
+    ClassRelationKind::Dependency => (
+      EdgeLineStyle::Dashed,
+      EdgeMarker::None,
+      EdgeMarker::OpenArrow,
+    ),
+  }
+}
+
+const fn seq_preset_visual_tuple(kind: MessageKind) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  match kind {
+    MessageKind::Sync => (EdgeLineStyle::Solid, EdgeMarker::None, EdgeMarker::Arrow),
+    MessageKind::Async => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::None,
+      EdgeMarker::OpenArrow,
+    ),
+    MessageKind::Return => (EdgeLineStyle::Dashed, EdgeMarker::None, EdgeMarker::Arrow),
+    MessageKind::Error => (EdgeLineStyle::Dashed, EdgeMarker::None, EdgeMarker::Cross),
+  }
+}
+
+const fn edge_kind_preset_visual_tuple(
+  kind: EdgeKind,
+  bidirectional: bool,
+) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  let ls = match kind {
+    EdgeKind::Main => EdgeLineStyle::Thick,
+    EdgeKind::Normal => EdgeLineStyle::Solid,
+    EdgeKind::Dashed | EdgeKind::Error => EdgeLineStyle::Dashed,
+  };
+  let start = if bidirectional {
+    EdgeMarker::Arrow
+  } else {
+    EdgeMarker::None
+  };
+  (ls, start, EdgeMarker::Arrow)
+}
+
+const fn line_style_svg_attrs(style: EdgeLineStyle) -> (&'static str, Option<&'static str>) {
+  match style {
+    EdgeLineStyle::Solid => ("1.8", None),
+    EdgeLineStyle::Dashed => ("1.8", Some("5 3.5")),
+    EdgeLineStyle::Dotted => ("2.1", Some("1.6 3.8")),
+    EdgeLineStyle::Thick => ("3.0", None),
+  }
+}
+
+/// Inline vector stroke icon for Line Style buttons (`Solid` / `Dashed` / `Dotted` / `Thick`).
+#[component]
+fn EdgeLineStyleIcon(style: EdgeLineStyle) -> Element {
+  let (sw, dash) = line_style_svg_attrs(style);
+  let dash_str = dash.unwrap_or("");
+  rsx! {
+    svg {
+      width: "36",
+      height: "12",
+      view_box: "0 0 36 12",
+      fill: "none",
+      "aria-hidden": "true",
+      line {
+        x1: "3",
+        y1: "6",
+        x2: "33",
+        y2: "6",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+    }
+  }
+}
+
+/// Renders a single endpoint marker shape in right-pointing local coordinates (`x ∈ [0..16], y ∈ [0..18]`, tip at `x = 16, y = 9`).
+/// Callers place it at any `(tx, ty)` and optionally mirror horizontally via `scale(-1 1)` for left/start endpoints.
+#[component]
+fn EndpointShapeGlyph(
+  marker: EdgeMarker,
+  #[props(default = EdgeLineStyle::Solid)] line_style: EdgeLineStyle,
+) -> Element {
+  let (sw, dash) = line_style_svg_attrs(line_style);
+  let dash_str = dash.unwrap_or("");
+  match marker {
+    EdgeMarker::None => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+    },
+    EdgeMarker::Arrow => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "7",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      polygon {
+        points: "6,3.5 16,9 6,14.5",
+        fill: "currentColor",
+      }
+    },
+    EdgeMarker::OpenArrow => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "14.2",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      path {
+        d: "M 6.5 3.8 L 15.2 9 L 6.5 14.2",
+        fill: "none",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::HollowTriangle => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      polygon {
+        points: "5,3.2 15.5,9 5,14.8",
+        fill: "var(--studio-surface-elevated)",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::FilledDiamond => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "2",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_linecap: "round",
+      }
+      polygon {
+        points: "2,9 9,3.6 16,9 9,14.4",
+        fill: "currentColor",
+        stroke: "currentColor",
+        stroke_width: "1.2",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::HollowDiamond => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "2",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_linecap: "round",
+      }
+      polygon {
+        points: "2,9 9,3.6 16,9 9,14.4",
+        fill: "var(--studio-surface-elevated)",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::Cross => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "10",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      path {
+        d: "M 6.5 4.2 L 15 13.8 M 15 4.2 L 6.5 13.8",
+        fill: "none",
+        stroke: "currentColor",
+        stroke_width: "1.8",
+        stroke_linecap: "round",
+      }
+    },
+    EdgeMarker::Dot => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "9",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      circle {
+        cx: "12",
+        cy: "9",
+        r: "3.8",
+        fill: "currentColor",
+      }
+    },
+    EdgeMarker::ErOne => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15.5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+      }
+      line {
+        x1: "7.5",
+        y1: "3.2",
+        x2: "7.5",
+        y2: "14.8",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+      }
+      line {
+        x1: "12.5",
+        y1: "3.2",
+        x2: "12.5",
+        y2: "14.8",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+      }
+    },
+    EdgeMarker::ErZeroOne => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15.5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+      }
+      circle {
+        cx: "5.2",
+        cy: "9",
+        r: "3.3",
+        fill: "var(--studio-surface-elevated)",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+      }
+      line {
+        x1: "12.5",
+        y1: "3.2",
+        x2: "12.5",
+        y2: "14.8",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+      }
+    },
+    EdgeMarker::ErOneMore => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15.5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+      }
+      line {
+        x1: "4",
+        y1: "3.2",
+        x2: "4",
+        y2: "14.8",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+      }
+      path {
+        d: "M 15.5 3.2 L 7.2 9 L 15.5 14.8",
+        fill: "none",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::ErZeroMore => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15.5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+      }
+      circle {
+        cx: "4",
+        cy: "9",
+        r: "3.2",
+        fill: "var(--studio-surface-elevated)",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+      }
+      path {
+        d: "M 15.5 3.2 L 8.2 9 L 15.5 14.8",
+        fill: "none",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+        stroke_linejoin: "round",
+      }
+    },
+  }
+}
+
+/// Crisp vector icon showing a single Start (left-oriented) or End (right-oriented) endpoint shape.
+#[component]
+fn EdgeMarkerEndpointSvg(marker: EdgeMarker, at_start: bool) -> Element {
+  let group_tf = if at_start {
+    "translate(38 0) scale(-1 1)"
+  } else {
+    ""
+  };
+  rsx! {
+    svg {
+      width: "36",
+      height: "18",
+      view_box: "0 0 38 18",
+      fill: "none",
+      "aria-hidden": "true",
+      g {
+        transform: "{group_tf}",
+        line {
+          x1: "2",
+          y1: "9",
+          x2: "20.5",
+          y2: "9",
+          stroke: "currentColor",
+          stroke_width: "1.7",
+          stroke_linecap: "round",
+        }
+        g {
+          transform: "translate(20 0)",
+          EndpointShapeGlyph { marker }
+        }
+      }
+    }
+  }
+}
+
+/// Complete inline SVG visual preview of `[Start Marker] ──[Line Style]── [End Marker]`.
+/// Used for the wide live preview strip, Inspector preset buttons, and Edge Context Menu items.
+#[component]
+fn EdgeConnectorMiniSvg(
+  line_style: EdgeLineStyle,
+  start: EdgeMarker,
+  end: EdgeMarker,
+  wide: bool,
+  #[props(default = false)] compact_ctx: bool,
+) -> Element {
+  let (sw, dash) = line_style_svg_attrs(line_style);
+  let dash_str = dash.unwrap_or("");
+  if wide {
+    let x1 = if start == EdgeMarker::None { "4" } else { "20" };
+    let x2 = if end == EdgeMarker::None {
+      "144"
+    } else {
+      "128"
+    };
+    // Wide 148x20 live connector preview inside the Edge Inspector preview bar.
+    rsx! {
+      svg {
+        width: "100%",
+        height: "20",
+        view_box: "0 0 148 18",
+        fill: "none",
+        "aria-hidden": "true",
+        line {
+          x1: "{x1}",
+          y1: "9",
+          x2: "{x2}",
+          y2: "9",
+          stroke: "currentColor",
+          stroke_width: "{sw}",
+          stroke_dasharray: "{dash_str}",
+          stroke_linecap: "round",
+        }
+        if start != EdgeMarker::None {
+          g {
+            transform: "translate(20 0) scale(-1 1)",
+            EndpointShapeGlyph { marker: start, line_style }
+          }
+        }
+        if end != EdgeMarker::None {
+          g {
+            transform: "translate(128 0)",
+            EndpointShapeGlyph { marker: end, line_style }
+          }
+        }
+      }
+    }
+  } else {
+    let cls = if compact_ctx {
+      "studio-ctx-mini-svg"
+    } else {
+      "studio-mini-svg"
+    };
+    let x1 = if start == EdgeMarker::None { "2" } else { "18" };
+    let x2 = if end == EdgeMarker::None { "54" } else { "38" };
+    // Compact 56x18 connector graphic scaled neatly into preset chips & context menu items.
+    rsx! {
+      svg {
+        class: "{cls}",
+        view_box: "0 0 56 18",
+        fill: "none",
+        "aria-hidden": "true",
+        line {
+          x1: "{x1}",
+          y1: "9",
+          x2: "{x2}",
+          y2: "9",
+          stroke: "currentColor",
+          stroke_width: "{sw}",
+          stroke_dasharray: "{dash_str}",
+          stroke_linecap: "round",
+        }
+        if start != EdgeMarker::None {
+          g {
+            transform: "translate(18 0) scale(-1 1)",
+            EndpointShapeGlyph { marker: start, line_style }
+          }
+        }
+        if end != EdgeMarker::None {
+          g {
+            transform: "translate(38 0)",
+            EndpointShapeGlyph { marker: end, line_style }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -9973,8 +10835,11 @@ mod tests {
     });
     assert!(er_edge_html.contains(r#"data-testid="er-preset-1:1""#));
     assert!(er_edge_html.contains(r#"data-testid="er-preset-1:0..*""#));
-    assert!(er_edge_html.contains(r#"data-testid="er-from-card""#));
-    assert!(er_edge_html.contains(r#"data-testid="er-to-card""#));
+    assert!(er_edge_html.contains(r#"data-testid="edge-visual-preview""#));
+    assert!(er_edge_html.contains(r#"data-testid="edge-line-style-solid""#));
+    assert!(er_edge_html.contains(r#"data-testid="edge-start-marker-er_one""#));
+    assert!(er_edge_html.contains(r#"data-testid="edge-end-marker-er_zero_more""#));
+    assert!(er_edge_html.contains(r#"data-testid="btn-toggle-more-start-markers""#));
     assert!(er_edge_html.contains(r#"data-testid="er-identifying-switch""#));
     assert!(er_edge_html.contains(r#"data-testid="ctx-edge-type-identifying""#));
 
