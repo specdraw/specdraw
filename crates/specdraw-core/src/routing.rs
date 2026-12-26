@@ -353,58 +353,6 @@ impl Grid {
       }
     }
   }
-
-  /// Returns `true` when any orthogonal segment of `points` runs collinearly over (or within
-  /// `track_gap_cells` parallel tracks of) an already-routed same-axis segment.
-  fn has_collinear_overlap(&self, points: &[Point], track_gap_cells: i32) -> bool {
-    for seg in points.windows(2) {
-      let (a, b) = (seg[0], seg[1]);
-      let gx0 = self.to_gx(a.x);
-      let gy0 = self.to_gy(a.y);
-      let gx1 = self.to_gx(b.x);
-      let gy1 = self.to_gy(b.y);
-      if (a.y - b.y).abs() < 0.5 && (a.x - b.x).abs() >= GRID_STEP {
-        let lo = gx0.min(gx1);
-        let hi = gx0.max(gx1);
-        let (c_lo, c_hi) = if hi - lo >= 2 {
-          (lo + 1, hi - 1)
-        } else {
-          (lo, hi)
-        };
-        for dy in -track_gap_cells..=track_gap_cells {
-          let gy = gy0 + dy;
-          if gy < 0 || gy >= self.rows {
-            continue;
-          }
-          for gx in c_lo..=c_hi {
-            if self.used_h[self.idx(gx, gy)] > 0 {
-              return true;
-            }
-          }
-        }
-      } else if (a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() >= GRID_STEP {
-        let lo = gy0.min(gy1);
-        let hi = gy0.max(gy1);
-        let (c_lo, c_hi) = if hi - lo >= 2 {
-          (lo + 1, hi - 1)
-        } else {
-          (lo, hi)
-        };
-        for dx in -track_gap_cells..=track_gap_cells {
-          let gx = gx0 + dx;
-          if gx < 0 || gx >= self.cols {
-            continue;
-          }
-          for gy in c_lo..=c_hi {
-            if self.used_v[self.idx(gx, gy)] > 0 {
-              return true;
-            }
-          }
-        }
-      }
-    }
-    false
-  }
 }
 
 /// Routes all edges in `input` with port spreading, 8px A* obstacle avoidance,
@@ -448,6 +396,8 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
   );
   let mut scratch = AStarScratch::new();
   let mut routed_points: Vec<Vec<Point>> = vec![Vec::new(); input.edges.len()];
+  let mut poly_bboxes: Vec<Rect> = vec![Rect::default(); input.edges.len()];
+  let mut routed_bboxes: Vec<(usize, Rect)> = Vec::with_capacity(input.edges.len());
   let mut fallbacks: Vec<bool> = vec![false; input.edges.len()];
 
   for &idx in &order {
@@ -469,6 +419,8 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         req.to_rect,
         req.corridor,
         &input.obstacles,
+        &routed_points,
+        &routed_bboxes,
         &req.from_id,
         &req.to_id,
       )
@@ -485,6 +437,8 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         via_rect,
         req.corridor,
         &input.obstacles,
+        &routed_points,
+        &routed_bboxes,
         &req.from_id,
         &req.to_id,
       );
@@ -499,6 +453,8 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         req.to_rect,
         req.corridor,
         &input.obstacles,
+        &routed_points,
+        &routed_bboxes,
         &req.from_id,
         &req.to_id,
       );
@@ -517,18 +473,22 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         req.to_rect,
         req.corridor,
         &input.obstacles,
+        &routed_points,
+        &routed_bboxes,
         &req.from_id,
         &req.to_id,
       )
     };
 
     grid.record_path(&pts);
+    let bb = polyline_bbox(&pts);
     routed_points[idx] = pts;
+    poly_bboxes[idx] = bb;
+    routed_bboxes.push((idx, bb));
     fallbacks[idx] = used_fb;
   }
 
-  // 5. Compute polyline bounding boxes and exact orthogonal crossings for jump bridges.
-  let poly_bboxes: Vec<Rect> = routed_points.iter().map(|p| polyline_bbox(p)).collect();
+  // 5. Compute exact orthogonal crossings for jump bridges using recorded polyline bounding boxes.
   let (jumps_per_edge, crossings) = compute_line_jumps(&routed_points, &poly_bboxes);
 
   // 6. Place collision-free pill labels and step badges.
@@ -783,13 +743,27 @@ fn route_via_waypoints(
   to_rect: Rect,
   corridor: Option<Corridor>,
   obstacles: &[Obstacle],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
   from_id: &str,
   to_id: &str,
 ) -> (Vec<Point>, bool) {
   let Some(&first_wp) = waypoints.first() else {
     return route_single(
-      grid, scratch, from_port, from_side, to_port, to_side, from_rect, to_rect, corridor,
-      obstacles, from_id, to_id,
+      grid,
+      scratch,
+      from_port,
+      from_side,
+      to_port,
+      to_side,
+      from_rect,
+      to_rect,
+      corridor,
+      obstacles,
+      routed_points,
+      routed_bboxes,
+      from_id,
+      to_id,
     );
   };
 
@@ -1054,6 +1028,8 @@ fn route_single(
   to_rect: Rect,
   corridor: Option<Corridor>,
   obstacles: &[Obstacle],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
   from_id: &str,
   to_id: &str,
 ) -> (Vec<Point>, bool) {
@@ -1071,7 +1047,15 @@ fn route_single(
   // cleanly separated.
   if corridor.is_none()
     && let Some(direct) = try_clean_direct_path(
-      grid, from_port, from_side, to_port, to_side, obstacles, from_id, to_id,
+      from_port,
+      from_side,
+      to_port,
+      to_side,
+      obstacles,
+      routed_points,
+      routed_bboxes,
+      from_id,
+      to_id,
     )
   {
     return (direct, false);
@@ -1100,44 +1084,131 @@ fn route_single(
   (fb, true)
 }
 
+/// Returns `true` when any orthogonal segment of `points` overlaps collinearly with (or runs
+/// closer than the required track clearance to) an already-routed same-axis segment.
+///
+/// For 3-segment Z-paths (`points.len() == 4`), `middle_gap_px` governs the movable channel
+/// segment (`seg_idx == 1`), while `stub_gap_px` governs the fixed port-attached stubs
+/// (`seg_idx == 0` / `2`) and straight 1-segment paths so dense hub ports spaced 8–15px apart
+/// are not falsely kicked into A*, while sub-pixel grid-boundary overlaps are always caught.
+fn has_collinear_overlap(
+  points: &[Point],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
+  stub_gap_px: f64,
+  middle_gap_px: f64,
+) -> bool {
+  if points.len() < 2 || routed_bboxes.is_empty() {
+    return false;
+  }
+  let max_gap = stub_gap_px.max(middle_gap_px);
+  let cand_bb = polyline_bbox(points).inflate(max_gap);
+  let seg_count = points.len() - 1;
+
+  for &(edge_idx, bb) in routed_bboxes {
+    if !cand_bb.intersects(&bb) {
+      continue;
+    }
+    let other = &routed_points[edge_idx];
+    for (seg_idx, sa) in points.windows(2).enumerate() {
+      let min_gap = if seg_count == 3 && seg_idx == 1 {
+        middle_gap_px
+      } else {
+        stub_gap_px
+      };
+      let a_horiz = (sa[0].y - sa[1].y).abs() < 0.5 && (sa[0].x - sa[1].x).abs() > 2.0;
+      let a_vert = (sa[0].x - sa[1].x).abs() < 0.5 && (sa[0].y - sa[1].y).abs() > 2.0;
+      if !a_horiz && !a_vert {
+        continue;
+      }
+      for sb in other.windows(2) {
+        if a_horiz {
+          let b_horiz = (sb[0].y - sb[1].y).abs() < 0.5 && (sb[0].x - sb[1].x).abs() > 2.0;
+          if b_horiz && (sa[0].y - sb[0].y).abs() < min_gap {
+            let lo = sa[0].x.min(sa[1].x).max(sb[0].x.min(sb[1].x));
+            let hi = sa[0].x.max(sa[1].x).min(sb[0].x.max(sb[1].x));
+            if hi - lo > 2.0 {
+              return true;
+            }
+          }
+        } else {
+          let b_vert = (sb[0].x - sb[1].x).abs() < 0.5 && (sb[0].y - sb[1].y).abs() > 2.0;
+          if b_vert && (sa[0].x - sb[0].x).abs() < min_gap {
+            let lo = sa[0].y.min(sa[1].y).max(sb[0].y.min(sb[1].y));
+            let hi = sa[0].y.max(sa[1].y).min(sb[0].y.max(sb[1].y));
+            if hi - lo > 2.0 {
+              return true;
+            }
+          }
+        }
+      }
+    }
+  }
+  false
+}
+
 #[allow(clippy::too_many_arguments)]
 fn try_clean_direct_path(
-  grid: &Grid,
   from_port: Point,
   from_side: Side,
   to_port: Point,
   to_side: Side,
   obstacles: &[Obstacle],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
   from_id: &str,
   to_id: &str,
 ) -> Option<Vec<Point>> {
-  const CHANNEL_OFFSETS: [f64; 7] = [0.0, -16.0, 16.0, -24.0, 24.0, -32.0, 32.0];
-  const MIN_STUB_CLEARANCE: f64 = 12.0;
+  const STUB_GAP_PX: f64 = 4.0;
+  const WIDE_OFFSETS: &[f64] = &[0.0, -16.0, 16.0, -24.0, 24.0, -32.0, 32.0];
+  const TIGHT_OFFSETS: &[f64] = &[
+    0.0, -8.0, 8.0, -16.0, 16.0, -24.0, 24.0, -32.0, 32.0, -40.0, 40.0,
+  ];
+  const PASSES: [(&[f64], f64, f64); 2] = [
+    // Pass 1: spacious 16px channel separation with comfortable 12px stubs.
+    (WIDE_OFFSETS, 12.0, 12.0),
+    // Pass 2: compact 8px channel separation for tight (< 56px) or crowded channels.
+    (TIGHT_OFFSETS, 8.0, 6.0),
+  ];
 
-  let accept = |candidate: Vec<Point>, track_gap_cells: i32| -> Option<Vec<Point>> {
+  let accept = |candidate: Vec<Point>, middle_gap_px: f64| -> Option<Vec<Point>> {
     let simplified = simplify_polyline(&candidate);
     if !is_polyline_obstacle_free(&simplified, obstacles, from_id, to_id) {
       return None;
     }
-    if grid.has_collinear_overlap(&simplified, track_gap_cells) {
+    if has_collinear_overlap(
+      &simplified,
+      routed_points,
+      routed_bboxes,
+      STUB_GAP_PX,
+      middle_gap_px,
+    ) {
       return None;
     }
     Some(simplified)
   };
 
-  match (from_side, to_side) {
-    (Side::Bottom, Side::Top) if to_port.y > from_port.y + 8.0 => {
-      if (from_port.x - to_port.x).abs() < 2.0 {
-        let mid_x = (from_port.x + to_port.x) * 0.5;
-        return accept(
-          vec![Point::new(mid_x, from_port.y), Point::new(mid_x, to_port.y)],
-          0,
-        );
-      }
-      let base_y = (from_port.y + to_port.y) * 0.5;
-      let min_y = from_port.y + MIN_STUB_CLEARANCE;
-      let max_y = to_port.y - MIN_STUB_CLEARANCE;
-      for delta in CHANNEL_OFFSETS {
+  let (is_vertical, span_lo, span_hi) = match (from_side, to_side) {
+    (Side::Bottom, Side::Top) if to_port.y > from_port.y + 8.0 => (true, from_port.y, to_port.y),
+    (Side::Top, Side::Bottom) if from_port.y > to_port.y + 8.0 => (true, to_port.y, from_port.y),
+    (Side::Right, Side::Left) if to_port.x > from_port.x + 8.0 => (false, from_port.x, to_port.x),
+    (Side::Left, Side::Right) if from_port.x > to_port.x + 8.0 => (false, to_port.x, from_port.x),
+    _ => return None,
+  };
+
+  if is_vertical {
+    if (from_port.x - to_port.x).abs() < 2.0 {
+      let mid_x = (from_port.x + to_port.x) * 0.5;
+      return accept(
+        vec![Point::new(mid_x, from_port.y), Point::new(mid_x, to_port.y)],
+        STUB_GAP_PX,
+      );
+    }
+    let base_y = (from_port.y + to_port.y) * 0.5;
+    for (offsets, min_stub, middle_gap) in PASSES {
+      let min_y = span_lo + min_stub;
+      let max_y = span_hi - min_stub;
+      for &delta in offsets {
         let mid_y = base_y + delta;
         if delta != 0.0 && (mid_y < min_y || mid_y > max_y) {
           continue;
@@ -1148,52 +1219,25 @@ fn try_clean_direct_path(
           Point::new(to_port.x, mid_y),
           to_port,
         ];
-        if let Some(ok) = accept(cand, 1) {
+        if let Some(ok) = accept(cand, middle_gap) {
           return Some(ok);
         }
       }
-      None
     }
-    (Side::Top, Side::Bottom) if from_port.y > to_port.y + 8.0 => {
-      if (from_port.x - to_port.x).abs() < 2.0 {
-        let mid_x = (from_port.x + to_port.x) * 0.5;
-        return accept(
-          vec![Point::new(mid_x, from_port.y), Point::new(mid_x, to_port.y)],
-          0,
-        );
-      }
-      let base_y = (from_port.y + to_port.y) * 0.5;
-      let min_y = to_port.y + MIN_STUB_CLEARANCE;
-      let max_y = from_port.y - MIN_STUB_CLEARANCE;
-      for delta in CHANNEL_OFFSETS {
-        let mid_y = base_y + delta;
-        if delta != 0.0 && (mid_y < min_y || mid_y > max_y) {
-          continue;
-        }
-        let cand = vec![
-          from_port,
-          Point::new(from_port.x, mid_y),
-          Point::new(to_port.x, mid_y),
-          to_port,
-        ];
-        if let Some(ok) = accept(cand, 1) {
-          return Some(ok);
-        }
-      }
-      None
+    None
+  } else {
+    if (from_port.y - to_port.y).abs() < 2.0 {
+      let mid_y = (from_port.y + to_port.y) * 0.5;
+      return accept(
+        vec![Point::new(from_port.x, mid_y), Point::new(to_port.x, mid_y)],
+        STUB_GAP_PX,
+      );
     }
-    (Side::Right, Side::Left) if to_port.x > from_port.x + 8.0 => {
-      if (from_port.y - to_port.y).abs() < 2.0 {
-        let mid_y = (from_port.y + to_port.y) * 0.5;
-        return accept(
-          vec![Point::new(from_port.x, mid_y), Point::new(to_port.x, mid_y)],
-          0,
-        );
-      }
-      let base_x = (from_port.x + to_port.x) * 0.5;
-      let min_x = from_port.x + MIN_STUB_CLEARANCE;
-      let max_x = to_port.x - MIN_STUB_CLEARANCE;
-      for delta in CHANNEL_OFFSETS {
+    let base_x = (from_port.x + to_port.x) * 0.5;
+    for (offsets, min_stub, middle_gap) in PASSES {
+      let min_x = span_lo + min_stub;
+      let max_x = span_hi - min_stub;
+      for &delta in offsets {
         let mid_x = base_x + delta;
         if delta != 0.0 && (mid_x < min_x || mid_x > max_x) {
           continue;
@@ -1204,41 +1248,12 @@ fn try_clean_direct_path(
           Point::new(mid_x, to_port.y),
           to_port,
         ];
-        if let Some(ok) = accept(cand, 1) {
+        if let Some(ok) = accept(cand, middle_gap) {
           return Some(ok);
         }
       }
-      None
     }
-    (Side::Left, Side::Right) if from_port.x > to_port.x + 8.0 => {
-      if (from_port.y - to_port.y).abs() < 2.0 {
-        let mid_y = (from_port.y + to_port.y) * 0.5;
-        return accept(
-          vec![Point::new(from_port.x, mid_y), Point::new(to_port.x, mid_y)],
-          0,
-        );
-      }
-      let base_x = (from_port.x + to_port.x) * 0.5;
-      let min_x = to_port.x + MIN_STUB_CLEARANCE;
-      let max_x = from_port.x - MIN_STUB_CLEARANCE;
-      for delta in CHANNEL_OFFSETS {
-        let mid_x = base_x + delta;
-        if delta != 0.0 && (mid_x < min_x || mid_x > max_x) {
-          continue;
-        }
-        let cand = vec![
-          from_port,
-          Point::new(mid_x, from_port.y),
-          Point::new(mid_x, to_port.y),
-          to_port,
-        ];
-        if let Some(ok) = accept(cand, 1) {
-          return Some(ok);
-        }
-      }
-      None
-    }
-    _ => None,
+    None
   }
 }
 
@@ -2438,6 +2453,227 @@ mod tests {
     assert!(
       !edges_have_collinear_overlap(&out.edges[0].points, &out.edges[1].points),
       "crossing adjacent-layer edges must not collinearly overlap: e0={:?}, e1={:?}",
+      out.edges[0].points,
+      out.edges[1].points
+    );
+  }
+
+  #[test]
+  fn dense_hub_fanout_keeps_clean_direct_z_paths_without_astar_jogs() {
+    // 48px-tall hub with 4 Right->Left outgoing edges spreads ports ~10.24px apart (1 grid cell
+    // for adjacent pairs). Fixed port stubs must NOT be falsely rejected by middle-channel gap.
+    let hub = Rect::new(40.0, 140.0, 120.0, 48.0);
+    let targets = [
+      ("t0", Rect::new(280.0, 20.0, 120.0, 48.0)),
+      ("t1", Rect::new(280.0, 96.0, 120.0, 48.0)),
+      ("t2", Rect::new(280.0, 176.0, 120.0, 48.0)),
+      ("t3", Rect::new(280.0, 256.0, 120.0, 48.0)),
+    ];
+    let mut obstacles = vec![Obstacle {
+      id: "h".into(),
+      rect: hub,
+      is_container: false,
+    }];
+    let mut edges = Vec::new();
+    for (id, rect) in targets {
+      obstacles.push(Obstacle {
+        id: id.into(),
+        rect,
+        is_container: false,
+      });
+      edges.push(RouteRequest {
+        key: format!("h->{id}"),
+        from_id: "h".into(),
+        to_id: id.into(),
+        from_rect: hub,
+        to_rect: rect,
+        kind: EdgeKind::Normal,
+        from_side: Some(Side::Right),
+        to_side: Some(Side::Left),
+        corridor: None,
+        via_rect: None,
+        waypoints: Vec::new(),
+        label_size: None,
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: None,
+      });
+    }
+
+    let out = route_edges(&RouteInput {
+      canvas_width: 480.0,
+      canvas_height: 360.0,
+      obstacles,
+      label_avoid_rects: Vec::new(),
+      edges,
+    });
+    for e in &out.edges {
+      assert!(!e.used_fallback);
+      assert_eq!(
+        e.points.len(),
+        4,
+        "hub edge {} should stay a clean 3-segment direct Z-path without A* jogs: {:?}",
+        e.key,
+        e.points
+      );
+    }
+    for i in 0..out.edges.len() {
+      for j in (i + 1)..out.edges.len() {
+        assert!(
+          !edges_have_collinear_overlap(&out.edges[i].points, &out.edges[j].points),
+          "hub edges {} and {} must not collinearly overlap",
+          out.edges[i].key,
+          out.edges[j].key
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn tight_channel_parallel_edges_stay_direct_without_collinear_overlap() {
+    // 40px vertical channel (y=96..136) is narrower than the 56px minimum needed for ±16px
+    // offsets with 12px stubs; tight-channel Pass 2 (±8px) keeps both edges clean 4-point Z-paths.
+    let top_right = Rect::new(360.0, 40.0, 200.0, 56.0);
+    let bot_left = Rect::new(60.0, 136.0, 200.0, 56.0);
+    let out = route_edges(&RouteInput {
+      canvas_width: 640.0,
+      canvas_height: 240.0,
+      obstacles: vec![
+        Obstacle {
+          id: "tr".into(),
+          rect: top_right,
+          is_container: false,
+        },
+        Obstacle {
+          id: "bl".into(),
+          rect: bot_left,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![
+        RouteRequest {
+          key: "tr->bl#1".into(),
+          from_id: "tr".into(),
+          to_id: "bl".into(),
+          from_rect: top_right,
+          to_rect: bot_left,
+          kind: EdgeKind::Main,
+          from_side: None,
+          to_side: None,
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "tr->bl#2".into(),
+          from_id: "tr".into(),
+          to_id: "bl".into(),
+          from_rect: top_right,
+          to_rect: bot_left,
+          kind: EdgeKind::Normal,
+          from_side: None,
+          to_side: None,
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+      ],
+    });
+    assert!(!out.edges[0].used_fallback && !out.edges[1].used_fallback);
+    assert_eq!(out.edges[0].points.len(), 4);
+    assert_eq!(out.edges[1].points.len(), 4);
+    assert!(
+      !edges_have_collinear_overlap(&out.edges[0].points, &out.edges[1].points),
+      "tight-channel parallel edges must not overlap: e0={:?}, e1={:?}",
+      out.edges[0].points,
+      out.edges[1].points
+    );
+  }
+
+  #[test]
+  fn direct_straight_path_detects_subpixel_grid_boundary_collinear_overlap() {
+    // Horizontal Z-segment at y=148.1 (rounds to gy=23) vs straight horizontal line at y=147.9
+    // (rounds to gy=22) are only 0.2px apart across an 8px grid cell boundary.
+    let l1 = Rect::new(40.0, 123.9, 80.0, 48.0);
+    let r1 = Rect::new(500.0, 123.9, 80.0, 48.0);
+    let t2 = Rect::new(160.0, 40.0, 100.0, 48.0);
+    let b2 = Rect::new(340.0, 208.2, 100.0, 48.0);
+    let out = route_edges(&RouteInput {
+      canvas_width: 640.0,
+      canvas_height: 300.0,
+      obstacles: vec![
+        Obstacle {
+          id: "l1".into(),
+          rect: l1,
+          is_container: false,
+        },
+        Obstacle {
+          id: "r1".into(),
+          rect: r1,
+          is_container: false,
+        },
+        Obstacle {
+          id: "t2".into(),
+          rect: t2,
+          is_container: false,
+        },
+        Obstacle {
+          id: "b2".into(),
+          rect: b2,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![
+        RouteRequest {
+          key: "t2->b2".into(),
+          from_id: "t2".into(),
+          to_id: "b2".into(),
+          from_rect: t2,
+          to_rect: b2,
+          kind: EdgeKind::Main,
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "l1->r1".into(),
+          from_id: "l1".into(),
+          to_id: "r1".into(),
+          from_rect: l1,
+          to_rect: r1,
+          kind: EdgeKind::Normal,
+          from_side: Some(Side::Right),
+          to_side: Some(Side::Left),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+      ],
+    });
+    assert!(!out.edges[0].used_fallback && !out.edges[1].used_fallback);
+    assert!(
+      !edges_have_collinear_overlap(&out.edges[0].points, &out.edges[1].points),
+      "0.2px grid-boundary near-overlap must be avoided: e0={:?}, e1={:?}",
       out.edges[0].points,
       out.edges[1].points
     );
