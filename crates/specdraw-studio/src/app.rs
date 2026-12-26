@@ -102,14 +102,28 @@ enum PendingReplaceAction {
 }
 
 impl PendingReplaceAction {
-  fn verb_phrase(&self) -> String {
-    match self {
-      Self::SwitchSample(sample) => format!("switch to the {} sample", sample.label()),
-      Self::OpenNewDialog => "start a new diagram".to_owned(),
-      Self::OpenFileDialog => "open another file".to_owned(),
-      Self::OpenMermaidDialog => "import a Mermaid diagram".to_owned(),
-      Self::OpenPath(path) => format!("open {}", format_recent_label(path)),
-      Self::ImportMermaidPath(path) => format!("import {}", format_recent_label(path)),
+  fn verb_phrase(&self, locale: UiLocale) -> String {
+    match (locale, self) {
+      (UiLocale::En, Self::SwitchSample(sample)) => {
+        format!("switch to the {} sample", sample.label())
+      }
+      (UiLocale::En, Self::OpenNewDialog) => "start a new diagram".to_owned(),
+      (UiLocale::En, Self::OpenFileDialog) => "open another file".to_owned(),
+      (UiLocale::En, Self::OpenMermaidDialog) => "import a Mermaid diagram".to_owned(),
+      (UiLocale::En, Self::OpenPath(path)) => format!("open {}", format_recent_label(path)),
+      (UiLocale::En, Self::ImportMermaidPath(path)) => {
+        format!("import {}", format_recent_label(path))
+      }
+      (UiLocale::ZhCn, Self::SwitchSample(sample)) => {
+        format!("切换至「{}」示例", i18n::sample_label(locale, *sample))
+      }
+      (UiLocale::ZhCn, Self::OpenNewDialog) => "新建图表".to_owned(),
+      (UiLocale::ZhCn, Self::OpenFileDialog) => "打开其他文件".to_owned(),
+      (UiLocale::ZhCn, Self::OpenMermaidDialog) => "导入 Mermaid 图表".to_owned(),
+      (UiLocale::ZhCn, Self::OpenPath(path)) => format!("打开 {}", format_recent_label(path)),
+      (UiLocale::ZhCn, Self::ImportMermaidPath(path)) => {
+        format!("导入 {}", format_recent_label(path))
+      }
     }
   }
 }
@@ -463,6 +477,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     apply_editor_prefs(updated);
   };
 
+  let cur_locale = move || {
+    editor_prefs
+      .peek()
+      .effective_locale_with_system(system_locale)
+  };
   let mut notice_seq = use_signal(|| 1_u64);
   let mut notices = use_signal(Vec::<StudioNotice>::new);
   let mut push_notice = move |title: &str, description: String, level: NoticeLevel| {
@@ -649,16 +668,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   sync_peers_to_js(&workspace.peek());
                   let sel = workspace.peek().selected.clone();
                   sync_selection_to_js(sel.as_ref());
+                  let loc = cur_locale();
                   push_notice(
-                    "Node Moved",
-                    format!("{node_id} offset committed ({dx:+.0}, {dy:+.0}) to overrides."),
+                    loc.t("Node Moved", "已移动节点"),
+                    if loc.is_zh() {
+                      format!("已将节点 {node_id} 偏移 ({dx:+.0}, {dy:+.0}) 写入覆写。")
+                    } else {
+                      format!("{node_id} offset committed ({dx:+.0}, {dy:+.0}) to overrides.")
+                    },
                     NoticeLevel::Info,
                   );
                 }
                 Ok(false) => {
                   sync_peers_to_js(&workspace.peek());
                 }
-                Err(err) => push_notice("Drag Commit Failed", err, NoticeLevel::Error),
+                Err(err) => push_notice(
+                  cur_locale().t("Drag Commit Failed", "移动提交失败"),
+                  err,
+                  NoticeLevel::Error,
+                ),
               }
             }
             ViewportEvent::NodesMoveCommit { node_ids, dx, dy } => {
@@ -670,16 +698,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   sync_peers_to_js(&workspace.peek());
                   let sel = workspace.peek().selected.clone();
                   sync_selection_to_js(sel.as_ref());
+                  let loc = cur_locale();
                   push_notice(
-                    "Nodes Moved",
-                    format!("Moved {count} nodes ({dx:+.0}, {dy:+.0}) in a single undoable step."),
+                    loc.t("Nodes Moved", "已批量移动节点"),
+                    if loc.is_zh() {
+                      format!("已单步移动 {count} 个节点 ({dx:+.0}, {dy:+.0})，可一步撤回。")
+                    } else {
+                      format!("Moved {count} nodes ({dx:+.0}, {dy:+.0}) in a single undoable step.")
+                    },
                     NoticeLevel::Info,
                   );
                 }
                 Ok(false) => {
                   sync_peers_to_js(&workspace.peek());
                 }
-                Err(err) => push_notice("Batch Move Failed", err, NoticeLevel::Error),
+                Err(err) => push_notice(
+                  cur_locale().t("Batch Move Failed", "批量移动失败"),
+                  err,
+                  NoticeLevel::Error,
+                ),
               }
             }
             ViewportEvent::EdgeWaypointsCommit {
@@ -694,17 +731,32 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               match res {
                 Ok(true) => {
                   sync_peers_to_js(&workspace.peek());
+                  let loc = cur_locale();
                   let msg = if wp_count == 0 {
-                    format!("Cleared manual bends on {edge_key} (restored auto routing).")
+                    if loc.is_zh() {
+                      format!("已清空 {edge_key} 的手动拐点并恢复自动路由。")
+                    } else {
+                      format!("Cleared manual bends on {edge_key} (restored auto routing).")
+                    }
+                  } else if loc.is_zh() {
+                    format!("已为 {edge_key} 保存 {wp_count} 个手动拐点。")
                   } else {
                     format!("Saved {wp_count} bend point(s) on {edge_key}.")
                   };
-                  push_notice("Edge Route Updated", msg, NoticeLevel::Info);
+                  push_notice(
+                    loc.t("Edge Route Updated", "连线路径已更新"),
+                    msg,
+                    NoticeLevel::Info,
+                  );
                 }
                 Ok(false) => {
                   sync_peers_to_js(&workspace.peek());
                 }
-                Err(err) => push_notice("Waypoint Update Failed", err, NoticeLevel::Error),
+                Err(err) => push_notice(
+                  cur_locale().t("Waypoint Update Failed", "拐点更新失败"),
+                  err,
+                  NoticeLevel::Error,
+                ),
               }
             }
             ViewportEvent::ConnectNodesCommit {
@@ -729,13 +781,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   let sel = ws.selected.clone();
                   drop(ws);
                   sync_selection_to_js(sel.as_ref());
+                  let loc = cur_locale();
                   push_notice(
-                    "Connected",
-                    format!("Created edge {edge_id} ({from_id} → {to_id})."),
+                    loc.t("Connected", "连线已创建"),
+                    if loc.is_zh() {
+                      format!("已新建连线 {edge_id}（{from_id} → {to_id}）。")
+                    } else {
+                      format!("Created edge {edge_id} ({from_id} → {to_id}).")
+                    },
                     NoticeLevel::Success,
                   );
                 }
-                Err(err) => push_notice("Connect Failed", err, NoticeLevel::Error),
+                Err(err) => push_notice(
+                  cur_locale().t("Connect Failed", "连线失败"),
+                  err,
+                  NoticeLevel::Error,
+                ),
               }
             }
             ViewportEvent::ConnectToNewNodeCommit {
@@ -758,13 +819,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   drop(ws);
                   expanded_outline.set(next_expanded);
                   sync_selection_to_js(sel.as_ref());
+                  let loc = cur_locale();
                   push_notice(
-                    "Node Created & Connected",
-                    format!("Added {new_id} connected via {edge_id}."),
+                    loc.t("Node Created & Connected", "已新建并连接节点"),
+                    if loc.is_zh() {
+                      format!("已新建节点 {new_id} 并通过 {edge_id} 连接。")
+                    } else {
+                      format!("Added {new_id} connected via {edge_id}.")
+                    },
                     NoticeLevel::Success,
                   );
                 }
-                Err(err) => push_notice("Create & Connect Failed", err, NoticeLevel::Error),
+                Err(err) => push_notice(
+                  cur_locale().t("Create & Connect Failed", "新建连线失败"),
+                  err,
+                  NoticeLevel::Error,
+                ),
               }
             }
             ViewportEvent::ReconnectEdgeCommit {
@@ -783,13 +853,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   let sel = ws.selected.clone();
                   drop(ws);
                   sync_selection_to_js(sel.as_ref());
+                  let loc = cur_locale();
                   push_notice(
-                    "Edge Reconnected",
-                    format!("Rewired {new_key} to {new_node_id}."),
+                    loc.t("Edge Reconnected", "连线已改连"),
+                    if loc.is_zh() {
+                      format!("已将 {new_key} 重新连接至 {new_node_id}。")
+                    } else {
+                      format!("Rewired {new_key} to {new_node_id}.")
+                    },
                     NoticeLevel::Info,
                   );
                 }
-                Err(err) => push_notice("Reconnect Failed", err, NoticeLevel::Error),
+                Err(err) => push_notice(
+                  cur_locale().t("Reconnect Failed", "改连失败"),
+                  err,
+                  NoticeLevel::Error,
+                ),
               }
             }
             ViewportEvent::DisconnectEdgeCommit { edge_key } => {
@@ -805,13 +884,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   sync_peers_to_js(&ws);
                   drop(ws);
                   sync_selection_to_js(None);
+                  let loc = cur_locale();
                   push_notice(
-                    "Edge Disconnected",
-                    format!("Removed edge {edge_key} (node positions preserved)."),
+                    loc.t("Edge Disconnected", "连线已断开"),
+                    if loc.is_zh() {
+                      format!("已移除连线 {edge_key}（节点坐标保持不变）。")
+                    } else {
+                      format!("Removed edge {edge_key} (node positions preserved).")
+                    },
                     NoticeLevel::Info,
                   );
                 }
-                Err(err) => push_notice("Disconnect Failed", err, NoticeLevel::Error),
+                Err(err) => push_notice(
+                  cur_locale().t("Disconnect Failed", "断线失败"),
+                  err,
+                  NoticeLevel::Error,
+                ),
               }
             }
             ViewportEvent::ContextMenuRequest {
@@ -972,30 +1060,60 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
                 expanded_outline.set(next_expanded);
                 sync_peers_to_js(&workspace.read());
-                let mut desc = String::from("Reloaded updated IR from disk.");
+                let loc = cur_locale();
+                let mut desc = loc
+                  .t(
+                    "Reloaded updated IR from disk.",
+                    "已从磁盘重新加载最新 IR。",
+                  )
+                  .to_owned();
                 if preserved_overrides {
-                  desc.push_str(" Preserved active visual overrides.");
+                  desc.push_str(loc.t(
+                    " Preserved active visual overrides.",
+                    " 已保留当前视觉覆写。",
+                  ));
                 }
                 if orphan_warnings > 0 {
-                  desc.push_str(&format!(" {orphan_warnings} orphan override warning(s)."));
+                  if loc.is_zh() {
+                    desc.push_str(&format!(" 检测到 {orphan_warnings} 条孤立覆写警告。"));
+                  } else {
+                    desc.push_str(&format!(" {orphan_warnings} orphan override warning(s)."));
+                  }
                 }
-                push_notice("Hot Reloaded", desc, NoticeLevel::Success);
+                push_notice(
+                  loc.t("Hot Reloaded", "已热重载"),
+                  desc,
+                  NoticeLevel::Success,
+                );
               }
               ReloadOutcome::Error(err) => {
-                push_notice("Reload Parse Error", err, NoticeLevel::Error);
+                push_notice(
+                  cur_locale().t("Reload Parse Error", "重载解析失败"),
+                  err,
+                  NoticeLevel::Error,
+                );
               }
               ReloadOutcome::SkippedSelfWrite | ReloadOutcome::NoFileAttached => {}
             }
           }
           WatchEvent::Removed(p) => {
+            let loc = cur_locale();
             push_notice(
-              "File Removed",
-              format!("Watched file no longer exists: {}", p.display()),
+              loc.t("File Removed", "文件已移除"),
+              if loc.is_zh() {
+                format!("监听的文件已不存在：{}", p.display())
+              } else {
+                format!("Watched file no longer exists: {}", p.display())
+              },
               NoticeLevel::Warning,
             );
           }
           WatchEvent::Error(err) => {
-            push_notice("File Watcher Error", err, NoticeLevel::Error);
+            push_notice(
+              cur_locale().t("File Watcher Error", "文件监听异常"),
+              err,
+              NoticeLevel::Error,
+            );
           }
         }
       }
@@ -1106,15 +1224,28 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     .filter(|s| s.kind == EntityKind::Node)
     .map(|s| ws_read.incident_edges(&s.id))
     .unwrap_or_default();
-  let mut all_commands = ws_read.build_command_actions();
+  let cur_editor_prefs = editor_prefs();
+  let locale = cur_editor_prefs.effective_locale_with_system(system_locale);
+  let mut all_commands = ws_read.build_command_actions_for_locale(locale);
   drop(ws_read);
 
   let recent_snapshot = recent_files();
   for (idx, path) in recent_snapshot.iter().enumerate() {
+    let fname = format_recent_label(path);
+    let en_lbl = format!("Open Recent: {fname}");
     all_commands.push(CommandAction {
       id: format!("recent:{idx}"),
       group: "Recent Files",
-      label: format!("Open Recent: {}", format_recent_label(path)),
+      label: if locale.is_zh() {
+        format!("最近打开：{fname}")
+      } else {
+        en_lbl.clone()
+      },
+      keywords: if locale.is_zh() {
+        en_lbl
+      } else {
+        String::new()
+      },
       shortcut: None,
     });
   }
@@ -1158,27 +1289,51 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         workspace.write().camera = next_cam;
         sync_camera_to_js(next_cam);
         sync_peers_to_js(&workspace.read());
+        let loc = cur_locale();
         push_notice(
-          "Sample Loaded",
-          format!("Switched to {} golden fixture.", sample.label()),
+          loc.t("Sample Loaded", "已加载示例"),
+          if loc.is_zh() {
+            format!(
+              "已切换至「{}」官方黄金示例。",
+              i18n::sample_label(loc, sample)
+            )
+          } else {
+            format!("Switched to {} golden fixture.", sample.label())
+          },
           NoticeLevel::Info,
         );
       }
-      Err(err) => push_notice("Load Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(
+        cur_locale().t("Load Failed", "加载失败"),
+        err,
+        NoticeLevel::Error,
+      ),
     }
   };
 
   let mut toggle_doc_theme = move |preset: ThemePreset| {
     let res = workspace.write().set_theme_preset(preset);
+    let loc = cur_locale();
     match res {
       Ok(()) => {
         push_notice(
-          "Theme Updated",
-          format!("Applied {}.", preset.label()),
+          loc.t("Theme Updated", "主题已切换"),
+          if loc.is_zh() {
+            format!(
+              "已应用「{}」。",
+              i18n::theme_preset_short_label(loc, preset)
+            )
+          } else {
+            format!("Applied {}.", preset.label())
+          },
           NoticeLevel::Info,
         );
       }
-      Err(err) => push_notice("Theme Error", err, NoticeLevel::Error),
+      Err(err) => push_notice(
+        loc.t("Theme Error", "主题切换失败"),
+        err,
+        NoticeLevel::Error,
+      ),
     }
   };
 
@@ -1190,17 +1345,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
 
   let mut open_file_path = move |path: PathBuf| {
+    let loc = cur_locale();
     if !path.exists() {
       let store = recent_store_sig.peek().clone();
       let current = recent_files.peek().clone();
       let updated = remove_recent_file(current, &path, store.as_deref());
       recent_files.set(updated);
       push_notice(
-        "File Not Found",
-        format!(
-          "{} no longer exists and was removed from Recent Files.",
-          path.display()
-        ),
+        loc.t("File Not Found", "文件不存在"),
+        if loc.is_zh() {
+          format!("{} 已不存在，已从「最近打开」移除。", path.display())
+        } else {
+          format!(
+            "{} no longer exists and was removed from Recent Files.",
+            path.display()
+          )
+        },
         NoticeLevel::Warning,
       );
       return;
@@ -1236,62 +1396,89 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             .into_owned(),
         );
         push_notice(
-          "Opened File",
-          format!("Loaded {} with live file watch.", path.display()),
+          loc.t("Opened File", "已打开文件"),
+          if loc.is_zh() {
+            format!("已加载 {} 并开启实时监听。", path.display())
+          } else {
+            format!("Loaded {} with live file watch.", path.display())
+          },
           NoticeLevel::Success,
         );
       }
-      Err(err) => push_notice("Open Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(loc.t("Open Failed", "打开失败"), err, NoticeLevel::Error),
     }
   };
 
-  let mut import_mermaid_file_path = move |path: PathBuf| match std::fs::read_to_string(&path) {
-    Ok(src) => {
-      let res = workspace.write().import_mermaid_source(&src);
-      match res {
-        Ok(warn_count) => {
-          mermaid_error.set(None);
-          mermaid_open.set(false);
-          let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
-          expanded_outline.set(next_expanded);
-          let (vw, vh) = *stage_size.peek();
-          let next_cam = {
-            let ws = workspace.read();
-            ViewportCamera::fit_stage(
-              f64::from(ws.rendered.width),
-              f64::from(ws.rendered.height),
-              vw,
-              vh,
-            )
-          };
-          workspace.write().camera = next_cam;
-          sync_camera_to_js(next_cam);
-          sync_peers_to_js(&workspace.read());
-          let suffix = if warn_count > 0 {
-            format!(" ({warn_count} import warning(s))")
-          } else {
-            String::new()
-          };
-          push_notice(
-            "Mermaid File Imported",
-            format!(
-              "Imported {} into canonical IR{suffix}.",
-              format_recent_label(&path)
-            ),
-            NoticeLevel::Success,
-          );
+  let mut import_mermaid_file_path = move |path: PathBuf| {
+    let loc = cur_locale();
+    match std::fs::read_to_string(&path) {
+      Ok(src) => {
+        let res = workspace.write().import_mermaid_source(&src);
+        match res {
+          Ok(warn_count) => {
+            mermaid_error.set(None);
+            mermaid_open.set(false);
+            let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+            expanded_outline.set(next_expanded);
+            let (vw, vh) = *stage_size.peek();
+            let next_cam = {
+              let ws = workspace.read();
+              ViewportCamera::fit_stage(
+                f64::from(ws.rendered.width),
+                f64::from(ws.rendered.height),
+                vw,
+                vh,
+              )
+            };
+            workspace.write().camera = next_cam;
+            sync_camera_to_js(next_cam);
+            sync_peers_to_js(&workspace.read());
+            push_notice(
+              loc.t("Mermaid File Imported", "已导入 Mermaid 文件"),
+              if loc.is_zh() {
+                if warn_count > 0 {
+                  format!(
+                    "已将 {} 转为规范 IR（含 {warn_count} 条导入提示）。",
+                    format_recent_label(&path)
+                  )
+                } else {
+                  format!("已将 {} 转为规范 IR。", format_recent_label(&path))
+                }
+              } else {
+                let suffix = if warn_count > 0 {
+                  format!(" ({warn_count} import warning(s))")
+                } else {
+                  String::new()
+                };
+                format!(
+                  "Imported {} into canonical IR{suffix}.",
+                  format_recent_label(&path)
+                )
+              },
+              NoticeLevel::Success,
+            );
+          }
+          Err(err) => push_notice(
+            loc.t("Mermaid Import Failed", "Mermaid 导入失败"),
+            err,
+            NoticeLevel::Error,
+          ),
         }
-        Err(err) => push_notice("Mermaid Import Failed", err, NoticeLevel::Error),
       }
+      Err(err) => push_notice(
+        loc.t("Mermaid Read Failed", "读取 Mermaid 文件失败"),
+        if loc.is_zh() {
+          format!("无法读取 {}：{err}", path.display())
+        } else {
+          format!("Failed to read {}: {err}", path.display())
+        },
+        NoticeLevel::Error,
+      ),
     }
-    Err(err) => push_notice(
-      "Mermaid Read Failed",
-      format!("Failed to read {}: {err}", path.display()),
-      NoticeLevel::Error,
-    ),
   };
 
   let do_save_as = move || {
+    let loc = cur_locale();
     let (default_name, is_json) = {
       let ws = workspace.read();
       let ext = match ws.format {
@@ -1305,7 +1492,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     };
     spawn(async move {
       let mut dialog = rfd::AsyncFileDialog::new()
-        .set_title("Save SpecDraw IR As")
+        .set_title(loc.t("Save SpecDraw IR As", "另存 SpecDraw IR 为"))
         .set_file_name(&default_name);
       dialog = if is_json {
         dialog
@@ -1330,21 +1517,26 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 .into_owned(),
             );
             push_notice(
-              "Saved As",
-              format!("Atomically wrote {}.", target.display()),
+              loc.t("Saved As", "已另存为"),
+              if loc.is_zh() {
+                format!("已原子写入 {}。", target.display())
+              } else {
+                format!("Atomically wrote {}.", target.display())
+              },
               NoticeLevel::Success,
             );
           }
-          Err(err) => push_notice("Save Failed", err, NoticeLevel::Error),
+          Err(err) => push_notice(loc.t("Save Failed", "保存失败"), err, NoticeLevel::Error),
         }
       }
     });
   };
 
   let do_open_file = move || {
+    let loc = cur_locale();
     spawn(async move {
       let picked = rfd::AsyncFileDialog::new()
-        .set_title("Open SpecDraw IR")
+        .set_title(loc.t("Open SpecDraw IR", "打开 SpecDraw IR 文件"))
         .add_filter("SpecDraw IR", &["yaml", "yml", "json"])
         .pick_file()
         .await;
@@ -1355,9 +1547,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
 
   let do_pick_export_dir = move || {
+    let loc = cur_locale();
     spawn(async move {
       if let Some(folder) = rfd::AsyncFileDialog::new()
-        .set_title("Select Export Directory")
+        .set_title(loc.t("Select Export Directory", "选择导出目录"))
         .pick_folder()
         .await
       {
@@ -1371,18 +1564,28 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       do_save_as();
       return;
     }
+    let loc = cur_locale();
     let res = workspace.write().save_to_disk();
     match res {
       Ok(path) => push_notice(
-        "Saved",
-        format!("Atomically wrote {}.", path.display()),
+        loc.t("Saved", "已保存"),
+        if loc.is_zh() {
+          format!("已原子写入 {}。", path.display())
+        } else {
+          format!("Atomically wrote {}.", path.display())
+        },
         NoticeLevel::Success,
       ),
-      Err(err) => push_notice("Save Skipped", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Save Skipped", "未执行保存"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_apply_editor = move || {
+    let loc = cur_locale();
     let draft = editor_draft();
     let res = workspace.write().apply_editor_source(&draft);
     match res {
@@ -1391,33 +1594,57 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         expanded_outline.set(next_expanded);
         sync_peers_to_js(&workspace.read());
         push_notice(
-          "IR Applied",
-          "Re-rendered diagram from inline IR source.".to_owned(),
+          loc.t("IR Applied", "已应用 IR 源码"),
+          loc
+            .t(
+              "Re-rendered diagram from inline IR source.",
+              "已根据左侧 IR 源码重新渲染图表。",
+            )
+            .to_owned(),
           NoticeLevel::Success,
         );
       }
       Ok(false) => push_notice(
-        "No Semantic Change",
-        "IR source matches current rendered diagram.".to_owned(),
+        loc.t("No Semantic Change", "内容无变化"),
+        loc
+          .t(
+            "IR source matches current rendered diagram.",
+            "当前 IR 源码与已渲染图表一致。",
+          )
+          .to_owned(),
         NoticeLevel::Info,
       ),
-      Err(err) => push_notice("IR Syntax Error", err, NoticeLevel::Error),
+      Err(err) => push_notice(
+        loc.t("IR Syntax Error", "IR 语法错误"),
+        err,
+        NoticeLevel::Error,
+      ),
     }
   };
 
   let mut do_switch_format = move |next: SourceFormat| {
+    let loc = cur_locale();
     let res = workspace.write().set_source_format(next);
     match res {
       Ok(()) => push_notice(
-        "Format Switched",
-        format!("Converted live IR view to {}.", next.label()),
+        loc.t("Format Switched", "已切换格式"),
+        if loc.is_zh() {
+          format!("已将实时 IR 视图转换为 {}。", next.label())
+        } else {
+          format!("Converted live IR view to {}.", next.label())
+        },
         NoticeLevel::Info,
       ),
-      Err(err) => push_notice("Format Error", err, NoticeLevel::Error),
+      Err(err) => push_notice(
+        loc.t("Format Error", "格式转换失败"),
+        err,
+        NoticeLevel::Error,
+      ),
     }
   };
 
   let mut do_new_from_template = move |kind: DiagramKind| {
+    let loc = cur_locale();
     let res = workspace.write().new_from_template(kind);
     match res {
       Ok(()) => {
@@ -1438,16 +1665,28 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         sync_camera_to_js(next_cam);
         sync_peers_to_js(&workspace.read());
         push_notice(
-          "New Diagram Created",
-          format!("Started from clean 0-lint {} template.", kind.label()),
+          loc.t("New Diagram Created", "已新建图表"),
+          if loc.is_zh() {
+            format!(
+              "已基于零告警「{}」模板创建新图表。",
+              i18n::diagram_kind_label(loc, kind)
+            )
+          } else {
+            format!("Started from clean 0-lint {} template.", kind.label())
+          },
           NoticeLevel::Success,
         );
       }
-      Err(err) => push_notice("New Diagram Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(
+        loc.t("New Diagram Failed", "新建图表失败"),
+        err,
+        NoticeLevel::Error,
+      ),
     }
   };
 
   let mut do_import_mermaid = move || {
+    let loc = cur_locale();
     let src = mermaid_draft();
     let enhance = mermaid_enhance();
     let res = workspace
@@ -1472,19 +1711,34 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         workspace.write().camera = next_cam;
         sync_camera_to_js(next_cam);
         sync_peers_to_js(&workspace.read());
-        let mode_note = if enhance {
-          " with SpecDraw enhance"
+        let desc = if loc.is_zh() {
+          let mode_note = if enhance {
+            "（已启用美学强化）"
+          } else {
+            ""
+          };
+          let suffix = if warn_count > 0 {
+            format!("，含 {warn_count} 条导入提示")
+          } else {
+            String::new()
+          };
+          format!("已将 Mermaid 源码转译为规范 IR{mode_note}{suffix}。")
         } else {
-          ""
-        };
-        let suffix = if warn_count > 0 {
-          format!(" ({warn_count} import warning(s))")
-        } else {
-          String::new()
+          let mode_note = if enhance {
+            " with SpecDraw enhance"
+          } else {
+            ""
+          };
+          let suffix = if warn_count > 0 {
+            format!(" ({warn_count} import warning(s))")
+          } else {
+            String::new()
+          };
+          format!("Converted Mermaid diagram into canonical IR{mode_note}{suffix}.")
         };
         push_notice(
-          "Mermaid Imported",
-          format!("Converted Mermaid diagram into canonical IR{mode_note}{suffix}."),
+          loc.t("Mermaid Imported", "已导入 Mermaid"),
+          desc,
           NoticeLevel::Success,
         );
       }
@@ -1513,18 +1767,23 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
 
   let mut do_save_then_replace = move |action: PendingReplaceAction| {
+    let loc = cur_locale();
     if workspace.read().file_path.is_some() {
       let res = workspace.write().save_to_disk();
       match res {
         Ok(path) => {
           push_notice(
-            "Saved",
-            format!("Atomically wrote {}.", path.display()),
+            loc.t("Saved", "已保存"),
+            if loc.is_zh() {
+              format!("已原子写入 {}。", path.display())
+            } else {
+              format!("Atomically wrote {}.", path.display())
+            },
             NoticeLevel::Success,
           );
           execute_replace_action(action);
         }
-        Err(err) => push_notice("Save Failed", err, NoticeLevel::Error),
+        Err(err) => push_notice(loc.t("Save Failed", "保存失败"), err, NoticeLevel::Error),
       }
       return;
     }
@@ -1541,7 +1800,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     };
     spawn(async move {
       let mut dialog = rfd::AsyncFileDialog::new()
-        .set_title("Save SpecDraw IR Before Continuing")
+        .set_title(loc.t(
+          "Save SpecDraw IR Before Continuing",
+          "继续前先保存 SpecDraw IR",
+        ))
         .set_file_name(&default_name);
       dialog = if is_json {
         dialog
@@ -1566,13 +1828,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 .into_owned(),
             );
             push_notice(
-              "Saved As",
-              format!("Atomically wrote {}.", target.display()),
+              loc.t("Saved As", "已另存为"),
+              if loc.is_zh() {
+                format!("已原子写入 {}。", target.display())
+              } else {
+                format!("Atomically wrote {}.", target.display())
+              },
               NoticeLevel::Success,
             );
             execute_replace_action(action);
           }
-          Err(err) => push_notice("Save Failed", err, NoticeLevel::Error),
+          Err(err) => push_notice(loc.t("Save Failed", "保存失败"), err, NoticeLevel::Error),
         }
       }
     });
@@ -1597,6 +1863,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
 
   let mut do_reload_from_disk = move || {
+    let loc = cur_locale();
     let outcome = workspace.write().reload_from_disk();
     match outcome {
       ReloadOutcome::Reloaded {
@@ -1606,51 +1873,77 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
         expanded_outline.set(next_expanded);
         sync_peers_to_js(&workspace.read());
-        let msg = format!(
-          "Reloaded from disk (overrides preserved: {preserved_overrides}, orphan warnings: {orphan_warnings})."
-        );
-        push_notice("Reloaded", msg, NoticeLevel::Success);
+        let msg = if loc.is_zh() {
+          format!(
+            "已从磁盘重载（保留覆写：{}，孤立告警：{orphan_warnings}）。",
+            if preserved_overrides { "是" } else { "否" }
+          )
+        } else {
+          format!(
+            "Reloaded from disk (overrides preserved: {preserved_overrides}, orphan warnings: {orphan_warnings})."
+          )
+        };
+        push_notice(loc.t("Reloaded", "已重载"), msg, NoticeLevel::Success);
       }
       ReloadOutcome::SkippedSelfWrite => {
         push_notice(
-          "Up to Date",
-          "Disk file matches current buffer.".to_owned(),
+          loc.t("Up to Date", "已是最新"),
+          loc
+            .t(
+              "Disk file matches current buffer.",
+              "磁盘文件与当前缓存内容一致。",
+            )
+            .to_owned(),
           NoticeLevel::Info,
         );
       }
       ReloadOutcome::NoFileAttached => {
         push_notice(
-          "Built-in Sample",
-          "Open a .specdraw.yaml/.specdraw.json file via CLI argument to enable disk reload."
+          loc.t("Built-in Sample", "内置示例模式"),
+          loc
+            .t(
+              "Open a .specdraw.yaml/.specdraw.json file via CLI argument to enable disk reload.",
+              "请先打开本地 .specdraw.yaml / .specdraw.json 文件以启用磁盘重载。",
+            )
             .to_owned(),
           NoticeLevel::Info,
         );
       }
-      ReloadOutcome::Error(err) => push_notice("Reload Failed", err, NoticeLevel::Error),
+      ReloadOutcome::Error(err) => {
+        push_notice(loc.t("Reload Failed", "重载失败"), err, NoticeLevel::Error)
+      }
     }
   };
 
   let mut do_prune_orphans = move || {
+    let loc = cur_locale();
     let res = workspace.write().prune_orphan_overrides();
     match res {
       Ok(removed) if !removed.is_empty() => {
         sync_peers_to_js(&workspace.read());
         push_notice(
-          "Pruned Orphans",
-          format!("Removed {} stale override(s).", removed.len()),
+          loc.t("Pruned Orphans", "已清理孤立覆写"),
+          if loc.is_zh() {
+            format!("已移除 {} 条无效覆写记录。", removed.len())
+          } else {
+            format!("Removed {} stale override(s).", removed.len())
+          },
           NoticeLevel::Success,
         );
       }
       Ok(_) => push_notice(
-        "Clean",
-        "No orphan overrides found.".to_owned(),
+        loc.t("Clean", "无需清理"),
+        loc
+          .t("No orphan overrides found.", "未发现孤立视觉覆写条目。")
+          .to_owned(),
         NoticeLevel::Info,
       ),
-      Err(err) => push_notice("Prune Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(loc.t("Prune Failed", "清理失败"), err, NoticeLevel::Error),
     }
   };
 
   let mut do_convert_flowchart_to_arch = move || {
+    let loc = cur_locale();
     let res = workspace.write().convert_flowchart_to_arch();
     match res {
       Ok(()) => {
@@ -1670,30 +1963,41 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         sync_camera_to_js(next_cam);
         sync_peers_to_js(&workspace.read());
         push_notice(
-          "Upgraded to Layered Architecture",
-          "Converted flowchart to 12-column swimlane arch IR. Press ⌘Z to revert.".to_owned(),
+          loc.t("Upgraded to Layered Architecture", "已升格为分层架构图"),
+          loc
+            .t(
+              "Converted flowchart to 12-column swimlane arch IR. Press ⌘Z to revert.",
+              "已将流程图转换为 12 列泳道架构图，按 ⌘Z 可一键撤回。",
+            )
+            .to_owned(),
           NoticeLevel::Success,
         );
       }
       Err(err) => {
-        push_notice("Conversion Failed", err, NoticeLevel::Error);
+        push_notice(
+          loc.t("Conversion Failed", "转换失败"),
+          err,
+          NoticeLevel::Error,
+        );
       }
     }
   };
 
   let mut do_undo = move || {
+    let loc = cur_locale();
     let res = workspace.write().undo();
     match res {
       Ok(Some(label)) => {
         sync_peers_to_js(&workspace.read());
-        push_notice("Undone", label, NoticeLevel::Info);
+        push_notice(loc.t("Undone", "已撤销"), label, NoticeLevel::Info);
       }
       Ok(None) => {}
-      Err(err) => push_notice("Undo Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(loc.t("Undo Failed", "撤销失败"), err, NoticeLevel::Error),
     }
   };
 
   let mut do_add_node = move || {
+    let loc = cur_locale();
     let res = workspace.write().add_node();
     match res {
       Ok(new_id) => {
@@ -1702,17 +2006,26 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         sync_peers_to_js(&workspace.read());
         focus_and_sync(&new_id);
         push_notice(
-          "Node Added",
-          format!("Added semantic node '{new_id}' (double-click to rename, ⌘Z to undo)."),
+          loc.t("Node Added", "已添加节点"),
+          if loc.is_zh() {
+            format!("已添加节点「{new_id}」（双击可重命名，⌘Z 可撤销）。")
+          } else {
+            format!("Added semantic node '{new_id}' (double-click to rename, ⌘Z to undo).")
+          },
           NoticeLevel::Success,
         );
       }
-      Err(err) => push_notice("Add Node Failed", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Add Node Failed", "添加节点失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_add_node_at =
     move |svg_x: Option<f64>, svg_y: Option<f64>, shape_hint: Option<FlowShape>| {
+      let loc = cur_locale();
       let res = match (svg_x, svg_y) {
         (Some(x), Some(y)) => workspace.write().add_node_at(x, y, shape_hint),
         _ => workspace.write().add_node(),
@@ -1725,16 +2038,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           let sel = workspace.read().selected.clone();
           sync_selection_to_js(sel.as_ref());
           push_notice(
-            "Node Added",
-            format!("Added '{new_id}' at cursor (double-click to rename, ⌘Z to undo)."),
+            loc.t("Node Added", "已添加节点"),
+            if loc.is_zh() {
+              format!("已在光标处添加节点「{new_id}」（双击可重命名，⌘Z 可撤销）。")
+            } else {
+              format!("Added '{new_id}' at cursor (double-click to rename, ⌘Z to undo).")
+            },
             NoticeLevel::Success,
           );
         }
-        Err(err) => push_notice("Add Node Failed", err, NoticeLevel::Warning),
+        Err(err) => push_notice(
+          loc.t("Add Node Failed", "添加节点失败"),
+          err,
+          NoticeLevel::Warning,
+        ),
       }
     };
 
   let mut do_add_connected_node = move |from_id: String| {
+    let loc = cur_locale();
     let res = workspace.write().add_connected_node(&from_id, None, None);
     match res {
       Ok((new_id, edge_id)) => {
@@ -1744,16 +2066,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let sel = workspace.read().selected.clone();
         sync_selection_to_js(sel.as_ref());
         push_notice(
-          "Node Added & Connected",
-          format!("Added '{new_id}' connected via {edge_id}."),
+          loc.t("Node Added & Connected", "已新建并连接节点"),
+          if loc.is_zh() {
+            format!("已新建节点「{new_id}」并通过 {edge_id} 连接。")
+          } else {
+            format!("Added '{new_id}' connected via {edge_id}.")
+          },
           NoticeLevel::Success,
         );
       }
-      Err(err) => push_notice("Add Connected Node Failed", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Add Connected Node Failed", "新建连线节点失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_start_connect_mode = move |from_id: String| {
+    let loc = cur_locale();
     if let Some(eval) = viewport_channel.peek().as_ref() {
       let _ = eval.send(ViewportCommand::StartConnectMode {
         from_id: from_id.clone(),
@@ -1761,33 +2092,53 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       });
     }
     push_notice(
-      "Connect Mode",
-      format!("Click any target node to connect from '{from_id}' (Esc or right-click to cancel)."),
+      loc.t("Connect Mode", "连线模式"),
+      if loc.is_zh() {
+        format!("请点击目标节点以从「{from_id}」建立连线（按 Esc 或右键取消）。")
+      } else {
+        format!("Click any target node to connect from '{from_id}' (Esc or right-click to cancel).")
+      },
       NoticeLevel::Info,
     );
   };
 
   let mut do_auto_layout = move || {
+    let loc = cur_locale();
     let res = workspace.write().auto_layout();
     match res {
       Ok(true) => {
         sync_peers_to_js(&workspace.read());
         push_notice(
-          "Auto-Layout Applied",
-          "Cleared pinned coordinates and re-ran deterministic layout (⌘Z to undo).".to_owned(),
+          loc.t("Auto-Layout Applied", "已执行自动重排"),
+          loc
+            .t(
+              "Cleared pinned coordinates and re-ran deterministic layout (⌘Z to undo).",
+              "已清空固定坐标并重新执行确定性自动布局（⌘Z 可撤回）。",
+            )
+            .to_owned(),
           NoticeLevel::Info,
         );
       }
       Ok(false) => push_notice(
-        "Already Auto-Laid Out",
-        "No pinned node positions or manual bends to clear.".to_owned(),
+        loc.t("Already Auto-Laid Out", "当前已是自动布局"),
+        loc
+          .t(
+            "No pinned node positions or manual bends to clear.",
+            "没有需要清理的固定节点坐标或手动拐点。",
+          )
+          .to_owned(),
         NoticeLevel::Info,
       ),
-      Err(err) => push_notice("Auto-Layout Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(
+        loc.t("Auto-Layout Failed", "自动重排失败"),
+        err,
+        NoticeLevel::Error,
+      ),
     }
   };
 
   let mut do_insert_node_on_edge = move |edge_key: String, svg_pos: Option<(f64, f64)>| {
+    let loc = cur_locale();
     let res = workspace.write().insert_node_on_edge(&edge_key, svg_pos);
     match res {
       Ok(new_id) => {
@@ -1797,16 +2148,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let sel = workspace.read().selected.clone();
         sync_selection_to_js(sel.as_ref());
         push_notice(
-          "Inserted Node on Edge",
-          format!("Split {edge_key} through new node '{new_id}' (⌘Z to undo)."),
+          loc.t("Inserted Node on Edge", "已在线上插入节点"),
+          if loc.is_zh() {
+            format!("已通过新节点「{new_id}」拆分连线 {edge_key}（⌘Z 可撤回）。")
+          } else {
+            format!("Split {edge_key} through new node '{new_id}' (⌘Z to undo).")
+          },
           NoticeLevel::Success,
         );
       }
-      Err(err) => push_notice("Insert Node Failed", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Insert Node Failed", "插入节点失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_reverse_edge = move |edge_key: String| {
+    let loc = cur_locale();
     let res = workspace.write().reverse_edge(&edge_key);
     match res {
       Ok(new_key) => {
@@ -1816,21 +2176,34 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let sel = workspace.read().selected.clone();
         sync_selection_to_js(sel.as_ref());
         push_notice(
-          "Edge Reversed",
-          format!("Reversed direction of {new_key} (node positions preserved)."),
+          loc.t("Edge Reversed", "已反转连线方向"),
+          if loc.is_zh() {
+            format!("已反转连线 {new_key} 的方向（节点坐标保持不变）。")
+          } else {
+            format!("Reversed direction of {new_key} (node positions preserved).")
+          },
           NoticeLevel::Info,
         );
       }
-      Err(err) => push_notice("Reverse Failed", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Reverse Failed", "反转方向失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_disconnect_node_edges = move |node_id: String| {
+    let loc = cur_locale();
     let res = workspace.write().disconnect_node_edges(&node_id);
     match res {
       Ok(0) => push_notice(
-        "No Connected Edges",
-        format!("Node '{node_id}' has no edges to disconnect."),
+        loc.t("No Connected Edges", "无关联连线"),
+        if loc.is_zh() {
+          format!("节点「{node_id}」当前没有可断开的连线。")
+        } else {
+          format!("Node '{node_id}' has no edges to disconnect.")
+        },
         NoticeLevel::Info,
       ),
       Ok(count) => {
@@ -1840,16 +2213,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let sel = workspace.read().selected.clone();
         sync_selection_to_js(sel.as_ref());
         push_notice(
-          "Edges Disconnected",
-          format!("Disconnected {count} edge(s) from '{node_id}' (node positions preserved)."),
+          loc.t("Edges Disconnected", "已断开关联连线"),
+          if loc.is_zh() {
+            format!("已断开节点「{node_id}」的 {count} 条连线（节点坐标保持不变）。")
+          } else {
+            format!("Disconnected {count} edge(s) from '{node_id}' (node positions preserved).")
+          },
           NoticeLevel::Info,
         );
       }
-      Err(err) => push_notice("Disconnect Failed", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Disconnect Failed", "断线失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_duplicate_selected = move || {
+    let loc = cur_locale();
     let res = workspace.write().duplicate_selected_node();
     match res {
       Ok(dup_id) => {
@@ -1858,17 +2240,26 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         sync_peers_to_js(&workspace.read());
         focus_and_sync(&dup_id);
         push_notice(
-          "Node Duplicated",
-          format!("Duplicated node as '{dup_id}' (⌘Z to undo)."),
+          loc.t("Node Duplicated", "已复制节点"),
+          if loc.is_zh() {
+            format!("已复制生成节点「{dup_id}」（⌘Z 可撤销）。")
+          } else {
+            format!("Duplicated node as '{dup_id}' (⌘Z to undo).")
+          },
           NoticeLevel::Success,
         );
       }
-      Err(err) => push_notice("Duplicate Skipped", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Duplicate Skipped", "未执行复制"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_connect_nodes =
     move |from_id: String, to_id: String, label: Option<String>, style: NewEdgeStyle| {
+      let loc = cur_locale();
       let res = workspace
         .write()
         .add_edge_styled(&from_id, &to_id, label, style, None, None);
@@ -1881,16 +2272,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           let sel = workspace.read().selected.clone();
           sync_selection_to_js(sel.as_ref());
           push_notice(
-            "Connected",
-            format!("Created edge '{edge_id}' ({from_id} → {to_id})."),
+            loc.t("Connected", "连线已创建"),
+            if loc.is_zh() {
+              format!("已新建连线「{edge_id}」（{from_id} → {to_id}）。")
+            } else {
+              format!("Created edge '{edge_id}' ({from_id} → {to_id}).")
+            },
             NoticeLevel::Success,
           );
         }
-        Err(err) => push_notice("Connect Failed", err, NoticeLevel::Warning),
+        Err(err) => push_notice(
+          loc.t("Connect Failed", "连线失败"),
+          err,
+          NoticeLevel::Warning,
+        ),
       }
     };
 
   let mut do_commit_class_cards = move |edge_key: String| {
+    let loc = cur_locale();
     let fc = edge_from_card_draft();
     let tc = edge_to_card_draft();
     let res = workspace.write().set_class_relation_cardinalities(
@@ -1902,17 +2302,26 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       Ok(true) => {
         sync_peers_to_js(&workspace.read());
         push_notice(
-          "Multiplicity Updated",
-          format!("Updated multiplicity on {edge_key}."),
+          loc.t("Multiplicity Updated", "已更新多重性"),
+          if loc.is_zh() {
+            format!("已更新 {edge_key} 的两端多重性。")
+          } else {
+            format!("Updated multiplicity on {edge_key}.")
+          },
           NoticeLevel::Info,
         );
       }
       Ok(false) => {}
-      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Update Failed", "更新失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_commit_state_action = move |edge_key: String| {
+    let loc = cur_locale();
     let act = edge_state_action_draft();
     let res = workspace
       .write()
@@ -1921,13 +2330,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       Ok(true) => {
         sync_peers_to_js(&workspace.read());
         push_notice(
-          "Transition Updated",
-          format!("Updated action on {edge_key}."),
+          loc.t("Transition Updated", "已更新状态转移"),
+          if loc.is_zh() {
+            format!("已更新 {edge_key} 的转移动作。")
+          } else {
+            format!("Updated action on {edge_key}.")
+          },
           NoticeLevel::Info,
         );
       }
       Ok(false) => {}
-      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Update Failed", "更新失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
@@ -1943,7 +2360,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     match res {
       Ok(true) => sync_peers_to_js(&workspace.read()),
       Ok(false) => {}
-      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        cur_locale().t("Update Failed", "更新失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
@@ -1957,43 +2378,62 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     match res {
       Ok(true) => sync_peers_to_js(&workspace.read()),
       Ok(false) => {}
-      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        cur_locale().t("Update Failed", "更新失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_align_selected = move |kind: NodeAlignKind| {
+    let loc = cur_locale();
     let res = workspace.write().align_selected_nodes(kind);
     match res {
       Ok(true) => {
         sync_peers_to_js(&workspace.read());
         push_notice(
-          kind.label(),
-          "Aligned selected nodes cleanly.".to_owned(),
+          i18n::align_label(loc, kind),
+          loc
+            .t("Aligned selected nodes cleanly.", "已对齐所选节点。")
+            .to_owned(),
           NoticeLevel::Info,
         );
       }
       Ok(false) => {}
-      Err(err) => push_notice("Align Skipped", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Align Skipped", "未执行对齐"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_distribute_selected = move |axis: NodeDistributeAxis| {
+    let loc = cur_locale();
     let res = workspace.write().distribute_selected_nodes(axis);
     match res {
       Ok(true) => {
         sync_peers_to_js(&workspace.read());
         push_notice(
-          axis.label(),
-          "Evenly distributed selected nodes.".to_owned(),
+          i18n::distribute_label(loc, axis),
+          loc
+            .t("Evenly distributed selected nodes.", "已等距分布所选节点。")
+            .to_owned(),
           NoticeLevel::Info,
         );
       }
       Ok(false) => {}
-      Err(err) => push_notice("Distribute Skipped", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Distribute Skipped", "未执行分布"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_delete_multi_selected = move || {
+    let loc = cur_locale();
     let ids = workspace.read().multi_selected_nodes.clone();
     let res = workspace.write().delete_multi_nodes(&ids);
     match res {
@@ -2003,37 +2443,51 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         sync_peers_to_js(&workspace.read());
         sync_selection_to_js(None);
         push_notice(
-          "Deleted Nodes",
-          format!("Removed {count} selected node(s) (⌘Z to undo)."),
+          loc.t("Deleted Nodes", "已批量删除节点"),
+          if loc.is_zh() {
+            format!("已删除 {count} 个选中节点（⌘Z 可撤销）。")
+          } else {
+            format!("Removed {count} selected node(s) (⌘Z to undo).")
+          },
           NoticeLevel::Info,
         );
       }
-      Err(err) => push_notice("Delete Skipped", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Delete Skipped", "未执行删除"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_select_all_nodes = move || {
+    let loc = cur_locale();
     let count = workspace.write().select_all_nodes();
     let sel = workspace.read().selected.clone();
     sync_selection_to_js(sel.as_ref());
     if count > 0 {
       push_notice(
-        "Selected All Nodes",
-        format!("Selected {count} movable node(s). Drag any node to move together."),
+        loc.t("Selected All Nodes", "已全选节点"),
+        if loc.is_zh() {
+          format!("已选中全部 {count} 个可移动节点，拖动任意节点即可批量平移。")
+        } else {
+          format!("Selected {count} movable node(s). Drag any node to move together.")
+        },
         NoticeLevel::Info,
       );
     }
   };
 
   let mut do_redo = move || {
+    let loc = cur_locale();
     let res = workspace.write().redo();
     match res {
       Ok(Some(label)) => {
         sync_peers_to_js(&workspace.read());
-        push_notice("Redone", label, NoticeLevel::Info);
+        push_notice(loc.t("Redone", "已重做"), label, NoticeLevel::Info);
       }
       Ok(None) => {}
-      Err(err) => push_notice("Redo Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(loc.t("Redo Failed", "重做失败"), err, NoticeLevel::Error),
     }
   };
 
@@ -2065,26 +2519,38 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   };
 
   let mut do_reset_overrides = move || {
+    let loc = cur_locale();
     let res = workspace.write().reset_all_overrides();
     match res {
       Ok(true) => {
         sync_peers_to_js(&workspace.read());
         push_notice(
-          "Overrides Cleared",
-          "Reset all node/edge visual overrides.".to_owned(),
+          loc.t("Overrides Cleared", "已重置视觉覆写"),
+          loc
+            .t(
+              "Reset all node/edge visual overrides.",
+              "已清除全部节点与连线的视觉覆写。",
+            )
+            .to_owned(),
           NoticeLevel::Info,
         );
       }
       Ok(false) => push_notice(
-        "No Overrides",
-        "Document already uses pure semantic layout.".to_owned(),
+        loc.t("No Overrides", "无视觉覆写"),
+        loc
+          .t(
+            "Document already uses pure semantic layout.",
+            "当前图表已处于纯语义自动布局状态。",
+          )
+          .to_owned(),
         NoticeLevel::Info,
       ),
-      Err(err) => push_notice("Reset Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(loc.t("Reset Failed", "重置失败"), err, NoticeLevel::Error),
     }
   };
 
   let mut do_delete_entity = move |sel: EntitySelection| {
+    let loc = cur_locale();
     let res = workspace.write().delete_entity(&sel);
     match res {
       Ok(outcome) => {
@@ -2092,34 +2558,53 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         expanded_outline.set(next_expanded);
         sync_selection_to_js(None);
         sync_peers_to_js(&workspace.read());
-        let suffix = if outcome.kind == EntityKind::Node && outcome.removed_edges > 0 {
-          format!(" and {} incident edge(s)", outcome.removed_edges)
+        let desc = if loc.is_zh() {
+          let suffix = if outcome.kind == EntityKind::Node && outcome.removed_edges > 0 {
+            format!("及 {} 条关联连线", outcome.removed_edges)
+          } else {
+            String::new()
+          };
+          format!(
+            "已删除{} {} {suffix}，按 ⌘Z 可撤销。",
+            i18n::entity_kind_label(loc, outcome.kind),
+            outcome.id
+          )
         } else {
-          String::new()
-        };
-        push_notice(
-          "Deleted",
+          let suffix = if outcome.kind == EntityKind::Node && outcome.removed_edges > 0 {
+            format!(" and {} incident edge(s)", outcome.removed_edges)
+          } else {
+            String::new()
+          };
           format!(
             "Removed {} {}{suffix}. Press ⌘Z to undo.",
             outcome.kind.label(),
             outcome.id
-          ),
-          NoticeLevel::Info,
-        );
+          )
+        };
+        push_notice(loc.t("Deleted", "已删除"), desc, NoticeLevel::Info);
       }
-      Err(err) => push_notice("Delete Blocked", err, NoticeLevel::Warning),
+      Err(err) => push_notice(
+        loc.t("Delete Blocked", "无法删除"),
+        err,
+        NoticeLevel::Warning,
+      ),
     }
   };
 
   let mut do_commit_doc_title = move || {
+    let loc = cur_locale();
     let draft = doc_title_draft();
     let res = workspace.write().set_doc_title(&draft);
     match res {
       Ok(true) => {
         sync_peers_to_js(&workspace.read());
         push_notice(
-          "Title Updated",
-          format!("Updated diagram title to \"{}\".", draft.trim()),
+          loc.t("Title Updated", "标题已更新"),
+          if loc.is_zh() {
+            format!("已将图表标题修改为「{}」。", draft.trim())
+          } else {
+            format!("Updated diagram title to \"{}\".", draft.trim())
+          },
           NoticeLevel::Success,
         );
       }
@@ -2127,12 +2612,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       Err(err) => {
         let current = workspace.read().doc.meta.title.clone();
         doc_title_draft.set(current);
-        push_notice("Rename Rejected", err, NoticeLevel::Warning);
+        push_notice(
+          loc.t("Rename Rejected", "重命名被拒绝"),
+          err,
+          NoticeLevel::Warning,
+        );
       }
     }
   };
 
   let mut do_commit_entity_rename = move || {
+    let loc = cur_locale();
     let Some(sel) = workspace.read().selected.clone() else {
       return;
     };
@@ -2148,31 +2638,46 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     match res {
       Ok(true) => {
         sync_peers_to_js(&workspace.read());
-        let label_preview = if primary.trim().is_empty() {
-          "(cleared)".to_owned()
+        let desc = if loc.is_zh() {
+          let label_preview = if primary.trim().is_empty() {
+            "（已清空）".to_owned()
+          } else {
+            format!("「{}」", primary.trim())
+          };
+          format!(
+            "已将{} {} 更新为 {label_preview}。",
+            i18n::entity_kind_label(loc, sel.kind),
+            sel.id
+          )
         } else {
-          format!("\"{}\"", primary.trim())
-        };
-        push_notice(
-          "Renamed",
+          let label_preview = if primary.trim().is_empty() {
+            "(cleared)".to_owned()
+          } else {
+            format!("\"{}\"", primary.trim())
+          };
           format!(
             "Updated {} {} to {label_preview}.",
             sel.kind.label(),
             sel.id
-          ),
-          NoticeLevel::Success,
-        );
+          )
+        };
+        push_notice(loc.t("Renamed", "已重命名"), desc, NoticeLevel::Success);
       }
       Ok(false) => {}
       Err(err) => {
         entity_label_draft.set(fields.primary);
         entity_subtitle_draft.set(fields.secondary.unwrap_or_default());
-        push_notice("Rename Rejected", err, NoticeLevel::Warning);
+        push_notice(
+          loc.t("Rename Rejected", "重命名被拒绝"),
+          err,
+          NoticeLevel::Warning,
+        );
       }
     }
   };
 
   let mut do_copy_png = move || {
+    let loc = cur_locale();
     let scale = export_scale();
     #[cfg(target_os = "macos")]
     {
@@ -2180,13 +2685,25 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       match res {
         Ok(png) => match clipboard::copy_png_bytes(&png.bytes) {
           Ok((w, h)) => push_notice(
-            "Copied PNG",
-            format!("Copied {w}×{h} PNG ({scale:.0}x) image to system clipboard."),
+            loc.t("Copied PNG", "已拷贝 PNG"),
+            if loc.is_zh() {
+              format!("已拷贝 {w}×{h} PNG ({scale:.0}x) 图片至系统剪贴板。")
+            } else {
+              format!("Copied {w}×{h} PNG ({scale:.0}x) image to system clipboard.")
+            },
             NoticeLevel::Success,
           ),
-          Err(err) => push_notice("Clipboard Error", err, NoticeLevel::Error),
+          Err(err) => push_notice(
+            loc.t("Clipboard Error", "剪贴板异常"),
+            err,
+            NoticeLevel::Error,
+          ),
         },
-        Err(err) => push_notice("PNG Copy Failed", err, NoticeLevel::Error),
+        Err(err) => push_notice(
+          loc.t("PNG Copy Failed", "PNG 拷贝失败"),
+          err,
+          NoticeLevel::Error,
+        ),
       }
     }
     #[cfg(not(target_os = "macos"))]
@@ -2195,57 +2712,103 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       match res {
         Ok(img) => match clipboard::copy_rgba_image(&img) {
           Ok(()) => push_notice(
-            "Copied PNG",
-            format!(
-              "Copied {}×{} PNG ({scale:.0}x) image to system clipboard.",
-              img.width, img.height
-            ),
+            loc.t("Copied PNG", "已拷贝 PNG"),
+            if loc.is_zh() {
+              format!(
+                "已拷贝 {}×{} PNG ({scale:.0}x) 图片至系统剪贴板。",
+                img.width, img.height
+              )
+            } else {
+              format!(
+                "Copied {}×{} PNG ({scale:.0}x) image to system clipboard.",
+                img.width, img.height
+              )
+            },
             NoticeLevel::Success,
           ),
-          Err(err) => push_notice("Clipboard Error", err, NoticeLevel::Error),
+          Err(err) => push_notice(
+            loc.t("Clipboard Error", "剪贴板异常"),
+            err,
+            NoticeLevel::Error,
+          ),
         },
-        Err(err) => push_notice("PNG Copy Failed", err, NoticeLevel::Error),
+        Err(err) => push_notice(
+          loc.t("PNG Copy Failed", "PNG 拷贝失败"),
+          err,
+          NoticeLevel::Error,
+        ),
       }
     }
   };
 
   let mut do_copy_svg = move || {
+    let loc = cur_locale();
     let svg = workspace.read().clipboard_svg().to_owned();
     let kb = (svg.len() / 1024).max(1);
     match clipboard::copy_text(&svg) {
       Ok(()) => push_notice(
-        "Copied SVG",
-        format!("Copied pure standard SVG ({kb} KB) to system clipboard."),
+        loc.t("Copied SVG", "已拷贝 SVG"),
+        if loc.is_zh() {
+          format!("已拷贝纯标准 SVG ({kb} KB) 至系统剪贴板。")
+        } else {
+          format!("Copied pure standard SVG ({kb} KB) to system clipboard.")
+        },
         NoticeLevel::Success,
       ),
-      Err(err) => push_notice("Clipboard Error", err, NoticeLevel::Error),
+      Err(err) => push_notice(
+        loc.t("Clipboard Error", "剪贴板异常"),
+        err,
+        NoticeLevel::Error,
+      ),
     }
   };
 
   let mut do_copy_ir = move || {
+    let loc = cur_locale();
     let fmt_label = workspace.read().format.label();
     let res = workspace.read().clipboard_ir();
     match res {
       Ok(source) => match clipboard::copy_text(&source) {
         Ok(()) => push_notice(
-          "Copied IR",
-          format!("Copied canonical {fmt_label} source to system clipboard."),
+          loc.t("Copied IR", "已拷贝 IR 源码"),
+          if loc.is_zh() {
+            format!("已拷贝规范 {fmt_label} 源码至系统剪贴板。")
+          } else {
+            format!("Copied canonical {fmt_label} source to system clipboard.")
+          },
           NoticeLevel::Success,
         ),
-        Err(err) => push_notice("Clipboard Error", err, NoticeLevel::Error),
+        Err(err) => push_notice(
+          loc.t("Clipboard Error", "剪贴板异常"),
+          err,
+          NoticeLevel::Error,
+        ),
       },
-      Err(err) => push_notice("IR Copy Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(
+        loc.t("IR Copy Failed", "IR 拷贝失败"),
+        err,
+        NoticeLevel::Error,
+      ),
     }
   };
 
   let do_export_single_as = move |format: SingleExportFormat| {
+    let loc = cur_locale();
     let suggested = workspace.read().suggested_single_export_filename(format);
     let scale = export_scale();
     spawn(async move {
+      let title = if loc.is_zh() {
+        format!("导出 {} 为", format.label())
+      } else {
+        format!("Export {} As", format.label())
+      };
       let mut dialog = rfd::AsyncFileDialog::new()
-        .set_title(format!("Export {} As", format.label()))
+        .set_title(title)
         .set_file_name(&suggested)
-        .add_filter(format.filter_name(), &[format.extension()]);
+        .add_filter(
+          i18n::single_export_filter_name(loc, format),
+          &[format.extension()],
+        );
       if let Some(dir) = workspace
         .peek()
         .file_path
@@ -2266,18 +2829,23 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             let display = art.path.display().to_string();
             last_exports.set(vec![art]);
             push_notice(
-              "Exported File",
-              format!("Wrote {} ({kb} KB) to {display}.", format.label()),
+              loc.t("Exported File", "导出成功"),
+              if loc.is_zh() {
+                format!("已将 {} ({kb} KB) 写入 {display}。", format.label())
+              } else {
+                format!("Wrote {} ({kb} KB) to {display}.", format.label())
+              },
               NoticeLevel::Success,
             );
           }
-          Err(err) => push_notice("Export Failed", err, NoticeLevel::Error),
+          Err(err) => push_notice(loc.t("Export Failed", "导出失败"), err, NoticeLevel::Error),
         }
       }
     });
   };
 
   let mut do_export_bundle = move || {
+    let loc = cur_locale();
     let opts = ExportOptions {
       output_dir: PathBuf::from(export_dir()),
       svg: export_svg(),
@@ -2293,15 +2861,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let count = artifacts.len();
         last_exports.set(artifacts);
         push_notice(
-          "Export Complete",
-          format!(
-            "Wrote {count} file(s) ({total_kb} KB) to {}.",
-            opts.output_dir.display()
-          ),
+          loc.t("Export Complete", "批量导出完成"),
+          if loc.is_zh() {
+            format!(
+              "已写入 {count} 个文件（共 {total_kb} KB）至 {}。",
+              opts.output_dir.display()
+            )
+          } else {
+            format!(
+              "Wrote {count} file(s) ({total_kb} KB) to {}.",
+              opts.output_dir.display()
+            )
+          },
           NoticeLevel::Success,
         );
       }
-      Err(err) => push_notice("Export Failed", err, NoticeLevel::Error),
+      Err(err) => push_notice(loc.t("Export Failed", "导出失败"), err, NoticeLevel::Error),
     }
   };
 
@@ -2387,9 +2962,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         if let Some(nid) = sel_node {
           do_start_connect_mode(nid);
         } else {
+          let loc = cur_locale();
           push_notice(
-            "Select a Node",
-            "Select a source node first, then press C to connect on canvas.".to_owned(),
+            loc.t("Select a Node", "请先选中节点"),
+            loc
+              .t(
+                "Select a source node first, then press C to connect on canvas.",
+                "请先选中一个起始节点，再按 C 键在画布上连线。",
+              )
+              .to_owned(),
             NoticeLevel::Info,
           );
         }
@@ -2425,7 +3006,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let ctx_open = ctx_snapshot.is_some();
   let ctx_anchor_point = ctx_snapshot.as_ref().map(|c| (c.client_x, c.client_y));
 
-  let window_title = format_window_title(&display_name, is_dirty);
+  let window_title = i18n::window_title(locale, &display_name, is_dirty);
   let left_is_collapsed = left_collapsed();
   let right_is_collapsed = right_collapsed();
   let zen_active = left_is_collapsed && right_is_collapsed;
@@ -2437,8 +3018,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   );
   let pending_replace_snapshot = pending_replace();
   let unsaved_guard_open = pending_replace_snapshot.is_some();
-  let cur_editor_prefs = editor_prefs();
-  let locale = cur_editor_prefs.effective_locale_with_system(system_locale);
   let chrome_is_dark = cur_editor_prefs.appearance.is_dark(doc_preset);
   let active_chrome_theme = resolve_chrome_theme(cur_editor_prefs.appearance, doc_preset);
   let editor_prefs_style = cur_editor_prefs.css_var_style();
@@ -2508,12 +3087,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             request_replace_action(PendingReplaceAction::ImportMermaidPath(path));
           }
           DroppedFileKind::Unsupported => {
+            let loc = cur_locale();
             push_notice(
-              "Unsupported File",
-              format!(
-                "Drop a .specdraw.yaml/.json diagram or a .mmd/.mermaid file (got {}).",
-                format_recent_label(&path)
-              ),
+              loc.t("Unsupported File", "不支持的文件类型"),
+              if loc.is_zh() {
+                format!(
+                  "请拖入 .specdraw.yaml / .json 图表文件或 .mmd / .mermaid 文件（当前为 {}）。",
+                  format_recent_label(&path)
+                )
+              } else {
+                format!(
+                  "Drop a .specdraw.yaml/.json diagram or a .mmd/.mermaid file (got {}).",
+                  format_recent_label(&path)
+                )
+              },
               NoticeLevel::Warning,
             );
           }
@@ -8107,7 +8694,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             let is_seq = doc_kind_enum == DiagramKind::Sequence;
             let can_dist = batch_count >= 3;
             rsx! {
-              ContextMenuLabel { "{batch_count} Nodes Selected" }
+              ContextMenuLabel {
+                {if locale.is_zh() {
+                  format!("已选中 {batch_count} 个节点")
+                } else {
+                  format!("{batch_count} Nodes Selected")
+                }}
+              }
               ContextMenuItem {
                 "data-testid": "ctx-align-left",
                 onclick: move |_| {
@@ -8115,7 +8708,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_align_selected(NodeAlignKind::Left);
                 },
-                "Align Left"
+                "{i18n::align_label(locale, NodeAlignKind::Left)}"
               }
               ContextMenuItem {
                 "data-testid": "ctx-align-center",
@@ -8124,7 +8717,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_align_selected(NodeAlignKind::CenterX);
                 },
-                "Align Center"
+                "{i18n::align_label(locale, NodeAlignKind::CenterX)}"
               }
               ContextMenuItem {
                 disabled: is_seq,
@@ -8134,7 +8727,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_align_selected(NodeAlignKind::Top);
                 },
-                "Align Top"
+                "{i18n::align_label(locale, NodeAlignKind::Top)}"
               }
               ContextMenuItem {
                 disabled: is_seq,
@@ -8144,7 +8737,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_align_selected(NodeAlignKind::MiddleY);
                 },
-                "Align Middle"
+                "{i18n::align_label(locale, NodeAlignKind::MiddleY)}"
               }
               ContextMenuItem {
                 disabled: !can_dist,
@@ -8154,7 +8747,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_distribute_selected(NodeDistributeAxis::Horizontal);
                 },
-                "Distribute Horizontally"
+                "{i18n::distribute_label(locale, NodeDistributeAxis::Horizontal)}"
               }
               ContextMenuItem {
                 disabled: !can_dist || is_seq,
@@ -8164,7 +8757,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_distribute_selected(NodeDistributeAxis::Vertical);
                 },
-                "Distribute Vertically"
+                "{i18n::distribute_label(locale, NodeDistributeAxis::Vertical)}"
               }
               ContextMenuSeparator {}
               ContextMenuItem {
@@ -8175,7 +8768,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_auto_layout();
                 },
-                "Auto-Layout Diagram"
+                {locale.t("Auto-Layout Diagram", "自动重排图表")}
               }
               ContextMenuItem {
                 destructive: true,
@@ -8191,7 +8784,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     sync_peers_to_js(&workspace.read());
                   }
                 },
-                "Reset Overrides ({batch_count})"
+                {format!("{} ({batch_count})", locale.t("Reset Overrides", "重置覆写"))}
               }
               ContextMenuItem {
                 destructive: true,
@@ -8201,7 +8794,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_delete_multi_selected();
                 },
-                "Delete {batch_count} Nodes"
+                {if locale.is_zh() {
+                  format!("删除 {batch_count} 个节点")
+                } else {
+                  format!("Delete {batch_count} Nodes")
+                }}
               }
             }
           } else if let Some(sel) = ctx_entity {
@@ -8221,7 +8818,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 let sel_ir = sel.clone();
                 let sel_del = sel.clone();
                 rsx! {
-                  ContextMenuLabel { "Node: {sel_id}" }
+                  ContextMenuLabel { {format!("{}{sel_id}", locale.t("Node: ", "节点："))} }
                   ContextMenuItem {
                     "data-testid": "ctx-connect",
                     onclick: move |_| {
@@ -8229,7 +8826,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       context_menu.set(None);
                       do_start_connect_mode(id_conn.clone());
                     },
-                    "Connect from Here… (C)"
+                    {locale.t("Connect from Here… (C)", "从此处开始连线… (C)")}
                   }
                   ContextMenuItem {
                     "data-testid": "ctx-add-connected",
@@ -8238,7 +8835,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       context_menu.set(None);
                       do_add_connected_node(id_add_conn.clone());
                     },
-                    "Add Connected Node →"
+                    {locale.t("Add Connected Node →", "新建并连接节点 →")}
                   }
                   if inc_count > 0 {
                     ContextMenuItem {
@@ -8249,7 +8846,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         context_menu.set(None);
                         do_disconnect_node_edges(id_disc_all.clone());
                       },
-                      "Disconnect All Edges ({inc_count})"
+                      {format!("{} ({inc_count})", locale.t("Disconnect All Edges", "断开全部连线"))}
                     }
                   }
                   ContextMenuSeparator {}
@@ -8263,7 +8860,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         right_tab.set("inspector".to_owned());
                         focus_entity_label_input();
                       },
-                      "Rename…"
+                      {locale.t("Rename…", "重命名…")}
                     }
                   }
                   ContextMenuItem {
@@ -8273,7 +8870,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       context_menu.set(None);
                       do_duplicate_selected();
                     },
-                    "Duplicate Node (⌘D)"
+                    {locale.t("Duplicate Node (⌘D)", "复制节点 (⌘D)")}
                   }
                   if doc_kind_enum == DiagramKind::Mindmap {
                     ContextMenuItem {
@@ -8285,7 +8882,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                           sync_peers_to_js(&workspace.read());
                         }
                       },
-                      "Toggle Subtree Collapse"
+                      {locale.t("Toggle Subtree Collapse", "折叠/展开子树")}
                     }
                   }
                   ContextMenuItem {
@@ -8295,7 +8892,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       context_menu.set(None);
                       focus_and_sync(&id_focus);
                     },
-                    "Focus & Center"
+                    {locale.t("Focus & Center", "聚焦居中")}
                   }
                   ContextMenuItem {
                     "data-testid": "ctx-view-ir",
@@ -8306,7 +8903,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       left_tab.set("source".to_owned());
                       scroll_ir_to_entity(&sel_ir);
                     },
-                    "View in IR Source"
+                    {locale.t("View in IR Source", "在 IR 源码中定位")}
                   }
                   ContextMenuSeparator {}
                   ContextMenuItem {
@@ -8319,7 +8916,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         sync_peers_to_js(&workspace.read());
                       }
                     },
-                    "Reset Override"
+                    {locale.t("Reset Override", "重置节点覆写")}
                   }
                   if sel_deletable {
                     ContextMenuItem {
@@ -8330,7 +8927,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         context_menu.set(None);
                         do_delete_entity(sel_del.clone());
                       },
-                      "Delete Node"
+                      {locale.t("Delete Node", "删除节点")}
                     }
                   }
                 }
@@ -8356,7 +8953,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 let is_seq_ctx = doc_kind_enum == DiagramKind::Sequence;
                 let click_svg_pos = ctx_svg_x.zip(ctx_svg_y);
                 rsx! {
-                  ContextMenuLabel { "Edge: {sel_id}" }
+                  ContextMenuLabel { {format!("{}{sel_id}", locale.t("Edge: ", "连线："))} }
                   if let Some(sem) = ctx_edge_sem {
                     div {
                       class: "studio-ctx-type-wrap",
@@ -8398,7 +8995,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                       wide: false,
                                       compact_ctx: true,
                                     }
-                                    span { class: "truncate", "{rk.label()}" }
+                                    span { class: "truncate", "{i18n::class_relation_label(locale, rk)}" }
                                   }
                                 }
                               }
@@ -8485,7 +9082,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                   wide: false,
                                   compact_ctx: true,
                                 }
-                                span { class: "truncate", if identifying { "Solid" } else { "Dashed" } }
+                                span {
+                                  class: "truncate",
+                                  if identifying {
+                                    {locale.t("Solid", "实线")}
+                                  } else {
+                                    {locale.t("Dashed", "虚线")}
+                                  }
+                                }
                               }
                             }
                           }
@@ -8526,7 +9130,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                       wide: false,
                                       compact_ctx: true,
                                     }
-                                    span { class: "truncate", "{mk.label()}" }
+                                    span { class: "truncate", "{i18n::message_kind_label(locale, mk)}" }
                                   }
                                 }
                               }
@@ -8572,7 +9176,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                       wide: false,
                                       compact_ctx: true,
                                     }
-                                    span { class: "truncate", "{ek.label()}" }
+                                    span { class: "truncate", "{i18n::edge_kind_label(locale, ek)}" }
                                   }
                                 }
                               }
@@ -8590,7 +9194,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       context_menu.set(None);
                       do_insert_node_on_edge(id_insert.clone(), click_svg_pos);
                     },
-                    "Insert Node on Edge"
+                    {locale.t("Insert Node on Edge", "在线上插入节点")}
                   }
                   ContextMenuItem {
                     "data-testid": "ctx-reverse-edge",
@@ -8599,7 +9203,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       context_menu.set(None);
                       do_reverse_edge(id_rev.clone());
                     },
-                    "Reverse Direction ⇄"
+                    {locale.t("Reverse Direction ⇄", "反转连线方向 ⇄")}
                   }
                   if sel_renameable {
                     ContextMenuItem {
@@ -8611,7 +9215,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         right_tab.set("inspector".to_owned());
                         focus_entity_label_input();
                       },
-                      "Rename…"
+                      {locale.t("Rename…", "重命名…")}
                     }
                   }
                   ContextMenuSeparator {}
@@ -8623,14 +9227,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       let res = workspace.write().toggle_edge_animated(&id_flow);
                       if let Ok(active) = res {
                         sync_peers_to_js(&workspace.read());
+                        let loc = cur_locale();
                         push_notice(
-                          "Edge Flow",
-                          format!("{id_flow}: {}", if active { "flowing" } else { "static" }),
+                          loc.t("Edge Flow", "连线流动"),
+                          if loc.is_zh() {
+                            format!("{id_flow}：{}", if active { "已开启流动" } else { "已静止" })
+                          } else {
+                            format!("{id_flow}: {}", if active { "flowing" } else { "static" })
+                          },
                           NoticeLevel::Info,
                         );
                       }
                     },
-                    "Toggle Flow Animation"
+                    {locale.t("Toggle Flow Animation", "切换流动动画")}
                   }
                   if !is_seq_ctx {
                     ContextMenuItem {
@@ -8651,7 +9260,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         ov.corridor = Some(Corridor::Right);
                         let _ = workspace.write().set_edge_override(&id_cor_r, ov, true);
                       },
-                      "Route via Right Corridor"
+                      {locale.t("Route via Right Corridor", "经右侧外走廊绕行")}
                     }
                     ContextMenuItem {
                       "data-testid": "ctx-corridor-left",
@@ -8671,7 +9280,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         ov.corridor = Some(Corridor::Left);
                         let _ = workspace.write().set_edge_override(&id_cor_l, ov, true);
                       },
-                      "Route via Left Corridor"
+                      {locale.t("Route via Left Corridor", "经左侧外走廊绕行")}
                     }
                     ContextMenuItem {
                       disabled: !has_wps,
@@ -8681,10 +9290,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         context_menu.set(None);
                         if workspace.write().clear_edge_waypoints(&id_wp_clr).unwrap_or(false) {
                           sync_peers_to_js(&workspace.read());
-                          push_notice("Waypoints Cleared", format!("Restored auto routing for {id_wp_clr}."), NoticeLevel::Info);
+                          let loc = cur_locale();
+                          push_notice(
+                            loc.t("Waypoints Cleared", "已清空拐点"),
+                            if loc.is_zh() {
+                              format!("已恢复连线 {id_wp_clr} 的自动路由。")
+                            } else {
+                              format!("Restored auto routing for {id_wp_clr}.")
+                            },
+                            NoticeLevel::Info,
+                          );
                         }
                       },
-                      "Clear Manual Waypoints"
+                      {locale.t("Clear Manual Waypoints", "清空手动拐点")}
                     }
                   }
                   ContextMenuItem {
@@ -8696,7 +9314,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       left_tab.set("source".to_owned());
                       scroll_ir_to_entity(&sel_ir);
                     },
-                    "View in IR Source"
+                    {locale.t("View in IR Source", "在 IR 源码中定位")}
                   }
                   ContextMenuSeparator {}
                   ContextMenuItem {
@@ -8707,7 +9325,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       context_menu.set(None);
                       let _ = workspace.write().reset_edge_override(&id_rst);
                     },
-                    "Reset Override"
+                    {locale.t("Reset Override", "重置连线覆写")}
                   }
                   if sel_deletable {
                     ContextMenuItem {
@@ -8718,7 +9336,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         context_menu.set(None);
                         do_delete_entity(sel_del.clone());
                       },
-                      "Disconnect (Delete Edge)"
+                      {locale.t("Disconnect (Delete Edge)", "断开连线（删除）")}
                     }
                   }
                 }
@@ -8727,7 +9345,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 let id_focus = sel_id.clone();
                 let sel_ir = sel.clone();
                 rsx! {
-                  ContextMenuLabel { "{sel_kind.label()}: {sel_id}" }
+                  ContextMenuLabel { {format!("{}: {sel_id}", i18n::entity_kind_label(locale, sel_kind))} }
                   if sel_renameable {
                     ContextMenuItem {
                       "data-testid": "ctx-rename",
@@ -8738,7 +9356,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         right_tab.set("inspector".to_owned());
                         focus_entity_label_input();
                       },
-                      "Rename…"
+                      {locale.t("Rename…", "重命名…")}
                     }
                   }
                   ContextMenuItem {
@@ -8748,7 +9366,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       context_menu.set(None);
                       do_add_node_at(ctx_svg_x, ctx_svg_y, None);
                     },
-                    "Add Node Here"
+                    {locale.t("Add Node Here", "在此处添加节点")}
                   }
                   ContextMenuItem {
                     "data-testid": "ctx-focus",
@@ -8757,7 +9375,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       context_menu.set(None);
                       focus_and_sync(&id_focus);
                     },
-                    "Focus & Center"
+                    {locale.t("Focus & Center", "聚焦居中")}
                   }
                   ContextMenuItem {
                     "data-testid": "ctx-view-ir",
@@ -8768,14 +9386,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       left_tab.set("source".to_owned());
                       scroll_ir_to_entity(&sel_ir);
                     },
-                    "View in IR Source"
+                    {locale.t("View in IR Source", "在 IR 源码中定位")}
                   }
                 }
               }
             }
           } else {
             rsx! {
-              ContextMenuLabel { "Canvas Actions" }
+              ContextMenuLabel { {locale.t("Canvas Actions", "画布操作")} }
               ContextMenuItem {
                 "data-testid": "ctx-add-node",
                 onclick: move |_| {
@@ -8783,7 +9401,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_add_node_at(ctx_svg_x, ctx_svg_y, None);
                 },
-                "Add Node Here"
+                {locale.t("Add Node Here", "在此处添加节点")}
               }
               if doc_kind_enum == DiagramKind::Flowchart {
                 ContextMenuItem {
@@ -8793,7 +9411,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     context_menu.set(None);
                     do_add_node_at(ctx_svg_x, ctx_svg_y, Some(FlowShape::Decision));
                   },
-                  "Add Decision Here"
+                  {locale.t("Add Decision Here", "在此处添加条件分支")}
                 }
                 ContextMenuItem {
                   "data-testid": "ctx-add-database",
@@ -8802,7 +9420,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     context_menu.set(None);
                     do_add_node_at(ctx_svg_x, ctx_svg_y, Some(FlowShape::Database));
                   },
-                  "Add Database Here"
+                  {locale.t("Add Database Here", "在此处添加数据库节点")}
                 }
               }
               ContextMenuItem {
@@ -8813,7 +9431,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_auto_layout();
                 },
-                "Auto-Layout Diagram"
+                {locale.t("Auto-Layout Diagram", "自动重排图表")}
               }
               ContextMenuItem {
                 "data-testid": "ctx-select-all",
@@ -8822,7 +9440,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_select_all_nodes();
                 },
-                "Select All Nodes (⌘A)"
+                {locale.t("Select All Nodes (⌘A)", "全选节点 (⌘A)")}
               }
               ContextMenuItem {
                 "data-testid": "ctx-fit",
@@ -8831,7 +9449,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   apply_fit();
                 },
-                "Fit Canvas"
+                {locale.t("Fit Canvas", "适配画布")}
               }
               ContextMenuSeparator {}
               ContextMenuItem {
@@ -8842,7 +9460,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_undo();
                 },
-                "Undo (⌘Z)"
+                {locale.t("Undo (⌘Z)", "撤销 (⌘Z)")}
               }
               ContextMenuItem {
                 disabled: !can_redo,
@@ -8852,7 +9470,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_redo();
                 },
-                "Redo (⇧⌘Z)"
+                {locale.t("Redo (⇧⌘Z)", "重做 (⇧⌘Z)")}
               }
               ContextMenuSeparator {}
               ContextMenuItem {
@@ -8862,7 +9480,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_copy_png();
                 },
-                "Copy PNG Image"
+                {locale.t("Copy PNG Image", "拷贝 PNG 图片")}
               }
               ContextMenuItem {
                 "data-testid": "ctx-copy-svg",
@@ -8871,7 +9489,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   context_menu.set(None);
                   do_copy_svg();
                 },
-                "Copy Pure SVG"
+                {locale.t("Copy Pure SVG", "拷贝纯 SVG")}
               }
               ContextMenuItem {
                 "data-testid": "ctx-export",
@@ -8881,7 +9499,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   right_tab.set("export".to_owned());
                   do_export_bundle();
                 },
-                "Export Dual-Theme Bundle"
+                {locale.t("Export Dual-Theme Bundle", "导出双主题资源包")}
               }
             }
           }
@@ -8897,23 +9515,29 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       DialogContent {
         class: "p-0 overflow-hidden rounded-xl",
         "data-studio-command-dialog": "true",
-        DialogTitle { class: "sr-only", "SpecDraw Command Palette" }
-        DialogDescription { class: "sr-only", "Search entities, themes, and export actions" }
+        DialogTitle { class: "sr-only", {locale.t("SpecDraw Command Palette", "SpecDraw 命令面板")} }
+        DialogDescription {
+          class: "sr-only",
+          {locale.t("Search entities, themes, and export actions", "搜索图元、主题与导出命令")}
+        }
         Command {
           "data-testid": "studio-command-palette",
           on_select: move |action_id: String| execute_command(action_id),
           CommandInput {
             class: "border-b border-border rounded-none",
             value: command_query(),
-            placeholder: "Search nodes, themes, export actions...".to_owned(),
+            placeholder: locale.t(
+              "Search nodes, themes, export actions...",
+              "搜索节点、主题、导出或设置（支持中英文关键词）…",
+            ).to_owned(),
             oninput: move |e: FormEvent| command_query.set(e.value()),
           }
           CommandList {
             if matching_commands.is_empty() {
-              CommandEmpty { "No matching commands or entities." }
+              CommandEmpty { {locale.t("No matching commands or entities.", "未找到匹配的命令或图元。")} }
             } else {
               CommandGroup {
-                CommandLabel { "Commands & Entities" }
+                CommandLabel { {locale.t("Commands & Entities", "命令与图元")} }
                 for action in &matching_commands {
                   {
                     let display_cmd_label = strip_display_backticks(&action.label);
@@ -8957,23 +9581,23 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             class: "flex items-center justify-between gap-2",
             DialogTitle {
               class: "text-sm font-semibold whitespace-nowrap shrink-0",
-              "Import from Mermaid"
+              {locale.t("Import from Mermaid", "导入 Mermaid 代码")}
             }
             {
               let cur_draft = mermaid_draft();
               let presets = [
-                ("flow", "Flow", MERMAID_SAMPLE_FLOW),
-                ("seq", "Sequence", MERMAID_SAMPLE_SEQ),
-                ("mindmap", "Mindmap", MERMAID_SAMPLE_MINDMAP),
-                ("class", "Class", MERMAID_SAMPLE_CLASS),
+                ("flow", locale.t("Flow", "流程图"), MERMAID_SAMPLE_FLOW),
+                ("seq", locale.t("Sequence", "时序图"), MERMAID_SAMPLE_SEQ),
+                ("mindmap", locale.t("Mindmap", "导图"), MERMAID_SAMPLE_MINDMAP),
+                ("class", locale.t("Class", "类图"), MERMAID_SAMPLE_CLASS),
                 ("er", "ER", MERMAID_SAMPLE_ER),
-                ("state", "State", MERMAID_SAMPLE_STATE),
+                ("state", locale.t("State", "状态机"), MERMAID_SAMPLE_STATE),
               ];
               rsx! {
                 div {
                   class: "studio-segmented",
                   role: "group",
-                  "aria-label": "Mermaid sample presets",
+                  "aria-label": locale.t("Mermaid sample presets", "Mermaid 示例模板"),
                   for (pid, label, sample_src) in presets {
                     {
                       let active = cur_draft.trim() == sample_src.trim();
@@ -8998,7 +9622,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           }
           DialogDescription {
             class: "text-xs text-muted-foreground",
-            "Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, or stateDiagram-v2 to convert into canonical IR v0.1 and run all 8 geometric lint gates."
+            {locale.t(
+              "Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, or stateDiagram-v2 to convert into canonical IR v0.1 and run all 8 geometric lint gates.",
+              "粘贴 Mermaid 流程图、时序图、思维导图、类图、ER 图或状态机代码，自动转译为规范 IR v0.1 并执行 8 项几何质检门禁。",
+            )}
           }
           {
             let mmd_draft = mermaid_draft();
@@ -9034,8 +9661,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   textarea {
                     class: "studio-code-editor",
                     "data-testid": "studio-mermaid-input",
-                    "aria-label": "Mermaid diagram source",
-                    placeholder: "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2)...",
+                    "aria-label": locale.t("Mermaid diagram source", "Mermaid 图表源码"),
+                    placeholder: locale.t(
+                      "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2)...",
+                      "在此粘贴 Mermaid 源码（支持 flowchart、sequenceDiagram、mindmap、classDiagram、erDiagram、stateDiagram-v2）…",
+                    ),
                     spellcheck: "false",
                     autocomplete: "off",
                     value: "{mmd_draft}",
@@ -9072,10 +9702,16 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               class: "studio-mermaid-enhance-row",
               div {
                 class: "flex flex-1 min-w-0 flex-col gap-1",
-                span { class: "text-xs font-semibold", "SpecDraw Auto-Enhance" }
+                span {
+                  class: "text-xs font-semibold",
+                  {locale.t("SpecDraw Auto-Enhance", "SpecDraw 自动美学强化")}
+                }
                 span {
                   class: "text-xs text-muted-foreground",
-                  "Assign semantic tones by shape/role and animate primary paths while keeping explicit Mermaid colors."
+                  {locale.t(
+                    "Assign semantic tones by shape/role and animate primary paths while keeping explicit Mermaid colors.",
+                    "按节点形态/角色自动分配语义色系并高亮主链路，同时保留 Mermaid 中显式定义的配色。",
+                  )}
                 }
               }
               div {
@@ -9083,7 +9719,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 Switch {
                   checked: mermaid_enhance(),
                   size: SwitchSize::Sm,
-                  "aria-label": "SpecDraw Auto-Enhance imported Mermaid diagram",
+                  "aria-label": locale.t(
+                    "SpecDraw Auto-Enhance imported Mermaid diagram",
+                    "对导入的 Mermaid 图表启用自动美学强化",
+                  ),
                   "data-testid": "mermaid-enhance-switch",
                   on_checked_change: set_mermaid_enhance_pref,
                 }
@@ -9101,7 +9740,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 mermaid_error.set(None);
                 mermaid_draft.set(String::new());
               },
-              "Clear"
+              {locale.t("Clear", "清空")}
             }
             div {
               class: "flex items-center gap-2",
@@ -9109,14 +9748,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 variant: ButtonVariant::Ghost,
                 size: ButtonSize::Sm,
                 onclick: move |_| mermaid_open.set(false),
-                "Cancel"
+                {locale.t("Cancel", "取消")}
               }
               Button {
                 variant: ButtonVariant::Primary,
                 size: ButtonSize::Sm,
                 "data-testid": "btn-mermaid-convert",
                 onclick: move |_| do_import_mermaid(),
-                "Convert & Render ⌘↵"
+                {locale.t("Convert & Render ⌘↵", "转换并渲染 ⌘↵")}
               }
             }
           }
@@ -9137,17 +9776,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           class: "flex flex-col gap-3",
           div {
             class: "flex items-center justify-between gap-2",
-            DialogTitle { class: "text-sm font-semibold", "New Diagram" }
+            DialogTitle { class: "text-sm font-semibold", {locale.t("New Diagram", "新建图表")} }
             Badge {
               variant: BadgeVariant::Secondary,
               style: BadgeStyle::Soft,
               size: BadgeSize::Xs,
-              "7 zero-lint templates"
+              {locale.t("7 zero-lint templates", "7 套零告警起步模板")}
             }
           }
           DialogDescription {
             class: "text-xs text-muted-foreground",
-            "Start from a clean canonical IR v0.1 starter template. Your active theme and format are preserved, and ⌘Z restores the previous diagram."
+            {locale.t(
+              "Start from a clean canonical IR v0.1 starter template. Your active theme and format are preserved, and ⌘Z restores the previous diagram.",
+              "从干净的规范 IR v0.1 模板开始创作，自动保留当前主题与格式，按 ⌘Z 可一键恢复之前的图表。",
+            )}
           }
           div {
             class: "studio-template-grid",
@@ -9160,14 +9802,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 onclick: move |_| do_new_from_template(kind),
                 div {
                   class: "studio-field-row w-full",
-                  span { class: "text-xs font-semibold text-foreground", "{kind.label()}" }
+                  span { class: "text-xs font-semibold text-foreground", "{i18n::diagram_kind_label(locale, kind)}" }
                   Badge {
                     variant: BadgeVariant::Outline,
                     size: BadgeSize::Xs,
                     "{kind.as_str()}"
                   }
                 }
-                span { class: "studio-template-desc", "{kind.description()}" }
+                span { class: "studio-template-desc", "{i18n::diagram_kind_desc(locale, kind)}" }
               }
             }
           }
@@ -9177,7 +9819,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               variant: ButtonVariant::Ghost,
               size: ButtonSize::Sm,
               onclick: move |_| new_dialog_open.set(false),
-              "Cancel"
+              {locale.t("Cancel", "取消")}
             }
           }
         }
@@ -9196,19 +9838,37 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       AlertDialogContent {
         "data-testid": "studio-unsaved-dialog",
         AlertDialogHeader {
-          AlertDialogTitle { "Unsaved Changes" }
+          AlertDialogTitle { {locale.t("Unsaved Changes", "存在未保存的修改")} }
           AlertDialogDescription {
             if let Some(action) = &pending_replace_snapshot {
-              "You have unsaved edits in \"{display_name}\". Save before you {action.verb_phrase()}?"
+              {if locale.is_zh() {
+                format!(
+                  "当前文档「{}」尚有未保存的改动。是否在{}前先保存？",
+                  i18n::file_chip_label(locale, &display_name),
+                  action.verb_phrase(locale),
+                )
+              } else {
+                format!(
+                  "You have unsaved edits in \"{display_name}\". Save before you {}?",
+                  action.verb_phrase(locale),
+                )
+              }}
             } else {
-              "You have unsaved edits in \"{display_name}\". Save before continuing?"
+              {if locale.is_zh() {
+                format!(
+                  "当前文档「{}」尚有未保存的改动。是否在继续前先保存？",
+                  i18n::file_chip_label(locale, &display_name),
+                )
+              } else {
+                format!("You have unsaved edits in \"{display_name}\". Save before continuing?")
+              }}
             }
           }
         }
         AlertDialogFooter {
           AlertDialogCancel {
             onclick: move |_| pending_replace.set(None),
-            "Cancel"
+            {locale.t("Cancel", "取消")}
           }
           AlertDialogAction {
             variant: AlertDialogActionVariant::Destructive,
@@ -9218,7 +9878,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 execute_replace_action(act);
               }
             },
-            "Discard & Continue"
+            {locale.t("Discard & Continue", "不保存并继续")}
           }
           AlertDialogAction {
             variant: AlertDialogActionVariant::Default,
@@ -9228,7 +9888,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 do_save_then_replace(act);
               }
             },
-            "Save & Continue"
+            {locale.t("Save & Continue", "保存并继续")}
           }
         }
       }
@@ -9246,31 +9906,34 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           class: "flex flex-col gap-3",
           div {
             class: "flex items-center justify-between gap-2",
-            DialogTitle { class: "text-sm font-semibold", "Keyboard Shortcuts" }
+            DialogTitle { class: "text-sm font-semibold", {locale.t("Keyboard Shortcuts", "快捷键速查")} }
             Badge {
               variant: BadgeVariant::Secondary,
               style: BadgeStyle::Soft,
               size: BadgeSize::Xs,
-              "Press ? or ⌘/"
+              {locale.t("Press ? or ⌘/", "按 ? 或 ⌘/ 打开")}
             }
           }
           DialogDescription {
             class: "text-xs text-muted-foreground",
-            "On Windows & Linux, replace ⌘ with Ctrl. Shortcuts automatically pause while typing in text inputs."
+            {locale.t(
+              "On Windows & Linux, replace ⌘ with Ctrl. Shortcuts automatically pause while typing in text inputs.",
+              "在 Windows 与 Linux 上请将 ⌘ 替换为 Ctrl。在文本输入框编辑时快捷键自动暂停。",
+            )}
           }
           div {
             class: "studio-shortcuts-grid",
             div {
               class: "studio-shortcuts-group",
-              div { class: "studio-shortcuts-group-title", "Navigation & Viewport" }
+              div { class: "studio-shortcuts-group-title", {locale.t("Navigation & Viewport", "导航与视口")} }
               div {
                 class: "studio-shortcut-row",
-                span { "Fit diagram to stage" }
+                span { {locale.t("Fit diagram to stage", "画布适配视口")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘0" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Zoom in / out" }
+                span { {locale.t("Zoom in / out", "放大 / 缩小")} }
                 span {
                   class: "studio-shortcut-keys",
                   Kbd { size: KbdSize::Sm, "⌘+" }
@@ -9279,27 +9942,32 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Pan canvas" }
-                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Space + Drag" } }
+                span { {locale.t("Pan canvas", "平移画布")} }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, {locale.t("Space + Drag", "空格 + 拖拽")} } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Toggle Minimap navigator" }
+                span { {locale.t("Toggle Minimap navigator", "开关缩略导览图")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "M" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Command Palette" }
+                span { {locale.t("Command Palette", "命令面板")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘K" } }
+              }
+              div {
+                class: "studio-shortcut-row",
+                span { {locale.t("Studio Settings", "应用设置")} }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘," } }
               }
             }
 
             div {
               class: "studio-shortcuts-group",
-              div { class: "studio-shortcuts-group-title", "Selection & Editing" }
+              div { class: "studio-shortcuts-group-title", {locale.t("Selection & Editing", "选中与编辑")} }
               div {
                 class: "studio-shortcut-row",
-                span { "Undo / Redo" }
+                span { {locale.t("Undo / Redo", "撤销 / 重做")} }
                 span {
                   class: "studio-shortcut-keys",
                   Kbd { size: KbdSize::Sm, "⌘Z" }
@@ -9308,12 +9976,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Rename node or edge" }
-                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Double-Click" } }
+                span { {locale.t("Rename node or edge", "重命名节点或连线")} }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, {locale.t("Double-Click", "双击")} } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Nudge node (8px / 24px)" }
+                span { {locale.t("Nudge node (8px / 24px)", "微调节点 (8px / 24px)")} }
                 span {
                   class: "studio-shortcut-keys",
                   Kbd { size: KbdSize::Sm, "↑↓←→" }
@@ -9322,91 +9990,91 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Multi-select / Marquee box" }
+                span { {locale.t("Multi-select / Marquee box", "多选 / 框选节点")} }
                 span {
                   class: "studio-shortcut-keys",
-                  Kbd { size: KbdSize::Sm, "⇧ + Click" }
-                  Kbd { size: KbdSize::Sm, "⇧ + Drag" }
+                  Kbd { size: KbdSize::Sm, {locale.t("⇧ + Click", "⇧ + 点击")} }
+                  Kbd { size: KbdSize::Sm, {locale.t("⇧ + Drag", "⇧ + 框选")} }
                 }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Select all movable nodes" }
+                span { {locale.t("Select all movable nodes", "全选可移动节点")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘A" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Duplicate selected node" }
+                span { {locale.t("Duplicate selected node", "复制选中节点")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘D" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Delete selected" }
+                span { {locale.t("Delete selected", "删除选中图元")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌫" } }
               }
             }
 
             div {
               class: "studio-shortcuts-group",
-              div { class: "studio-shortcuts-group-title", "Canvas Precision" }
+              div { class: "studio-shortcuts-group-title", {locale.t("Canvas Precision", "画布精准操作")} }
               div {
                 class: "studio-shortcut-row",
-                span { "Snap drag to 8px grid" }
-                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⇧ + Drag" } }
+                span { {locale.t("Snap drag to 8px grid", "拖拽吸附 8px 网格")} }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, {locale.t("⇧ + Drag", "⇧ + 拖拽")} } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Temporarily disable snap guides" }
-                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌥ + Drag" } }
+                span { {locale.t("Temporarily disable snap guides", "临时关闭对齐磁吸")} }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, {locale.t("⌥ + Drag", "⌥ + 拖拽")} } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Connect from selected node" }
+                span { {locale.t("Connect from selected node", "从选中节点开始连线")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "C" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Connect or create via port" }
-                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Drag Port" } }
+                span { {locale.t("Connect or create via port", "拖端口连线或新建节点")} }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, {locale.t("Drag Port", "拖拽端口")} } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Reconnect / disconnect edge" }
-                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Drag Endpoint" } }
+                span { {locale.t("Reconnect / disconnect edge", "改连或拖离断线")} }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, {locale.t("Drag Endpoint", "拖拽端点")} } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Insert / move edge waypoint" }
-                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Drag Handle" } }
+                span { {locale.t("Insert / move edge waypoint", "插入或拖动连线拐点")} }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, {locale.t("Drag Handle", "拖拽控制点")} } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Remove edge waypoint" }
-                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "Double-Click" } }
+                span { {locale.t("Remove edge waypoint", "删除连线拐点")} }
+                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, {locale.t("Double-Click", "双击")} } }
               }
             }
 
             div {
               class: "studio-shortcuts-group",
-              div { class: "studio-shortcuts-group-title", "Panels & Layout" }
+              div { class: "studio-shortcuts-group-title", {locale.t("Panels & Layout", "面板与视图")} }
               div {
                 class: "studio-shortcut-row",
-                span { "Toggle Left Sidebar" }
+                span { {locale.t("Toggle Left Sidebar", "切换左侧栏")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘[" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Toggle Right Inspector" }
+                span { {locale.t("Toggle Right Inspector", "切换右侧检查器")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘]" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Zen Focus Mode" }
+                span { {locale.t("Zen Focus Mode", "专注模式")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘\\" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Keyboard Shortcuts" }
+                span { {locale.t("Keyboard Shortcuts", "快捷键速查")} }
                 span {
                   class: "studio-shortcut-keys",
                   Kbd { size: KbdSize::Sm, "?" }
@@ -9417,10 +10085,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
             div {
               class: "studio-shortcuts-group",
-              div { class: "studio-shortcuts-group-title", "File & Export" }
+              div { class: "studio-shortcuts-group-title", {locale.t("File & Export", "文件与导出")} }
               div {
                 class: "studio-shortcut-row",
-                span { "New / Open / Save / Save As" }
+                span { {locale.t("New / Open / Save / Save As", "新建 / 打开 / 保存 / 另存为")} }
                 span {
                   class: "studio-shortcut-keys",
                   Kbd { size: KbdSize::Sm, "⌘N" }
@@ -9430,17 +10098,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Reload from Disk" }
+                span { {locale.t("Reload from Disk", "从磁盘重载")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⌘R" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Import Mermaid" }
+                span { {locale.t("Import Mermaid", "导入 Mermaid")} }
                 span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, "⇧⌘M" } }
               }
               div {
                 class: "studio-shortcut-row",
-                span { "Copy 2× PNG / SVG / Bundle" }
+                span { {locale.t("Copy 2× PNG / SVG / Bundle", "拷贝 2× PNG / SVG / 批量导出")} }
                 span {
                   class: "studio-shortcut-keys",
                   Kbd { size: KbdSize::Sm, "⇧⌘C" }
@@ -9456,7 +10124,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               variant: ButtonVariant::Outline,
               size: ButtonSize::Sm,
               onclick: move |_| shortcuts_open.set(false),
-              "Close"
+              {locale.t("Close", "关闭")}
             }
           }
         }
@@ -10984,19 +11652,6 @@ fn toggle_zen_panels(
   }
 }
 
-/// Formats the native OS window title reflecting the current file/sample and dirty indicator.
-fn format_window_title(display_name: &str, dirty: bool) -> String {
-  let trimmed = display_name.trim();
-  if trimmed.is_empty() {
-    return "SpecDraw".to_owned();
-  }
-  if dirty {
-    format!("• {trimmed} — SpecDraw")
-  } else {
-    format!("{trimmed} — SpecDraw")
-  }
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -11711,15 +12366,23 @@ diagram:
   #[test]
   fn window_title_reflects_active_document_and_dirty_state() {
     assert_eq!(
-      format_window_title("arch-engine.specdraw.yaml", false),
+      i18n::window_title(UiLocale::En, "arch-engine.specdraw.yaml", false),
       "arch-engine.specdraw.yaml — SpecDraw"
     );
     assert_eq!(
-      format_window_title("arch-engine.specdraw.yaml", true),
+      i18n::window_title(UiLocale::En, "arch-engine.specdraw.yaml", true),
       "• arch-engine.specdraw.yaml — SpecDraw"
     );
-    assert_eq!(format_window_title("", false), "SpecDraw");
-    assert_eq!(format_window_title("   ", true), "SpecDraw");
+    assert_eq!(
+      i18n::window_title(UiLocale::ZhCn, "arch.specdraw.yaml (sample)", false),
+      "arch.specdraw.yaml（示例） — SpecDraw"
+    );
+    assert_eq!(
+      i18n::window_title(UiLocale::ZhCn, "arch.specdraw.yaml (sample)", true),
+      "• arch.specdraw.yaml（示例） — SpecDraw"
+    );
+    assert_eq!(i18n::window_title(UiLocale::En, "", false), "SpecDraw");
+    assert_eq!(i18n::window_title(UiLocale::ZhCn, "   ", true), "SpecDraw");
   }
 
   #[test]

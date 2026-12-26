@@ -145,6 +145,20 @@ pub const fn diagram_kind_label(locale: UiLocale, kind: DiagramKind) -> &'static
 }
 
 #[must_use]
+pub const fn diagram_kind_desc(locale: UiLocale, kind: DiagramKind) -> &'static str {
+  match (locale, kind) {
+    (UiLocale::En, _) => kind.description(),
+    (UiLocale::ZhCn, DiagramKind::Arch) => "12 列分层泳道架构与正交数据流向",
+    (UiLocale::ZhCn, DiagramKind::Mindmap) => "左右平衡树状导图与分支色系自动继承",
+    (UiLocale::ZhCn, DiagramKind::Sequence) => "生命线、激活条、alt/loop 组合片段与自动编号",
+    (UiLocale::ZhCn, DiagramKind::Flowchart) => "分层拓扑、嵌套子图、条件判断与重试回环",
+    (UiLocale::ZhCn, DiagramKind::Class) => "UML 包分组、构造型、属性方法与 7 类结构关系",
+    (UiLocale::ZhCn, DiagramKind::Er) => "数据表字段、PK/FK/UK 约束与乌鸦脚基数标注",
+    (UiLocale::ZhCn, DiagramKind::State) => "有限状态转移、守卫条件、入出动作与自环",
+  }
+}
+
+#[must_use]
 pub const fn kind_short_badge(locale: UiLocale, kind: DiagramKind) -> &'static str {
   match (locale, kind) {
     (UiLocale::En, DiagramKind::Arch) => "arch",
@@ -785,9 +799,13 @@ pub fn nodes_selected_label(locale: UiLocale, count: usize) -> String {
 
 #[must_use]
 pub fn window_title(locale: UiLocale, file_label: &str, dirty: bool) -> String {
+  let trimmed = file_label.trim();
+  if trimmed.is_empty() {
+    return "SpecDraw".to_owned();
+  }
   let clean_label = match locale {
-    UiLocale::En => file_label.to_owned(),
-    UiLocale::ZhCn => file_label.replace(" (sample)", "（示例）"),
+    UiLocale::En => trimmed.to_owned(),
+    UiLocale::ZhCn => trimmed.replace(" (sample)", "（示例）"),
   };
   if dirty {
     format!("• {clean_label} — SpecDraw")
