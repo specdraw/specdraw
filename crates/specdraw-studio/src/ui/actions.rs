@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
-use specdraw_core::ir::{DiagramKind, EdgeKind, FlowShape, MindmapSide, StateKind, ThemePreset};
+use specdraw_core::ir::{
+  C4ElementKind, DiagramKind, EdgeKind, FlowShape, MindmapSide, StateKind, ThemePreset,
+};
 
 use crate::clipboard;
 use crate::highlight;
@@ -1523,6 +1525,29 @@ impl StudioCtx {
       &node_id,
       side,
       (!badge.trim().is_empty()).then_some(badge.as_str()),
+    );
+    match res {
+      Ok(true) => ctx.sync_peers_to_js(&workspace.read()),
+      Ok(false) => {}
+      Err(err) => ctx.push_notice(
+        ctx.cur_locale().t("Update Failed", "更新失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
+    }
+  }
+
+  pub fn do_commit_c4_technology(mut self, node_id: String, kind: C4ElementKind, external: bool) {
+    let mut ctx = self;
+    let mut workspace = ctx.workspace;
+    let node_mm_badge_draft = ctx.node_mm_badge_draft;
+
+    let tech = node_mm_badge_draft();
+    let res = workspace.write().set_c4_element_semantics(
+      &node_id,
+      kind,
+      (!tech.trim().is_empty()).then_some(tech.as_str()),
+      external,
     );
     match res {
       Ok(true) => ctx.sync_peers_to_js(&workspace.read()),

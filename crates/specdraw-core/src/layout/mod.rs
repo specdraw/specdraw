@@ -1,6 +1,7 @@
 //! Specialized deterministic layout & SVG rendering engines per diagram kind.
 
 pub mod arch;
+pub mod c4;
 pub mod class;
 pub mod er;
 pub mod flowchart;

@@ -41,6 +41,8 @@ pub(crate) const MERMAID_SAMPLE_ER: &str =
   include_str!("../../../../fixtures/mermaid/saas-billing-er.mmd");
 pub(crate) const MERMAID_SAMPLE_STATE: &str =
   include_str!("../../../../fixtures/mermaid/order-state.mmd");
+pub(crate) const MERMAID_SAMPLE_C4: &str =
+  include_str!("../../../../fixtures/mermaid/c4-containers.mmd");
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasContextMenuState {

@@ -1,0 +1,81 @@
+version: "0.1"
+meta:
+  slug: "c4-ecommerce-containers"
+  title: "电商履约平台 C4 容器架构图"
+  subtitle: "C4 Container 模型 · 人物角色、系统边界、核心容器与外部依赖协议"
+  domain: "分布式电商系统"
+  stack: "Rust / React / PostgreSQL / Kafka"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "c4"
+  level: "container"
+  direction: "tb"
+  boundaries:
+    - id: "b_platform"
+      title: "电商履约平台"
+      kind: "system"
+      tone: "blue"
+  elements:
+    - id: "customer"
+      name: "终端消费者"
+      kind: "person"
+      description: "浏览商品、提交订单并追踪支付与物流状态"
+      tone: "blue"
+    - id: "web_app"
+      name: "Web / 小程序前端"
+      kind: "container"
+      technology: "React / TypeScript"
+      description: "提供商品浏览、购物车与结账交互界面"
+      boundary: "b_platform"
+      tone: "teal"
+    - id: "api_gw"
+      name: "API 网关与鉴权"
+      kind: "container"
+      technology: "Rust / Axum"
+      description: "统一 TLS 终止、JWT 校验与限流路由"
+      boundary: "b_platform"
+      tone: "blue"
+    - id: "order_svc"
+      name: "订单履约服务"
+      kind: "container"
+      technology: "Rust / Tonic gRPC"
+      description: "编排库存预占、支付状态机与履约拆单"
+      boundary: "b_platform"
+      tone: "green"
+    - id: "order_db"
+      name: "订单事务主库"
+      kind: "database"
+      technology: "PostgreSQL 16"
+      description: "持久化订单、支付流水与幂等状态"
+      boundary: "b_platform"
+      tone: "purple"
+    - id: "event_bus"
+      name: "领域事件总线"
+      kind: "queue"
+      technology: "Apache Kafka"
+      description: "异步广播下单、支付与发货领域事件"
+      boundary: "b_platform"
+      tone: "amber"
+    - id: "payment_ext"
+      name: "第三方支付网关"
+      kind: "external_system"
+      technology: "Stripe / 支付宝"
+      description: "执行银行卡扣款、退款与 Webhook 回调"
+      tone: "slate"
+    - id: "notify_ext"
+      name: "消息通知服务"
+      kind: "external_system"
+      technology: "SMTP / SMS API"
+      description: "向消费者投递订单确认与物流通知"
+      tone: "slate"
+  relations:
+    - { id: "r_user_web", from: "customer", to: "web_app", label: "访问与下单", technology: "HTTPS", kind: "main" }
+    - { id: "r_web_gw", from: "web_app", to: "api_gw", label: "调用业务接口", technology: "HTTPS / JSON", kind: "main" }
+    - { id: "r_gw_order", from: "api_gw", to: "order_svc", label: "转发履约请求", technology: "gRPC / Protobuf", kind: "main" }
+    - { id: "r_order_db", from: "order_svc", to: "order_db", label: "读写事务状态", technology: "SQL / TLS", kind: "main" }
+    - { id: "r_order_bus", from: "order_svc", to: "event_bus", label: "发布履约事件", technology: "Kafka Async", kind: "dashed" }
+    - { id: "r_order_pay", from: "order_svc", to: "payment_ext", label: "发起收单扣款", technology: "HTTPS / REST", kind: "normal" }
+    - { id: "r_bus_notify", from: "event_bus", to: "notify_ext", label: "触发通知投递", technology: "Webhook / Async", kind: "dashed" }

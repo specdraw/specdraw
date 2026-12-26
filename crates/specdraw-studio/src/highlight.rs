@@ -120,6 +120,7 @@ enum MermaidDialect {
   Class,
   Er,
   State,
+  C4,
 }
 
 /// Renders line-by-line syntax-highlighted HTML for Mermaid diagram source
@@ -1118,6 +1119,9 @@ fn detect_mermaid_dialect(trimmed: &str) -> MermaidDialect {
     "classDiagram" | "classDiagram-v2" => MermaidDialect::Class,
     "erDiagram" => MermaidDialect::Er,
     "stateDiagram" | "stateDiagram-v2" => MermaidDialect::State,
+    "C4Context" | "C4Container" | "C4Component" | "C4Dynamic" | "C4Deployment" => {
+      MermaidDialect::C4
+    }
     _ => MermaidDialect::Unknown,
   }
 }
@@ -1449,6 +1453,47 @@ fn is_mermaid_keyword(word: &str) -> bool {
       | "erDiagram"
       | "stateDiagram"
       | "stateDiagram-v2"
+      | "C4Context"
+      | "C4Container"
+      | "C4Component"
+      | "C4Dynamic"
+      | "C4Deployment"
+      | "Person"
+      | "Person_Ext"
+      | "System"
+      | "System_Ext"
+      | "SystemDb"
+      | "SystemDb_Ext"
+      | "SystemQueue"
+      | "SystemQueue_Ext"
+      | "Container"
+      | "Container_Ext"
+      | "ContainerDb"
+      | "ContainerDb_Ext"
+      | "ContainerQueue"
+      | "ContainerQueue_Ext"
+      | "Component"
+      | "Component_Ext"
+      | "ComponentDb"
+      | "ComponentDb_Ext"
+      | "ComponentQueue"
+      | "ComponentQueue_Ext"
+      | "Enterprise_Boundary"
+      | "System_Boundary"
+      | "Container_Boundary"
+      | "Boundary"
+      | "Rel"
+      | "Rel_D"
+      | "Rel_U"
+      | "Rel_L"
+      | "Rel_R"
+      | "Rel_Back"
+      | "BiRel"
+      | "RelIndex"
+      | "UpdateElementStyle"
+      | "UpdateRelStyle"
+      | "UpdateLayoutConfig"
+      | "title"
       | "direction"
       | "subgraph"
       | "end"
@@ -1853,6 +1898,7 @@ mod tests {
         Diagram::Class(c) => c.classes[0].id.clone(),
         Diagram::Er(e) => e.entities[0].id.clone(),
         Diagram::State(st) => st.states[0].id.clone(),
+        Diagram::C4(c4) => c4.elements[0].id.clone(),
       };
 
       let yaml_range =
@@ -1921,6 +1967,7 @@ mod tests {
     let class_src = include_str!("../../../fixtures/mermaid/payment-class.mmd");
     let er_src = include_str!("../../../fixtures/mermaid/saas-billing-er.mmd");
     let state_src = include_str!("../../../fixtures/mermaid/order-state.mmd");
+    let c4_src = include_str!("../../../fixtures/mermaid/c4-containers.mmd");
 
     for (name, src) in [
       ("flowchart", flow),
@@ -1929,6 +1976,7 @@ mod tests {
       ("class", class_src),
       ("er", er_src),
       ("state", state_src),
+      ("c4", c4_src),
     ] {
       let html = highlight_mermaid_html(src, Some(2));
       assert!(
@@ -1987,6 +2035,12 @@ mod tests {
     assert!(st_html.contains(r#"<span class="hl-bool">&lt;&lt;choice&gt;&gt;</span>"#));
     assert!(st_html.contains(r#"<span class="hl-bool">entry</span>"#));
     assert!(st_html.contains(r#"<span class="hl-key">classDef</span>"#));
+
+    let c4_html = highlight_mermaid_html(c4_src, None);
+    assert!(c4_html.contains(r#"<span class="hl-key">C4Container</span>"#));
+    assert!(c4_html.contains(r#"<span class="hl-key">System_Boundary</span>"#));
+    assert!(c4_html.contains(r#"<span class="hl-key">ContainerDb</span>"#));
+    assert!(c4_html.contains(r#"<span class="hl-key">Rel</span>"#));
 
     // Empty input stays empty so textarea placeholder renders cleanly.
     assert_eq!(highlight_mermaid_html("", None), "");

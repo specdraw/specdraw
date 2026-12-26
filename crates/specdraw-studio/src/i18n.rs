@@ -5,9 +5,10 @@
 
 use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode};
 use specdraw_core::ir::{
-  ArchShape, Cardinality, ClassRelationKind, ClassStereotype, Corridor, DiagramKind, EdgeKind,
-  EdgeLineStyle, EdgeMarker, ErKeyKind, FlowDirection, FlowShape, MessageKind, MindmapLayout,
-  MindmapSide, ParticipantKind, Side, StateKind, ThemePreset, Tone, Visibility,
+  ArchShape, C4ElementKind, C4Level, Cardinality, ClassRelationKind, ClassStereotype, Corridor,
+  DiagramKind, EdgeKind, EdgeLineStyle, EdgeMarker, ErKeyKind, FlowDirection, FlowShape,
+  MessageKind, MindmapLayout, MindmapSide, ParticipantKind, Side, StateKind, ThemePreset, Tone,
+  Visibility,
 };
 
 use crate::preferences::{CodeFontPreset, LocalePreference, UiAppearance};
@@ -134,6 +135,7 @@ pub const fn diagram_kind_label(locale: UiLocale, kind: DiagramKind) -> &'static
     (UiLocale::En, DiagramKind::Class) => "UML Class",
     (UiLocale::En, DiagramKind::Er) => "ER Schema",
     (UiLocale::En, DiagramKind::State) => "State Machine",
+    (UiLocale::En, DiagramKind::C4) => "C4 Model",
     (UiLocale::ZhCn, DiagramKind::Arch) => "分层架构图",
     (UiLocale::ZhCn, DiagramKind::Mindmap) => "思维导图",
     (UiLocale::ZhCn, DiagramKind::Sequence) => "UML 时序图",
@@ -141,6 +143,7 @@ pub const fn diagram_kind_label(locale: UiLocale, kind: DiagramKind) -> &'static
     (UiLocale::ZhCn, DiagramKind::Class) => "UML 类图",
     (UiLocale::ZhCn, DiagramKind::Er) => "ER 实体关系图",
     (UiLocale::ZhCn, DiagramKind::State) => "状态机图",
+    (UiLocale::ZhCn, DiagramKind::C4) => "C4 软件架构图",
   }
 }
 
@@ -155,6 +158,7 @@ pub const fn diagram_kind_desc(locale: UiLocale, kind: DiagramKind) -> &'static 
     (UiLocale::ZhCn, DiagramKind::Class) => "UML 包分组、构造型、属性方法与 7 类结构关系",
     (UiLocale::ZhCn, DiagramKind::Er) => "数据表字段、PK/FK/UK 约束与乌鸦脚基数标注",
     (UiLocale::ZhCn, DiagramKind::State) => "有限状态转移、守卫条件、入出动作与自环",
+    (UiLocale::ZhCn, DiagramKind::C4) => "C4 上下文/容器/组件模型、虚线边界与协议连线",
   }
 }
 
@@ -168,6 +172,7 @@ pub const fn kind_short_badge(locale: UiLocale, kind: DiagramKind) -> &'static s
     (UiLocale::En, DiagramKind::Class) => "class",
     (UiLocale::En, DiagramKind::Er) => "er",
     (UiLocale::En, DiagramKind::State) => "state",
+    (UiLocale::En, DiagramKind::C4) => "c4",
     (UiLocale::ZhCn, DiagramKind::Arch) => "分层架构",
     (UiLocale::ZhCn, DiagramKind::Mindmap) => "思维导图",
     (UiLocale::ZhCn, DiagramKind::Sequence) => "时序图",
@@ -175,6 +180,7 @@ pub const fn kind_short_badge(locale: UiLocale, kind: DiagramKind) -> &'static s
     (UiLocale::ZhCn, DiagramKind::Class) => "UML 类图",
     (UiLocale::ZhCn, DiagramKind::Er) => "ER 图",
     (UiLocale::ZhCn, DiagramKind::State) => "状态机",
+    (UiLocale::ZhCn, DiagramKind::C4) => "C4 架构",
   }
 }
 
@@ -188,6 +194,7 @@ pub const fn sample_label(locale: UiLocale, sample: BuiltInSample) -> &'static s
     (UiLocale::En, BuiltInSample::Class) => "UML Class",
     (UiLocale::En, BuiltInSample::Er) => "ER Schema",
     (UiLocale::En, BuiltInSample::State) => "State Machine",
+    (UiLocale::En, BuiltInSample::C4) => "C4 Model",
     (UiLocale::ZhCn, BuiltInSample::Arch) => "分层架构图",
     (UiLocale::ZhCn, BuiltInSample::Mindmap) => "思维导图",
     (UiLocale::ZhCn, BuiltInSample::Sequence) => "UML 时序图",
@@ -195,6 +202,7 @@ pub const fn sample_label(locale: UiLocale, sample: BuiltInSample) -> &'static s
     (UiLocale::ZhCn, BuiltInSample::Class) => "UML 类图",
     (UiLocale::ZhCn, BuiltInSample::Er) => "ER 关系图",
     (UiLocale::ZhCn, BuiltInSample::State) => "状态机图",
+    (UiLocale::ZhCn, BuiltInSample::C4) => "C4 软件架构图",
   }
 }
 
@@ -343,7 +351,46 @@ pub fn entity_field_title(locale: UiLocale, english_title: &'static str) -> &'st
     "Message Label" => "消息标签",
     "Relation Label" => "关系标签",
     "Transition Event" => "触发事件",
+    "Guard" => "守卫条件",
+    "Element Name" => "元素名称",
+    "Description" => "职责说明",
+    "Boundary Title" => "边界名称",
+    "Protocol / Technology" => "协议 / 技术栈",
     _ => english_title,
+  }
+}
+
+#[must_use]
+pub const fn c4_level_label(locale: UiLocale, level: C4Level) -> &'static str {
+  match (locale, level) {
+    (UiLocale::En, C4Level::Context) => "Context",
+    (UiLocale::En, C4Level::Container) => "Container",
+    (UiLocale::En, C4Level::Component) => "Component",
+    (UiLocale::ZhCn, C4Level::Context) => "系统上下文",
+    (UiLocale::ZhCn, C4Level::Container) => "容器视图",
+    (UiLocale::ZhCn, C4Level::Component) => "组件视图",
+  }
+}
+
+#[must_use]
+pub const fn c4_element_kind_label(locale: UiLocale, kind: C4ElementKind) -> &'static str {
+  match (locale, kind) {
+    (UiLocale::En, C4ElementKind::Person) => "Person",
+    (UiLocale::En, C4ElementKind::ExternalPerson) => "External Person",
+    (UiLocale::En, C4ElementKind::System) => "Software System",
+    (UiLocale::En, C4ElementKind::ExternalSystem) => "External System",
+    (UiLocale::En, C4ElementKind::Container) => "Container",
+    (UiLocale::En, C4ElementKind::Component) => "Component",
+    (UiLocale::En, C4ElementKind::Database) => "Database",
+    (UiLocale::En, C4ElementKind::Queue) => "Queue / Broker",
+    (UiLocale::ZhCn, C4ElementKind::Person) => "人物角色 (Person)",
+    (UiLocale::ZhCn, C4ElementKind::ExternalPerson) => "外部人物 (External Person)",
+    (UiLocale::ZhCn, C4ElementKind::System) => "软件系统 (System)",
+    (UiLocale::ZhCn, C4ElementKind::ExternalSystem) => "外部系统 (External System)",
+    (UiLocale::ZhCn, C4ElementKind::Container) => "应用容器 (Container)",
+    (UiLocale::ZhCn, C4ElementKind::Component) => "内部组件 (Component)",
+    (UiLocale::ZhCn, C4ElementKind::Database) => "数据库 (Database)",
+    (UiLocale::ZhCn, C4ElementKind::Queue) => "消息队列 (Queue)",
   }
 }
 

@@ -726,6 +726,40 @@ impl StudioWorkspace {
         secondary_label_title: Some("Guard"),
         secondary: t.guard.clone(),
       }),
+      (Diagram::C4(c4), EntityKind::Node) => {
+        c4.elements
+          .iter()
+          .find(|e| e.id == clean_id)
+          .map(|e| EntityTextFields {
+            primary_label_title: "Element Name",
+            primary: e.name.clone(),
+            allow_empty_primary: false,
+            secondary_label_title: Some("Description"),
+            secondary: e.description.clone(),
+          })
+      }
+      (Diagram::C4(c4), EntityKind::Group) => {
+        c4.boundaries
+          .iter()
+          .find(|b| b.id == clean_id)
+          .map(|b| EntityTextFields {
+            primary_label_title: "Boundary Title",
+            primary: b.title.clone(),
+            allow_empty_primary: false,
+            secondary_label_title: None,
+            secondary: None,
+          })
+      }
+      (Diagram::C4(c4), EntityKind::Edge) => find_edge_by_key(&c4.relations, clean_id, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| EntityTextFields {
+        primary_label_title: "Relation Label",
+        primary: r.label.clone().unwrap_or_default(),
+        allow_empty_primary: true,
+        secondary_label_title: Some("Protocol / Technology"),
+        secondary: r.technology.clone(),
+      }),
       _ => None,
     }
   }
@@ -949,6 +983,38 @@ impl StudioWorkspace {
           false
         }
       }
+      (Diagram::C4(c4), EntityKind::Node) => {
+        if let Some(el) = c4.elements.iter_mut().find(|e| e.id == clean_id) {
+          el.name = next_primary.to_owned();
+          if secondary.is_some() {
+            el.description = next_secondary.clone();
+          }
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::C4(c4), EntityKind::Group) => {
+        if let Some(b) = c4.boundaries.iter_mut().find(|b| b.id == clean_id) {
+          b.title = next_primary.to_owned();
+          true
+        } else {
+          false
+        }
+      }
+      (Diagram::C4(c4), EntityKind::Edge) => {
+        if let Some(r) = find_edge_by_key_mut(&mut c4.relations, clean_id, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) {
+          r.label = opt_primary;
+          if secondary.is_some() {
+            r.technology = next_secondary.clone();
+          }
+          true
+        } else {
+          false
+        }
+      }
       _ => false,
     };
 
@@ -1025,6 +1091,13 @@ impl StudioWorkspace {
       }
       (Diagram::State(sd), EntityKind::Edge) => find_edge_by_key(&sd.transitions, clean_id, |t| {
         (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .is_some(),
+      (Diagram::C4(c4), EntityKind::Node) => {
+        c4.elements.len() > 1 && c4.elements.iter().any(|e| e.id == clean_id)
+      }
+      (Diagram::C4(c4), EntityKind::Edge) => find_edge_by_key(&c4.relations, clean_id, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
       })
       .is_some(),
       _ => false,
@@ -1243,6 +1316,31 @@ impl StudioWorkspace {
         }
         removed
       }
+      (Diagram::C4(c4), EntityKind::Node) => {
+        if c4.elements.len() <= 1 {
+          self.doc = before;
+          return Err("Cannot delete the last remaining element in the C4 diagram.".to_owned());
+        }
+        let before_len = c4.elements.len();
+        c4.elements.retain(|e| e.id != clean_id);
+        let found = c4.elements.len() < before_len;
+        if found {
+          let prev_rels = c4.relations.len();
+          c4.relations
+            .retain(|r| r.from != clean_id && r.to != clean_id);
+          removed_edges = prev_rels - c4.relations.len();
+        }
+        found
+      }
+      (Diagram::C4(c4), EntityKind::Edge) => {
+        let removed = remove_edge_by_key(&mut c4.relations, &clean_id, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        });
+        if removed {
+          removed_edges = 1;
+        }
+        removed
+      }
       _ => false,
     };
 
@@ -1309,6 +1407,11 @@ impl StudioWorkspace {
       Diagram::State(sd) => {
         for s in &sd.states {
           out.push((s.id.clone(), s.label.clone()));
+        }
+      }
+      Diagram::C4(c4) => {
+        for el in &c4.elements {
+          out.push((el.id.clone(), el.name.clone()));
         }
       }
     }
@@ -1441,6 +1544,7 @@ impl StudioWorkspace {
       DiagramKind::Class => (184.0, 108.0),
       DiagramKind::Er => (196.0, 92.0),
       DiagramKind::State => (144.0, 48.0),
+      DiagramKind::C4 => (208.0, 88.0),
     }
   }
 
@@ -1627,6 +1731,7 @@ impl StudioWorkspace {
       Diagram::Class(_) => "cls",
       Diagram::Er(_) => "tbl",
       Diagram::State(_) => "st",
+      Diagram::C4(_) => "el",
     };
     let (new_id, ordinal) = next_unique_id(&self.doc, prefix);
 
@@ -1752,6 +1857,23 @@ impl StudioWorkspace {
           tone: None,
           entry_action: None,
           exit_action: None,
+        });
+      }
+      Diagram::C4(c4) => {
+        let default_kind = match c4.level {
+          C4Level::Context => C4ElementKind::System,
+          C4Level::Container => C4ElementKind::Container,
+          C4Level::Component => C4ElementKind::Component,
+        };
+        c4.elements.push(C4Element {
+          id: new_id.clone(),
+          name: format!("Container {ordinal}"),
+          kind: default_kind,
+          technology: Some("Service".to_owned()),
+          description: Some("Core responsibility".to_owned()),
+          boundary: explicit_group,
+          tone: None,
+          external: false,
         });
       }
     }
@@ -1909,6 +2031,26 @@ impl StudioWorkspace {
           guard: None,
           action: None,
           kind,
+          from_side,
+          to_side,
+          corridor: None,
+          tone: None,
+          color: None,
+          animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
+        });
+      }
+      Diagram::C4(c4) => {
+        c4.relations.push(C4Relation {
+          id: Some(edge_id.clone()),
+          from: from.to_owned(),
+          to: to.to_owned(),
+          label: clean_label.or_else(|| Some("Uses".to_owned())),
+          technology: Some("HTTPS".to_owned()),
+          kind,
+          bidirectional: false,
           from_side,
           to_side,
           corridor: None,
@@ -2622,6 +2764,54 @@ impl StudioWorkspace {
           false
         }
       }
+      Diagram::C4(c4) => {
+        if let Some(idx) = find_edge_index_by_key(&c4.relations, key, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) {
+          let orig = c4.relations.remove(idx);
+          let first = C4Relation {
+            id: Some(id1.clone()),
+            from: orig.from,
+            to: new_id.clone(),
+            label: orig.label,
+            technology: orig.technology.clone(),
+            kind: orig.kind,
+            bidirectional: orig.bidirectional,
+            from_side: orig.from_side,
+            to_side: None,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color.clone(),
+            animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
+          };
+          let second = C4Relation {
+            id: Some(id2.clone()),
+            from: new_id.clone(),
+            to: orig.to,
+            label: Some("Uses".to_owned()),
+            technology: orig.technology,
+            kind: orig.kind,
+            bidirectional: orig.bidirectional,
+            from_side: None,
+            to_side: orig.to_side,
+            corridor: None,
+            tone: orig.tone,
+            color: orig.color,
+            animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
+          };
+          c4.relations.insert(idx, second);
+          c4.relations.insert(idx, first);
+          true
+        } else {
+          false
+        }
+      }
     };
 
     if !split_ok {
@@ -2836,6 +3026,24 @@ impl StudioWorkspace {
           (t.id.as_deref(), t.from.as_str(), t.to.as_str())
         })
       }),
+      Diagram::C4(c4) => find_edge_index_by_key(&c4.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|idx| {
+        match end {
+          EdgeEnd::From => {
+            c4.relations[idx].from = target.to_owned();
+            c4.relations[idx].from_side = None;
+          }
+          EdgeEnd::To => {
+            c4.relations[idx].to = target.to_owned();
+            c4.relations[idx].to_side = None;
+          }
+        }
+        compute_edge_key_at(&c4.relations, idx, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        })
+      }),
     };
 
     let Some(new_key) = new_key_opt else {
@@ -2969,6 +3177,18 @@ impl StudioWorkspace {
           (item.id.as_deref(), item.from.as_str(), item.to.as_str())
         })
       }),
+      Diagram::C4(c4) => find_edge_index_by_key(&c4.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|idx| {
+        let r = &mut c4.relations[idx];
+        std::mem::swap(&mut r.from, &mut r.to);
+        std::mem::swap(&mut r.from_side, &mut r.to_side);
+        std::mem::swap(&mut r.start_marker, &mut r.end_marker);
+        compute_edge_key_at(&c4.relations, idx, |item| {
+          (item.id.as_deref(), item.from.as_str(), item.to.as_str())
+        })
+      }),
     };
 
     let Some(new_key) = new_key_opt else {
@@ -3072,6 +3292,12 @@ impl StudioWorkspace {
           push_item(k, &t.from, &t.to, t.formatted_label());
         }
       }
+      Diagram::C4(c4) => {
+        for r in &c4.relations {
+          let k = next_key(r.id.as_deref(), &r.from, &r.to);
+          push_item(k, &r.from, &r.to, r.formatted_label());
+        }
+      }
     }
 
     out
@@ -3129,6 +3355,11 @@ impl StudioWorkspace {
         sd.transitions.retain(|t| t.from != id && t.to != id);
         prev - sd.transitions.len()
       }
+      Diagram::C4(c4) => {
+        let prev = c4.relations.len();
+        c4.relations.retain(|r| r.from != id && r.to != id);
+        prev - c4.relations.len()
+      }
     };
 
     if removed == 0 {
@@ -3184,6 +3415,10 @@ impl StudioWorkspace {
         (t.id.as_deref(), t.from.as_str(), t.to.as_str())
       })
       .map(|t| (t.from.clone(), t.to.clone())),
+      Diagram::C4(c4) => find_edge_by_key(&c4.relations, edge_key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| (r.from.clone(), r.to.clone())),
     }
   }
 
@@ -3347,6 +3582,18 @@ impl StudioWorkspace {
           false
         }
       }
+      Diagram::C4(c4) => {
+        if let Some(idx) = c4.elements.iter().position(|e| e.id == sel.id) {
+          let mut copy = c4.elements[idx].clone();
+          copy.id = new_id.clone();
+          copy.name = format!("{} Copy", copy.name);
+          copy.boundary = None;
+          c4.elements.insert(idx + 1, copy);
+          true
+        } else {
+          false
+        }
+      }
     };
 
     if !duplicated {
@@ -3505,6 +3752,15 @@ impl StudioWorkspace {
           kind: s.kind,
           entry_action: s.entry_action.clone(),
           exit_action: s.exit_action.clone(),
+        }),
+      Diagram::C4(c4) => c4
+        .elements
+        .iter()
+        .find(|e| e.id == id)
+        .map(|e| NodeSemantics::C4 {
+          kind: e.kind,
+          technology: e.technology.clone(),
+          external: e.external,
         }),
     }
   }
@@ -3987,6 +4243,70 @@ impl StudioWorkspace {
     }
   }
 
+  /// Updates `C4ElementKind`, optional `technology`, and `external` flag on a C4 element.
+  pub fn set_c4_element_semantics(
+    &mut self,
+    node_id: &str,
+    kind: C4ElementKind,
+    technology: Option<&str>,
+    external: bool,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let next_tech = technology
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(str::to_owned);
+    let next_ext = external && !kind.is_external_kind();
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::C4(c4) => c4.elements.iter_mut().find(|e| e.id == id).map(|e| {
+        let changed = e.kind != kind || e.technology != next_tech || e.external != next_ext;
+        e.kind = kind;
+        e.technology = next_tech;
+        e.external = next_ext;
+        changed
+      }),
+      _ => return Err("C4 element semantics are only supported on C4 diagrams.".to_owned()),
+    };
+    match updated {
+      None => Err(format!("C4 element '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        self.history.push(before, format!("Update C4 Element {id}"));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Changes the C4 abstraction zoom level (`Context`/`Container`/`Component`).
+  pub fn set_c4_level(&mut self, level: C4Level) -> Result<bool, String> {
+    self.flush_pending_history();
+    let current = match &self.doc.diagram {
+      Diagram::C4(c4) => c4.level,
+      _ => return Err("C4 level is only supported on C4 diagrams.".to_owned()),
+    };
+    if current == level {
+      return Ok(false);
+    }
+    let before = self.doc.clone();
+    if let Diagram::C4(c4) = &mut self.doc.diagram {
+      c4.level = level;
+    }
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self
+      .history
+      .push(before, format!("C4 Level -> {}", level.label()));
+    Ok(true)
+  }
+
   /// Reads the document-level layout configuration for the active diagram kind.
   #[must_use]
   pub fn diagram_layout_config(&self) -> DiagramLayoutConfig {
@@ -3995,6 +4315,10 @@ impl StudioWorkspace {
       Diagram::Class(cd) => DiagramLayoutConfig::Direction(cd.direction),
       Diagram::Er(er) => DiagramLayoutConfig::Direction(er.direction),
       Diagram::State(sd) => DiagramLayoutConfig::Direction(sd.direction),
+      Diagram::C4(c4) => DiagramLayoutConfig::C4 {
+        level: c4.level,
+        direction: c4.direction,
+      },
       Diagram::Mindmap(mm) => DiagramLayoutConfig::MindmapLayout(mm.layout),
       Diagram::Sequence(seq) => DiagramLayoutConfig::SequenceAutonumber(seq.autonumber),
       Diagram::Arch(_) => DiagramLayoutConfig::ArchFixed,
@@ -4002,7 +4326,7 @@ impl StudioWorkspace {
   }
 
   /// Changes the primary growth direction (`TB`/`LR`/`BT`/`RL`) on layered diagrams
-  /// (`flowchart`, `class`, `er`, `state`), clearing stale positional pins in the same
+  /// (`flowchart`, `class`, `er`, `state`, `c4`), clearing stale positional pins in the same
   /// atomic Undo snapshot so the new direction takes effect immediately.
   pub fn set_diagram_direction(&mut self, dir: FlowDirection) -> Result<bool, String> {
     self.flush_pending_history();
@@ -4011,9 +4335,10 @@ impl StudioWorkspace {
       Diagram::Class(cd) => cd.direction,
       Diagram::Er(er) => er.direction,
       Diagram::State(sd) => sd.direction,
+      Diagram::C4(c4) => c4.direction,
       _ => {
         return Err(
-          "Direction switching is only supported on flowchart, class, ER, and state diagrams."
+          "Direction switching is only supported on flowchart, class, ER, state, and C4 diagrams."
             .to_owned(),
         );
       }
@@ -4027,6 +4352,7 @@ impl StudioWorkspace {
       Diagram::Class(cd) => cd.direction = dir,
       Diagram::Er(er) => er.direction = dir,
       Diagram::State(sd) => sd.direction = dir,
+      Diagram::C4(c4) => c4.direction = dir,
       _ => {}
     }
     self.clear_positional_overrides_in_place();
@@ -4729,6 +5055,19 @@ fn collect_all_doc_ids(doc: &Document) -> HashSet<String> {
       }
       for t in &sd.transitions {
         if let Some(id) = &t.id {
+          ids.insert(id.clone());
+        }
+      }
+    }
+    Diagram::C4(c4) => {
+      for b in &c4.boundaries {
+        ids.insert(b.id.clone());
+      }
+      for el in &c4.elements {
+        ids.insert(el.id.clone());
+      }
+      for r in &c4.relations {
+        if let Some(id) = &r.id {
           ids.insert(id.clone());
         }
       }

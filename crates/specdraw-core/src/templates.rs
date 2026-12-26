@@ -291,6 +291,34 @@ diagram:
     - { from: "rejected", to: "done" }
 "#;
 
+const C4_TEMPLATE: &str = r#"version: "0.1"
+meta:
+  slug: "__SLUG__"
+  title: "SaaS 平台 C4 容器架构图"
+  subtitle: "核心系统边界、服务容器、数据存储与外部依赖"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "c4"
+  level: "container"
+  direction: "tb"
+  boundaries:
+    - { id: "b_sys", title: "核心业务平台", kind: "system", tone: "blue" }
+  elements:
+    - { id: "user", name: "平台用户", kind: "person", description: "通过浏览器访问系统并完成业务操作", tone: "blue" }
+    - { id: "web", name: "Web 应用", kind: "container", technology: "React / TypeScript", description: "单页控制台与实时视图", boundary: "b_sys", tone: "teal" }
+    - { id: "api", name: "核心 API 服务", kind: "container", technology: "Rust / Axum", description: "处理鉴权、领域逻辑与事务编排", boundary: "b_sys", tone: "green" }
+    - { id: "db", name: "主关系数据库", kind: "database", technology: "PostgreSQL", description: "持久化核心业务实体", boundary: "b_sys", tone: "purple" }
+    - { id: "ext_auth", name: "身份认证提供商", kind: "external_system", technology: "OIDC / OAuth2", description: "单点登录与令牌签发", tone: "slate" }
+  relations:
+    - { from: "user", to: "web", label: "浏览与操作", technology: "HTTPS", kind: "main" }
+    - { from: "web", to: "api", label: "请求业务 API", technology: "HTTPS / JSON", kind: "main" }
+    - { from: "api", to: "db", label: "读写数据", technology: "SQL / TLS", kind: "main" }
+    - { from: "api", to: "ext_auth", label: "校验令牌", technology: "OIDC", kind: "dashed" }
+"#;
+
 /// Generates a minimal, valid, 0-lint starter YAML string for `kind`.
 #[must_use]
 pub fn starter_yaml(kind: DiagramKind, slug: &str) -> String {
@@ -307,6 +335,7 @@ pub fn starter_yaml(kind: DiagramKind, slug: &str) -> String {
     DiagramKind::Class => CLASS_TEMPLATE,
     DiagramKind::Er => ER_TEMPLATE,
     DiagramKind::State => STATE_TEMPLATE,
+    DiagramKind::C4 => C4_TEMPLATE,
   };
   tpl.replace("__SLUG__", clean_slug)
 }

@@ -153,6 +153,11 @@ pub(crate) fn node_extra_text_tuple(sem: &NodeSemantics) -> (String, String, Str
       String::new(),
       badge.clone().unwrap_or_default(),
     ),
+    NodeSemantics::C4 { technology, .. } => (
+      String::new(),
+      String::new(),
+      technology.clone().unwrap_or_default(),
+    ),
     _ => (String::new(), String::new(), String::new()),
   }
 }
@@ -756,13 +761,19 @@ pub(crate) fn quick_connect_style_options(
       ("main", "━━▶  主链路"),
       ("error", "- -×  异常连线"),
     ],
-    (UiLocale::En, DiagramKind::Arch | DiagramKind::Flowchart | DiagramKind::State) => vec![
+    (
+      UiLocale::En,
+      DiagramKind::Arch | DiagramKind::Flowchart | DiagramKind::State | DiagramKind::C4,
+    ) => vec![
       ("normal", "──▶  Normal"),
       ("main", "━━▶  Main Path"),
       ("dashed", "- -▶  Dashed"),
       ("error", "- -×  Error"),
     ],
-    (UiLocale::ZhCn, DiagramKind::Arch | DiagramKind::Flowchart | DiagramKind::State) => vec![
+    (
+      UiLocale::ZhCn,
+      DiagramKind::Arch | DiagramKind::Flowchart | DiagramKind::State | DiagramKind::C4,
+    ) => vec![
       ("normal", "──▶  普通连线"),
       ("main", "━━▶  主链路"),
       ("dashed", "- -▶  虚线"),
@@ -809,7 +820,7 @@ pub(crate) fn parse_quick_connect_style(kind: DiagramKind, key: &str) -> NewEdge
     DiagramKind::Mindmap => {
       NewEdgeStyle::EdgeKind(EdgeKind::parse(key).unwrap_or(EdgeKind::Dashed))
     }
-    DiagramKind::Arch | DiagramKind::Flowchart | DiagramKind::State => {
+    DiagramKind::Arch | DiagramKind::Flowchart | DiagramKind::State | DiagramKind::C4 => {
       NewEdgeStyle::EdgeKind(EdgeKind::parse(key).unwrap_or(EdgeKind::Normal))
     }
   }

@@ -45,9 +45,9 @@ use crate::state::{
 };
 use crate::ui::widgets::*;
 use crate::ui::{
-  CanvasContextMenuState, MERMAID_SAMPLE_CLASS, MERMAID_SAMPLE_ER, MERMAID_SAMPLE_FLOW,
-  MERMAID_SAMPLE_MINDMAP, MERMAID_SAMPLE_SEQ, MERMAID_SAMPLE_STATE, PendingReplaceAction, STAGE_ID,
-  StudioCtx,
+  CanvasContextMenuState, MERMAID_SAMPLE_C4, MERMAID_SAMPLE_CLASS, MERMAID_SAMPLE_ER,
+  MERMAID_SAMPLE_FLOW, MERMAID_SAMPLE_MINDMAP, MERMAID_SAMPLE_SEQ, MERMAID_SAMPLE_STATE,
+  PendingReplaceAction, STAGE_ID, StudioCtx,
 };
 use crate::viewport::ViewportCommand;
 
@@ -203,6 +203,7 @@ pub(crate) fn MermaidImportDialog() -> Element {
                 ("class", locale.t("Class", "类图"), MERMAID_SAMPLE_CLASS),
                 ("er", "ER", MERMAID_SAMPLE_ER),
                 ("state", locale.t("State", "状态机"), MERMAID_SAMPLE_STATE),
+                ("c4", "C4", MERMAID_SAMPLE_C4),
               ];
               rsx! {
                 div {
@@ -234,8 +235,8 @@ pub(crate) fn MermaidImportDialog() -> Element {
           DialogDescription {
             class: "text-xs text-muted-foreground",
             {locale.t(
-              "Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, or stateDiagram-v2 to convert into canonical IR v0.1 and run all 8 geometric lint gates.",
-              "粘贴 Mermaid 流程图、时序图、思维导图、类图、ER 图或状态机代码，自动转译为规范 IR v0.1 并执行 8 项几何质检门禁。",
+              "Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, or C4Context/C4Container/C4Component to convert into canonical IR v0.1 and run all 8 geometric lint gates.",
+              "粘贴 Mermaid 流程图、时序图、思维导图、类图、ER 图、状态机或 C4 架构代码，自动转译为规范 IR v0.1 并执行 8 项几何质检门禁。",
             )}
           }
           {
@@ -272,8 +273,8 @@ pub(crate) fn MermaidImportDialog() -> Element {
                     "data-testid": "studio-mermaid-input",
                     "aria-label": locale.t("Mermaid diagram source", "Mermaid 图表源码"),
                     placeholder: locale.t(
-                      "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2)...",
-                      "在此粘贴 Mermaid 源码（支持 flowchart、sequenceDiagram、mindmap、classDiagram、erDiagram、stateDiagram-v2）…",
+                      "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Container)...",
+                      "在此粘贴 Mermaid 源码（支持 flowchart、sequenceDiagram、mindmap、classDiagram、erDiagram、stateDiagram-v2、C4Container）…",
                     ),
                     spellcheck: "false",
                     autocomplete: "off",

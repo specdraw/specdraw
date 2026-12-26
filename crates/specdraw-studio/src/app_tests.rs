@@ -367,6 +367,22 @@ fn ssr_emitted_base_utility_classes_are_backed_by_studio_css() {
       }),
       ..StudioLaunchConfig::default()
     }),
+    render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::C4,
+      initial_selected: Some(EntitySelection {
+        id: "api_gw".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    }),
+    render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::C4,
+      initial_selected: Some(EntitySelection {
+        id: "r_web_gw".to_owned(),
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    }),
     {
       let cls_ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
       let cls_edge = cls_ws.rendered.scene.edges[0].key.clone();
@@ -2091,5 +2107,51 @@ fn ssr_renders_non_blocking_export_progress_state_in_export_tab_and_statusbar() 
   assert!(
     html.contains("Exporting in Background…"),
     "Bundle export button must switch to busy label while exporting"
+  );
+}
+
+#[test]
+fn ssr_renders_c4_bilingual_inspectors_mermaid_preset_and_css_utilities() {
+  use crate::preferences::{LocalePreference, StudioPreferences};
+
+  let c4_node_en = render_with_config(StudioLaunchConfig {
+    initial_sample: BuiltInSample::C4,
+    initial_selected: Some(EntitySelection {
+      id: "api_gw".to_owned(),
+      kind: EntityKind::Node,
+    }),
+    initial_mermaid_open: true,
+    ..StudioLaunchConfig::default()
+  });
+  assert!(
+    c4_node_en.contains(r#"data-diagram-kind="c4""#)
+      && c4_node_en.contains(r#"data-testid="doc-c4-level""#)
+      && c4_node_en.contains(r#"data-testid="doc-c4-level-container""#)
+      && c4_node_en.contains(r#"data-testid="node-c4-kind""#)
+      && c4_node_en.contains(r#"data-testid="node-c4-tech""#)
+      && c4_node_en.contains(r#"data-testid="node-c4-external""#)
+      && c4_node_en.contains(r#"data-testid="mermaid-preset-c4""#),
+    "C4 English SSR must render C4 level, element kind, technology, external switch, and C4 Mermaid preset"
+  );
+
+  let c4_edge_zh = render_with_config(StudioLaunchConfig {
+    initial_sample: BuiltInSample::C4,
+    initial_selected: Some(EntitySelection {
+      id: "r_web_gw".to_owned(),
+      kind: EntityKind::Edge,
+    }),
+    initial_editor_prefs: Some(StudioPreferences {
+      locale: LocalePreference::ZhCn,
+      ..StudioPreferences::default()
+    }),
+    ..StudioLaunchConfig::default()
+  });
+  assert!(
+    c4_edge_zh.contains("C4 架构")
+      && c4_edge_zh.contains("C4 抽象层级")
+      && c4_edge_zh.contains("协议 / 技术栈")
+      && c4_edge_zh.contains("双向箭头")
+      && c4_edge_zh.contains(r#"data-testid="edge-bidirectional-switch""#),
+    "C4 zh-CN SSR must localize C4 badge, level selector, protocol field, and edge controls"
   );
 }

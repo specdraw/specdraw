@@ -131,7 +131,10 @@ pub(crate) fn LintTabBody() -> Element {
                           let is_aspect_warning =
                             diag.code == DiagnosticCode::AspectRatioOutOfRange;
                           let quick_dir = if is_aspect_warning
-                            && matches!(diagram_layout_cfg, DiagramLayoutConfig::Direction(_))
+                            && matches!(
+                              diagram_layout_cfg,
+                              DiagramLayoutConfig::Direction(_) | DiagramLayoutConfig::C4 { .. }
+                            )
                           {
                             Some(if canvas_w >= canvas_h {
                               FlowDirection::Tb

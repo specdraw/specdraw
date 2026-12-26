@@ -161,7 +161,8 @@ pub unsafe extern "C" fn wasm_render(ptr: *const u8, len: usize, theme_mode: u32
 }
 
 /// Converts a Mermaid diagram (`flowchart`/`graph`, `sequenceDiagram`, `mindmap`,
-/// `classDiagram`, `erDiagram`, or `stateDiagram-v2`) into canonical `.specdraw.yaml` JSON result.
+/// `classDiagram`, `erDiagram`, `stateDiagram-v2`, or `C4Context`/`C4Container`/`C4Component`)
+/// into canonical `.specdraw.yaml` JSON result.
 ///
 /// # Safety
 /// `ptr` must point to `len` valid UTF-8 bytes in linear memory.

@@ -1,0 +1,21 @@
+C4Container
+  title Online Banking C4 Container Architecture
+
+  Person(customer, "Banking Customer", "Personal banking account holder")
+
+  System_Boundary(c1, "Internet Banking System") {
+    Container(web_app, "Web Application", "React, TypeScript", "Delivers static SPA and customer dashboards")
+    Container(api_app, "API Application", "Rust, Axum", "Provides banking functionality via JSON/HTTPS API")
+    ContainerDb(db, "Database", "PostgreSQL", "Stores user registration, hashed credentials, and accounts")
+    ContainerQueue(events, "Audit Event Bus", "Kafka", "Streams compliance and settlement events")
+  }
+
+  System_Ext(mainframe, "Mainframe Banking System", "Stores core ledger balances and transactions")
+  System_Ext(email, "E-Mail System", "Microsoft Exchange / SMTP")
+
+  Rel(customer, web_app, "Visits & signs in", "HTTPS")
+  Rel(web_app, api_app, "Makes API calls", "JSON / HTTPS")
+  Rel(api_app, db, "Reads & writes", "SQL / TLS")
+  Rel(api_app, events, "Publishes audit events", "Kafka Async")
+  Rel(api_app, mainframe, "Queries ledger", "XML / HTTPS")
+  Rel(events, email, "Triggers notifications", "SMTP / Async")

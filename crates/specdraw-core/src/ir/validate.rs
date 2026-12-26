@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::IR_VERSION;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use crate::ir::{
-  ArchDiagram, ClassDiagram, Diagram, Document, EdgeOverride, ErDiagram, FlowchartDiagram,
-  MindmapDiagram, MindmapNode, NodeOverride, SeqEvent, SequenceDiagram, StateDiagram,
-  ViewportState, deterministic_edge_key, normalize_hex_color,
+  ArchDiagram, C4Diagram, ClassDiagram, Diagram, Document, EdgeOverride, ErDiagram,
+  FlowchartDiagram, MindmapDiagram, MindmapNode, NodeOverride, SeqEvent, SequenceDiagram,
+  StateDiagram, ViewportState, deterministic_edge_key, normalize_hex_color,
 };
 
 /// Minimum allowed explicit `canvas.width` / `canvas.height` in SVG px.
@@ -80,6 +80,7 @@ pub fn validate_document(doc: &Document) -> ValidationReport {
     Diagram::Class(class) => validate_class(class, &mut diagnostics),
     Diagram::Er(er) => validate_er(er, &mut diagnostics),
     Diagram::State(state) => validate_state(state, &mut diagnostics),
+    Diagram::C4(c4) => validate_c4(c4, &mut diagnostics),
   };
 
   check_forbidden_tokens(doc, &mut diagnostics);
@@ -1175,6 +1176,34 @@ fn validate_state(state: &StateDiagram, out: &mut Vec<Diagnostic>) -> (usize, us
   )
 }
 
+fn validate_c4(c4: &C4Diagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  let groups: Vec<(&str, Option<&str>)> = c4
+    .boundaries
+    .iter()
+    .map(|b| (b.id.as_str(), b.parent.as_deref()))
+    .collect();
+  let nodes: Vec<(&str, Option<&str>)> = c4
+    .elements
+    .iter()
+    .map(|e| (e.id.as_str(), e.boundary.as_deref()))
+    .collect();
+  let edges: Vec<(Option<&str>, &str, &str)> = c4
+    .relations
+    .iter()
+    .map(|r| (r.id.as_deref(), r.from.as_str(), r.to.as_str()))
+    .collect();
+  for rel in &c4.relations {
+    let target = rel
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", rel.from, rel.to)));
+    validate_optional_hex_color(target, "relation.color", rel.color.as_deref(), out);
+  }
+  validate_compound_graph(
+    "C4", "boundary", "element", "relation", &groups, &nodes, &edges, out,
+  )
+}
+
 fn detect_directed_cycles<'a>(
   adj: &HashMap<&'a str, Vec<&'a str>>,
   label: &str,
@@ -1372,6 +1401,29 @@ fn check_forbidden_tokens(doc: &Document, out: &mut Vec<Diagnostic>) {
         }
       }
     }
+    Diagram::C4(c4) => {
+      for b in &c4.boundaries {
+        texts.push((Some(b.id.clone()), b.title.clone()));
+      }
+      for el in &c4.elements {
+        texts.push((Some(el.id.clone()), el.name.clone()));
+        if let Some(tech) = &el.technology {
+          texts.push((Some(el.id.clone()), tech.clone()));
+        }
+        if let Some(desc) = &el.description {
+          texts.push((Some(el.id.clone()), desc.clone()));
+        }
+      }
+      for rel in &c4.relations {
+        if let Some(lbl) = rel.formatted_label() {
+          let tid = rel
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", rel.from, rel.to)));
+          texts.push((tid, lbl));
+        }
+      }
+    }
   }
 
   let mut reported: HashSet<(Option<String>, &str)> = HashSet::new();
@@ -1523,6 +1575,18 @@ fn collect_entity_index(diagram: &Diagram) -> EntityIndex {
         edge_keys.insert(deterministic_edge_key(t.id.as_deref(), &t.from, &t.to, idx));
       }
     }
+    Diagram::C4(c4) => {
+      for b in &c4.boundaries {
+        node_ids.insert(b.id.clone());
+      }
+      for el in &c4.elements {
+        node_ids.insert(el.id.clone());
+      }
+      for r in &c4.relations {
+        let idx = next_pair_index(&mut pair_counts, &r.from, &r.to, r.id.is_some());
+        edge_keys.insert(deterministic_edge_key(r.id.as_deref(), &r.from, &r.to, idx));
+      }
+    }
   }
 
   EntityIndex {
@@ -1601,6 +1665,8 @@ mod tests {
   const FIXTURE_ER: &str = include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml");
   const FIXTURE_STATE: &str =
     include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml");
+  const FIXTURE_C4: &str =
+    include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml");
 
   fn assert_lossless_round_trip(yaml_src: &str, expected_kind: DiagramKind) {
     let from_yaml = Document::from_yaml(yaml_src).expect("golden YAML should parse");
@@ -1637,6 +1703,7 @@ mod tests {
     assert_lossless_round_trip(FIXTURE_CLASS, DiagramKind::Class);
     assert_lossless_round_trip(FIXTURE_ER, DiagramKind::Er);
     assert_lossless_round_trip(FIXTURE_STATE, DiagramKind::State);
+    assert_lossless_round_trip(FIXTURE_C4, DiagramKind::C4);
   }
 
   #[test]
@@ -1702,11 +1769,45 @@ diagram:
         .any(|d| d.code == DiagnosticCode::EmptyDiagram)
     );
 
-    // 3. Schemas export cleanly for Class, Er, and State.
-    for kind in [DiagramKind::Class, DiagramKind::Er, DiagramKind::State] {
+    // 3. Schemas export cleanly for Class, Er, State, and C4.
+    for kind in [
+      DiagramKind::Class,
+      DiagramKind::Er,
+      DiagramKind::State,
+      DiagramKind::C4,
+    ] {
       let s = serde_json::to_string(&diagram_kind_schema(kind)).expect("schema json");
       assert!(s.contains("properties"));
     }
+
+    // 4. Empty C4 and invalid C4 boundary cycle/dangling ref must be caught.
+    let bad_c4 = r#"
+version: "0.1"
+meta:
+  title: "Bad C4"
+  forbidden: ["INTERNAL_SECRET"]
+diagram:
+  kind: "c4"
+  boundaries:
+    - { id: "b1", title: "B1", parent: "b2" }
+    - { id: "b2", title: "B2", parent: "b1" }
+  elements:
+    - { id: "e1", name: "API", technology: "INTERNAL_SECRET", boundary: "missing_b" }
+  relations:
+    - { from: "e1", to: "ghost", label: "calls" }
+overrides:
+  nodes:
+    stale_c4: { dx: 8 }
+"#;
+    let c4_rep = Document::from_yaml(bad_c4)
+      .expect("parse bad c4")
+      .validate();
+    assert!(!c4_rep.ok);
+    let c4_codes: HashSet<DiagnosticCode> = c4_rep.diagnostics.iter().map(|d| d.code).collect();
+    assert!(c4_codes.contains(&DiagnosticCode::GroupCycle));
+    assert!(c4_codes.contains(&DiagnosticCode::UnknownRef));
+    assert!(c4_codes.contains(&DiagnosticCode::ForbiddenToken));
+    assert!(c4_codes.contains(&DiagnosticCode::OrphanOverride));
   }
 
   #[test]

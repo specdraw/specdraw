@@ -255,6 +255,7 @@ pub fn diagram_kind_schema(kind: DiagramKind) -> Schema {
     DiagramKind::Class => schema_for!(ClassDiagram),
     DiagramKind::Er => schema_for!(ErDiagram),
     DiagramKind::State => schema_for!(StateDiagram),
+    DiagramKind::C4 => schema_for!(C4Diagram),
   }
 }
 
@@ -1081,12 +1082,14 @@ pub enum DiagramKind {
   Class,
   Er,
   State,
+  C4,
 }
 
 impl DiagramKind {
-  /// All 7 supported diagram kinds in canonical display order.
-  pub const ALL: [Self; 7] = [
+  /// All 8 supported diagram kinds in canonical display order.
+  pub const ALL: [Self; 8] = [
     Self::Arch,
+    Self::C4,
     Self::Flowchart,
     Self::Sequence,
     Self::Mindmap,
@@ -1106,6 +1109,7 @@ impl DiagramKind {
       Self::Class => "class",
       Self::Er => "er",
       Self::State => "state",
+      Self::C4 => "c4",
     }
   }
 
@@ -1120,6 +1124,7 @@ impl DiagramKind {
       Self::Class => "UML Class",
       Self::Er => "ER Schema",
       Self::State => "State Machine",
+      Self::C4 => "C4 Model",
     }
   }
 
@@ -1134,6 +1139,7 @@ impl DiagramKind {
       Self::Class => "UML packages, stereotypes, attributes, methods & relations",
       Self::Er => "Database tables, PK/FK/UK keys & crow's-foot cardinality",
       Self::State => "Finite state transitions, guards, actions & self-loops",
+      Self::C4 => "C4 Context, Container & Component boundaries with protocols",
     }
   }
 
@@ -1148,6 +1154,7 @@ impl DiagramKind {
       "class" => Some(Self::Class),
       "er" => Some(Self::Er),
       "state" => Some(Self::State),
+      "c4" => Some(Self::C4),
       _ => None,
     }
   }
@@ -1170,6 +1177,7 @@ pub enum Diagram {
   Class(ClassDiagram),
   Er(ErDiagram),
   State(StateDiagram),
+  C4(C4Diagram),
 }
 
 impl Diagram {
@@ -1184,6 +1192,7 @@ impl Diagram {
       Self::Class(_) => DiagramKind::Class,
       Self::Er(_) => DiagramKind::Er,
       Self::State(_) => DiagramKind::State,
+      Self::C4(_) => DiagramKind::C4,
     }
   }
 }
@@ -2665,4 +2674,336 @@ impl StateTransition {
       Some(parts.join(" "))
     }
   }
+}
+
+// ============================================================================
+// 3.8 C4 Software Architecture Model (`c4`)
+// ============================================================================
+
+/// Abstraction zoom level of a C4 software architecture diagram.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum C4Level {
+  Context,
+  #[default]
+  Container,
+  Component,
+}
+
+impl C4Level {
+  /// All 3 core C4 zoom levels in architectural top-down order.
+  pub const ALL: [Self; 3] = [Self::Context, Self::Container, Self::Component];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Context => "context",
+      Self::Container => "container",
+      Self::Component => "component",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Context => "System Context",
+      Self::Container => "Container",
+      Self::Component => "Component",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "context" | "c4context" => Some(Self::Context),
+      "container" | "c4container" => Some(Self::Container),
+      "component" | "c4component" => Some(Self::Component),
+      _ => None,
+    }
+  }
+}
+
+fn is_default_c4_level(l: &C4Level) -> bool {
+  *l == C4Level::Container
+}
+
+/// Semantic scope kind for a dashed C4 boundary frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum C4BoundaryKind {
+  Enterprise,
+  #[default]
+  System,
+  Container,
+  Boundary,
+}
+
+impl C4BoundaryKind {
+  pub const ALL: [Self; 4] = [
+    Self::Enterprise,
+    Self::System,
+    Self::Container,
+    Self::Boundary,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Enterprise => "enterprise",
+      Self::System => "system",
+      Self::Container => "container",
+      Self::Boundary => "boundary",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Enterprise => "Enterprise",
+      Self::System => "Software System",
+      Self::Container => "Container",
+      Self::Boundary => "Boundary",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "enterprise" => Some(Self::Enterprise),
+      "system" | "software_system" => Some(Self::System),
+      "container" => Some(Self::Container),
+      "boundary" => Some(Self::Boundary),
+      _ => None,
+    }
+  }
+}
+
+fn is_default_c4_boundary_kind(k: &C4BoundaryKind) -> bool {
+  *k == C4BoundaryKind::System
+}
+
+/// Dashed scope boundary enclosing C4 elements or nested boundaries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct C4Boundary {
+  pub id: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "is_default_c4_boundary_kind")]
+  pub kind: C4BoundaryKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub parent: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+}
+
+/// Semantic architectural element kind in a C4 diagram.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum C4ElementKind {
+  Person,
+  ExternalPerson,
+  System,
+  ExternalSystem,
+  #[default]
+  Container,
+  Component,
+  Database,
+  Queue,
+}
+
+impl C4ElementKind {
+  /// All 8 C4 architectural element kinds in Studio display order.
+  pub const ALL: [Self; 8] = [
+    Self::Person,
+    Self::ExternalPerson,
+    Self::System,
+    Self::ExternalSystem,
+    Self::Container,
+    Self::Component,
+    Self::Database,
+    Self::Queue,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Person => "person",
+      Self::ExternalPerson => "external_person",
+      Self::System => "system",
+      Self::ExternalSystem => "external_system",
+      Self::Container => "container",
+      Self::Component => "component",
+      Self::Database => "database",
+      Self::Queue => "queue",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Person => "Person",
+      Self::ExternalPerson => "External Person",
+      Self::System => "Software System",
+      Self::ExternalSystem => "External System",
+      Self::Container => "Container",
+      Self::Component => "Component",
+      Self::Database => "Database",
+      Self::Queue => "Queue",
+    }
+  }
+
+  /// Whether this kind inherently represents an external actor or external system.
+  #[must_use]
+  pub const fn is_external_kind(self) -> bool {
+    matches!(self, Self::ExternalPerson | Self::ExternalSystem)
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "person" => Some(Self::Person),
+      "external_person" | "person_ext" => Some(Self::ExternalPerson),
+      "system" | "software_system" => Some(Self::System),
+      "external_system" | "system_ext" => Some(Self::ExternalSystem),
+      "container" => Some(Self::Container),
+      "component" => Some(Self::Component),
+      "database" | "db" => Some(Self::Database),
+      "queue" | "broker" => Some(Self::Queue),
+      _ => None,
+    }
+  }
+}
+
+fn is_default_c4_element_kind(k: &C4ElementKind) -> bool {
+  *k == C4ElementKind::Container
+}
+
+/// Architectural node inside a C4 diagram (Person, System, Container, Component, Database, or Queue).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct C4Element {
+  pub id: String,
+  pub name: String,
+  #[serde(default, skip_serializing_if = "is_default_c4_element_kind")]
+  pub kind: C4ElementKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub technology: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub description: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub boundary: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub external: bool,
+}
+
+impl C4Element {
+  /// Returns `true` when this element represents an external actor, system, or datastore.
+  #[must_use]
+  pub const fn is_external(&self) -> bool {
+    self.external || self.kind.is_external_kind()
+  }
+
+  /// Formats the C4 bracket tag: `[Kind: Technology]` or `[Kind]`.
+  #[must_use]
+  pub fn formatted_tag(&self) -> String {
+    let base = if self.external && !self.kind.is_external_kind() {
+      match self.kind {
+        C4ElementKind::Person => "External Person",
+        C4ElementKind::System => "External System",
+        C4ElementKind::Container => "External Container",
+        C4ElementKind::Component => "External Component",
+        C4ElementKind::Database => "External Database",
+        C4ElementKind::Queue => "External Queue",
+        C4ElementKind::ExternalPerson => "External Person",
+        C4ElementKind::ExternalSystem => "External System",
+      }
+    } else {
+      self.kind.label()
+    };
+    match self
+      .technology
+      .as_deref()
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+    {
+      Some(tech) => format!("[{base}: {tech}]"),
+      None => format!("[{base}]"),
+    }
+  }
+}
+
+/// Directed relationship between two C4 elements with optional protocol/transport tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct C4Relation {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub from: String,
+  pub to: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub label: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub technology: Option<String>,
+  #[serde(default, skip_serializing_if = "is_default_edge_kind")]
+  pub kind: EdgeKind,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub bidirectional: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub from_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub to_side: Option<Side>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub corridor: Option<Corridor>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
+}
+
+impl C4Relation {
+  /// Formats the canonical C4 relation pill label: `label [technology]`.
+  #[must_use]
+  pub fn formatted_label(&self) -> Option<String> {
+    let lbl = self
+      .label
+      .as_deref()
+      .map(str::trim)
+      .filter(|s| !s.is_empty());
+    let tech = self
+      .technology
+      .as_deref()
+      .map(str::trim)
+      .filter(|s| !s.is_empty());
+    match (lbl, tech) {
+      (Some(l), Some(t)) => Some(format!("{l} [{t}]")),
+      (Some(l), None) => Some(l.to_owned()),
+      (None, Some(t)) => Some(format!("[{t}]")),
+      (None, None) => None,
+    }
+  }
+}
+
+/// C4 Software Architecture Model diagram (`kind: "c4"`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct C4Diagram {
+  #[serde(default, skip_serializing_if = "is_default_c4_level")]
+  pub level: C4Level,
+  #[serde(default, skip_serializing_if = "is_default_flow_direction")]
+  pub direction: FlowDirection,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub boundaries: Vec<C4Boundary>,
+  pub elements: Vec<C4Element>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub relations: Vec<C4Relation>,
 }

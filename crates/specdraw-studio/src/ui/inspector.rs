@@ -19,10 +19,10 @@ use dioxus_shadcn::{
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
 use specdraw_core::ir::{
-  ArchShape, Cardinality, ClassMember, ClassRelationKind, ClassStereotype, Corridor, DiagramKind,
-  EdgeKind, EdgeLineStyle, EdgeMarker, ErColumn, ErKeyKind, FlowDirection, FlowShape, MessageKind,
-  MindmapLayout, MindmapSide, ParticipantKind, Side, StateKind, ThemeConfig, ThemePreset, Tone,
-  Visibility,
+  ArchShape, C4ElementKind, C4Level, Cardinality, ClassMember, ClassRelationKind, ClassStereotype,
+  Corridor, DiagramKind, EdgeKind, EdgeLineStyle, EdgeMarker, ErColumn, ErKeyKind, FlowDirection,
+  FlowShape, MessageKind, MindmapLayout, MindmapSide, ParticipantKind, Side, StateKind,
+  ThemeConfig, ThemePreset, Tone, Visibility,
 };
 use specdraw_core::theme::ResolvedTheme;
 
@@ -260,6 +260,67 @@ pub(crate) fn InspectorTabBody() -> Element {
                     }
                     match diagram_layout_cfg {
                       DiagramLayoutConfig::Direction(cur_dir) => rsx! {
+                        div {
+                          class: "studio-field-row",
+                          "data-testid": "doc-layout-direction",
+                          span { class: "studio-kv-label", {locale.t("Layout Direction", "布局方向")} }
+                          div {
+                            class: "studio-segmented",
+                            role: "group",
+                            "aria-label": locale.t("Diagram layout direction", "图表布局方向"),
+                            for dir in FlowDirection::ALL {
+                              button {
+                                key: "doc-dir-{dir.as_str()}",
+                                r#type: "button",
+                                class: if cur_dir == dir {
+                                  "studio-segmented-btn is-active"
+                                } else {
+                                  "studio-segmented-btn"
+                                },
+                                "aria-pressed": (cur_dir == dir).to_string(),
+                                "data-testid": "doc-dir-{dir.as_str()}",
+                                title: "{i18n::flow_direction_label(locale, dir)}",
+                                onclick: move |_| {
+                                  if workspace.write().set_diagram_direction(dir).unwrap_or(false) {
+                                    ctx.sync_peers_to_js(&workspace.read());
+                                  }
+                                },
+                                "{dir.short_label()}"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      DiagramLayoutConfig::C4 { level: cur_level, direction: cur_dir } => rsx! {
+                        div {
+                          class: "studio-field-row",
+                          "data-testid": "doc-c4-level",
+                          span { class: "studio-kv-label", {locale.t("C4 Level", "C4 抽象层级")} }
+                          div {
+                            class: "studio-segmented",
+                            role: "group",
+                            "aria-label": locale.t("C4 abstraction level", "C4 抽象层级"),
+                            for lvl in C4Level::ALL {
+                              button {
+                                key: "doc-c4-{lvl.as_str()}",
+                                r#type: "button",
+                                class: if cur_level == lvl {
+                                  "studio-segmented-btn is-active"
+                                } else {
+                                  "studio-segmented-btn"
+                                },
+                                "aria-pressed": (cur_level == lvl).to_string(),
+                                "data-testid": "doc-c4-level-{lvl.as_str()}",
+                                onclick: move |_| {
+                                  if workspace.write().set_c4_level(lvl).unwrap_or(false) {
+                                    ctx.sync_peers_to_js(&workspace.read());
+                                  }
+                                },
+                                "{i18n::c4_level_label(locale, lvl)}"
+                              }
+                            }
+                          }
+                        }
                         div {
                           class: "studio-field-row",
                           "data-testid": "doc-layout-direction",
@@ -1002,6 +1063,103 @@ pub(crate) fn InspectorTabBody() -> Element {
                                                     stop_text_input_shortcut_bubble(&e);
                                                   },
                                                 }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::C4 { kind, technology, external } => {
+                                        let id_ck = sel_id.clone();
+                                        let id_ext = sel_id.clone();
+                                        let id_tech_blur = sel_id.clone();
+                                        let id_tech_enter = sel_id.clone();
+                                        let orig_tech = technology.unwrap_or_default();
+                                        let is_ext_effective = external || kind.is_external_kind();
+                                        rsx! {
+                                          label { class: "studio-kv-label", {locale.t("C4 Element Kind", "C4 元素类型")} }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": locale.t("C4 element kind", "C4 元素类型"),
+                                            "data-testid": "node-c4-kind",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_k) = C4ElementKind::parse(&v) {
+                                                let tech = node_mm_badge_draft();
+                                                if workspace
+                                                  .write()
+                                                  .set_c4_element_semantics(
+                                                    &id_ck,
+                                                    next_k,
+                                                    (!tech.trim().is_empty()).then_some(tech.as_str()),
+                                                    external,
+                                                  )
+                                                  .unwrap_or(false)
+                                                {
+                                                  ctx.sync_peers_to_js(&workspace.read());
+                                                }
+                                              }
+                                            },
+                                            for ck in C4ElementKind::ALL {
+                                              NativeSelectOption {
+                                                key: "c4-k-{ck.as_str()}",
+                                                value: ck.as_str().to_owned(),
+                                                selected: kind == ck,
+                                                "{i18n::c4_element_kind_label(locale, ck)}"
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            label { class: "studio-kv-label", {locale.t("Technology Stack", "技术栈标签")} }
+                                            Input {
+                                              value: node_mm_badge_draft(),
+                                              placeholder: locale.t("e.g. Rust / Axum, PostgreSQL 16...", "如 Rust / Axum、PostgreSQL 16…").to_owned(),
+                                              size: InputSize::Sm,
+                                              "aria-label": locale.t("C4 element technology", "C4 元素技术栈"),
+                                              "data-testid": "node-c4-tech",
+                                              on_value_change: move |v| node_mm_badge_draft.set(v),
+                                              oncompositionstart: move |_| ime_composing.set(true),
+                                              oncompositionend: move |_| ime_composing.set(false),
+                                              onblur: move |_| ctx.do_commit_c4_technology(id_tech_blur.clone(), kind, external),
+                                              onkeydown: move |e: KeyboardEvent| {
+                                                if e.key() == Key::Enter && !ime_composing() {
+                                                  e.prevent_default();
+                                                  e.stop_propagation();
+                                                  ctx.do_commit_c4_technology(id_tech_enter.clone(), kind, external);
+                                                  return;
+                                                }
+                                                if e.key() == Key::Escape {
+                                                  e.prevent_default();
+                                                  e.stop_propagation();
+                                                  node_mm_badge_draft.set(orig_tech.clone());
+                                                  return;
+                                                }
+                                                stop_text_input_shortcut_bubble(&e);
+                                              },
+                                            }
+                                          }
+                                          if !kind.is_external_kind() {
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "text-xs font-medium", {locale.t("External Dependency", "外部依赖（虚线边框）")} }
+                                              Switch {
+                                                checked: is_ext_effective,
+                                                size: SwitchSize::Sm,
+                                                "aria-label": locale.t("External C4 element", "标记为外部 C4 元素"),
+                                                "data-testid": "node-c4-external",
+                                                on_checked_change: move |next| {
+                                                  let tech = node_mm_badge_draft();
+                                                  if workspace
+                                                    .write()
+                                                    .set_c4_element_semantics(
+                                                      &id_ext,
+                                                      kind,
+                                                      (!tech.trim().is_empty()).then_some(tech.as_str()),
+                                                      next,
+                                                    )
+                                                    .unwrap_or(false)
+                                                  {
+                                                    ctx.sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
                                               }
                                             }
                                           }
@@ -1919,6 +2077,7 @@ pub(crate) fn InspectorTabBody() -> Element {
                                       | DiagramKind::Flowchart
                                       | DiagramKind::Class
                                       | DiagramKind::State
+                                      | DiagramKind::C4
                                   );
                                   let target_options: Vec<(String, String)> = connectable_nodes
                                     .iter()
@@ -2929,7 +3088,8 @@ pub(crate) fn InspectorTabBody() -> Element {
                                           }
                                         }
                                       }
-                                      EdgeSemantics::Flowchart { kind, bidirectional } => {
+                                      EdgeSemantics::Flowchart { kind, bidirectional }
+                                      | EdgeSemantics::C4 { kind, bidirectional } => {
                                         let id_bi = sel_id.clone();
                                         let has_ov = selected_edge_visual
                                           .as_ref()

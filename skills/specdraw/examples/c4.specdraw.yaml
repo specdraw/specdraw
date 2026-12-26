@@ -1,0 +1,66 @@
+version: "0.1"
+meta:
+  slug: "c4-saas-containers"
+  title: "SaaS 订单平台 C4 容器架构图"
+  subtitle: "C4 Container 模型 · 系统边界、核心容器、数据存储与外部依赖协议"
+  domain: "云原生电商履约"
+  stack: "Rust / React / PostgreSQL / Kafka"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "c4"
+  level: "container"
+  direction: "tb"
+  boundaries:
+    - id: "b_platform"
+      title: "SaaS 订单平台"
+      kind: "system"
+      tone: "blue"
+  elements:
+    - id: "buyer"
+      name: "终端买家"
+      kind: "person"
+      description: "浏览商品、下单结算并追踪履约状态"
+      tone: "blue"
+    - id: "web_spa"
+      name: "Web 控制台"
+      kind: "container"
+      technology: "React / TypeScript"
+      description: "提供商品目录与结账单页应用"
+      boundary: "b_platform"
+      tone: "teal"
+    - id: "order_api"
+      name: "订单 API 服务"
+      kind: "container"
+      technology: "Rust / Axum"
+      description: "处理鉴权、库存锁定与订单编排"
+      boundary: "b_platform"
+      tone: "green"
+    - id: "order_db"
+      name: "订单事务主库"
+      kind: "database"
+      technology: "PostgreSQL 16"
+      description: "存储订单与幂等支付流水"
+      boundary: "b_platform"
+      tone: "purple"
+    - id: "event_mq"
+      name: "领域事件总线"
+      kind: "queue"
+      technology: "Apache Kafka"
+      description: "异步广播下单与发货事件"
+      boundary: "b_platform"
+      tone: "amber"
+    - id: "pay_ext"
+      name: "第三方支付网关"
+      kind: "external_system"
+      technology: "Stripe / 支付宝"
+      description: "收单扣款与异步 Webhook 回调"
+      tone: "slate"
+  relations:
+    - { from: "buyer", to: "web_spa", label: "访问与下单", technology: "HTTPS", kind: "main" }
+    - { from: "web_spa", to: "order_api", label: "提交业务请求", technology: "HTTPS / JSON", kind: "main" }
+    - { from: "order_api", to: "order_db", label: "读写事务状态", technology: "SQL / TLS", kind: "main" }
+    - { from: "order_api", to: "event_mq", label: "发布履约事件", technology: "Kafka Async", kind: "dashed" }
+    - { from: "order_api", to: "pay_ext", label: "发起支付收单", technology: "HTTPS / REST", kind: "normal" }
