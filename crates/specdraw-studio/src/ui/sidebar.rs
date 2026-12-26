@@ -6,8 +6,6 @@
 
 #![allow(unused_imports, unused_mut)]
 
-use std::time::Instant;
-
 use dioxus::prelude::*;
 use dioxus_shadcn::{
   AlertDialog, AlertDialogAction, AlertDialogActionVariant, AlertDialogCancel, AlertDialogContent,
@@ -63,7 +61,6 @@ pub(crate) fn StudioSidebar() -> Element {
   let mut auto_apply = ctx.auto_apply;
   let mut expanded_outline = ctx.expanded_outline;
   let mut context_menu = ctx.context_menu;
-  let mut ctx_opened_at = ctx.ctx_opened_at;
   let locale = ctx.locale();
   let left_is_collapsed = (ctx.left_collapsed)();
 
@@ -229,7 +226,6 @@ pub(crate) fn StudioSidebar() -> Element {
                               workspace.write().set_single_selection(Some(sel.clone()));
                             }
                             ctx.sync_selection_to_js(Some(&sel));
-                            ctx_opened_at.set(Some(Instant::now()));
                             context_menu.set(Some(CanvasContextMenuState {
                               client_x: cx,
                               client_y: cy,

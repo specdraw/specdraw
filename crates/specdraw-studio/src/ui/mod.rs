@@ -14,7 +14,6 @@ pub(crate) mod topbar;
 pub(crate) mod widgets;
 
 use std::path::PathBuf;
-use std::time::Instant;
 
 use dioxus::document::Eval;
 use dioxus::prelude::*;
@@ -204,7 +203,6 @@ pub(crate) struct StudioCtx {
   pub ime_composing: Signal<bool>,
   pub expanded_outline: Signal<Vec<String>>,
   pub context_menu: Signal<Option<CanvasContextMenuState>>,
-  pub ctx_opened_at: Signal<Option<Instant>>,
   pub command_open: Signal<bool>,
   pub command_query: Signal<String>,
   pub mermaid_open: Signal<bool>,

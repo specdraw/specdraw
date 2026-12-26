@@ -3,7 +3,6 @@
 #![allow(unused_mut)]
 
 use std::path::PathBuf;
-use std::time::Instant;
 
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
@@ -2328,7 +2327,6 @@ impl StudioCtx {
     let mut auto_apply_seq = ctx.auto_apply_seq;
     let mut expanded_outline = ctx.expanded_outline;
     let mut context_menu = ctx.context_menu;
-    let mut ctx_opened_at = ctx.ctx_opened_at;
     match ev {
       ViewportEvent::StageResized { width, height } => {
         if width >= 64.0 && height >= 64.0 {
@@ -2679,7 +2677,6 @@ impl StudioCtx {
           }
           ctx.sync_selection_to_js(Some(sel));
         }
-        ctx_opened_at.set(Some(Instant::now()));
         context_menu.set(Some(CanvasContextMenuState {
           client_x,
           client_y,
@@ -2754,7 +2751,6 @@ impl StudioCtx {
     let mut workspace = ctx.workspace;
     let mut minimap_open = ctx.minimap_open;
     let mut context_menu = ctx.context_menu;
-    let mut ctx_opened_at = ctx.ctx_opened_at;
     let mut command_open = ctx.command_open;
     let mut mermaid_open = ctx.mermaid_open;
     let mut new_dialog_open = ctx.new_dialog_open;
@@ -2774,7 +2770,6 @@ impl StudioCtx {
       } else if shortcuts_open() {
         shortcuts_open.set(false);
       } else if context_menu.read().is_some() {
-        ctx_opened_at.set(None);
         context_menu.set(None);
       } else if new_dialog_open() {
         new_dialog_open.set(false);

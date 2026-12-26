@@ -503,11 +503,13 @@ pub(crate) fn UnsavedGuardDialog() -> Element {
         }
         AlertDialogFooter {
           AlertDialogCancel {
+            "data-testid": "studio-unsaved-cancel",
             onclick: move |_| pending_replace.set(None),
             {locale.t("Cancel", "取消")}
           }
           AlertDialogAction {
             variant: AlertDialogActionVariant::Destructive,
+            "data-testid": "studio-unsaved-discard",
             onclick: move |_| {
               let action = pending_replace.write().take();
               if let Some(act) = action {
@@ -518,6 +520,7 @@ pub(crate) fn UnsavedGuardDialog() -> Element {
           }
           AlertDialogAction {
             variant: AlertDialogActionVariant::Default,
+            "data-testid": "studio-unsaved-save",
             onclick: move |_| {
               let action = pending_replace.write().take();
               if let Some(act) = action {

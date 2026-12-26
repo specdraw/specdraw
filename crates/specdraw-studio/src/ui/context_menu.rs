@@ -2,8 +2,6 @@
 
 #![allow(unused_imports, unused_mut)]
 
-use std::time::Duration;
-
 use dioxus::prelude::*;
 use dioxus_shadcn::{
   AlertDialog, AlertDialogAction, AlertDialogActionVariant, AlertDialogCancel, AlertDialogContent,
@@ -58,7 +56,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
   let mut left_tab = ctx.left_tab;
   let mut right_tab = ctx.right_tab;
   let mut context_menu = ctx.context_menu;
-  let mut ctx_opened_at = ctx.ctx_opened_at;
   let locale = ctx.locale();
   let ctx_snapshot = (ctx.context_menu)();
   let ctx_open = ctx_snapshot.is_some();
@@ -84,13 +81,7 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
       open: Some(ctx_open),
       on_open_change: move |next: bool| {
         if !next {
-          let recently_opened = ctx_opened_at
-            .peek()
-            .is_some_and(|opened| opened.elapsed() < Duration::from_millis(180));
-          if !recently_opened {
-            ctx_opened_at.set(None);
-            context_menu.set(None);
-          }
+          context_menu.set(None);
         }
       },
       ContextMenuContent {
@@ -126,7 +117,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
               ContextMenuItem {
                 "data-testid": "ctx-align-left",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_align_selected(NodeAlignKind::Left);
                 },
@@ -135,7 +125,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
               ContextMenuItem {
                 "data-testid": "ctx-align-center",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_align_selected(NodeAlignKind::CenterX);
                 },
@@ -145,7 +134,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 disabled: is_seq,
                 "data-testid": "ctx-align-top",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_align_selected(NodeAlignKind::Top);
                 },
@@ -155,7 +143,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 disabled: is_seq,
                 "data-testid": "ctx-align-middle",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_align_selected(NodeAlignKind::MiddleY);
                 },
@@ -165,7 +152,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 disabled: !can_dist,
                 "data-testid": "ctx-dist-h",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_distribute_selected(NodeDistributeAxis::Horizontal);
                 },
@@ -175,7 +161,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 disabled: !can_dist || is_seq,
                 "data-testid": "ctx-dist-v",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_distribute_selected(NodeDistributeAxis::Vertical);
                 },
@@ -186,7 +171,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 disabled: !has_positional_overrides,
                 "data-testid": "ctx-auto-layout",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_auto_layout();
                 },
@@ -196,7 +180,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 destructive: true,
                 "data-testid": "ctx-reset-override",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   if workspace
                     .write()
@@ -212,7 +195,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 destructive: true,
                 "data-testid": "ctx-delete",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_delete_multi_selected();
                 },
@@ -244,7 +226,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-connect",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       ctx.do_start_connect_mode(id_conn.clone());
                     },
@@ -253,7 +234,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-add-connected",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       ctx.do_add_connected_node(id_add_conn.clone());
                     },
@@ -264,7 +244,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                       destructive: true,
                       "data-testid": "ctx-disconnect-all",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         ctx.do_disconnect_node_edges(id_disc_all.clone());
                       },
@@ -276,7 +255,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                     ContextMenuItem {
                       "data-testid": "ctx-rename",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         right_collapsed.set(false);
                         right_tab.set("inspector".to_owned());
@@ -288,7 +266,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-duplicate",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       ctx.do_duplicate_selected();
                     },
@@ -298,7 +275,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                     ContextMenuItem {
                       "data-testid": "ctx-toggle-collapse",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         if workspace.write().toggle_node_collapsed(&id_col).is_ok() {
                           ctx.sync_peers_to_js(&workspace.read());
@@ -310,7 +286,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-focus",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       ctx.focus_and_sync(&id_focus);
                     },
@@ -319,7 +294,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-view-ir",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       left_collapsed.set(false);
                       left_tab.set("source".to_owned());
@@ -332,7 +306,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                     destructive: true,
                     "data-testid": "ctx-reset-override",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       if workspace.write().reset_node_override(&id_rst).unwrap_or(false) {
                         ctx.sync_peers_to_js(&workspace.read());
@@ -345,7 +318,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                       destructive: true,
                       "data-testid": "ctx-delete",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         ctx.do_delete_entity(sel_del.clone());
                       },
@@ -400,7 +372,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                                     },
                                     "data-testid": "ctx-edge-type-{rk.as_str()}",
                                     onclick: move |_| {
-                                      ctx_opened_at.set(None);
                                       context_menu.set(None);
                                       if workspace
                                         .write()
@@ -456,7 +427,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                                       },
                                       "data-testid": "ctx-edge-type-{plabel}",
                                       onclick: move |_| {
-                                        ctx_opened_at.set(None);
                                         context_menu.set(None);
                                         if workspace
                                           .write()
@@ -487,7 +457,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                                 },
                                 "data-testid": "ctx-edge-type-identifying",
                                 onclick: move |_| {
-                                  ctx_opened_at.set(None);
                                   context_menu.set(None);
                                   if workspace
                                     .write()
@@ -535,7 +504,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                                     },
                                     "data-testid": "ctx-edge-type-{mk.as_str()}",
                                     onclick: move |_| {
-                                      ctx_opened_at.set(None);
                                       context_menu.set(None);
                                       if workspace
                                         .write()
@@ -581,7 +549,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                                     },
                                     "data-testid": "ctx-edge-type-{ek.as_str()}",
                                     onclick: move |_| {
-                                      ctx_opened_at.set(None);
                                       context_menu.set(None);
                                       if workspace
                                         .write()
@@ -612,7 +579,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-insert-node",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       ctx.do_insert_node_on_edge(id_insert.clone(), click_svg_pos);
                     },
@@ -621,7 +587,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-reverse-edge",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       ctx.do_reverse_edge(id_rev.clone());
                     },
@@ -631,7 +596,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                     ContextMenuItem {
                       "data-testid": "ctx-rename",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         right_collapsed.set(false);
                         right_tab.set("inspector".to_owned());
@@ -644,7 +608,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-toggle-flow",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       let res = workspace.write().toggle_edge_animated(&id_flow);
                       if let Ok(active) = res {
@@ -667,7 +630,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                     ContextMenuItem {
                       "data-testid": "ctx-corridor-right",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         let mut ov = {
                           workspace
@@ -687,7 +649,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                     ContextMenuItem {
                       "data-testid": "ctx-corridor-left",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         let mut ov = {
                           workspace
@@ -708,7 +669,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                       disabled: !has_wps,
                       "data-testid": "ctx-clear-waypoints",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         if workspace.write().clear_edge_waypoints(&id_wp_clr).unwrap_or(false) {
                           ctx.sync_peers_to_js(&workspace.read());
@@ -730,7 +690,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-view-ir",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       left_collapsed.set(false);
                       left_tab.set("source".to_owned());
@@ -743,7 +702,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                     destructive: true,
                     "data-testid": "ctx-reset-override",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       let _ = workspace.write().reset_edge_override(&id_rst);
                     },
@@ -754,7 +712,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                       destructive: true,
                       "data-testid": "ctx-delete",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         ctx.do_delete_entity(sel_del.clone());
                       },
@@ -772,7 +729,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                     ContextMenuItem {
                       "data-testid": "ctx-rename",
                       onclick: move |_| {
-                        ctx_opened_at.set(None);
                         context_menu.set(None);
                         right_collapsed.set(false);
                         right_tab.set("inspector".to_owned());
@@ -784,7 +740,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-add-node",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       ctx.do_add_node_at(ctx_svg_x, ctx_svg_y, None);
                     },
@@ -793,7 +748,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-focus",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       ctx.focus_and_sync(&id_focus);
                     },
@@ -802,7 +756,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                   ContextMenuItem {
                     "data-testid": "ctx-view-ir",
                     onclick: move |_| {
-                      ctx_opened_at.set(None);
                       context_menu.set(None);
                       left_collapsed.set(false);
                       left_tab.set("source".to_owned());
@@ -819,7 +772,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
               ContextMenuItem {
                 "data-testid": "ctx-add-node",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_add_node_at(ctx_svg_x, ctx_svg_y, None);
                 },
@@ -829,7 +781,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 ContextMenuItem {
                   "data-testid": "ctx-add-decision",
                   onclick: move |_| {
-                    ctx_opened_at.set(None);
                     context_menu.set(None);
                     ctx.do_add_node_at(ctx_svg_x, ctx_svg_y, Some(FlowShape::Decision));
                   },
@@ -838,7 +789,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 ContextMenuItem {
                   "data-testid": "ctx-add-database",
                   onclick: move |_| {
-                    ctx_opened_at.set(None);
                     context_menu.set(None);
                     ctx.do_add_node_at(ctx_svg_x, ctx_svg_y, Some(FlowShape::Database));
                   },
@@ -849,7 +799,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 disabled: !has_positional_overrides,
                 "data-testid": "ctx-auto-layout",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_auto_layout();
                 },
@@ -858,7 +807,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
               ContextMenuItem {
                 "data-testid": "ctx-select-all",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_select_all_nodes();
                 },
@@ -867,7 +815,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
               ContextMenuItem {
                 "data-testid": "ctx-fit",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.apply_fit();
                 },
@@ -878,7 +825,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 disabled: !can_undo,
                 "data-testid": "ctx-undo",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_undo();
                 },
@@ -888,7 +834,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                 disabled: !can_redo,
                 "data-testid": "ctx-redo",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_redo();
                 },
@@ -898,7 +843,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
               ContextMenuItem {
                 "data-testid": "ctx-copy-png",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_copy_png();
                 },
@@ -907,7 +851,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
               ContextMenuItem {
                 "data-testid": "ctx-copy-svg",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   ctx.do_copy_svg();
                 },
@@ -916,7 +859,6 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
               ContextMenuItem {
                 "data-testid": "ctx-export",
                 onclick: move |_| {
-                  ctx_opened_at.set(None);
                   context_menu.set(None);
                   right_tab.set("export".to_owned());
                   ctx.do_export_bundle();

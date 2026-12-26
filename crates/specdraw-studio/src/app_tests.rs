@@ -488,10 +488,7 @@ diagram:
       for tok in after[..end].split_whitespace() {
         // Verify BOTH Tailwind utilities AND custom `.studio-*` classes are backed by studio.css.
         // Skip only vertical-only / arbitrary-selector variants handled via attribute selectors.
-        if tok.starts_with("data-[orientation=vertical]:")
-          || tok.starts_with("after:[mask:")
-          || tok.starts_with("[[")
-        {
+        if tok.starts_with("data-[orientation=vertical]:") || tok.starts_with("[[") {
           continue;
         }
         emitted.insert(tok.to_owned());
@@ -521,7 +518,7 @@ diagram:
     let mut escaped = String::with_capacity(cls.len() + 6);
     escaped.push('.');
     for ch in cls.chars() {
-      if matches!(ch, ':' | '/' | '[' | ']' | '.' | '=') {
+      if matches!(ch, ':' | '/' | '[' | ']' | '(' | ')' | '.' | '=') {
         escaped.push('\\');
       }
       escaped.push(ch);
@@ -590,10 +587,18 @@ fn studio_css_preflight_guards_hidden_dialogs_translate_and_native_controls() {
     "studio.css must reset UA `code` monospace override and bind `.studio-code-pre code` to --studio-code-font so IR YAML/JSON code matches the overlay textarea"
   );
   assert!(
-    css.contains(
-      r#"[role="menuitem"][aria-haspopup="menu"]:not([data-dxui-menubar-trigger])::after"#
-    ),
-    "submenu chevron indicator must exclude top-level [data-dxui-menubar-trigger] File/Edit/View/Theme buttons"
+    !css.contains(r#"[role="menuitem"][aria-haspopup="menu"]"#),
+    "obsolete ::after mask submenu chevron fallback must be removed after upgrading to dioxus-shadcn 0.11.0"
+  );
+  assert!(
+    css.contains(".ms-auto { margin-inline-start: auto; }")
+      && css.contains(".size-4 { width: 1rem; height: 1rem; }")
+      && css.contains(".shrink-0 { flex-shrink: 0; }")
+      && css.contains(".rtl\\:rotate-180:dir(rtl) { rotate: 180deg; }")
+      && css.contains(
+        r#".max-h-\[calc\(100dvh-16px\)\] { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }"#
+      ),
+    "studio.css must back dioxus-shadcn 0.11.0 inline SVG submenu chevron and viewport-clamped menu height utilities"
   );
 
   // 5. Reverse verification: default closed launch renders both dialogs with `hidden` attribute.
@@ -854,7 +859,19 @@ fn ssr_renders_collapsed_zen_panels_and_outside_workbench_unsaved_alert_dialog()
     "Unsaved-changes AlertDialog must be mounted strictly outside ResizablePanelGroup"
   );
   assert!(alert_html.contains(r#"role="alertdialog""#));
-  let alert_slice = &alert_html[alert_pos..(alert_pos + 1600).min(alert_html.len())];
+  let alert_slice = &alert_html[alert_pos..(alert_pos + 1800).min(alert_html.len())];
+  assert!(
+    alert_slice.contains(r#"data-testid="studio-unsaved-cancel""#),
+    "AlertDialogCancel must forward data-testid via dioxus-shadcn 0.11.0 (FB-diagram-006), got: {alert_slice}"
+  );
+  assert!(
+    alert_slice.contains(r#"data-testid="studio-unsaved-discard""#),
+    "Destructive AlertDialogAction must forward data-testid via dioxus-shadcn 0.11.0 (FB-diagram-006), got: {alert_slice}"
+  );
+  assert!(
+    alert_slice.contains(r#"data-testid="studio-unsaved-save""#),
+    "Primary AlertDialogAction must forward data-testid via dioxus-shadcn 0.11.0 (FB-diagram-006), got: {alert_slice}"
+  );
   assert!(
     alert_slice.contains("Save") && alert_slice.contains("Continue"),
     "AlertDialog must offer Save & Continue, got: {alert_slice}"
@@ -905,6 +922,24 @@ fn ssr_renders_shortcuts_dialog_recent_files_and_drop_overlay_outside_workbench(
     "File drop overlay must be mounted strictly outside ResizablePanelGroup"
   );
   assert!(html.contains("Open Recent"));
+  assert!(
+    !html.contains("after:[mask:"),
+    "MenubarSubTrigger must not emit Tailwind arbitrary after:[mask:...] class in dioxus-shadcn 0.11.0 (FB-diagram-007)"
+  );
+  let open_recent_pos = html.find("Open Recent").expect("Open Recent trigger");
+  let open_recent_slice = &html[open_recent_pos..(open_recent_pos + 450).min(html.len())];
+  assert!(
+    open_recent_slice.contains("<svg")
+      && open_recent_slice.contains("ms-auto size-4 shrink-0 rtl:rotate-180")
+      && open_recent_slice.contains(r#"aria-hidden="true""#)
+      && open_recent_slice.contains("M6 3.5l4.5 4.5-4.5 4.5"),
+    "MenubarSubTrigger must render inline SVG chevron via dioxus-shadcn 0.11.0 (FB-diagram-007), got: {open_recent_slice}"
+  );
+  let ctx_menu_src = include_str!("ui/context_menu.rs");
+  assert!(
+    !ctx_menu_src.contains("ctx_opened_at"),
+    "Legacy 180ms context-menu close-race workaround must stay removed after FB-diagram-008 landed in dioxus-shadcn 0.11.0"
+  );
   assert!(html.contains("docs/payments.specdraw.yaml"));
   assert!(html.contains("arch/core.specdraw.json"));
   assert!(html.contains("Clear Recent Files"));

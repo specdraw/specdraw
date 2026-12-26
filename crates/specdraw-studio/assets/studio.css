@@ -2443,24 +2443,11 @@
   flex-shrink: 0;
 }
 
-/* Menubar submenu trigger utilities & chevron indicator */
+/* Menubar / ContextMenu viewport height cap & inline SVG submenu chevron utilities (dioxus-shadcn 0.11.0) */
 .data-\[state\=open\]\:bg-accent[data-state="open"] { background-color: var(--accent); }
-.after\:ms-auto::after { margin-inline-start: auto; }
-.after\:size-4::after { width: 1rem; height: 1rem; }
-.after\:shrink-0::after { flex-shrink: 0; }
-.after\:bg-current::after { background-color: currentColor; }
-.rtl\:after\:rotate-180:dir(rtl)::after { rotate: 180deg; }
-[role="menuitem"][aria-haspopup="menu"]:not([data-dxui-menubar-trigger])::after {
-  content: "";
-  display: inline-block;
-  margin-inline-start: auto;
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  background-color: currentColor;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5l4.5 4.5-4.5 4.5'/%3E%3C/svg%3E") center / contain no-repeat;
-  opacity: 0.7;
-}
+.ms-auto { margin-inline-start: auto; }
+.rtl\:rotate-180:dir(rtl) { rotate: 180deg; }
+.max-h-\[calc\(100dvh-16px\)\] { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
 
 /* Multi-select marquee rectangle rendered in viewport.js (strictly zero IPC during drag). */
 .studio-marquee-box {

@@ -104,29 +104,40 @@
 在 Stage 7 期间，`dioxus-shadcn 0.10.1` 的 `ResizablePanel { collapsed }`、`AlertDialog`、`MenubarSub`、`Dialog`、`Kbd`、`Toolbar`、`ColorSwatch`、`ColorPicker` 均零阻塞支撑了折叠/Zen 模式、未保存防丢确认、Recent Files 子菜单、快捷键速查与多选批量调色；同时记录 2 处真实复现的通用增强建议，待下一批次集中反哺上游 `dioxus-ui`：
 
 ### FB-diagram-006 — `AlertDialogAction` / `AlertDialogCancel` 缺少 `..attributes` 透传
-- **状态**：`CONFIRMED`（`specdraw-studio` S7.2 在 `dioxus-shadcn 0.10.1` 复现）
+- **状态**：`LANDED`（上游 PR [#39](https://github.com/dioxuspress/dioxus-ui/pull/39) 合入 `dioxus-ui` `main` @ `38f88491`，发版 PR [#40](https://github.com/dioxuspress/dioxus-ui/pull/40) 合入 `aa35a028` 并随 `dioxus-shadcn 0.11.0` 发布，附注标签 `v0.11.0`；`specdraw-studio` 已升级至 `dioxus-shadcn = "0.11.0"` 并透传动作按钮 `data-testid`）
 - **上游位置**：`crates/dioxus-shadcn/src/alert_dialog.rs`（及 CLI 模板）
 - **复现证据**：
   - `specdraw-studio` 使用 `AlertDialog` 拦截 `dirty == true` 时的文档替换操作；`AlertDialogContent` 支持 `#[props(extends = GlobalAttributes)]` 透传 `data-testid`，但 `AlertDialogAction` 与 `AlertDialogCancel` 均未暴露 `#[props(extends = GlobalAttributes)]`，无法在动作按钮上直接附加 `data-testid` 或自定义 `aria-*` 属性。
-- **建议方向**：与 RFC 0085（`FB-diagram-005`）保持一致，为 `AlertDialogAction` / `AlertDialogCancel` 补齐 `#[props(extends = GlobalAttributes)]` 透传。
+- **落地与下游接入**：
+  - 上游 `dioxus-shadcn 0.11.0` 为 `AlertDialogAction` 与 `AlertDialogCancel` 补齐 `#[props(extends = GlobalAttributes, extends = button)]` 透传。
+  - 下游 `crates/specdraw-studio/src/ui/dialogs.rs` 已为未保存保护弹窗的取消、放弃与保存按钮分别透传 `data-testid="studio-unsaved-cancel"` / `"studio-unsaved-discard"` / `"studio-unsaved-save"` 并纳入 SSR 回归测试。
 
 ### FB-diagram-007 — `MenubarSubTrigger` 依赖 Tailwind 任意值 `after:[mask:url(...)]` 生成子菜单箭头
-- **状态**：`CONFIRMED`（`specdraw-studio` S7.3 在 `dioxus-shadcn 0.10.1` 复现）
-- **上游位置**：`crates/dioxus-shadcn/src/menubar.rs`（及 CLI 模板）
+- **状态**：`LANDED`（上游 PR [#39](https://github.com/dioxuspress/dioxus-ui/pull/39) / PR [#40](https://github.com/dioxuspress/dioxus-ui/pull/40) 随 `dioxus-shadcn 0.11.0` 发布；`specdraw-studio` 已删除 `::after` mask 回退规则与 SSR `after:[mask:` 豁免）
+- **上游位置**：`crates/dioxus-shadcn/src/{menu_marks.rs, menubar.rs, dropdown_menu.rs, context_menu.rs}`（及 CLI 模板）
 - **复现证据**：
   - `specdraw-studio` 使用 `MenubarSub` / `MenubarSubTrigger` 实现 `File → Open Recent` 子菜单；`MenubarSubTrigger` 发射任意值类名 `after:[mask:url(...)]`，在脱离 Tailwind JIT 构建管的纯 CSS 桌面 WebView 场景下无法直接渲染右侧展开箭头，下游须额外通过 `[role="menuitem"][aria-haspopup="menu"]::after` 提供回退规则，并在 SSR 工具类守护测试中显式豁免 `after:[mask:`。
-- **建议方向**：上游改为内联轻量 `<svg>` 右箭头图标（与 `Select`/`DropdownMenu` 保持一致），同时消除对 Tailwind 任意 `mask` 语法的隐式依赖。
+- **落地与下游接入**：
+  - 上游 `dioxus-shadcn 0.11.0` 将 `MenubarSubTrigger` / `DropdownMenuSubTrigger` / `ContextMenuSubTrigger` 的展开箭头统一改为内联轻量 `<svg>`（`ms-auto size-4 shrink-0 rtl:rotate-180`，`aria-hidden="true"`），彻底消除对 `after:[mask:url(...)]` 的隐式依赖。
+  - 下游 `crates/specdraw-studio/assets/studio.css` 已移除 `[role="menuitem"][aria-haspopup="menu"]:not([data-dxui-menubar-trigger])::after` 及 `.after\:*` 兜底规则，改由标准 `.ms-auto` / `.size-4` / `.shrink-0` / `.rtl\:rotate-180` 驱动；`crates/specdraw-studio/src/app_tests.rs` 已删除 `after:[mask:` 白名单豁免并新增内联 `<svg>` 箭头 SSR 断言。
 
 ---
 
 ## Stage 8（`v0.5.1`）新增上游复核台账
 
 ### FB-diagram-008 — `anchored_overlay` 缺少纵向 `y` 视口钳制且存在二次右键外部关闭竞态
-- **状态**：`CONFIRMED`（`specdraw-studio` S8.4 在 `dioxus-shadcn 0.10.1` 桌面 `WKWebView` 实测复现）
-- **上游位置**：`crates/dioxus-shadcn/src/anchored_overlay.rs`（第 79 行定位脚本与第 97 行 `pointerdown` 捕获监听）
+- **状态**：`LANDED`（上游 PR [#39](https://github.com/dioxuspress/dioxus-ui/pull/39) / PR [#40](https://github.com/dioxuspress/dioxus-ui/pull/40) 随 `dioxus-shadcn 0.11.0` 发布；`specdraw-studio` 已删除 `ctx_opened_at` 180ms 右键关闭竞态兜底）
+- **上游位置**：`crates/dioxus-shadcn/src/{anchored_overlay.rs, context_menu.rs, menubar.rs, dropdown_menu.rs}`（及 CLI 模板）
 - **复现证据**：
   1. **纵向裁剪**：`anchored_overlay_script` 仅对横向 `x` 执行了 `Math.min(Math.max(padding, x), Math.max(padding, viewportWidth - padding - width))`，而纵向 `y = side === "top" ? rect.top - height - offset : rect.bottom + offset` 未按 `[padding, viewportHeight - padding - height]` 钳制。当 `ContextMenuContent` 在窗口中下部展开且菜单项较多时，顶部或底部菜单项直接超出视口裁切。
   2. **二次右键竞态**：当一个 `ContextMenu` 处于打开状态时，在画布另一处右键点击会先后触发 `document` 捕获阶段 `pointerdown`（`e.button === 2`）与画布 `contextmenu`。`anchored_overlay_script` 在捕获阶段收到 `button === 2` 后通过独立 eval 通道异步回传 `"pointer-outside"`，与下游 `viewport.js` 发送的新 `context_menu_request` 产生竞态——若 `"pointer-outside"` 晚到达，会立即关闭刚刚重新打开的菜单。
-- **建议方向**：
-  - 在 `anchored_overlay_script` 中对 `y` 增加对称的视口钳制 `y = Math.min(Math.max(padding, y), Math.max(padding, viewportHeight - padding - height))`（必要时配合 `maxHeight` 限制），确保任意菜单高度都不会超出视口。
-  - 在 `anchored_overlay_script` 的 `onPointerDown` 外部关闭检测中忽略二次右键（`e.button === 2 || (e.button === 0 && e.ctrlKey)`）交由下一次 `contextmenu` 重定位处理，或仅在主按键按下时派发 `"pointer-outside"`。
+- **落地与下游接入**：
+  - 上游 `dioxus-shadcn 0.11.0` 在 `anchored_overlay_script` 中对 `x`/`y` 双轴统一做 `[padding, viewport - padding - size]` 视口钳制（并同步为菜单浮层增加 `max-h-[calc(100dvh-16px)]` 高度保护），且在点锚定浮层 `onPointerDown` 中忽略二次右键与 macOS `Ctrl+Click`、在未 `preventDefault()` 的外部 `contextmenu` 或其他点锚定浮层触发 `dxui:point-overlay-open` 时准确关闭旧菜单。
+  - 下游 `crates/specdraw-studio/src/{app.rs, ui/mod.rs, ui/sidebar.rs, ui/actions.rs, ui/context_menu.rs}` 已彻底删除 `ctx_opened_at` 与 180ms 关闭窗口临时绕过，`ContextMenu::on_open_change` 回归简洁无状态关闭。
+
+---
+
+## `dioxus-shadcn 0.11.0` 上游发布与下游接入记录（`dioxus-ui` PR [#39](https://github.com/dioxuspress/dioxus-ui/pull/39) & PR [#40](https://github.com/dioxuspress/dioxus-ui/pull/40)）
+
+- 上游合入与发版：`dioxus-ui` `main` @ `38f88491`（PR #39 修复 `FB-diagram-006/007/008`）→ `aa35a028`（PR #40，附注标签 `v0.11.0`）→ crates.io 全 4 个 Crate 发布就绪（`dioxus-shadcn-core 0.11.0`、`dioxus-shadcn-primitives 0.11.0`、`dioxus-shadcn 0.11.0`、`dioxus-shadcn-cli 0.11.0`）
+- 本仓依赖状态：`crates/specdraw-studio/Cargo.toml` 已升级至 `dioxus-shadcn = "0.11.0"`（`Cargo.lock` 锁定 `0.11.0`），全部 `FB-diagram-001` 至 `FB-diagram-008` 均已清零并转为 `LANDED`。

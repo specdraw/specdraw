@@ -14,7 +14,7 @@
 //!   (`overflow-hidden`) and outside the canvas CSS Transform container.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dioxus::document::Eval;
 use dioxus::prelude::*;
@@ -227,7 +227,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
   let initial_ctx = config.initial_context_menu.clone();
   let context_menu = use_signal(move || initial_ctx);
-  let ctx_opened_at: Signal<Option<Instant>> = use_signal(|| None);
   let initial_cmd_open = config.initial_command_open;
   let command_open = use_signal(move || initial_cmd_open);
   let initial_cmd_query = config.initial_command_query.clone().unwrap_or_default();
@@ -342,7 +341,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     ime_composing,
     expanded_outline,
     context_menu,
-    ctx_opened_at,
     command_open,
     command_query,
     mermaid_open,

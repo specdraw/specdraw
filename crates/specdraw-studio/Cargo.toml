@@ -16,7 +16,7 @@ categories = ["gui", "visualization"]
 arboard = "3"
 specdraw-core.workspace = true
 dioxus = { version = "0.7", features = ["desktop"] }
-dioxus-shadcn = { version = "0.10.1", features = [
+dioxus-shadcn = { version = "0.11.0", features = [
   "alert-dialog",
   "badge",
   "button",
