@@ -47,9 +47,11 @@ use specdraw_core::theme::ResolvedTheme;
 use crate::clipboard;
 use crate::fonts::bundled_font_face_css;
 use crate::highlight;
+use crate::i18n::{self, UiLocale};
 use crate::preferences::{
-  CodeFontPreset, MAX_CODE_FONT_SIZE_PX, MIN_CODE_FONT_SIZE_PX, StudioPreferences,
-  default_preferences_store_path, load_studio_preferences_from, save_studio_preferences_to,
+  CodeFontPreset, LocalePreference, MAX_CODE_FONT_SIZE_PX, MIN_CODE_FONT_SIZE_PX,
+  StudioPreferences, UiAppearance, default_preferences_store_path, detect_system_locale,
+  load_studio_preferences_from, save_studio_preferences_to,
 };
 use crate::recent::{
   DroppedFileKind, classify_dropped_file, clear_recent_files, default_recent_store_path,
@@ -134,6 +136,7 @@ pub struct StudioLaunchConfig {
   pub initial_new_dialog_open: bool,
   pub initial_unsaved_guard_open: bool,
   pub initial_shortcuts_open: bool,
+  pub initial_settings_open: bool,
   pub initial_drop_overlay_open: bool,
   pub initial_recent_files: Option<Vec<PathBuf>>,
   pub initial_editor_prefs: Option<StudioPreferences>,
@@ -159,6 +162,7 @@ impl Default for StudioLaunchConfig {
       initial_new_dialog_open: false,
       initial_unsaved_guard_open: false,
       initial_shortcuts_open: false,
+      initial_settings_open: false,
       initial_drop_overlay_open: false,
       initial_recent_files: None,
       initial_editor_prefs: None,
@@ -171,7 +175,46 @@ impl Default for StudioLaunchConfig {
 pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let initial_config = config.clone();
   let mut workspace = use_signal(move || init_workspace(&initial_config));
-  let mut ui_theme = use_signal(move || theme_from_preset(workspace.read().doc.theme.preset));
+
+  // Host OS locale probed once at mount (deterministic `En` in hermetic unit/SSR tests).
+  let system_locale = use_hook(|| {
+    if cfg!(test) {
+      UiLocale::En
+    } else {
+      detect_system_locale()
+    }
+  });
+
+  // Persistent app-level preferences (hermetic in unit/SSR tests, OS config dir at runtime).
+  let prefs_store_path: Option<PathBuf> = if cfg!(test) || config.initial_editor_prefs.is_some() {
+    None
+  } else {
+    default_preferences_store_path()
+  };
+  let initial_prefs_seed = config.initial_editor_prefs.clone();
+  let prefs_store_for_init = prefs_store_path.clone();
+  let mut editor_prefs = use_signal(move || {
+    if let Some(explicit) = initial_prefs_seed {
+      explicit.sanitized()
+    } else if let Some(store) = prefs_store_for_init.as_deref() {
+      load_studio_preferences_from(store)
+    } else if cfg!(test) {
+      StudioPreferences {
+        locale: LocalePreference::En,
+        ..StudioPreferences::default()
+      }
+    } else {
+      StudioPreferences::default()
+    }
+  });
+  let prefs_store_sig = use_signal(move || prefs_store_path);
+  let mut apply_editor_prefs = move |next: StudioPreferences| {
+    let clean = next.sanitized();
+    editor_prefs.set(clean.clone());
+    if let Some(store) = prefs_store_sig.peek().as_deref() {
+      let _ = save_studio_preferences_to(store, &clean);
+    }
+  };
 
   // 3-pane widths (left outline | center canvas | right inspector) summing to 100%,
   // plus native collapsible sidebar & Zen focus-mode restoration state.
@@ -194,17 +237,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     .clone()
     .unwrap_or_else(|| "inspector".to_owned());
   let mut right_tab = use_signal(move || initial_rtab);
-  let mut show_grid = use_signal(|| true);
+  let mut show_grid = use_signal(move || editor_prefs.peek().show_grid);
   let initial_minimap = config.initial_minimap_open;
   let mut minimap_open = use_signal(move || initial_minimap);
-  let mut flow_mode = use_signal(FlowPreviewMode::default);
+  let mut flow_mode = use_signal(move || editor_prefs.peek().default_flow_mode);
   let mut outline_query = use_signal(String::new);
   let mut stage_size = use_signal(|| (DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H));
   let mut has_initial_fit = use_signal(|| false);
 
   let mut editor_draft = use_signal(move || workspace.read().raw_source.clone());
   let mut last_synced_source = use_signal(move || workspace.read().raw_source.clone());
-  let mut auto_apply = use_signal(|| true);
+  let mut auto_apply = use_signal(move || editor_prefs.peek().auto_apply_ir);
   let mut auto_apply_seq = use_signal(|| 0_u64);
   let mut connect_target = use_signal(String::new);
   let mut connect_label = use_signal(String::new);
@@ -320,7 +363,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let initial_mmd_open = config.initial_mermaid_open;
   let mut mermaid_open = use_signal(move || initial_mmd_open);
   let mut mermaid_draft = use_signal(|| MERMAID_SAMPLE_FLOW.to_owned());
-  let mut mermaid_enhance = use_signal(|| false);
+  let mut mermaid_enhance = use_signal(move || editor_prefs.peek().mermaid_auto_enhance);
   let mut mermaid_error = use_signal(|| Option::<String>::None);
   let initial_new_open = config.initial_new_dialog_open;
   let mut new_dialog_open = use_signal(move || initial_new_open);
@@ -329,6 +372,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     use_signal(move || initial_unsaved_open.then_some(PendingReplaceAction::OpenNewDialog));
   let initial_shortcuts_open = config.initial_shortcuts_open;
   let mut shortcuts_open = use_signal(move || initial_shortcuts_open);
+  let initial_settings_open = config.initial_settings_open;
+  let mut settings_open = use_signal(move || initial_settings_open);
   let initial_drop_open = config.initial_drop_overlay_open;
   let mut file_drop_active = use_signal(move || initial_drop_open);
   let mut file_drag_depth = use_signal(|| 0_u32);
@@ -359,37 +404,11 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   });
   let recent_store_sig = use_signal(move || recent_store_path);
 
-  // Persistent Code Editor typography preferences (hermetic in unit/SSR tests).
-  let prefs_store_path: Option<PathBuf> = if cfg!(test) || config.initial_editor_prefs.is_some() {
-    None
-  } else {
-    default_preferences_store_path()
-  };
-  let initial_prefs_seed = config.initial_editor_prefs.clone();
-  let prefs_store_for_init = prefs_store_path.clone();
-  let mut editor_prefs = use_signal(move || {
-    if let Some(explicit) = initial_prefs_seed {
-      explicit.sanitized()
-    } else if let Some(store) = prefs_store_for_init.as_deref() {
-      load_studio_preferences_from(store)
-    } else {
-      StudioPreferences::default()
-    }
-  });
-  let prefs_store_sig = use_signal(move || prefs_store_path);
-  let mut apply_editor_prefs = move |next: StudioPreferences| {
-    let clean = next.sanitized();
-    editor_prefs.set(clean.clone());
-    if let Some(store) = prefs_store_sig.peek().as_deref() {
-      let _ = save_studio_preferences_to(store, &clean);
-    }
-  };
-  let mut open_code_font_settings = move || {
-    right_collapsed.set(false);
-    right_tab.set("theme".to_owned());
+  let mut open_settings_dialog = move || {
+    settings_open.set(true);
   };
 
-  // Export panel configuration & last exported artifact summary.
+  // Export panel configuration & last exported artifact summary (seeded from persisted prefs).
   let mut export_dir = use_signal(move || {
     workspace
       .read()
@@ -400,9 +419,50 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut export_svg = use_signal(|| true);
   let mut export_png = use_signal(|| true);
   let mut export_pdf = use_signal(|| true);
-  let mut export_scale = use_signal(|| 2.0_f32);
-  let mut export_themes = use_signal(|| ExportThemeMode::Both);
+  let mut export_scale = use_signal(move || f32::from(editor_prefs.peek().default_png_scale));
+  let mut export_themes = use_signal(move || editor_prefs.peek().default_export_themes);
   let mut last_exports = use_signal(Vec::<ExportArtifact>::new);
+
+  let mut set_show_grid_pref = move |next: bool| {
+    show_grid.set(next);
+    let mut updated = editor_prefs.peek().clone();
+    updated.show_grid = next;
+    apply_editor_prefs(updated);
+  };
+  let mut set_flow_mode_pref = move |next: FlowPreviewMode| {
+    flow_mode.set(next);
+    let mut updated = editor_prefs.peek().clone();
+    updated.default_flow_mode = next;
+    apply_editor_prefs(updated);
+  };
+  let mut set_auto_apply_pref = move |next: bool| {
+    auto_apply.set(next);
+    let mut updated = editor_prefs.peek().clone();
+    updated.auto_apply_ir = next;
+    apply_editor_prefs(updated);
+  };
+  let set_mermaid_enhance_pref = move |next: bool| {
+    mermaid_enhance.set(next);
+    let mut updated = editor_prefs.peek().clone();
+    updated.mermaid_auto_enhance = next;
+    apply_editor_prefs(updated);
+  };
+  let mut set_export_scale_pref = move |next: u8| {
+    let clamped = next.clamp(
+      crate::preferences::MIN_PNG_SCALE,
+      crate::preferences::MAX_PNG_SCALE,
+    );
+    export_scale.set(f32::from(clamped));
+    let mut updated = editor_prefs.peek().clone();
+    updated.default_png_scale = clamped;
+    apply_editor_prefs(updated);
+  };
+  let mut set_export_themes_pref = move |next: ExportThemeMode| {
+    export_themes.set(next);
+    let mut updated = editor_prefs.peek().clone();
+    updated.default_export_themes = next;
+    apply_editor_prefs(updated);
+  };
 
   let mut notice_seq = use_signal(|| 1_u64);
   let mut notices = use_signal(Vec::<StudioNotice>::new);
@@ -803,7 +863,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   let next_expanded = default_expanded_outline_ids(&workspace.peek().outline);
                   expanded_outline.set(next_expanded);
                   sync_peers_to_js(&workspace.peek());
-                  ui_theme.set(theme_from_preset(workspace.peek().doc.theme.preset));
                 }
               }
             }
@@ -1101,7 +1160,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         workspace.write().camera = next_cam;
         sync_camera_to_js(next_cam);
         sync_peers_to_js(&workspace.read());
-        ui_theme.set(theme_from_preset(workspace.read().doc.theme.preset));
         push_notice(
           "Sample Loaded",
           format!("Switched to {} golden fixture.", sample.label()),
@@ -1116,7 +1174,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     let res = workspace.write().set_theme_preset(preset);
     match res {
       Ok(()) => {
-        ui_theme.set(theme_from_preset(preset));
         push_notice(
           "Theme Updated",
           format!("Applied {}.", preset.label()),
@@ -1173,7 +1230,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         workspace.write().camera = next_cam;
         sync_camera_to_js(next_cam);
         sync_peers_to_js(&workspace.read());
-        ui_theme.set(theme_from_preset(workspace.read().doc.theme.preset));
         export_dir.set(
           workspace
             .read()
@@ -1336,7 +1392,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
         expanded_outline.set(next_expanded);
         sync_peers_to_js(&workspace.read());
-        ui_theme.set(theme_from_preset(workspace.read().doc.theme.preset));
         push_notice(
           "IR Applied",
           "Re-rendered diagram from inline IR source.".to_owned(),
@@ -2309,17 +2364,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "cmd:toggle-zen-mode" => do_toggle_zen_mode(),
       "cmd:toggle-minimap" => minimap_open.set(!minimap_open()),
       "cmd:shortcuts" => shortcuts_open.set(true),
-      "cmd:flow-hover" => flow_mode.set(FlowPreviewMode::Hover),
-      "cmd:flow-auto" => flow_mode.set(FlowPreviewMode::Auto),
-      "cmd:flow-all" => flow_mode.set(FlowPreviewMode::All),
-      "cmd:flow-marked" => flow_mode.set(FlowPreviewMode::Marked),
-      "cmd:flow-off" => flow_mode.set(FlowPreviewMode::Off),
+      "cmd:flow-hover" => set_flow_mode_pref(FlowPreviewMode::Hover),
+      "cmd:flow-auto" => set_flow_mode_pref(FlowPreviewMode::Auto),
+      "cmd:flow-all" => set_flow_mode_pref(FlowPreviewMode::All),
+      "cmd:flow-marked" => set_flow_mode_pref(FlowPreviewMode::Marked),
+      "cmd:flow-off" => set_flow_mode_pref(FlowPreviewMode::Off),
       "cmd:theme-light" => toggle_doc_theme(ThemePreset::EditorialLight),
       "cmd:theme-dark" => toggle_doc_theme(ThemePreset::EditorialDark),
       "cmd:theme-blueprint" => toggle_doc_theme(ThemePreset::Blueprint),
       "cmd:theme-academic" => toggle_doc_theme(ThemePreset::Academic),
       "cmd:theme-sketch" => toggle_doc_theme(ThemePreset::Sketch),
-      "cmd:editor-font" => open_code_font_settings(),
+      "cmd:settings" | "cmd:editor-font" => open_settings_dialog(),
       "cmd:undo" => do_undo(),
       "cmd:redo" => do_redo(),
       "cmd:add-node" => do_add_node(),
@@ -2385,8 +2440,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let pending_replace_snapshot = pending_replace();
   let unsaved_guard_open = pending_replace_snapshot.is_some();
   let cur_editor_prefs = editor_prefs();
+  let locale = cur_editor_prefs.effective_locale_with_system(system_locale);
+  let chrome_is_dark = cur_editor_prefs.appearance.is_dark(doc_preset);
+  let active_chrome_theme = resolve_chrome_theme(cur_editor_prefs.appearance, doc_preset);
   let editor_prefs_style = cur_editor_prefs.css_var_style();
-  let editor_prefs_root_css = cur_editor_prefs.root_css_rule();
+  let editor_prefs_root_css = cur_editor_prefs.root_css_rule_with_scheme(chrome_is_dark);
+  let prefs_path_display = prefs_store_sig
+    .peek()
+    .as_ref()
+    .or(default_preferences_store_path().as_ref())
+    .map(|p| p.display().to_string())
+    .unwrap_or_else(|| "preferences.json".to_owned());
 
   rsx! {
     document::Title { "{window_title}" }
@@ -2397,16 +2461,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
 
     ThemeController {
-      theme: ui_theme(),
+      theme: active_chrome_theme,
       storage_key: "specdraw-studio-theme".to_owned(),
-      on_theme_change: move |next: Theme| ui_theme.set(next),
+      on_theme_change: move |_| {},
     }
 
     div {
       class: "studio-shell",
+      lang: "{locale.html_lang()}",
       style: "{editor_prefs_style}",
       tabindex: "0",
       "data-studio-root": "true",
+      "data-ui-locale": "{locale.html_lang()}",
+      "data-ui-chrome": if chrome_is_dark { "dark" } else { "light" },
       ondragenter: move |event: DragEvent| {
         event.prevent_default();
         let next = file_drag_depth() + 1;
@@ -2462,6 +2529,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           }
           if pending_replace.read().is_some() {
             pending_replace.set(None);
+          } else if settings_open() {
+            settings_open.set(false);
           } else if shortcuts_open() {
             shortcuts_open.set(false);
           } else if context_menu.read().is_some() {
@@ -2482,6 +2551,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           return;
         }
         let overlays_open = pending_replace.read().is_some()
+          || settings_open()
           || shortcuts_open()
           || context_menu.read().is_some()
           || new_dialog_open()
@@ -2608,6 +2678,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           Key::Character(ref ch) if ch == "/" => {
             event.prevent_default();
             shortcuts_open.set(!shortcuts_open());
+          }
+          Key::Character(ref ch) if ch == "," => {
+            event.prevent_default();
+            settings_open.set(!settings_open());
           }
           Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") && mods.shift() => {
             event.prevent_default();
@@ -2828,6 +2902,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 }
                 MenubarSeparator {}
                 MenubarItem {
+                  onclick: move |_| open_settings_dialog(),
+                  "Settings…"
+                  MenubarShortcut { "⌘," }
+                }
+                MenubarSeparator {}
+                MenubarItem {
                   onclick: move |_| request_replace_action(PendingReplaceAction::OpenMermaidDialog),
                   "Import Mermaid..."
                   MenubarShortcut { "⇧⌘M" }
@@ -3008,7 +3088,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 }
                 MenubarSeparator {}
                 MenubarItem {
-                  onclick: move |_| show_grid.set(!show_grid()),
+                  onclick: move |_| set_show_grid_pref(!show_grid()),
                   if show_grid() { "Hide Dot Grid" } else { "Show Dot Grid" }
                 }
                 MenubarItem {
@@ -3020,7 +3100,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 for fm in FlowPreviewMode::ALL {
                   MenubarItem {
                     key: "{fm.as_str()}",
-                    onclick: move |_| flow_mode.set(fm),
+                    onclick: move |_| set_flow_mode_pref(fm),
                     if flow_mode() == fm { "✓ {fm.label()}" } else { "{fm.label()}" }
                   }
                 }
@@ -3030,8 +3110,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   "Focus Lint Diagnostics"
                 }
                 MenubarItem {
-                  onclick: move |_| open_code_font_settings(),
-                  "Code Editor Font & Size…"
+                  onclick: move |_| open_settings_dialog(),
+                  "Settings…"
+                  MenubarShortcut { "⌘," }
                 }
               }
             }
@@ -3270,6 +3351,28 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               span { "Dark" }
             }
           }
+          Button {
+            variant: ButtonVariant::Ghost,
+            size: ButtonSize::Xs,
+            title: locale.t("Settings (⌘,)", "设置 (⌘,)"),
+            "aria-label": locale.t("Settings", "设置"),
+            "data-testid": "btn-open-settings",
+            onclick: move |_| open_settings_dialog(),
+            svg {
+              class: "size-3.5 shrink-0",
+              width: "14",
+              height: "14",
+              "aria-hidden": "true",
+              view_box: "0 0 24 24",
+              fill: "none",
+              stroke: "currentColor",
+              stroke_width: "2",
+              stroke_linecap: "round",
+              stroke_linejoin: "round",
+              circle { cx: "12", cy: "12", r: "3" }
+              path { d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" }
+            }
+          }
         }
       }
 
@@ -3467,8 +3570,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               "aria-label": "Apply or revert source edits",
                               ToolbarButton {
                                 "data-testid": "tb-ir-font-settings",
-                                title: "Code Editor Font & Size",
-                                onclick: move |_| open_code_font_settings(),
+                                title: locale.t("Code Editor Font & Settings (⌘,)", "代码字体与设置 (⌘,)"),
+                                onclick: move |_| open_settings_dialog(),
                                 "Aa"
                               }
                               ToolbarToggle {
@@ -3477,7 +3580,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                 title: "Automatically re-render 300ms after typing stops",
                                 onclick: move |_| {
                                   let next = !auto_apply();
-                                  auto_apply.set(next);
+                                  set_auto_apply_pref(next);
                                   if next && *editor_draft.peek() != workspace.peek().raw_source {
                                     schedule_ir_auto_apply();
                                   }
@@ -3763,7 +3866,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         pressed: flow_mode() != FlowPreviewMode::Off,
                         "data-testid": "tb-flow-mode",
                         title: "Cycle flow animation mode (Hover / Auto / All / Marked / Off)",
-                        onclick: move |_| flow_mode.set(flow_mode().next()),
+                        onclick: move |_| set_flow_mode_pref(flow_mode().next()),
                         "{flow_mode().label()}"
                       }
                     }
@@ -7511,116 +7614,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
                   div {
                     class: "studio-section",
-                    "data-testid": "code-editor-font-section",
-                    div {
-                      class: "studio-field-row",
-                      span { class: "studio-section-title", "Code Editor" }
-                      Button {
-                        variant: ButtonVariant::Ghost,
-                        size: ButtonSize::Xs,
-                        disabled: cur_editor_prefs.is_code_editor_default(),
-                        "data-testid": "btn-code-font-reset",
-                        onclick: move |_| {
-                          let mut next = editor_prefs.peek().clone();
-                          next.reset_code_editor();
-                          apply_editor_prefs(next);
-                        },
-                        "Reset"
-                      }
+                    div { class: "studio-section-title", {locale.t("Studio Preferences", "应用设置")} }
+                    p {
+                      class: "text-xs text-muted-foreground",
+                      {locale.t("Interface language, window appearance, code editor font & size, and default export options live in Settings.", "界面语言、窗口明暗外观、代码编辑器字体/字号及默认导出项已在「设置」中集中管理。")}
                     }
-                    div {
-                      class: "flex flex-col gap-1",
-                      label {
-                        class: "studio-kv-label",
-                        r#for: "studio-code-font-select",
-                        "Code Font (IR & Mermaid)"
-                      }
-                      NativeSelect {
-                        id: "studio-code-font-select",
-                        size: NativeSelectSize::Sm,
-                        "data-testid": "select-code-font",
-                        "aria-label": "Code editor font family",
-                        on_value_change: move |v: String| {
-                          let mut next = editor_prefs.peek().clone();
-                          next.font_preset = CodeFontPreset::parse(&v);
-                          apply_editor_prefs(next);
-                        },
-                        for preset in CodeFontPreset::ALL {
-                          NativeSelectOption {
-                            key: "{preset.as_str()}",
-                            value: preset.as_str().to_owned(),
-                            selected: cur_editor_prefs.font_preset == *preset,
-                            "{preset.label()}"
-                          }
-                        }
-                      }
-                    }
-                    if cur_editor_prefs.font_preset == CodeFontPreset::Custom {
-                      div {
-                        class: "flex flex-col gap-1",
-                        onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
-                        label {
-                          class: "studio-kv-label",
-                          r#for: "studio-custom-font-input",
-                          "Custom Font Family"
-                        }
-                        Input {
-                          id: "studio-custom-font-input",
-                          value: cur_editor_prefs.custom_font_family.clone(),
-                          placeholder: "e.g. Monaco, Fira Code, Sarasa Mono SC".to_owned(),
-                          size: InputSize::Sm,
-                          "data-testid": "input-custom-code-font",
-                          "aria-label": "Custom code editor font family",
-                          on_value_change: move |v: String| {
-                            let mut next = editor_prefs.peek().clone();
-                            next.custom_font_family = v;
-                            apply_editor_prefs(next);
-                          },
-                        }
-                      }
-                    }
-                    div {
-                      class: "studio-field-row",
-                      span { class: "studio-kv-label", "Font Size" }
-                      div {
-                        class: "studio-font-size-stepper",
-                        Button {
-                          variant: ButtonVariant::Outline,
-                          size: ButtonSize::Xs,
-                          disabled: cur_editor_prefs.font_size_px <= MIN_CODE_FONT_SIZE_PX,
-                          "data-testid": "btn-code-font-dec",
-                          "aria-label": "Decrease code editor font size",
-                          onclick: move |_| {
-                            let mut next = editor_prefs.peek().clone();
-                            next.font_size_px = next.font_size_px.saturating_sub(1);
-                            apply_editor_prefs(next);
-                          },
-                          "−"
-                        }
-                        span {
-                          class: "studio-font-size-readout",
-                          "data-testid": "code-font-size-value",
-                          "{cur_editor_prefs.font_size_px}px"
-                        }
-                        Button {
-                          variant: ButtonVariant::Outline,
-                          size: ButtonSize::Xs,
-                          disabled: cur_editor_prefs.font_size_px >= MAX_CODE_FONT_SIZE_PX,
-                          "data-testid": "btn-code-font-inc",
-                          "aria-label": "Increase code editor font size",
-                          onclick: move |_| {
-                            let mut next = editor_prefs.peek().clone();
-                            next.font_size_px = next.font_size_px.saturating_add(1);
-                            apply_editor_prefs(next);
-                          },
-                          "+"
-                        }
-                      }
-                    }
-                    div {
-                      class: "studio-code-preview",
-                      "data-testid": "code-font-preview",
-                      "id: order_flow  # 订单履约 0O 1lI -> ==>"
+                    Button {
+                      variant: ButtonVariant::Outline,
+                      size: ButtonSize::Sm,
+                      class: "w-full justify-between",
+                      "data-testid": "btn-theme-open-settings",
+                      onclick: move |_| open_settings_dialog(),
+                      span { {locale.t("Open Settings…", "打开设置…")} }
+                      Kbd { size: KbdSize::Sm, "⌘," }
                     }
                   }
 
@@ -7731,7 +7737,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       NativeSelect {
                         size: NativeSelectSize::Sm,
                         "aria-label": "Export theme mode",
-                        on_value_change: move |v: String| export_themes.set(ExportThemeMode::parse(&v)),
+                        on_value_change: move |v: String| {
+                          set_export_themes_pref(ExportThemeMode::parse(&v));
+                        },
                         NativeSelectOption { value: "both".to_owned(), selected: export_themes() == ExportThemeMode::Both, "Both (Light + Dark)" }
                         NativeSelectOption { value: "all".to_owned(), selected: export_themes() == ExportThemeMode::All, "All 5 Themes" }
                         NativeSelectOption { value: "current".to_owned(), selected: export_themes() == ExportThemeMode::Current, "Active Theme ({doc_preset.label()})" }
@@ -7775,8 +7783,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         size: NativeSelectSize::Sm,
                         "aria-label": "Export PNG scale",
                         on_value_change: move |v: String| {
-                          if let Ok(parsed) = v.parse::<f32>() {
-                            export_scale.set(parsed);
+                          if let Ok(parsed) = v.parse::<u8>() {
+                            set_export_scale_pref(parsed);
                           }
                         },
                         NativeSelectOption { value: "1".to_owned(), selected: (export_scale() - 1.0).abs() < 0.01, "1x (Standard)" }
@@ -8862,7 +8870,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   size: SwitchSize::Sm,
                   "aria-label": "SpecDraw Auto-Enhance imported Mermaid diagram",
                   "data-testid": "mermaid-enhance-switch",
-                  on_checked_change: move |next| mermaid_enhance.set(next),
+                  on_checked_change: set_mermaid_enhance_pref,
                 }
               }
             }
@@ -9240,7 +9248,526 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       }
     }
 
-    // 7. Window File-Drop Indicator Overlay (strictly outside Transform container, zero backdrop-filter).
+    // 7. Studio Settings Dialog (mounted outside workbench & Transform container, zero blur).
+    Dialog {
+      open: Some(settings_open()),
+      on_open_change: move |next| settings_open.set(next),
+      DialogOverlay {}
+      DialogContent {
+        class: "p-4 max-w-xl overflow-hidden rounded-xl",
+        "data-testid": "studio-settings-dialog",
+        div {
+          class: "flex flex-col gap-3",
+          div {
+            class: "flex items-center justify-between gap-2",
+            DialogTitle {
+              class: "text-sm font-semibold",
+              {locale.t("Settings", "设置")}
+            }
+            Kbd { size: KbdSize::Sm, "⌘," }
+          }
+          DialogDescription {
+            class: "text-xs text-muted-foreground",
+            {locale.t("Application preferences apply immediately and persist across launches. Diagram-specific themes remain inside each .specdraw.yaml file.", "应用级偏好立即生效并自动持久化保存；具体图表的配色与主题仍独立保存在各自的 .specdraw.yaml 文件中。")}
+          }
+          div {
+            class: "studio-settings-body",
+            // Group 1: General (Language & Window Appearance)
+            div {
+              class: "studio-settings-group",
+              "data-testid": "settings-group-general",
+              div {
+                class: "studio-section-title",
+                {locale.t("General", "常规")}
+              }
+              div {
+                class: "studio-settings-row",
+                div {
+                  class: "studio-settings-row-info",
+                  label {
+                    class: "studio-settings-row-title",
+                    r#for: "settings-locale-select",
+                    {locale.t("Interface Language", "界面语言")}
+                  }
+                  span {
+                    class: "studio-settings-row-desc",
+                    {locale.t("Switches menus, inspector, lint guidance, and command palette live.", "实时切换菜单、检查器、质检建议与命令面板语言，不影响底层 IR 与 CLI。")}
+                  }
+                }
+                div {
+                  class: "studio-settings-control",
+                  NativeSelect {
+                    id: "settings-locale-select",
+                    size: NativeSelectSize::Sm,
+                    "data-testid": "select-settings-locale",
+                    "aria-label": locale.t("Interface Language", "界面语言"),
+                    on_value_change: move |v: String| {
+                      let mut next = editor_prefs.peek().clone();
+                      next.locale = LocalePreference::parse(&v);
+                      apply_editor_prefs(next);
+                    },
+                    for pref in LocalePreference::ALL {
+                      NativeSelectOption {
+                        key: "{pref.as_str()}",
+                        value: pref.as_str().to_owned(),
+                        selected: cur_editor_prefs.locale == pref,
+                        "{i18n::locale_preference_label(locale, pref)}"
+                      }
+                    }
+                  }
+                }
+              }
+              div {
+                class: "flex flex-col gap-1.5",
+                span {
+                  class: "studio-settings-row-title",
+                  {locale.t("Window Appearance", "窗口外观")}
+                }
+                div {
+                  class: "studio-appearance-grid",
+                  role: "group",
+                  "aria-label": locale.t("Window Appearance", "窗口外观"),
+                  for app_mode in UiAppearance::ALL {
+                    button {
+                      key: "{app_mode.as_str()}",
+                      r#type: "button",
+                      class: if cur_editor_prefs.appearance == app_mode {
+                        "studio-appearance-btn is-active"
+                      } else {
+                        "studio-appearance-btn"
+                      },
+                      "aria-pressed": (cur_editor_prefs.appearance == app_mode).to_string(),
+                      "data-testid": "btn-appearance-{app_mode.as_str()}",
+                      onclick: move |_| {
+                        let mut next = editor_prefs.peek().clone();
+                        next.appearance = app_mode;
+                        apply_editor_prefs(next);
+                      },
+                      "{i18n::ui_appearance_label(locale, app_mode)}"
+                    }
+                  }
+                }
+                span {
+                  class: "studio-settings-row-desc",
+                  "{i18n::ui_appearance_desc(locale, cur_editor_prefs.appearance)}"
+                }
+              }
+            }
+
+            // Group 2: Code Editor (IR & Mermaid typography + Auto-Apply)
+            div {
+              class: "studio-settings-group",
+              "data-testid": "code-editor-font-section",
+              div {
+                class: "studio-field-row",
+                span {
+                  class: "studio-section-title",
+                  {locale.t("Code Editor", "代码编辑器")}
+                }
+                Button {
+                  variant: ButtonVariant::Ghost,
+                  size: ButtonSize::Xs,
+                  disabled: cur_editor_prefs.is_code_editor_default(),
+                  "data-testid": "btn-code-font-reset",
+                  onclick: move |_| {
+                    let mut next = editor_prefs.peek().clone();
+                    next.reset_code_editor();
+                    apply_editor_prefs(next);
+                  },
+                  {locale.t("Reset Font", "恢复默认字体")}
+                }
+              }
+              div {
+                class: "studio-settings-row",
+                div {
+                  class: "studio-settings-row-info",
+                  label {
+                    class: "studio-settings-row-title",
+                    r#for: "studio-code-font-select",
+                    {locale.t("Code Font (IR & Mermaid)", "代码字体（IR 与 Mermaid）")}
+                  }
+                  span {
+                    class: "studio-settings-row-desc",
+                    {locale.t("Built-in Maple Mono CN aligns CJK & Latin 2:1 cleanly.", "内置 Maple Mono CN 严格保持中英 2:1 等宽对齐，亦可切换系统或自定义字体。")}
+                  }
+                }
+                div {
+                  class: "studio-settings-control",
+                  NativeSelect {
+                    id: "studio-code-font-select",
+                    size: NativeSelectSize::Sm,
+                    "data-testid": "select-code-font",
+                    "aria-label": locale.t("Code editor font family", "代码编辑器字体"),
+                    on_value_change: move |v: String| {
+                      let mut next = editor_prefs.peek().clone();
+                      next.font_preset = CodeFontPreset::parse(&v);
+                      apply_editor_prefs(next);
+                    },
+                    for preset in CodeFontPreset::ALL {
+                      NativeSelectOption {
+                        key: "{preset.as_str()}",
+                        value: preset.as_str().to_owned(),
+                        selected: cur_editor_prefs.font_preset == *preset,
+                        "{i18n::code_font_preset_label(locale, *preset)}"
+                      }
+                    }
+                  }
+                }
+              }
+              if cur_editor_prefs.font_preset == CodeFontPreset::Custom {
+                div {
+                  class: "flex flex-col gap-1",
+                  onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                  label {
+                    class: "studio-kv-label",
+                    r#for: "studio-custom-font-input",
+                    {locale.t("Custom Font Family", "自定义字体名称")}
+                  }
+                  Input {
+                    id: "studio-custom-font-input",
+                    value: cur_editor_prefs.custom_font_family.clone(),
+                    placeholder: locale.t(
+                      "e.g. Monaco, Fira Code, Sarasa Mono SC",
+                      "例如：Monaco, Fira Code, Sarasa Mono SC",
+                    ).to_owned(),
+                    size: InputSize::Sm,
+                    "data-testid": "input-custom-code-font",
+                    "aria-label": locale.t("Custom code editor font family", "自定义代码编辑器字体"),
+                    on_value_change: move |v: String| {
+                      let mut next = editor_prefs.peek().clone();
+                      next.custom_font_family = v;
+                      apply_editor_prefs(next);
+                    },
+                  }
+                }
+              }
+              div {
+                class: "studio-settings-row",
+                div {
+                  class: "studio-settings-row-info",
+                  span {
+                    class: "studio-settings-row-title",
+                    {locale.t("Font Size", "字号大小")}
+                  }
+                  span {
+                    class: "studio-settings-row-desc",
+                    {locale.t("Synced across line-number gutter, highlight layer, and input caret.", "同步控制行号槽、高亮层与编辑光标的整数行高。")}
+                  }
+                }
+                div {
+                  class: "studio-font-size-stepper",
+                  Button {
+                    variant: ButtonVariant::Outline,
+                    size: ButtonSize::Xs,
+                    disabled: cur_editor_prefs.font_size_px <= MIN_CODE_FONT_SIZE_PX,
+                    "data-testid": "btn-code-font-dec",
+                    "aria-label": locale.t("Decrease code editor font size", "减小代码字号"),
+                    onclick: move |_| {
+                      let mut next = editor_prefs.peek().clone();
+                      next.font_size_px = next.font_size_px.saturating_sub(1);
+                      apply_editor_prefs(next);
+                    },
+                    "−"
+                  }
+                  span {
+                    class: "studio-font-size-readout",
+                    "data-testid": "code-font-size-value",
+                    "{cur_editor_prefs.font_size_px}px"
+                  }
+                  Button {
+                    variant: ButtonVariant::Outline,
+                    size: ButtonSize::Xs,
+                    disabled: cur_editor_prefs.font_size_px >= MAX_CODE_FONT_SIZE_PX,
+                    "data-testid": "btn-code-font-inc",
+                    "aria-label": locale.t("Increase code editor font size", "增大代码字号"),
+                    onclick: move |_| {
+                      let mut next = editor_prefs.peek().clone();
+                      next.font_size_px = next.font_size_px.saturating_add(1);
+                      apply_editor_prefs(next);
+                    },
+                    "+"
+                  }
+                }
+              }
+              div {
+                class: "studio-code-preview",
+                "data-testid": "code-font-preview",
+                "id: order_flow  # 订单履约 0O 1lI -> ==>"
+              }
+              div {
+                class: "studio-settings-row",
+                div {
+                  class: "studio-settings-row-info",
+                  span {
+                    class: "studio-settings-row-title",
+                    {locale.t("Auto-Apply IR Edits", "IR 编辑自动渲染")}
+                  }
+                  span {
+                    class: "studio-settings-row-desc",
+                    {locale.t("Re-render canvas 300ms after typing stops without losing camera position.", "停止输入 300ms 后自动重新渲染画布，并保持当前视口位置。")}
+                  }
+                }
+                Switch {
+                  checked: auto_apply(),
+                  size: SwitchSize::Sm,
+                  "data-testid": "switch-settings-auto-apply",
+                  "aria-label": locale.t("Auto-Apply IR Edits", "IR 编辑自动渲染"),
+                  on_checked_change: set_auto_apply_pref,
+                }
+              }
+            }
+
+            // Group 3: Canvas & Import
+            div {
+              class: "studio-settings-group",
+              "data-testid": "settings-group-canvas",
+              div {
+                class: "studio-section-title",
+                {locale.t("Canvas & Import", "画布与导入")}
+              }
+              div {
+                class: "studio-settings-row",
+                div {
+                  class: "studio-settings-row-info",
+                  span {
+                    class: "studio-settings-row-title",
+                    {locale.t("Show Canvas Dot Grid", "显示画布点阵网格")}
+                  }
+                  span {
+                    class: "studio-settings-row-desc",
+                    {locale.t("Subtle dot matrix backdrop for visual alignment on the stage.", "在画布背景显示低干扰对齐点阵网格。")}
+                  }
+                }
+                Switch {
+                  checked: show_grid(),
+                  size: SwitchSize::Sm,
+                  "data-testid": "switch-settings-grid",
+                  "aria-label": locale.t("Show Canvas Dot Grid", "显示画布点阵网格"),
+                  on_checked_change: set_show_grid_pref,
+                }
+              }
+              div {
+                class: "studio-settings-row",
+                div {
+                  class: "studio-settings-row-info",
+                  label {
+                    class: "studio-settings-row-title",
+                    r#for: "settings-flow-mode-select",
+                    {locale.t("Default Flow Animation", "默认连线流动模式")}
+                  }
+                  span {
+                    class: "studio-settings-row-desc",
+                    {locale.t("On Hover keeps idle CPU/GPU at 0% while highlighting dependencies on hover.", "「悬停流动」可在空闲时保持 0% CPU/GPU 占用，悬停节点时动态展示依赖流向。")}
+                  }
+                }
+                div {
+                  class: "studio-settings-control",
+                  NativeSelect {
+                    id: "settings-flow-mode-select",
+                    size: NativeSelectSize::Sm,
+                    "data-testid": "select-settings-flow-mode",
+                    "aria-label": locale.t("Default Flow Animation", "默认连线流动模式"),
+                    on_value_change: move |v: String| {
+                      set_flow_mode_pref(FlowPreviewMode::parse(&v));
+                    },
+                    for fm in FlowPreviewMode::ALL {
+                      NativeSelectOption {
+                        key: "{fm.as_str()}",
+                        value: fm.as_str().to_owned(),
+                        selected: flow_mode() == fm,
+                        "{i18n::flow_mode_option_label(locale, fm)}"
+                      }
+                    }
+                  }
+                }
+              }
+              div {
+                class: "studio-settings-row",
+                div {
+                  class: "studio-settings-row-info",
+                  span {
+                    class: "studio-settings-row-title",
+                    {locale.t("Mermaid Auto-Enhance", "Mermaid 导入自动美学强化")}
+                  }
+                  span {
+                    class: "studio-settings-row-desc",
+                    {locale.t("Assign semantic tones and animate primary paths when importing Mermaid.", "导入 Mermaid 时按节点角色自动补色并高亮主链路（保留已有显式样式）。")}
+                  }
+                }
+                Switch {
+                  checked: mermaid_enhance(),
+                  size: SwitchSize::Sm,
+                  "data-testid": "switch-settings-mermaid-enhance",
+                  "aria-label": locale.t("Mermaid Auto-Enhance", "Mermaid 导入自动美学强化"),
+                  on_checked_change: set_mermaid_enhance_pref,
+                }
+              }
+            }
+
+            // Group 4: Export & Data
+            div {
+              class: "studio-settings-group",
+              "data-testid": "settings-group-export",
+              div {
+                class: "studio-section-title",
+                {locale.t("Export & Data", "导出与数据")}
+              }
+              div {
+                class: "studio-settings-row",
+                div {
+                  class: "studio-settings-row-info",
+                  label {
+                    class: "studio-settings-row-title",
+                    r#for: "settings-png-scale-select",
+                    {locale.t("Default PNG Scale", "默认 PNG 导出倍率")}
+                  }
+                  span {
+                    class: "studio-settings-row-desc",
+                    {locale.t("Used for single-file PNG export, batch bundles, and Copy PNG.", "用于单文件 PNG 导出、批量导出包与剪贴板拷贝 PNG。")}
+                  }
+                }
+                div {
+                  class: "studio-settings-control",
+                  NativeSelect {
+                    id: "settings-png-scale-select",
+                    size: NativeSelectSize::Sm,
+                    "data-testid": "select-settings-png-scale",
+                    "aria-label": locale.t("Default PNG Scale", "默认 PNG 导出倍率"),
+                    on_value_change: move |v: String| {
+                      if let Ok(parsed) = v.parse::<u8>() {
+                        set_export_scale_pref(parsed);
+                      }
+                    },
+                    for scale in [1_u8, 2, 3] {
+                      NativeSelectOption {
+                        key: "scale-{scale}",
+                        value: scale.to_string(),
+                        selected: cur_editor_prefs.default_png_scale == scale,
+                        "{i18n::png_scale_label(locale, scale)}"
+                      }
+                    }
+                  }
+                }
+              }
+              div {
+                class: "studio-settings-row",
+                div {
+                  class: "studio-settings-row-info",
+                  label {
+                    class: "studio-settings-row-title",
+                    r#for: "settings-export-themes-select",
+                    {locale.t("Default Export Theme Bundle", "默认导出主题包")}
+                  }
+                  span {
+                    class: "studio-settings-row-desc",
+                    {locale.t("Pre-selected theme set in the Export tab.", "右侧「导出」面板默认选中的主题范围。")}
+                  }
+                }
+                div {
+                  class: "studio-settings-control",
+                  NativeSelect {
+                    id: "settings-export-themes-select",
+                    size: NativeSelectSize::Sm,
+                    "data-testid": "select-settings-export-themes",
+                    "aria-label": locale.t("Default Export Theme Bundle", "默认导出主题包"),
+                    on_value_change: move |v: String| {
+                      set_export_themes_pref(ExportThemeMode::parse(&v));
+                    },
+                    for mode in [
+                      ExportThemeMode::Both,
+                      ExportThemeMode::All,
+                      ExportThemeMode::Current,
+                      ExportThemeMode::Light,
+                      ExportThemeMode::Dark,
+                    ] {
+                      NativeSelectOption {
+                        key: "{mode.as_str()}",
+                        value: mode.as_str().to_owned(),
+                        selected: export_themes() == mode,
+                        "{i18n::export_theme_mode_label(locale, mode)}"
+                      }
+                    }
+                  }
+                }
+              }
+              div {
+                class: "flex flex-col gap-1",
+                span {
+                  class: "studio-kv-label",
+                  {locale.t("Preferences File", "配置文件路径")}
+                }
+                div {
+                  class: "studio-settings-path",
+                  title: "{prefs_path_display}",
+                  "data-testid": "settings-prefs-path",
+                  "{prefs_path_display}"
+                }
+              }
+              div {
+                class: "flex items-center justify-between gap-2 pt-1",
+                Button {
+                  variant: ButtonVariant::Outline,
+                  size: ButtonSize::Xs,
+                  disabled: recent_snapshot.is_empty(),
+                  "data-testid": "btn-settings-clear-recent",
+                  onclick: move |_| {
+                    let store = recent_store_sig.peek().clone();
+                    let _ = clear_recent_files(store.as_deref());
+                    recent_files.set(Vec::new());
+                    push_notice(
+                      locale.t("Recent Files Cleared", "已清空最近打开记录"),
+                      locale.t(
+                        "Removed all entries from Open Recent.",
+                        "已移除「最近打开」中的全部历史路径。",
+                      ).to_owned(),
+                      NoticeLevel::Info,
+                    );
+                  },
+                  {format!("{} ({})", locale.t("Clear Recent Files", "清空最近文件"), recent_snapshot.len())}
+                }
+                Button {
+                  variant: ButtonVariant::Ghost,
+                  size: ButtonSize::Xs,
+                  disabled: cur_editor_prefs.is_default(),
+                  "data-testid": "btn-settings-reset-all",
+                  onclick: move |_| {
+                    let defaults = StudioPreferences::default();
+                    apply_editor_prefs(defaults.clone());
+                    show_grid.set(defaults.show_grid);
+                    flow_mode.set(defaults.default_flow_mode);
+                    auto_apply.set(defaults.auto_apply_ir);
+                    mermaid_enhance.set(defaults.mermaid_auto_enhance);
+                    export_scale.set(f32::from(defaults.default_png_scale));
+                    export_themes.set(defaults.default_export_themes);
+                    push_notice(
+                      locale.t("Settings Reset", "已恢复默认设置"),
+                      locale.t(
+                        "All application preferences restored to defaults.",
+                        "已将全部应用级偏好恢复为出厂默认值。",
+                      ).to_owned(),
+                      NoticeLevel::Info,
+                    );
+                  },
+                  {locale.t("Reset All Settings", "恢复全部默认设置")}
+                }
+              }
+            }
+          }
+          div {
+            class: "flex items-center justify-end gap-2",
+            Button {
+              variant: ButtonVariant::Primary,
+              size: ButtonSize::Sm,
+              "data-testid": "btn-settings-done",
+              onclick: move |_| settings_open.set(false),
+              {locale.t("Done", "完成")}
+            }
+          }
+        }
+      }
+    }
+
+    // 8. Window File-Drop Indicator Overlay (strictly outside Transform container, zero backdrop-filter).
     if file_drop_active() {
       div {
         class: "studio-drop-overlay",
@@ -10120,8 +10647,8 @@ fn init_workspace(config: &StudioLaunchConfig) -> StudioWorkspace {
   ws
 }
 
-const fn theme_from_preset(preset: ThemePreset) -> Theme {
-  if preset.is_dark() {
+const fn resolve_chrome_theme(appearance: UiAppearance, preset: ThemePreset) -> Theme {
+  if appearance.is_dark(preset) {
     Theme::Dark
   } else {
     Theme::Light
@@ -10623,7 +11150,9 @@ mod tests {
       render_with_config(StudioLaunchConfig {
         initial_sample: BuiltInSample::Flowchart,
         initial_right_tab: Some("theme".to_owned()),
+        initial_settings_open: true,
         initial_editor_prefs: Some(StudioPreferences {
+          locale: LocalePreference::En,
           font_preset: CodeFontPreset::Custom,
           custom_font_family: "Monaco".to_owned(),
           font_size_px: 14,
@@ -11846,7 +12375,9 @@ diagram:
       initial_left_tab: Some("source".to_owned()),
       initial_right_tab: Some("theme".to_owned()),
       initial_mermaid_open: true,
+      initial_settings_open: true,
       initial_editor_prefs: Some(StudioPreferences {
+        locale: LocalePreference::En,
         font_preset: CodeFontPreset::Custom,
         custom_font_family: "Monaco".to_owned(),
         font_size_px: 14,
@@ -11854,6 +12385,12 @@ diagram:
       }),
       ..StudioLaunchConfig::default()
     });
+    assert!(
+      font_html.contains(r#"data-testid="studio-settings-dialog""#)
+        && font_html.contains(r#"data-testid="btn-open-settings""#)
+        && font_html.contains(r#"data-testid="btn-theme-open-settings""#),
+      "Settings dialog, topbar gear button, and Theme quick-link must all render cleanly"
+    );
     assert!(
       font_html.contains(r#"data-testid="studio-editor-prefs-css""#)
         && font_html.contains(":root { --studio-code-font: 'Monaco', 'Maple Mono CN'")

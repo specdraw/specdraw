@@ -339,8 +339,8 @@ impl StudioPreferences {
   pub fn root_css_rule_with_scheme(&self, chrome_is_dark: bool) -> String {
     let scheme = if chrome_is_dark { "dark" } else { "light" };
     format!(
-      ":root {{ {} color-scheme: {scheme}; }}",
-      self.css_var_style()
+      "{} :root {{ color-scheme: {scheme}; }}",
+      self.root_css_rule()
     )
   }
 

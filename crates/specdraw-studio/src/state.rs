@@ -5407,6 +5407,12 @@ impl StudioWorkspace {
         shortcut: None,
       },
       CommandAction {
+        id: "cmd:settings".to_owned(),
+        group: "Actions",
+        label: "Open Studio Settings…".to_owned(),
+        shortcut: Some("⌘,"),
+      },
+      CommandAction {
         id: "cmd:editor-font".to_owned(),
         group: "Actions",
         label: "Code Editor Font & Size…".to_owned(),
