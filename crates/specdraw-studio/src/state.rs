@@ -13,12 +13,12 @@ use specdraw_core::geometry::{Point, Rect, snap_to_grid};
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   ArchEdge, ArchLayer, ArchNode, ArchShape, Cardinality, ClassMember, ClassNode, ClassRelation,
-  ClassRelationKind, ClassStereotype, Diagram, DiagramKind, Document, EdgeKind, EdgeOverride,
-  ErColumn, ErEntity, ErKeyKind, ErRelation, FlowDirection, FlowEdge, FlowNode, FlowShape,
-  MessageKind, MindmapLayout, MindmapNode, MindmapRelation, MindmapSide, NodeOverride, Overrides,
-  Participant, ParticipantKind, SeqEvent, SeqMessage, Side, StateKind, StateNode, StateTransition,
-  ThemeConfig, ThemePreset, ThemeTokens, Tone, ViewportState, Visibility, Waypoint,
-  deterministic_edge_key, normalize_hex_color,
+  ClassRelationKind, ClassStereotype, Diagram, DiagramKind, Document, EdgeKind, EdgeLineStyle,
+  EdgeMarker, EdgeOverride, ErColumn, ErEntity, ErKeyKind, ErRelation, FlowDirection, FlowEdge,
+  FlowNode, FlowShape, MessageKind, MindmapLayout, MindmapNode, MindmapRelation, MindmapSide,
+  NodeOverride, Overrides, Participant, ParticipantKind, SeqEvent, SeqMessage, Side, StateKind,
+  StateNode, StateTransition, ThemeConfig, ThemePreset, ThemeTokens, Tone, ViewportState,
+  Visibility, Waypoint, deterministic_edge_key, normalize_hex_color,
 };
 use specdraw_core::render::{Engine, RenderedDiagram, RgbaImage};
 use specdraw_core::theme::ResolvedTheme;
@@ -251,6 +251,20 @@ pub enum EdgeSemantics {
     kind: EdgeKind,
     action: Option<String>,
   },
+}
+
+/// Resolved WYSIWYG visual connector style (line style + start/end markers) for any edge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EdgeVisualStyle {
+  pub from_id: String,
+  pub to_id: String,
+  pub from_label: String,
+  pub to_label: String,
+  pub line_style: EdgeLineStyle,
+  pub start_marker: EdgeMarker,
+  pub end_marker: EdgeMarker,
+  pub semantic_badge: String,
+  pub has_visual_override: bool,
 }
 
 /// Optional semantic style preset when creating a new connection from Quick Connect.
@@ -3832,18 +3846,30 @@ impl StudioWorkspace {
       return Err(format!("Edge '{key}' could not be split."));
     }
 
-    // Carry visual style overrides (`tone`/`color`/`animated`) onto the split edges.
+    // Carry visual style overrides (`tone`/`color`/`animated`/`line_style`/endpoints) onto split edges.
     if let Some(ov) = old_edge_ov {
-      let style_only = EdgeOverride {
+      let first_style = EdgeOverride {
         tone: ov.tone,
-        color: ov.color,
+        color: ov.color.clone(),
         animated: ov.animated,
+        line_style: ov.line_style,
+        start_marker: ov.start_marker,
         ..EdgeOverride::default()
       };
-      if !is_empty_edge_override(&style_only) {
-        self.doc.overrides.edges.insert(id1, style_only.clone());
-        if self.doc.kind() != DiagramKind::Mindmap {
-          self.doc.overrides.edges.insert(id2, style_only);
+      if !is_empty_edge_override(&first_style) {
+        self.doc.overrides.edges.insert(id1, first_style);
+      }
+      if self.doc.kind() != DiagramKind::Mindmap {
+        let second_style = EdgeOverride {
+          tone: ov.tone,
+          color: ov.color,
+          animated: ov.animated,
+          line_style: ov.line_style,
+          end_marker: ov.end_marker,
+          ..EdgeOverride::default()
+        };
+        if !is_empty_edge_override(&second_style) {
+          self.doc.overrides.edges.insert(id2, second_style);
         }
       }
     }
@@ -4384,6 +4410,7 @@ impl StudioWorkspace {
     if let Some(mut ov) = self.doc.overrides.edges.remove(old_key) {
       if reverse {
         std::mem::swap(&mut ov.from_side, &mut ov.to_side);
+        std::mem::swap(&mut ov.start_marker, &mut ov.end_marker);
         ov.waypoints.reverse();
       }
       if clear_waypoints {
@@ -5505,17 +5532,328 @@ impl StudioWorkspace {
     }
   }
 
+  /// Resolves the effective WYSIWYG visual connector style (`line_style`, `start_marker`,
+  /// `end_marker`, endpoint node titles, and semantic badge) for any edge across all 7 kinds.
+  #[must_use]
+  pub fn edge_visual_style(&self, edge_key: &str) -> Option<EdgeVisualStyle> {
+    let key = edge_key.trim();
+    let sem = self.edge_semantics(key)?;
+    let (from_id, to_id) = self.find_edge_endpoints(key)?;
+    let label_map: HashMap<String, String> = self.connectable_node_options().into_iter().collect();
+    let from_label = label_map
+      .get(&from_id)
+      .cloned()
+      .unwrap_or_else(|| from_id.clone());
+    let to_label = label_map
+      .get(&to_id)
+      .cloned()
+      .unwrap_or_else(|| to_id.clone());
+
+    let (def_line, def_start, def_end) = semantic_edge_visual_defaults(&sem);
+    let ov = self.doc.overrides.edges.get(key);
+    let line_style = ov.and_then(|o| o.line_style).unwrap_or(def_line);
+    let start_marker = ov.and_then(|o| o.start_marker).unwrap_or(def_start);
+    let end_marker = ov.and_then(|o| o.end_marker).unwrap_or(def_end);
+    let has_visual_override = ov.is_some_and(|o| {
+      o.line_style.is_some() || o.start_marker.is_some() || o.end_marker.is_some()
+    });
+    let semantic_badge = describe_edge_visual_badge(
+      &sem,
+      line_style,
+      start_marker,
+      end_marker,
+      has_visual_override,
+    );
+
+    Some(EdgeVisualStyle {
+      from_id,
+      to_id,
+      from_label,
+      to_label,
+      line_style,
+      start_marker,
+      end_marker,
+      semantic_badge,
+      has_visual_override,
+    })
+  }
+
+  /// Sets the complete WYSIWYG `(line_style, start_marker, end_marker)` of an edge
+  /// across all 7 diagram kinds while keeping `from`/`to` unchanged and nodes at 0px delta.
+  ///
+  /// When the chosen tuple matches a canonical semantic form for the active diagram kind,
+  /// writes directly to semantic `diagram.*` fields and clears redundant visual overrides;
+  /// otherwise persists the exact WYSIWYG choice in `overrides.edges.<key>`.
+  pub fn set_edge_visual_style(
+    &mut self,
+    edge_key: &str,
+    line_style: EdgeLineStyle,
+    start_marker: EdgeMarker,
+    end_marker: EdgeMarker,
+  ) -> Result<bool, String> {
+    self.flush_pending_history();
+    let key = edge_key.trim();
+    let cur = self
+      .edge_visual_style(key)
+      .ok_or_else(|| format!("Edge '{key}' was not found."))?;
+    if cur.line_style == line_style
+      && cur.start_marker == start_marker
+      && cur.end_marker == end_marker
+    {
+      return Ok(false);
+    }
+
+    let before = self.doc.clone();
+    let mut ov_line: Option<EdgeLineStyle> = None;
+    let mut ov_start: Option<EdgeMarker> = None;
+    let mut ov_end: Option<EdgeMarker> = None;
+
+    match &mut self.doc.diagram {
+      Diagram::Class(cd) => {
+        let Some(r) = find_edge_by_key_mut(&mut cd.relations, key, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) else {
+          return Err(format!("Relation '{key}' was not found."));
+        };
+        if let Some(matched) = match_canonical_class_relation(line_style, start_marker, end_marker)
+        {
+          r.kind = matched;
+        } else {
+          let (def_l, def_s, def_e) = class_relation_visual_defaults(r.kind);
+          ov_line = (line_style != def_l).then_some(line_style);
+          ov_start = (start_marker != def_s).then_some(start_marker);
+          ov_end = (end_marker != def_e).then_some(end_marker);
+        }
+      }
+      Diagram::Er(er) => {
+        let next_fc = start_marker.to_cardinality();
+        let next_tc = end_marker.to_cardinality();
+        let card_will_change = find_edge_by_key(&er.relations, key, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        })
+        .is_some_and(|r| {
+          next_fc.is_some_and(|fc| fc != r.from_card) || next_tc.is_some_and(|tc| tc != r.to_card)
+        });
+        if card_will_change {
+          self.pin_all_node_positions(false);
+        }
+        let Diagram::Er(er) = &mut self.doc.diagram else {
+          unreachable!("diagram kind verified as Er");
+        };
+        let Some(r) = find_edge_by_key_mut(&mut er.relations, key, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) else {
+          return Err(format!("ER relation '{key}' was not found."));
+        };
+        if let Some(fc) = next_fc {
+          r.from_card = fc;
+        } else {
+          ov_start = Some(start_marker);
+        }
+        if let Some(tc) = next_tc {
+          r.to_card = tc;
+        } else {
+          ov_end = Some(end_marker);
+        }
+        match line_style {
+          EdgeLineStyle::Solid => r.identifying = true,
+          EdgeLineStyle::Dashed => r.identifying = false,
+          EdgeLineStyle::Dotted | EdgeLineStyle::Thick => {
+            ov_line = Some(line_style);
+          }
+        }
+      }
+      Diagram::Sequence(seq) => {
+        let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+        let Some(m) = find_seq_message_mut(&mut seq.events, key, &mut pair_counts) else {
+          return Err(format!("Sequence message '{key}' was not found."));
+        };
+        if let Some(matched) = match_canonical_seq_message(line_style, start_marker, end_marker) {
+          m.kind = matched;
+        } else {
+          let (def_l, def_s, def_e) = seq_message_visual_defaults(m.kind);
+          ov_line = (line_style != def_l).then_some(line_style);
+          ov_start = (start_marker != def_s).then_some(start_marker);
+          ov_end = (end_marker != def_e).then_some(end_marker);
+        }
+      }
+      Diagram::Flowchart(flow) => {
+        let Some(e) = find_edge_by_key_mut(&mut flow.edges, key, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        }) else {
+          return Err(format!("Flowchart edge '{key}' was not found."));
+        };
+        apply_generic_edge_visual(
+          &mut e.kind,
+          Some(&mut e.bidirectional),
+          line_style,
+          start_marker,
+          end_marker,
+          &mut ov_line,
+          &mut ov_start,
+          &mut ov_end,
+        );
+      }
+      Diagram::Arch(arch) => {
+        let Some(e) = find_edge_by_key_mut(&mut arch.edges, key, |e| {
+          (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+        }) else {
+          return Err(format!("Architecture edge '{key}' was not found."));
+        };
+        apply_generic_edge_visual(
+          &mut e.kind,
+          Some(&mut e.bidirectional),
+          line_style,
+          start_marker,
+          end_marker,
+          &mut ov_line,
+          &mut ov_start,
+          &mut ov_end,
+        );
+      }
+      Diagram::State(sd) => {
+        let Some(t) = find_edge_by_key_mut(&mut sd.transitions, key, |t| {
+          (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+        }) else {
+          return Err(format!("State transition '{key}' was not found."));
+        };
+        apply_generic_edge_visual(
+          &mut t.kind,
+          None,
+          line_style,
+          start_marker,
+          end_marker,
+          &mut ov_line,
+          &mut ov_start,
+          &mut ov_end,
+        );
+      }
+      Diagram::Mindmap(mm) => {
+        let Some(r) = find_edge_by_key_mut(&mut mm.relations, key, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) else {
+          return Err(format!("Mindmap relation '{key}' was not found."));
+        };
+        apply_generic_edge_visual(
+          &mut r.kind,
+          None,
+          line_style,
+          start_marker,
+          end_marker,
+          &mut ov_line,
+          &mut ov_start,
+          &mut ov_end,
+        );
+      }
+    }
+
+    self.update_edge_visual_override_fields(key, Some(ov_line), Some(ov_start), Some(ov_end));
+
+    if let Err(err) = self.rerender_from_doc(true) {
+      self.doc = before;
+      return Err(err);
+    }
+    self.history.push(before, format!("Style Connector {key}"));
+    Ok(true)
+  }
+
+  /// Updates only the line style (`Solid`/`Dashed`/`Dotted`/`Thick`) of an edge while
+  /// preserving its current start and end markers.
+  pub fn set_edge_line_style(
+    &mut self,
+    edge_key: &str,
+    line_style: EdgeLineStyle,
+  ) -> Result<bool, String> {
+    let cur = self
+      .edge_visual_style(edge_key)
+      .ok_or_else(|| format!("Edge '{edge_key}' was not found."))?;
+    self.set_edge_visual_style(edge_key, line_style, cur.start_marker, cur.end_marker)
+  }
+
+  /// Updates only the start endpoint marker of an edge while keeping `from`/`to`,
+  /// line style, and end marker unchanged.
+  pub fn set_edge_start_marker(
+    &mut self,
+    edge_key: &str,
+    start_marker: EdgeMarker,
+  ) -> Result<bool, String> {
+    let cur = self
+      .edge_visual_style(edge_key)
+      .ok_or_else(|| format!("Edge '{edge_key}' was not found."))?;
+    self.set_edge_visual_style(edge_key, cur.line_style, start_marker, cur.end_marker)
+  }
+
+  /// Updates only the end endpoint marker of an edge while keeping `from`/`to`,
+  /// line style, and start marker unchanged.
+  pub fn set_edge_end_marker(
+    &mut self,
+    edge_key: &str,
+    end_marker: EdgeMarker,
+  ) -> Result<bool, String> {
+    let cur = self
+      .edge_visual_style(edge_key)
+      .ok_or_else(|| format!("Edge '{edge_key}' was not found."))?;
+    self.set_edge_visual_style(edge_key, cur.line_style, cur.start_marker, end_marker)
+  }
+
+  /// Swaps the start and end endpoint markers in place without modifying `from`/`to`.
+  pub fn swap_edge_markers(&mut self, edge_key: &str) -> Result<bool, String> {
+    let cur = self
+      .edge_visual_style(edge_key)
+      .ok_or_else(|| format!("Edge '{edge_key}' was not found."))?;
+    if cur.start_marker == cur.end_marker {
+      return Ok(false);
+    }
+    self.set_edge_visual_style(edge_key, cur.line_style, cur.end_marker, cur.start_marker)
+  }
+
+  fn update_edge_visual_override_fields(
+    &mut self,
+    edge_key: &str,
+    line_style: Option<Option<EdgeLineStyle>>,
+    start_marker: Option<Option<EdgeMarker>>,
+    end_marker: Option<Option<EdgeMarker>>,
+  ) {
+    let mut ov = self
+      .doc
+      .overrides
+      .edges
+      .get(edge_key)
+      .cloned()
+      .unwrap_or_default();
+    if let Some(ls) = line_style {
+      ov.line_style = ls;
+    }
+    if let Some(sm) = start_marker {
+      ov.start_marker = sm;
+    }
+    if let Some(em) = end_marker {
+      ov.end_marker = em;
+    }
+    if is_empty_edge_override(&ov) {
+      self.doc.overrides.edges.remove(edge_key);
+    } else {
+      self.doc.overrides.edges.insert(edge_key.to_owned(), ov);
+    }
+  }
+
   /// Updates `kind: EdgeKind` on `arch`, `flowchart`, `state`, or `mindmap` edges with single-step Undo.
   pub fn set_edge_kind(&mut self, edge_key: &str, kind: EdgeKind) -> Result<bool, String> {
     self.flush_pending_history();
     let key = edge_key.trim();
     let before = self.doc.clone();
+    let had_line_ov = self
+      .doc
+      .overrides
+      .edges
+      .get(key)
+      .is_some_and(|o| o.line_style.is_some());
     let updated = match &mut self.doc.diagram {
       Diagram::Arch(arch) => find_edge_by_key_mut(&mut arch.edges, key, |e| {
         (e.id.as_deref(), e.from.as_str(), e.to.as_str())
       })
       .map(|e| {
-        let changed = e.kind != kind;
+        let changed = e.kind != kind || had_line_ov;
         e.kind = kind;
         changed
       }),
@@ -5523,7 +5861,7 @@ impl StudioWorkspace {
         (e.id.as_deref(), e.from.as_str(), e.to.as_str())
       })
       .map(|e| {
-        let changed = e.kind != kind;
+        let changed = e.kind != kind || had_line_ov;
         e.kind = kind;
         changed
       }),
@@ -5531,7 +5869,7 @@ impl StudioWorkspace {
         (t.id.as_deref(), t.from.as_str(), t.to.as_str())
       })
       .map(|t| {
-        let changed = t.kind != kind;
+        let changed = t.kind != kind || had_line_ov;
         t.kind = kind;
         changed
       }),
@@ -5539,7 +5877,7 @@ impl StudioWorkspace {
         (r.id.as_deref(), r.from.as_str(), r.to.as_str())
       })
       .map(|r| {
-        let changed = r.kind != kind;
+        let changed = r.kind != kind || had_line_ov;
         r.kind = kind;
         changed
       }),
@@ -5550,6 +5888,7 @@ impl StudioWorkspace {
       None => Err(format!("Edge '{key}' was not found.")),
       Some(false) => Ok(false),
       Some(true) => {
+        self.update_edge_visual_override_fields(key, Some(None), None, None);
         if let Err(err) = self.rerender_from_doc(true) {
           self.doc = before;
           return Err(err);
@@ -5571,12 +5910,18 @@ impl StudioWorkspace {
     self.flush_pending_history();
     let key = edge_key.trim();
     let before = self.doc.clone();
+    let had_marker_ov = self
+      .doc
+      .overrides
+      .edges
+      .get(key)
+      .is_some_and(|o| o.start_marker.is_some() || o.end_marker.is_some());
     let updated = match &mut self.doc.diagram {
       Diagram::Arch(arch) => find_edge_by_key_mut(&mut arch.edges, key, |e| {
         (e.id.as_deref(), e.from.as_str(), e.to.as_str())
       })
       .map(|e| {
-        let changed = e.bidirectional != bidirectional;
+        let changed = e.bidirectional != bidirectional || had_marker_ov;
         e.bidirectional = bidirectional;
         changed
       }),
@@ -5584,7 +5929,7 @@ impl StudioWorkspace {
         (e.id.as_deref(), e.from.as_str(), e.to.as_str())
       })
       .map(|e| {
-        let changed = e.bidirectional != bidirectional;
+        let changed = e.bidirectional != bidirectional || had_marker_ov;
         e.bidirectional = bidirectional;
         changed
       }),
@@ -5595,6 +5940,7 @@ impl StudioWorkspace {
       None => Err(format!("Edge '{key}' was not found.")),
       Some(false) => Ok(false),
       Some(true) => {
+        self.update_edge_visual_override_fields(key, None, Some(None), Some(None));
         if let Err(err) = self.rerender_from_doc(true) {
           self.doc = before;
           return Err(err);
@@ -5651,7 +5997,8 @@ impl StudioWorkspace {
     }
   }
 
-  /// Updates the UML relationship type (`ClassRelationKind`) on a `class` edge.
+  /// Updates the UML relationship type (`ClassRelationKind`) on a `class` edge
+  /// and clears any custom line/marker overrides so the preset takes effect cleanly.
   pub fn set_class_relation_kind(
     &mut self,
     edge_key: &str,
@@ -5660,12 +6007,15 @@ impl StudioWorkspace {
     self.flush_pending_history();
     let key = edge_key.trim();
     let before = self.doc.clone();
+    let had_vis_ov = self.doc.overrides.edges.get(key).is_some_and(|o| {
+      o.line_style.is_some() || o.start_marker.is_some() || o.end_marker.is_some()
+    });
     let updated = match &mut self.doc.diagram {
       Diagram::Class(cd) => find_edge_by_key_mut(&mut cd.relations, key, |r| {
         (r.id.as_deref(), r.from.as_str(), r.to.as_str())
       })
       .map(|r| {
-        let changed = r.kind != kind;
+        let changed = r.kind != kind || had_vis_ov;
         r.kind = kind;
         changed
       }),
@@ -5676,6 +6026,7 @@ impl StudioWorkspace {
       None => Err(format!("Relation '{key}' was not found.")),
       Some(false) => Ok(false),
       Some(true) => {
+        self.update_edge_visual_override_fields(key, Some(None), Some(None), Some(None));
         if let Err(err) = self.rerender_from_doc(true) {
           self.doc = before;
           return Err(err);
@@ -5741,7 +6092,7 @@ impl StudioWorkspace {
   }
 
   /// Updates Crow's-Foot `(from_card, to_card)` on an ER relationship while freezing
-  /// entity positions at 0px delta.
+  /// entity positions at 0px delta and clearing any custom endpoint overrides.
   pub fn set_er_relation_cardinalities(
     &mut self,
     edge_key: &str,
@@ -5750,12 +6101,18 @@ impl StudioWorkspace {
   ) -> Result<bool, String> {
     self.flush_pending_history();
     let key = edge_key.trim();
+    let had_marker_ov = self
+      .doc
+      .overrides
+      .edges
+      .get(key)
+      .is_some_and(|o| o.start_marker.is_some() || o.end_marker.is_some());
     let unchanged = match &self.doc.diagram {
       Diagram::Er(er) => find_edge_by_key(&er.relations, key, |r| {
         (r.id.as_deref(), r.from.as_str(), r.to.as_str())
       })
       .ok_or_else(|| format!("ER relation '{key}' was not found."))
-      .map(|r| r.from_card == from_card && r.to_card == to_card)?,
+      .map(|r| r.from_card == from_card && r.to_card == to_card && !had_marker_ov)?,
       _ => return Err("Crow's-Foot cardinality is only supported on ER diagrams.".to_owned()),
     };
     if unchanged {
@@ -5772,6 +6129,7 @@ impl StudioWorkspace {
       r.from_card = from_card;
       r.to_card = to_card;
     }
+    self.update_edge_visual_override_fields(key, None, Some(None), Some(None));
 
     if let Err(err) = self.rerender_from_doc(true) {
       self.doc = before;
@@ -5788,7 +6146,8 @@ impl StudioWorkspace {
     Ok(true)
   }
 
-  /// Toggles solid (`identifying: true`) vs dashed (`identifying: false`) on an ER relation.
+  /// Toggles solid (`identifying: true`) vs dashed (`identifying: false`) on an ER relation
+  /// and clears any custom `line_style` override.
   pub fn set_er_relation_identifying(
     &mut self,
     edge_key: &str,
@@ -5797,12 +6156,18 @@ impl StudioWorkspace {
     self.flush_pending_history();
     let key = edge_key.trim();
     let before = self.doc.clone();
+    let had_line_ov = self
+      .doc
+      .overrides
+      .edges
+      .get(key)
+      .is_some_and(|o| o.line_style.is_some());
     let updated = match &mut self.doc.diagram {
       Diagram::Er(er) => find_edge_by_key_mut(&mut er.relations, key, |r| {
         (r.id.as_deref(), r.from.as_str(), r.to.as_str())
       })
       .map(|r| {
-        let changed = r.identifying != identifying;
+        let changed = r.identifying != identifying || had_line_ov;
         r.identifying = identifying;
         changed
       }),
@@ -5813,6 +6178,7 @@ impl StudioWorkspace {
       None => Err(format!("ER relation '{key}' was not found.")),
       Some(false) => Ok(false),
       Some(true) => {
+        self.update_edge_visual_override_fields(key, Some(None), None, None);
         if let Err(err) = self.rerender_from_doc(true) {
           self.doc = before;
           return Err(err);
@@ -5833,7 +6199,8 @@ impl StudioWorkspace {
     }
   }
 
-  /// Updates `MessageKind` (`sync`/`async`/`return`/`error`) on a UML `sequence` message.
+  /// Updates `MessageKind` (`sync`/`async`/`return`/`error`) on a UML `sequence` message
+  /// and clears any custom visual overrides so the preset takes effect cleanly.
   pub fn set_seq_message_kind(
     &mut self,
     edge_key: &str,
@@ -5842,11 +6209,14 @@ impl StudioWorkspace {
     self.flush_pending_history();
     let key = edge_key.trim();
     let before = self.doc.clone();
+    let had_vis_ov = self.doc.overrides.edges.get(key).is_some_and(|o| {
+      o.line_style.is_some() || o.start_marker.is_some() || o.end_marker.is_some()
+    });
     let updated = match &mut self.doc.diagram {
       Diagram::Sequence(seq) => {
         let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
         find_seq_message_mut(&mut seq.events, key, &mut pair_counts).map(|m| {
-          let changed = m.kind != kind;
+          let changed = m.kind != kind || had_vis_ov;
           m.kind = kind;
           changed
         })
@@ -5858,6 +6228,7 @@ impl StudioWorkspace {
       None => Err(format!("Sequence message '{key}' was not found.")),
       Some(false) => Ok(false),
       Some(true) => {
+        self.update_edge_visual_override_fields(key, Some(None), Some(None), Some(None));
         if let Err(err) = self.rerender_from_doc(true) {
           self.doc = before;
           return Err(err);
@@ -7836,7 +8207,243 @@ fn is_empty_edge_override(ov: &EdgeOverride) -> bool {
     && ov.tone.is_none()
     && ov.color.is_none()
     && ov.animated.is_none()
+    && ov.line_style.is_none()
+    && ov.start_marker.is_none()
+    && ov.end_marker.is_none()
     && ov.waypoints.is_empty()
+}
+
+fn class_relation_visual_defaults(
+  kind: ClassRelationKind,
+) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  match kind {
+    ClassRelationKind::Inheritance => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::None,
+      EdgeMarker::HollowTriangle,
+    ),
+    ClassRelationKind::Realization => (
+      EdgeLineStyle::Dashed,
+      EdgeMarker::None,
+      EdgeMarker::HollowTriangle,
+    ),
+    ClassRelationKind::Composition => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::FilledDiamond,
+      EdgeMarker::OpenArrow,
+    ),
+    ClassRelationKind::Aggregation => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::HollowDiamond,
+      EdgeMarker::OpenArrow,
+    ),
+    ClassRelationKind::Association => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::None,
+      EdgeMarker::OpenArrow,
+    ),
+    ClassRelationKind::Link => (EdgeLineStyle::Solid, EdgeMarker::None, EdgeMarker::None),
+    ClassRelationKind::Dependency => (
+      EdgeLineStyle::Dashed,
+      EdgeMarker::None,
+      EdgeMarker::OpenArrow,
+    ),
+  }
+}
+
+fn match_canonical_class_relation(
+  line_style: EdgeLineStyle,
+  start_marker: EdgeMarker,
+  end_marker: EdgeMarker,
+) -> Option<ClassRelationKind> {
+  ClassRelationKind::ALL
+    .into_iter()
+    .find(|&k| class_relation_visual_defaults(k) == (line_style, start_marker, end_marker))
+}
+
+fn seq_message_visual_defaults(kind: MessageKind) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  match kind {
+    MessageKind::Sync => (EdgeLineStyle::Solid, EdgeMarker::None, EdgeMarker::Arrow),
+    MessageKind::Async => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::None,
+      EdgeMarker::OpenArrow,
+    ),
+    MessageKind::Return => (EdgeLineStyle::Dashed, EdgeMarker::None, EdgeMarker::Arrow),
+    MessageKind::Error => (EdgeLineStyle::Dashed, EdgeMarker::None, EdgeMarker::Cross),
+  }
+}
+
+fn match_canonical_seq_message(
+  line_style: EdgeLineStyle,
+  start_marker: EdgeMarker,
+  end_marker: EdgeMarker,
+) -> Option<MessageKind> {
+  MessageKind::ALL
+    .into_iter()
+    .find(|&k| seq_message_visual_defaults(k) == (line_style, start_marker, end_marker))
+}
+
+fn generic_edge_visual_defaults(
+  kind: EdgeKind,
+  bidirectional: bool,
+) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  let ls = match kind {
+    EdgeKind::Main => EdgeLineStyle::Thick,
+    EdgeKind::Normal => EdgeLineStyle::Solid,
+    EdgeKind::Dashed | EdgeKind::Error => EdgeLineStyle::Dashed,
+  };
+  let start = if bidirectional {
+    EdgeMarker::Arrow
+  } else {
+    EdgeMarker::None
+  };
+  (ls, start, EdgeMarker::Arrow)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_generic_edge_visual(
+  kind: &mut EdgeKind,
+  bidirectional: Option<&mut bool>,
+  line_style: EdgeLineStyle,
+  start_marker: EdgeMarker,
+  end_marker: EdgeMarker,
+  ov_line: &mut Option<EdgeLineStyle>,
+  ov_start: &mut Option<EdgeMarker>,
+  ov_end: &mut Option<EdgeMarker>,
+) {
+  let supports_bidir = bidirectional.is_some();
+  let canonical_markers = end_marker == EdgeMarker::Arrow
+    && (start_marker == EdgeMarker::None || (supports_bidir && start_marker == EdgeMarker::Arrow));
+  let canonical_line = matches!(
+    line_style,
+    EdgeLineStyle::Solid | EdgeLineStyle::Dashed | EdgeLineStyle::Thick
+  );
+
+  if canonical_markers && canonical_line {
+    if let Some(bidir) = bidirectional {
+      *bidir = start_marker == EdgeMarker::Arrow;
+    }
+    match line_style {
+      EdgeLineStyle::Thick => *kind = EdgeKind::Main,
+      EdgeLineStyle::Solid => *kind = EdgeKind::Normal,
+      EdgeLineStyle::Dashed => {
+        if *kind != EdgeKind::Error {
+          *kind = EdgeKind::Dashed;
+        }
+      }
+      EdgeLineStyle::Dotted => {}
+    }
+    return;
+  }
+
+  let cur_bidir = bidirectional.as_deref().copied().unwrap_or(false);
+  let (def_l, def_s, def_e) = generic_edge_visual_defaults(*kind, cur_bidir);
+  *ov_line = (line_style != def_l).then_some(line_style);
+  *ov_start = (start_marker != def_s).then_some(start_marker);
+  *ov_end = (end_marker != def_e).then_some(end_marker);
+}
+
+fn semantic_edge_visual_defaults(sem: &EdgeSemantics) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  match sem {
+    EdgeSemantics::Class { kind, .. } => class_relation_visual_defaults(*kind),
+    EdgeSemantics::Er {
+      from_card,
+      to_card,
+      identifying,
+    } => (
+      if *identifying {
+        EdgeLineStyle::Solid
+      } else {
+        EdgeLineStyle::Dashed
+      },
+      EdgeMarker::from_cardinality(*from_card),
+      EdgeMarker::from_cardinality(*to_card),
+    ),
+    EdgeSemantics::Sequence { kind, .. } => seq_message_visual_defaults(*kind),
+    EdgeSemantics::Flowchart {
+      kind,
+      bidirectional,
+    }
+    | EdgeSemantics::Arch {
+      kind,
+      bidirectional,
+      ..
+    } => generic_edge_visual_defaults(*kind, *bidirectional),
+    EdgeSemantics::State { kind, .. } | EdgeSemantics::Mindmap { kind } => {
+      generic_edge_visual_defaults(*kind, false)
+    }
+  }
+}
+
+fn describe_edge_visual_badge(
+  sem: &EdgeSemantics,
+  line_style: EdgeLineStyle,
+  start_marker: EdgeMarker,
+  end_marker: EdgeMarker,
+  has_visual_override: bool,
+) -> String {
+  match sem {
+    EdgeSemantics::Class { kind, .. } => {
+      if !has_visual_override {
+        format!("UML · {}", kind.label())
+      } else if let Some(rev) = match_canonical_class_relation(line_style, end_marker, start_marker)
+      {
+        format!("UML · {} (Reversed)", rev.label())
+      } else {
+        "UML · Custom".to_owned()
+      }
+    }
+    EdgeSemantics::Er {
+      from_card,
+      to_card,
+      identifying,
+    } => {
+      if !has_visual_override {
+        format!(
+          "ER · {}:{} · {}",
+          from_card.label(),
+          to_card.label(),
+          if *identifying { "Solid" } else { "Dashed" }
+        )
+      } else {
+        "ER · Custom".to_owned()
+      }
+    }
+    EdgeSemantics::Sequence { kind, .. } => {
+      if !has_visual_override {
+        format!("Sequence · {}", kind.label())
+      } else {
+        "Sequence · Custom".to_owned()
+      }
+    }
+    EdgeSemantics::Flowchart {
+      kind,
+      bidirectional,
+    }
+    | EdgeSemantics::Arch {
+      kind,
+      bidirectional,
+      ..
+    } => {
+      if !has_visual_override {
+        if *bidirectional {
+          format!("{} · Bidirectional", kind.label())
+        } else {
+          kind.label().to_owned()
+        }
+      } else {
+        format!("{} · Custom", line_style.label())
+      }
+    }
+    EdgeSemantics::State { kind, .. } | EdgeSemantics::Mindmap { kind } => {
+      if !has_visual_override {
+        kind.label().to_owned()
+      } else {
+        format!("{} · Custom", line_style.label())
+      }
+    }
+  }
 }
 
 /// Builds a synthetic `node_count`-node multi-layer architecture document used to
@@ -10200,5 +10807,271 @@ diagram:
       mm_ws.diagram_layout_config(),
       DiagramLayoutConfig::MindmapLayout(MindmapLayout::Right)
     );
+  }
+
+  #[test]
+  fn stage9_7_visual_connector_style_canonicalization_wysiwyg_swap_and_undo_across_all_seven_kinds()
+  {
+    // 1. UML Class: canonical forward writes semantic kind (no override),
+    //    reversed start hollow triangle keeps From/To intact via WYSIWYG override,
+    //    swap_edge_markers flips back to clean semantic Inheritance, and Undo restores cleanly.
+    let mut cls_ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
+    let cls_edge = cls_ws.rendered.scene.edges[0].key.clone();
+    let orig_vis = cls_ws.edge_visual_style(&cls_edge).expect("initial visual");
+    assert!(!orig_vis.from_label.is_empty());
+    assert!(!orig_vis.to_label.is_empty());
+
+    // Canonical Inheritance (Solid + None + HollowTriangle) -> clean semantic IR, zero override.
+    assert!(
+      cls_ws
+        .set_edge_visual_style(
+          &cls_edge,
+          EdgeLineStyle::Solid,
+          EdgeMarker::None,
+          EdgeMarker::HollowTriangle,
+        )
+        .expect("set inheritance visually")
+    );
+    // Setting the exact same tuple again is a no-op (`Ok(false)`).
+    assert!(
+      !cls_ws
+        .set_edge_visual_style(
+          &cls_edge,
+          EdgeLineStyle::Solid,
+          EdgeMarker::None,
+          EdgeMarker::HollowTriangle,
+        )
+        .expect("noop inheritance")
+    );
+    assert!(
+      !cls_ws
+        .edge_visual_style(&cls_edge)
+        .expect("vis")
+        .has_visual_override
+    );
+    assert!(matches!(
+      cls_ws.edge_semantics(&cls_edge),
+      Some(EdgeSemantics::Class {
+        kind: ClassRelationKind::Inheritance,
+        ..
+      })
+    ));
+
+    // Reversed start marker (HollowTriangle on Start, None on End) keeps from/to unchanged!
+    assert!(
+      cls_ws
+        .set_edge_start_marker(&cls_edge, EdgeMarker::HollowTriangle)
+        .expect("set start hollow")
+    );
+    assert!(
+      cls_ws
+        .set_edge_end_marker(&cls_edge, EdgeMarker::None)
+        .expect("clear end")
+    );
+    let rev_vis = cls_ws.edge_visual_style(&cls_edge).expect("reversed vis");
+    assert_eq!(rev_vis.from_id, orig_vis.from_id);
+    assert_eq!(rev_vis.to_id, orig_vis.to_id);
+    assert_eq!(rev_vis.start_marker, EdgeMarker::HollowTriangle);
+    assert_eq!(rev_vis.end_marker, EdgeMarker::None);
+    assert!(rev_vis.has_visual_override);
+    assert!(rev_vis.semantic_badge.contains("Reversed"));
+
+    // Swap markers flips back to canonical Inheritance and cleans up override!
+    assert!(cls_ws.swap_edge_markers(&cls_edge).expect("swap markers"));
+    let swapped = cls_ws.edge_visual_style(&cls_edge).expect("swapped vis");
+    assert_eq!(swapped.start_marker, EdgeMarker::None);
+    assert_eq!(swapped.end_marker, EdgeMarker::HollowTriangle);
+    assert!(!swapped.has_visual_override);
+
+    // Custom dotted + filled diamond on end works, then clicking semantic preset clears override!
+    cls_ws
+      .set_edge_visual_style(
+        &cls_edge,
+        EdgeLineStyle::Dotted,
+        EdgeMarker::Dot,
+        EdgeMarker::FilledDiamond,
+      )
+      .expect("custom class visual");
+    assert!(
+      cls_ws
+        .edge_visual_style(&cls_edge)
+        .expect("custom vis")
+        .has_visual_override
+    );
+    assert!(
+      cls_ws
+        .set_class_relation_kind(&cls_edge, ClassRelationKind::Aggregation)
+        .expect("preset clears visual override")
+    );
+    let aggr_vis = cls_ws.edge_visual_style(&cls_edge).expect("aggr vis");
+    assert_eq!(aggr_vis.line_style, EdgeLineStyle::Solid);
+    assert_eq!(aggr_vis.start_marker, EdgeMarker::HollowDiamond);
+    assert_eq!(aggr_vis.end_marker, EdgeMarker::OpenArrow);
+    assert!(!aggr_vis.has_visual_override);
+    cls_ws.undo().expect("undo preset");
+    assert_eq!(
+      cls_ws
+        .edge_visual_style(&cls_edge)
+        .expect("after undo")
+        .line_style,
+      EdgeLineStyle::Dotted
+    );
+
+    // 2. ER Schema: Crow's-Foot visual updates write canonical semantic cardinality (0px drift);
+    //    plain Arrow/Dotted falls back cleanly to override; preset clears override.
+    let mut er_ws = StudioWorkspace::from_sample(BuiltInSample::Er).expect("load er");
+    let er_edge = er_ws.rendered.scene.edges[0].key.clone();
+    let before_rects: HashMap<String, Rect> = er_ws
+      .rendered
+      .scene
+      .nodes
+      .iter()
+      .map(|n| (n.id.clone(), n.rect))
+      .collect();
+    assert!(
+      er_ws
+        .set_edge_visual_style(
+          &er_edge,
+          EdgeLineStyle::Dashed,
+          EdgeMarker::ErZeroOne,
+          EdgeMarker::ErOneMore,
+        )
+        .expect("set er crows foot visually")
+    );
+    let er_vis = er_ws.edge_visual_style(&er_edge).expect("er vis");
+    assert!(!er_vis.has_visual_override);
+    assert_eq!(
+      er_ws.edge_semantics(&er_edge),
+      Some(EdgeSemantics::Er {
+        from_card: Cardinality::ZeroOrOne,
+        to_card: Cardinality::OneOrMore,
+        identifying: false,
+      })
+    );
+    for node in &er_ws.rendered.scene.nodes {
+      if let Some(prev) = before_rects.get(&node.id) {
+        assert!((node.rect.x - prev.x).abs() < 0.05);
+        assert!((node.rect.y - prev.y).abs() < 0.05);
+      }
+    }
+    assert!(
+      er_ws
+        .set_edge_end_marker(&er_edge, EdgeMarker::Arrow)
+        .expect("er custom arrow")
+    );
+    assert!(
+      er_ws
+        .edge_visual_style(&er_edge)
+        .expect("er custom")
+        .has_visual_override
+    );
+    assert!(
+      er_ws
+        .set_er_relation_cardinalities(&er_edge, Cardinality::One, Cardinality::ZeroOrMore)
+        .expect("er preset clears marker override")
+    );
+    assert!(
+      !er_ws
+        .edge_visual_style(&er_edge)
+        .expect("er preset vis")
+        .has_visual_override
+    );
+
+    // 3. Sequence: visual switches map cleanly to Sync/Async/Return/Error + support custom Start/Dotted.
+    let mut seq_ws = StudioWorkspace::from_sample(BuiltInSample::Sequence).expect("load seq");
+    let seq_edge = match &seq_ws.doc.diagram {
+      Diagram::Sequence(seq) => match seq.events.first() {
+        Some(SeqEvent::Message(m)) => m
+          .id
+          .clone()
+          .unwrap_or_else(|| format!("{}->{}", m.from, m.to)),
+        _ => panic!("expected first seq message"),
+      },
+      _ => unreachable!(),
+    };
+    assert!(
+      seq_ws
+        .set_edge_visual_style(
+          &seq_edge,
+          EdgeLineStyle::Dashed,
+          EdgeMarker::None,
+          EdgeMarker::Cross,
+        )
+        .expect("seq error visually")
+    );
+    assert!(matches!(
+      seq_ws.edge_semantics(&seq_edge),
+      Some(EdgeSemantics::Sequence {
+        kind: MessageKind::Error,
+        ..
+      })
+    ));
+    assert!(
+      !seq_ws
+        .edge_visual_style(&seq_edge)
+        .expect("seq err vis")
+        .has_visual_override
+    );
+    assert!(
+      seq_ws
+        .set_edge_start_marker(&seq_edge, EdgeMarker::Arrow)
+        .expect("seq start arrow")
+    );
+    assert!(
+      seq_ws
+        .edge_visual_style(&seq_edge)
+        .expect("seq custom")
+        .has_visual_override
+    );
+    assert!(
+      seq_ws
+        .set_seq_message_kind(&seq_edge, MessageKind::Async)
+        .expect("seq preset async clears override")
+    );
+    let seq_async = seq_ws.edge_visual_style(&seq_edge).expect("seq async vis");
+    assert_eq!(seq_async.end_marker, EdgeMarker::OpenArrow);
+    assert!(!seq_async.has_visual_override);
+
+    // 4. Flowchart, Arch, State, Mindmap: canonical Thick/Dashed + custom Dotted/Cross/Reverse swap.
+    for sample in [
+      BuiltInSample::Flowchart,
+      BuiltInSample::Arch,
+      BuiltInSample::State,
+      BuiltInSample::Mindmap,
+    ] {
+      let mut ws = StudioWorkspace::from_sample(sample).expect("load sample");
+      let key = match &ws.doc.diagram {
+        Diagram::Mindmap(mm) => deterministic_edge_key(
+          mm.relations[0].id.as_deref(),
+          &mm.relations[0].from,
+          &mm.relations[0].to,
+          0,
+        ),
+        _ => ws.rendered.scene.edges[0].key.clone(),
+      };
+      assert!(
+        ws.set_edge_visual_style(
+          &key,
+          EdgeLineStyle::Dotted,
+          EdgeMarker::HollowDiamond,
+          EdgeMarker::Cross,
+        )
+        .expect("set custom generic edge visual")
+      );
+      let vis = ws.edge_visual_style(&key).expect("custom generic vis");
+      assert_eq!(vis.line_style, EdgeLineStyle::Dotted);
+      assert_eq!(vis.start_marker, EdgeMarker::HollowDiamond);
+      assert_eq!(vis.end_marker, EdgeMarker::Cross);
+      assert!(vis.has_visual_override);
+
+      // Reverse edge swaps start_marker <-> end_marker cleanly!
+      let new_key = ws.reverse_edge(&key).expect("reverse edge");
+      let rev = ws
+        .edge_visual_style(&new_key)
+        .expect("reversed generic vis");
+      assert_eq!(rev.start_marker, EdgeMarker::Cross);
+      assert_eq!(rev.end_marker, EdgeMarker::HollowDiamond);
+      assert_eq!(rev.line_style, EdgeLineStyle::Dotted);
+    }
   }
 }
