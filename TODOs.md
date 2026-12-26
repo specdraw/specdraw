@@ -166,7 +166,7 @@
   - 新增 `EdgeVisualStyle` 解析快照（返回当前生效的 `line_style`、`start_marker`、`end_marker`、`from_label`、`to_label` 及语义识别标签）与 `set_edge_line_style`、`set_edge_start_marker`、`set_edge_end_marker`、`swap_edge_markers`
   - 实现智能语义回写：命中当前图种标准语义（UML 7 种正向关系、ER 4×4 乌鸦脚 + 实虚线、时序 4 种消息、流程/架构/状态/导图标准线型与双向）时直写干净语义字段并清理冗余 override；反向或自由组合按所见即所得落盘 `overrides.edges.<key>`，保持 `From`/`To` 与节点位置 0px 零漂移
   - 同步 `reverse_edge`、`insert_node_on_edge` 与 `is_empty_edge_override`，补齐全 7 图种单测与 Undo/Redo 往返测试
-- [ ] **S9.8** *(TODO)*: 升级 Studio Edge Inspector 与边右键菜单为「真实 SVG 图形化连线构建器」 — 全面消除看不懂的文本符号与纯文本下拉框
+- [x] **S9.8** *(DONE)*: 升级 Studio Edge Inspector 与边右键菜单为「真实 SVG 图形化连线构建器」 — 全面消除看不懂的文本符号与纯文本下拉框（提交 `f3f287b`；在 Edge Inspector 顶部打造实时 SVG 预览条与 `⇄` 互换端头、平铺 4 种 SVG 线型与朝左/朝右真实起终点箭头网格，并将预设与边右键菜单全面升级为 inline SVG 微型连线图示，零 `backdrop-filter`，全仓 143 项测试与 6 项门禁全绿）
   - 在 Edge Inspector 顶部打造实时 SVG 预览条（显示真实节点名、当前线型与起终点矢量箭头、语义徽标与一键 `⇄ 互换端头` 按钮），下方平铺紧凑的「① 线型」4 项 SVG 线条网格与「② 开始箭头（朝左绘制）/ ③ 结束箭头（朝右绘制）」真实矢量箭头网格（按 ER / UML / Sequence / 通用图种智能排序并支持展开更多端头）
   - 将下方 UML / ER / Sequence 快捷语义预设与**边右键菜单快切器**中的 Unicode/ASCII 文本符号全部替换为清晰的 inline SVG 微型连线图示（零 `backdrop-filter`、零 `ResizablePanel` 裁剪风险）
 - [ ] **S9.9** *(TODO)*: 补齐全 7 图种可视化连线构建器 `dioxus-ssr` 回归测试、跑通全仓 6 项强制门禁并重编签名本地 `dist/SpecDraw.app`
