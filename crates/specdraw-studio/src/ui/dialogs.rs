@@ -274,8 +274,8 @@ pub(crate) fn MermaidImportDialog() -> Element {
                     "data-testid": "studio-mermaid-input",
                     "aria-label": locale.t("Mermaid diagram source", "Mermaid 图表源码"),
                     placeholder: locale.t(
-                      "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Container)...",
-                      "在此粘贴 Mermaid 源码（支持 flowchart、sequenceDiagram、mindmap、classDiagram、erDiagram、stateDiagram-v2、C4Container）…",
+                      "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Container, gantt)...",
+                      "在此粘贴 Mermaid 源码（支持 flowchart、sequenceDiagram、mindmap、classDiagram、erDiagram、stateDiagram-v2、C4Container、gantt）…",
                     ),
                     spellcheck: "false",
                     autocomplete: "off",
@@ -402,7 +402,7 @@ pub(crate) fn NewDiagramDialog() -> Element {
               variant: BadgeVariant::Secondary,
               style: BadgeStyle::Soft,
               size: BadgeSize::Xs,
-              {locale.t("7 zero-lint templates", "7 套零告警起步模板")}
+              {locale.t("9 zero-lint templates", "9 套零告警起步模板")}
             }
           }
           DialogDescription {

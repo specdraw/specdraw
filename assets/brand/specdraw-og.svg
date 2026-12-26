@@ -78,7 +78,7 @@
     <text x="162" y="461" text-anchor="middle" fill="#BAE6FD">Pure Rust Core</text>
 
     <rect x="252" y="438" width="168" height="36" rx="10" fill="#431407" stroke="#FB923C" stroke-width="1.2"/>
-    <text x="336" y="461" text-anchor="middle" fill="#FED7AA">7 Diagram Kinds</text>
+    <text x="336" y="461" text-anchor="middle" fill="#FED7AA">9 Diagram Kinds</text>
 
     <rect x="434" y="438" width="152" height="36" rx="10" fill="#064E3B" stroke="#34D399" stroke-width="1.2"/>
     <text x="510" y="461" text-anchor="middle" fill="#A7F3D0">8 Lint Gates</text>

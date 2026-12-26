@@ -1892,7 +1892,7 @@ fn ssr_renders_bilingual_zh_cn_ui_settings_modal_and_appearance_decoupling() {
     "拷贝 PNG 图片",
     "导入 Mermaid 代码",
     "新建图表",
-    "7 套零告警起步模板",
+    "9 套零告警起步模板",
     "存在未保存的修改",
     "不保存并继续",
     "保存并继续",

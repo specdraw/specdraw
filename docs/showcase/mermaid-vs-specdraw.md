@@ -1,6 +1,6 @@
 # Mermaid vs `SpecDraw` 工程对比与迁移实战
 
-> 本文基于仓库内真实黄金样例（[order-flow.mmd](../../fixtures/mermaid/order-flow.mmd) 与 [oauth-sequence.mmd](../../fixtures/mermaid/oauth-sequence.mmd)）与 Release 版 `specdraw` CLI（~17 MB 单文件、零外部运行时依赖）实测数据，展示 `SpecDraw` 相比传统 Mermaid 渲染管线在**出版级审美、AI 自检自愈闭环、人机分离微调与无头导出性能**上的核心差异。
+> 本文基于仓库内真实黄金样例（[order-flow.mmd](../../fixtures/mermaid/order-flow.mmd) 与 [oauth-sequence.mmd](../../fixtures/mermaid/oauth-sequence.mmd)）与 Release 版 `specdraw` CLI（~15 MB 单文件、零外部运行时依赖）实测数据，展示 `SpecDraw` 相比传统 Mermaid 渲染管线在**出版级审美、AI 自检自愈闭环、人机分离微调与无头导出性能**上的核心差异。
 
 ---
 
@@ -54,28 +54,30 @@ AI Agent 亦可通过 stdio MCP 直接调用 `specdraw_import(from="mermaid", so
 | **连线避障与标签放置** | 常规曲线/折线常穿节点或压住边标签；复杂环路与跨层边易缠绕 | 自研 **8px 网格 A* 正交避障路由器** + 端口自动分散 + 圆角折线 + 跨线桥（line-jump）+ 避障胶囊标签 |
 | **AI Agent 自愈闭环** | 仅语法解析报错，无法检测文本溢出、节点碰撞、穿节点、长宽比失衡 | **8 项确定性几何质检门禁**，返回含 `target_id` 与修复建议的 JSON 报告，驱动 AI Agent 1–2 轮收敛至 0 错误 |
 | **人机协作精修** | 改代码无法保留人工拖拽微调；拖拽工具又脱离纯文本源码 | **语义层 (`diagram`) 与微调层 (`overrides`) 物理分离**；Desktop Studio 拖拽写 `overrides`，AI 重写结构后自动保留有效覆写 |
-| **运行依赖与体积** | `mermaid-cli` (`mmdc`) 依赖 Node.js + Puppeteer + 数百 MB Headless Chromium | **17 MB 单二进制**（含全部字体与 SVG/PNG/PDF 导出），零外部运行时依赖 |
+| **运行依赖与体积** | `mermaid-cli` (`mmdc`) 依赖 Node.js + Puppeteer + 数百 MB Headless Chromium | **~15 MB 单二进制**（含全部字体与 SVG/PNG/PDF 导出），零外部运行时依赖 |
 | **视觉主题与对比度** | 需手写 CSS/`classDef`，暗色模式与印刷场景易出现低对比度 | 内置 **5 套 WCAG-AA 数学验证主题**（`editorial-light` / `editorial-dark` / `blueprint` / `academic` / `sketch`），支持一键批量导出 |
 | **桌面工作台流畅度** | 浏览器重渲染整棵 DOM，节点增多易卡顿 | Dioxus 0.7 + `dioxus-shadcn` 桌面 Studio，薄 JS 视口控制器（`rAF` + CSS `matrix`）实现 500 节点 0 高频 IPC 丝滑平移缩放 |
-| **网页零后端预览** | 依赖 JS Bundle + DOM 测量 | 同一份 Rust 核心编译为 **3.2 MB (gzip ~1.1 MB) 纯 WASM**，零 host import、零 `'unsafe-eval'` CSP 兼容 |
+| **网页零后端预览** | 依赖 JS Bundle + DOM 测量 | 同一份 Rust 核心编译为 **4.84 MiB (`< 5 MiB`) 纯 WASM**，零 host import、零 `'unsafe-eval'` CSP 兼容 |
 
 ---
 
-## 4. Release 实测性能基准（7 类核心图种）
+## 4. Release 实测性能基准（9 类核心图种）
 
-测试环境：本地 `cargo build --release -p specdraw-cli`（~17 MB 单二进制），每张图完整执行 **IR 解析 → 校验 → `cosmic-text` 排版 → 布局 + 8px A* 路由 → 8 项几何质检 → 纯 SVG 输出 → 共享 `usvg` 树导出 2x PNG + 矢量 PDF**。
+测试环境：本地 `cargo build --release -p specdraw-cli`（~15 MB 单二进制），每张图完整执行 **IR 解析 → 校验 → `cosmic-text` 排版 → 布局 + 8px A* 路由 → 8 项几何质检 → 纯 SVG 输出 → 共享 `usvg` 树导出 2x PNG + 矢量 PDF**。
 
 | 图种 | 黄金样例 | 规模（节点 / 边） | 画布尺寸 | 交叉数 | 质检错误 / 告警 | 纯 SVG 耗时 | 2x PNG + PDF 导出 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `arch` | `arch-engine.specdraw.yaml` | 15 / 10 | 1440 × 872 | **0** | 0 / 0 | **3.27 ms** | 140.47 ms |
-| `mindmap` | `mindmap-roadmap.specdraw.yaml` | 21 / 21 | 1392 × 720 | **0** | 0 / 0 | **4.70 ms** | 58.94 ms |
-| `sequence` | `sequence-self-heal.specdraw.yaml` | 5 参与者 / 13 消息 | 1408 × 1208 | **0** | 0 / 0 | **2.72 ms** | 78.57 ms |
-| `flowchart` | `flowchart-ecommerce.specdraw.yaml` | 15 / 20（3 嵌套子图） | 1408 × 1960 | **0** | 0 / 0 | **17.95 ms** | 140.58 ms |
-| `class` | `class-order-domain.specdraw.yaml` | 6 / 5（2 包） | 1321 × 998 | **0** | 0 / 0 | **4.70 ms** | 156.40 ms |
-| `er` | `er-saas-billing.specdraw.yaml` | 5 / 4（2 域） | 770 × 1342 | **0** | 0 / 0 | **4.06 ms** | 139.56 ms |
-| `state` | `state-order-lifecycle.specdraw.yaml` | 8 / 10（复合态 + 自环） | 905 × 1228 | **0** | 0 / 0 | **5.14 ms** | 71.57 ms |
+| `arch` | `arch-engine.specdraw.yaml` | 15 / 10 | 1440 × 876 | **0** | 0 / 0 | **2.72 ms** | 114.28 ms |
+| `c4` | `c4-ecommerce-containers.specdraw.yaml` | 8 / 7（2 边界） | 1173 × 1380 | **0** | 0 / 0 | **3.98 ms** | 144.08 ms |
+| `gantt` | `gantt-release-roadmap.specdraw.yaml` | 9 / 7（3 泳道） | 1344 × 776 | 1 | 0 / 0 | **2.04 ms** | 493.21 ms |
+| `mindmap` | `mindmap-roadmap.specdraw.yaml` | 21 / 21 | 1394 × 727 | **0** | 0 / 0 | **4.05 ms** | 53.44 ms |
+| `sequence` | `sequence-self-heal.specdraw.yaml` | 5 参与者 / 13 消息 | 1461 × 1208 | **0** | 0 / 0 | **1.59 ms** | 71.20 ms |
+| `flowchart` | `flowchart-ecommerce.specdraw.yaml` | 15 / 20（3 嵌套子图） | 1408 × 1972 | **0** | 0 / 0 | **13.93 ms** | 138.00 ms |
+| `class` | `class-order-domain.specdraw.yaml` | 6 / 5（2 包） | 1321 × 998 | **0** | 0 / 0 | **3.72 ms** | 146.95 ms |
+| `er` | `er-saas-billing.specdraw.yaml` | 5 / 4（2 域） | 770 × 1342 | **0** | 0 / 0 | **2.90 ms** | 127.99 ms |
+| `state` | `state-order-lifecycle.specdraw.yaml` | 8 / 10（复合态 + 自环） | 929 × 1228 | **0** | 0 / 0 | **3.68 ms** | 66.42 ms |
 
-> 所有 7 类图的纯 SVG 渲染耗时均在 **2.7–18 ms** 之间，远低于 50 ms 工程目标，且全量达成 **0 交叉、0 错误、0 告警**。
+> 所有 9 类图的纯 SVG 渲染耗时均在 **1.6–14 ms** 之间，远低于 50 ms 工程目标，且全量达成 **0 错误、0 告警**。
 
 ---
 
