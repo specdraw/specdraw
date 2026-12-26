@@ -2571,7 +2571,14 @@ export async function run(dioxus) {
     const applyScroll = () => {
       const ta = document.querySelector('[data-testid="studio-ir-editor"]');
       if (!ta) return;
-      const lineHeight = 18;
+      let lineHeight = 19;
+      if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        const computed = window.getComputedStyle(ta);
+        const parsed = computed ? Number.parseFloat(computed.lineHeight) : NaN;
+        if (Number.isFinite(parsed) && parsed >= 10) {
+          lineHeight = parsed;
+        }
+      }
       const viewH = Number(ta.clientHeight) || 320;
       const targetTop = Math.max(0, (line - 1) * lineHeight - viewH * 0.38);
       ta.scrollTop = Math.round(targetTop);
@@ -2596,11 +2603,11 @@ export async function run(dioxus) {
 
   function onDocumentKeyDown(e) {
     const target = e && e.target;
-    if (
-      !target ||
-      typeof target.getAttribute !== "function" ||
-      target.getAttribute("data-testid") !== "studio-ir-editor"
-    ) {
+    const testId =
+      target && typeof target.getAttribute === "function"
+        ? target.getAttribute("data-testid")
+        : null;
+    if (testId !== "studio-ir-editor" && testId !== "studio-mermaid-input") {
       return;
     }
     if (e.key !== "Tab" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -2626,7 +2633,9 @@ export async function run(dioxus) {
     if (typeof target.dispatchEvent === "function" && typeof Event === "function") {
       target.dispatchEvent(new Event("input", { bubbles: true }));
     }
-    syncCodeEditorScroll(target);
+    if (testId === "studio-ir-editor") {
+      syncCodeEditorScroll(target);
+    }
   }
 
   applyTransform();

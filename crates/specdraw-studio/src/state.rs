@@ -5405,6 +5405,12 @@ impl StudioWorkspace {
         shortcut: None,
       },
       CommandAction {
+        id: "cmd:editor-font".to_owned(),
+        group: "Actions",
+        label: "Code Editor Font & Size…".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
         id: "cmd:undo".to_owned(),
         group: "Actions",
         label: "Undo Last Edit".to_owned(),

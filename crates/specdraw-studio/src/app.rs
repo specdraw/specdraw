@@ -47,6 +47,10 @@ use specdraw_core::theme::ResolvedTheme;
 use crate::clipboard;
 use crate::fonts::bundled_font_face_css;
 use crate::highlight;
+use crate::preferences::{
+  CodeFontPreset, EditorPreferences, MAX_CODE_FONT_SIZE_PX, MIN_CODE_FONT_SIZE_PX,
+  default_preferences_store_path, load_editor_preferences_from, save_editor_preferences_to,
+};
 use crate::recent::{
   DroppedFileKind, classify_dropped_file, clear_recent_files, default_recent_store_path,
   format_recent_label, load_recent_files_from, record_recent_file, remove_recent_file,
@@ -114,6 +118,7 @@ impl PendingReplaceAction {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StudioLaunchConfig {
   pub initial_file: Option<PathBuf>,
+  pub initial_source: Option<String>,
   pub initial_sample: BuiltInSample,
   pub initial_selected: Option<EntitySelection>,
   pub initial_multi_selected: Vec<String>,
@@ -131,12 +136,14 @@ pub struct StudioLaunchConfig {
   pub initial_shortcuts_open: bool,
   pub initial_drop_overlay_open: bool,
   pub initial_recent_files: Option<Vec<PathBuf>>,
+  pub initial_editor_prefs: Option<EditorPreferences>,
 }
 
 impl Default for StudioLaunchConfig {
   fn default() -> Self {
     Self {
       initial_file: None,
+      initial_source: None,
       initial_sample: BuiltInSample::Arch,
       initial_selected: None,
       initial_multi_selected: Vec::new(),
@@ -154,6 +161,7 @@ impl Default for StudioLaunchConfig {
       initial_shortcuts_open: false,
       initial_drop_overlay_open: false,
       initial_recent_files: None,
+      initial_editor_prefs: None,
     }
   }
 }
@@ -350,6 +358,36 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     list
   });
   let recent_store_sig = use_signal(move || recent_store_path);
+
+  // Persistent Code Editor typography preferences (hermetic in unit/SSR tests).
+  let prefs_store_path: Option<PathBuf> = if cfg!(test) || config.initial_editor_prefs.is_some() {
+    None
+  } else {
+    default_preferences_store_path()
+  };
+  let initial_prefs_seed = config.initial_editor_prefs.clone();
+  let prefs_store_for_init = prefs_store_path.clone();
+  let mut editor_prefs = use_signal(move || {
+    if let Some(explicit) = initial_prefs_seed {
+      explicit.sanitized()
+    } else if let Some(store) = prefs_store_for_init.as_deref() {
+      load_editor_preferences_from(store)
+    } else {
+      EditorPreferences::default()
+    }
+  });
+  let prefs_store_sig = use_signal(move || prefs_store_path);
+  let mut apply_editor_prefs = move |next: EditorPreferences| {
+    let clean = next.sanitized();
+    editor_prefs.set(clean.clone());
+    if let Some(store) = prefs_store_sig.peek().as_deref() {
+      let _ = save_editor_preferences_to(store, &clean);
+    }
+  };
+  let mut open_code_font_settings = move || {
+    right_collapsed.set(false);
+    right_tab.set("theme".to_owned());
+  };
 
   // Export panel configuration & last exported artifact summary.
   let mut export_dir = use_signal(move || {
@@ -1559,6 +1597,37 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
+  let mut do_convert_flowchart_to_arch = move || {
+    let res = workspace.write().convert_flowchart_to_arch();
+    match res {
+      Ok(()) => {
+        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+        expanded_outline.set(next_expanded);
+        let (vw, vh) = *stage_size.peek();
+        let next_cam = {
+          let ws = workspace.read();
+          ViewportCamera::fit_stage(
+            f64::from(ws.rendered.width),
+            f64::from(ws.rendered.height),
+            vw,
+            vh,
+          )
+        };
+        workspace.write().camera = next_cam;
+        sync_camera_to_js(next_cam);
+        sync_peers_to_js(&workspace.read());
+        push_notice(
+          "Upgraded to Layered Architecture",
+          "Converted flowchart to 12-column swimlane arch IR. Press ⌘Z to revert.".to_owned(),
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => {
+        push_notice("Conversion Failed", err, NoticeLevel::Error);
+      }
+    }
+  };
+
   let mut do_undo = move || {
     let res = workspace.write().undo();
     match res {
@@ -2250,6 +2319,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       "cmd:theme-blueprint" => toggle_doc_theme(ThemePreset::Blueprint),
       "cmd:theme-academic" => toggle_doc_theme(ThemePreset::Academic),
       "cmd:theme-sketch" => toggle_doc_theme(ThemePreset::Sketch),
+      "cmd:editor-font" => open_code_font_settings(),
       "cmd:undo" => do_undo(),
       "cmd:redo" => do_redo(),
       "cmd:add-node" => do_add_node(),
@@ -2314,6 +2384,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   );
   let pending_replace_snapshot = pending_replace();
   let unsaved_guard_open = pending_replace_snapshot.is_some();
+  let cur_editor_prefs = editor_prefs();
+  let editor_prefs_style = cur_editor_prefs.css_var_style();
 
   rsx! {
     document::Title { "{window_title}" }
@@ -2327,6 +2399,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
     div {
       class: "studio-shell",
+      style: "{editor_prefs_style}",
       tabindex: "0",
       "data-studio-root": "true",
       ondragenter: move |event: DragEvent| {
@@ -2951,6 +3024,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   onclick: move |_| right_tab.set("lint".to_owned()),
                   "Focus Lint Diagnostics"
                 }
+                MenubarItem {
+                  onclick: move |_| open_code_font_settings(),
+                  "Code Editor Font & Size…"
+                }
               }
             }
 
@@ -3120,14 +3197,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 variant: BadgeVariant::Destructive,
                 size: BadgeSize::Sm,
                 "data-testid": "badge-lint-status",
-                "{error_count} errors"
+                if error_count == 1 { "1 error" } else { "{error_count} errors" }
               }
             } else if warning_count > 0 {
               Badge {
                 variant: BadgeVariant::Warning,
                 size: BadgeSize::Sm,
                 "data-testid": "badge-lint-status",
-                "{warning_count} warnings"
+                if warning_count == 1 { "1 warning" } else { "{warning_count} warnings" }
               }
             } else {
               Badge {
@@ -3383,6 +3460,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                             ToolbarSeparator {}
                             ToolbarGroup {
                               "aria-label": "Apply or revert source edits",
+                              ToolbarButton {
+                                "data-testid": "tb-ir-font-settings",
+                                title: "Code Editor Font & Size",
+                                onclick: move |_| open_code_font_settings(),
+                                "Aa"
+                              }
                               ToolbarToggle {
                                 pressed: auto_on,
                                 "data-testid": "tb-ir-auto",
@@ -3933,37 +4016,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                             size: ButtonSize::Xs,
                             "data-testid": "btn-convert-flowchart-to-arch",
                             title: "Convert this flowchart into a 12-column layered architecture diagram (Undoable with ⌘Z)",
-                            onclick: move |_| {
-                              let res = workspace.write().convert_flowchart_to_arch();
-                              match res {
-                                Ok(()) => {
-                                  let next_expanded =
-                                    default_expanded_outline_ids(&workspace.read().outline);
-                                  expanded_outline.set(next_expanded);
-                                  let (vw, vh) = *stage_size.peek();
-                                  let next_cam = {
-                                    let ws = workspace.read();
-                                    ViewportCamera::fit_stage(
-                                      f64::from(ws.rendered.width),
-                                      f64::from(ws.rendered.height),
-                                      vw,
-                                      vh,
-                                    )
-                                  };
-                                  workspace.write().camera = next_cam;
-                                  sync_camera_to_js(next_cam);
-                                  sync_peers_to_js(&workspace.read());
-                                  push_notice(
-                                    "Upgraded to Layered Architecture",
-                                    "Converted flowchart to 12-column swimlane `arch` IR. Press ⌘Z to revert.".to_owned(),
-                                    NoticeLevel::Success,
-                                  );
-                                }
-                                Err(err) => {
-                                  push_notice("Conversion Failed", err, NoticeLevel::Error);
-                                }
-                              }
-                            },
+                            onclick: move |_| do_convert_flowchart_to_arch(),
                             "Upgrade to Arch"
                           }
                         }
@@ -7212,25 +7265,97 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                           };
                           let code_str = format!("{:?}", diag.code);
                           let msg = diag.message.clone();
-                          let sug = diag.suggestion.clone();
+                          let sug_segments: Vec<(bool, String)> =
+                            split_inline_code_segments(&diag.suggestion)
+                              .into_iter()
+                              .map(|(is_code, s)| (is_code, s.to_owned()))
+                              .collect();
+                          let is_aspect_warning =
+                            diag.code == DiagnosticCode::AspectRatioOutOfRange;
+                          let quick_dir = if is_aspect_warning
+                            && matches!(diagram_layout_cfg, DiagramLayoutConfig::Direction(_))
+                          {
+                            Some(if canvas_w >= canvas_h {
+                              FlowDirection::Tb
+                            } else {
+                              FlowDirection::Lr
+                            })
+                          } else {
+                            None
+                          };
+                          let can_upgrade_arch =
+                            is_aspect_warning && doc_kind_enum == DiagramKind::Flowchart;
                           rsx! {
-                            button {
-                              r#type: "button",
+                            div {
                               class: "studio-lint-card",
-                              onclick: move |_| {
-                                if let Some(target_id) = target_opt.clone() {
-                                  focus_and_sync(&target_id);
-                                }
-                              },
                               div {
                                 class: "studio-field-row",
                                 Badge { variant: badge_variant, size: BadgeSize::Xs, "{code_str}" }
-                                if let Some(target) = &diag.target_id {
-                                  span { class: "studio-kv-label", "Focus → {target}" }
+                                if let Some(target) = target_opt {
+                                  button {
+                                    r#type: "button",
+                                    class: "studio-lint-focus-btn",
+                                    "data-testid": "btn-lint-focus-target",
+                                    onclick: move |_| focus_and_sync(&target),
+                                    "Focus → {target}"
+                                  }
                                 }
                               }
                               div { class: "text-xs", "{msg}" }
-                              div { class: "studio-kv-label", "{sug}" }
+                              div {
+                                class: "studio-kv-label",
+                                for (idx, (is_code, seg)) in sug_segments.iter().enumerate() {
+                                  if *is_code {
+                                    code { key: "seg-{idx}", class: "studio-inline-code", "{seg}" }
+                                  } else {
+                                    span { key: "seg-{idx}", "{seg}" }
+                                  }
+                                }
+                              }
+                              if quick_dir.is_some() || can_upgrade_arch {
+                                div {
+                                  class: "studio-lint-card-actions",
+                                  if let Some(dir) = quick_dir {
+                                    Button {
+                                      variant: ButtonVariant::Outline,
+                                      size: ButtonSize::Xs,
+                                      "data-testid": "btn-lint-quickfix-direction",
+                                      onclick: move |_| {
+                                        if workspace.write().set_diagram_direction(dir).unwrap_or(false) {
+                                          let (vw, vh) = *stage_size.peek();
+                                          let next_cam = {
+                                            let ws = workspace.read();
+                                            ViewportCamera::fit_stage(
+                                              f64::from(ws.rendered.width),
+                                              f64::from(ws.rendered.height),
+                                              vw,
+                                              vh,
+                                            )
+                                          };
+                                          workspace.write().camera = next_cam;
+                                          sync_camera_to_js(next_cam);
+                                          sync_peers_to_js(&workspace.read());
+                                          push_notice(
+                                            "Layout Direction Updated",
+                                            format!("Switched layout direction to {}.", dir.short_label()),
+                                            NoticeLevel::Success,
+                                          );
+                                        }
+                                      },
+                                      "Switch to {dir.short_label()}"
+                                    }
+                                  }
+                                  if can_upgrade_arch {
+                                    Button {
+                                      variant: ButtonVariant::Outline,
+                                      size: ButtonSize::Xs,
+                                      "data-testid": "btn-lint-quickfix-arch",
+                                      onclick: move |_| do_convert_flowchart_to_arch(),
+                                      "Upgrade to Arch"
+                                    }
+                                  }
+                                }
+                              }
                             }
                           }
                         }
@@ -7381,10 +7506,121 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
                   div {
                     class: "studio-section",
+                    "data-testid": "code-editor-font-section",
+                    div {
+                      class: "studio-field-row",
+                      span { class: "studio-section-title", "Code Editor" }
+                      Button {
+                        variant: ButtonVariant::Ghost,
+                        size: ButtonSize::Xs,
+                        disabled: cur_editor_prefs.is_default(),
+                        "data-testid": "btn-code-font-reset",
+                        onclick: move |_| apply_editor_prefs(EditorPreferences::default()),
+                        "Reset"
+                      }
+                    }
+                    div {
+                      class: "flex flex-col gap-1",
+                      label {
+                        class: "studio-kv-label",
+                        r#for: "studio-code-font-select",
+                        "Code Font (IR & Mermaid)"
+                      }
+                      NativeSelect {
+                        id: "studio-code-font-select",
+                        size: NativeSelectSize::Sm,
+                        "data-testid": "select-code-font",
+                        "aria-label": "Code editor font family",
+                        on_value_change: move |v: String| {
+                          let mut next = editor_prefs.peek().clone();
+                          next.font_preset = CodeFontPreset::parse(&v);
+                          apply_editor_prefs(next);
+                        },
+                        for preset in CodeFontPreset::ALL {
+                          NativeSelectOption {
+                            key: "{preset.as_str()}",
+                            value: preset.as_str().to_owned(),
+                            selected: cur_editor_prefs.font_preset == *preset,
+                            "{preset.label()}"
+                          }
+                        }
+                      }
+                    }
+                    if cur_editor_prefs.font_preset == CodeFontPreset::Custom {
+                      div {
+                        class: "flex flex-col gap-1",
+                        onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                        label {
+                          class: "studio-kv-label",
+                          r#for: "studio-custom-font-input",
+                          "Custom Font Family"
+                        }
+                        Input {
+                          id: "studio-custom-font-input",
+                          value: cur_editor_prefs.custom_font_family.clone(),
+                          placeholder: "e.g. Monaco, Fira Code, Sarasa Mono SC".to_owned(),
+                          size: InputSize::Sm,
+                          "data-testid": "input-custom-code-font",
+                          "aria-label": "Custom code editor font family",
+                          on_value_change: move |v: String| {
+                            let mut next = editor_prefs.peek().clone();
+                            next.custom_font_family = v;
+                            apply_editor_prefs(next);
+                          },
+                        }
+                      }
+                    }
+                    div {
+                      class: "studio-field-row",
+                      span { class: "studio-kv-label", "Font Size" }
+                      div {
+                        class: "studio-font-size-stepper",
+                        Button {
+                          variant: ButtonVariant::Outline,
+                          size: ButtonSize::Xs,
+                          disabled: cur_editor_prefs.font_size_px <= MIN_CODE_FONT_SIZE_PX,
+                          "data-testid": "btn-code-font-dec",
+                          "aria-label": "Decrease code editor font size",
+                          onclick: move |_| {
+                            let mut next = editor_prefs.peek().clone();
+                            next.font_size_px = next.font_size_px.saturating_sub(1);
+                            apply_editor_prefs(next);
+                          },
+                          "−"
+                        }
+                        span {
+                          class: "studio-font-size-readout",
+                          "data-testid": "code-font-size-value",
+                          "{cur_editor_prefs.font_size_px}px"
+                        }
+                        Button {
+                          variant: ButtonVariant::Outline,
+                          size: ButtonSize::Xs,
+                          disabled: cur_editor_prefs.font_size_px >= MAX_CODE_FONT_SIZE_PX,
+                          "data-testid": "btn-code-font-inc",
+                          "aria-label": "Increase code editor font size",
+                          onclick: move |_| {
+                            let mut next = editor_prefs.peek().clone();
+                            next.font_size_px = next.font_size_px.saturating_add(1);
+                            apply_editor_prefs(next);
+                          },
+                          "+"
+                        }
+                      }
+                    }
+                    div {
+                      class: "studio-code-preview",
+                      "data-testid": "code-font-preview",
+                      "id: order_flow  # 订单履约 0O 1lI -> ==>"
+                    }
+                  }
+
+                  div {
+                    class: "studio-section",
                     div { class: "studio-section-title", "Font Parity" }
                     p {
                       class: "text-xs text-muted-foreground",
-                      "5 SIL OFL 1.1 bundled font faces embedded via @font-face (Inter, JetBrains Mono, Noto Sans SC)."
+                      "6 SIL OFL 1.1 bundled faces via @font-face (Inter, JetBrains Mono, Noto Sans SC for SVG parity + Maple Mono CN 2:1 CJK monospace for code)."
                     }
                   }
                   }
@@ -8480,14 +8716,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       },
       DialogOverlay {}
       DialogContent {
-        class: "p-4 overflow-hidden rounded-xl",
+        class: "max-w-xl p-4 overflow-hidden rounded-xl",
         "data-studio-mermaid-dialog": "true",
         "data-testid": "studio-mermaid-dialog",
         div {
           class: "flex flex-col gap-3",
           div {
             class: "flex items-center justify-between gap-2",
-            DialogTitle { class: "text-sm font-semibold", "Import from Mermaid" }
+            DialogTitle {
+              class: "text-sm font-semibold whitespace-nowrap shrink-0",
+              "Import from Mermaid"
+            }
             {
               let cur_draft = mermaid_draft();
               let presets = [
@@ -8562,7 +8801,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             class: "studio-section-card",
             "data-testid": "mermaid-enhance-card",
             div {
-              class: "studio-field-row",
+              class: "studio-mermaid-enhance-row",
               div {
                 class: "flex flex-1 min-w-0 flex-col gap-1",
                 span { class: "text-xs font-semibold", "SpecDraw Auto-Enhance" }
@@ -8571,12 +8810,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   "Assign semantic tones by shape/role and animate primary paths while keeping explicit Mermaid colors."
                 }
               }
-              Switch {
-                checked: mermaid_enhance(),
-                size: SwitchSize::Sm,
-                "aria-label": "SpecDraw Auto-Enhance imported Mermaid diagram",
-                "data-testid": "mermaid-enhance-switch",
-                on_checked_change: move |next| mermaid_enhance.set(next),
+              div {
+                class: "shrink-0",
+                Switch {
+                  checked: mermaid_enhance(),
+                  size: SwitchSize::Sm,
+                  "aria-label": "SpecDraw Auto-Enhance imported Mermaid diagram",
+                  "data-testid": "mermaid-enhance-switch",
+                  on_checked_change: move |next| mermaid_enhance.set(next),
+                }
               }
             }
           }
@@ -9783,8 +10025,36 @@ fn parse_corridor_opt(raw: &str) -> Option<Corridor> {
   }
 }
 
+fn split_inline_code_segments(text: &str) -> Vec<(bool, &str)> {
+  let mut segments = Vec::new();
+  let mut rest = text;
+  while let Some(start) = rest.find('`') {
+    if start > 0 {
+      segments.push((false, &rest[..start]));
+    }
+    let after_start = &rest[start + 1..];
+    if let Some(end) = after_start.find('`') {
+      if end > 0 {
+        segments.push((true, &after_start[..end]));
+      }
+      rest = &after_start[end + 1..];
+    } else {
+      segments.push((false, &rest[start..]));
+      return segments;
+    }
+  }
+  if !rest.is_empty() {
+    segments.push((false, rest));
+  }
+  segments
+}
+
 fn init_workspace(config: &StudioLaunchConfig) -> StudioWorkspace {
-  let mut ws = if let Some(path) = &config.initial_file
+  let mut ws = if let Some(src) = &config.initial_source
+    && let Ok(loaded) = StudioWorkspace::from_source_str(src, None)
+  {
+    loaded
+  } else if let Some(path) = &config.initial_file
     && let Ok(loaded) = StudioWorkspace::from_file(path)
   {
     loaded
