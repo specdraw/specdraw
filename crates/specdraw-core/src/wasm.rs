@@ -15,9 +15,10 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::Serialize;
 
+use crate::convert::convert_flowchart_to_arch;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use crate::import::{ImportWarning, MermaidImportOptions, MermaidKind, import_mermaid};
-use crate::ir::{Document, ThemePreset};
+use crate::ir::{DiagramKind, Document, ThemePreset};
 use crate::render::{Engine, RenderTarget};
 use crate::text::FontBundle;
 
@@ -51,6 +52,18 @@ struct WasmImportResult {
   warnings: Vec<ImportWarning>,
   error: Option<String>,
 }
+
+#[derive(Serialize)]
+struct WasmConvertResult {
+  ok: bool,
+  yaml: String,
+  error: Option<String>,
+}
+
+/// Bitflag for [`wasm_import_mermaid_opts`]: apply SpecDraw Auto-Enhance semantic tones & main-path pulse.
+pub const WASM_IMPORT_FLAG_ENHANCE: u32 = 1 << 0;
+/// Bitflag for [`wasm_import_mermaid_opts`]: upgrade imported flowcharts into layered `arch` diagrams.
+pub const WASM_IMPORT_FLAG_AS_ARCH: u32 = 1 << 1;
 
 /// Allocates `len` bytes in WASM linear memory so JavaScript can copy input buffers in.
 #[unsafe(no_mangle)]
@@ -147,13 +160,25 @@ pub unsafe extern "C" fn wasm_render(ptr: *const u8, len: usize, theme_mode: u32
   u32::from(ok)
 }
 
-/// Converts a Mermaid diagram (`flowchart`/`graph`, `sequenceDiagram`, `classDiagram`,
-/// `erDiagram`, or `stateDiagram-v2`) into canonical `.specdraw.yaml` JSON result.
+/// Converts a Mermaid diagram (`flowchart`/`graph`, `sequenceDiagram`, `mindmap`,
+/// `classDiagram`, `erDiagram`, or `stateDiagram-v2`) into canonical `.specdraw.yaml` JSON result.
 ///
 /// # Safety
 /// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wasm_import_mermaid(ptr: *const u8, len: usize) -> u32 {
+  // SAFETY: Forwarded directly to `wasm_import_mermaid_opts` with identical pointer contract.
+  unsafe { wasm_import_mermaid_opts(ptr, len, 0) }
+}
+
+/// Converts a Mermaid diagram with optional bitflags:
+/// - bit 0 (`1`): `enhance` (`MermaidImportOptions { enhance: true }`)
+/// - bit 1 (`2`): `as_arch` (upgrade imported `flowchart` into layered `arch`)
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_import_mermaid_opts(ptr: *const u8, len: usize, flags: u32) -> u32 {
   let input = if ptr.is_null() || len == 0 {
     ""
   } else {
@@ -165,7 +190,30 @@ pub unsafe extern "C" fn wasm_import_mermaid(ptr: *const u8, len: usize) -> u32 
   let Ok(mut guard) = state().lock() else {
     return 0;
   };
-  let (ok, payload) = import_mermaid_json_payload(input);
+  let (ok, payload) = import_mermaid_with_options_json_payload(input, flags);
+  guard.last_output = payload.into_bytes();
+  u32::from(ok)
+}
+
+/// Upgrades an existing `.specdraw.yaml` / `.specdraw.json` `flowchart` document into a
+/// 12-column layered `arch` diagram and writes `{ ok, yaml, error }` JSON to the result buffer.
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_convert_to_arch(ptr: *const u8, len: usize) -> u32 {
+  let input = if ptr.is_null() || len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `ptr..ptr+len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  let (ok, payload) = convert_to_arch_json_payload(input);
   guard.last_output = payload.into_bytes();
   u32::from(ok)
 }
@@ -173,35 +221,107 @@ pub unsafe extern "C" fn wasm_import_mermaid(ptr: *const u8, len: usize) -> u32 
 /// Pure-Rust core behind [`wasm_import_mermaid`].
 #[must_use]
 pub fn import_mermaid_json_payload(input: &str) -> (bool, String) {
-  match import_mermaid(input, &MermaidImportOptions::default()) {
-    Ok(res) => match res.document.to_yaml() {
-      Ok(yaml) => {
-        let payload = WasmImportResult {
-          ok: true,
-          source_kind: Some(res.source_kind),
-          yaml,
-          warnings: res.warnings,
-          error: None,
-        };
-        (true, serde_json::to_string(&payload).unwrap_or_default())
+  import_mermaid_with_options_json_payload(input, 0)
+}
+
+/// Pure-Rust core behind [`wasm_import_mermaid_opts`].
+#[must_use]
+pub fn import_mermaid_with_options_json_payload(input: &str, flags: u32) -> (bool, String) {
+  let opts = MermaidImportOptions {
+    enhance: (flags & WASM_IMPORT_FLAG_ENHANCE) != 0,
+    ..MermaidImportOptions::default()
+  };
+  let as_arch = (flags & WASM_IMPORT_FLAG_AS_ARCH) != 0;
+  match import_mermaid(input, &opts) {
+    Ok(mut res) => {
+      let mut doc = res.document;
+      if as_arch && doc.kind() == DiagramKind::Flowchart {
+        match convert_flowchart_to_arch(&doc) {
+          Ok(arch_doc) => doc = arch_doc,
+          Err(err) => {
+            let payload = WasmImportResult {
+              ok: false,
+              source_kind: Some(res.source_kind),
+              yaml: String::new(),
+              warnings: res.warnings,
+              error: Some(err.to_string()),
+            };
+            return (false, serde_json::to_string(&payload).unwrap_or_default());
+          }
+        }
+      } else if as_arch {
+        res.warnings.push(ImportWarning {
+          line: 1,
+          code: "IGNORED_AS_ARCH".to_owned(),
+          message: format!(
+            "Ignored --as-arch because imported Mermaid diagram is '{}' rather than 'flowchart'.",
+            doc.kind().as_str()
+          ),
+        });
       }
-      Err(err) => {
-        let payload = WasmImportResult {
-          ok: false,
-          source_kind: Some(res.source_kind),
-          yaml: String::new(),
-          warnings: res.warnings,
-          error: Some(err.to_string()),
-        };
-        (false, serde_json::to_string(&payload).unwrap_or_default())
+      match doc.to_yaml() {
+        Ok(yaml) => {
+          let payload = WasmImportResult {
+            ok: true,
+            source_kind: Some(res.source_kind),
+            yaml,
+            warnings: res.warnings,
+            error: None,
+          };
+          (true, serde_json::to_string(&payload).unwrap_or_default())
+        }
+        Err(err) => {
+          let payload = WasmImportResult {
+            ok: false,
+            source_kind: Some(res.source_kind),
+            yaml: String::new(),
+            warnings: res.warnings,
+            error: Some(err.to_string()),
+          };
+          (false, serde_json::to_string(&payload).unwrap_or_default())
+        }
       }
-    },
+    }
     Err(err) => {
       let payload = WasmImportResult {
         ok: false,
         source_kind: None,
         yaml: String::new(),
         warnings: Vec::new(),
+        error: Some(err.to_string()),
+      };
+      (false, serde_json::to_string(&payload).unwrap_or_default())
+    }
+  }
+}
+
+/// Pure-Rust core behind [`wasm_convert_to_arch`].
+#[must_use]
+pub fn convert_to_arch_json_payload(input: &str) -> (bool, String) {
+  let doc = match Document::parse(input) {
+    Ok(d) => d,
+    Err(err) => {
+      let payload = WasmConvertResult {
+        ok: false,
+        yaml: String::new(),
+        error: Some(err.to_string()),
+      };
+      return (false, serde_json::to_string(&payload).unwrap_or_default());
+    }
+  };
+  match convert_flowchart_to_arch(&doc).and_then(|arch| arch.to_yaml().map_err(|e| e.to_string())) {
+    Ok(yaml) => {
+      let payload = WasmConvertResult {
+        ok: true,
+        yaml,
+        error: None,
+      };
+      (true, serde_json::to_string(&payload).unwrap_or_default())
+    }
+    Err(err) => {
+      let payload = WasmConvertResult {
+        ok: false,
+        yaml: String::new(),
         error: Some(err.to_string()),
       };
       (false, serde_json::to_string(&payload).unwrap_or_default())
@@ -369,5 +489,44 @@ mod tests {
       let (ren_ok, _) = render_json_payload(&mut engine, yaml_str, 1);
       assert!(ren_ok, "WASM render failed for imported {expected_kind}");
     }
+
+    // Verify S12.7 `wasm_import_mermaid_opts` (enhance + as_arch) and `wasm_convert_to_arch`.
+    let flow_src = "flowchart TB\n  start([Start]) ==> api[Gateway]\n  api --> db[(Database)]\n";
+    let (enh_ok, enh_json) =
+      import_mermaid_with_options_json_payload(flow_src, WASM_IMPORT_FLAG_ENHANCE);
+    assert!(enh_ok);
+    let enh_val: serde_json::Value = serde_json::from_str(&enh_json).expect("valid enhance json");
+    let enh_yaml = enh_val["yaml"].as_str().expect("yaml");
+    assert!(enh_yaml.contains("tone: green"));
+    assert!(enh_yaml.contains("animated: true"));
+
+    let (arch_ok, arch_json) = import_mermaid_with_options_json_payload(
+      flow_src,
+      WASM_IMPORT_FLAG_ENHANCE | WASM_IMPORT_FLAG_AS_ARCH,
+    );
+    assert!(arch_ok);
+    let arch_val: serde_json::Value = serde_json::from_str(&arch_json).expect("valid arch json");
+    let arch_yaml = arch_val["yaml"].as_str().expect("yaml");
+    assert!(arch_yaml.contains("kind: arch"));
+    let (ren_arch_ok, _) = render_json_payload(&mut engine, arch_yaml, 1);
+    assert!(ren_arch_ok, "upgraded arch diagram must render cleanly");
+
+    let (conv_ok, conv_json) = convert_to_arch_json_payload(enh_yaml);
+    assert!(conv_ok);
+    let conv_val: serde_json::Value = serde_json::from_str(&conv_json).expect("valid convert json");
+    assert_eq!(conv_val["ok"], true);
+    assert!(
+      conv_val["yaml"]
+        .as_str()
+        .expect("yaml")
+        .contains("kind: arch")
+    );
+
+    let (non_flow_ok, non_flow_json) = convert_to_arch_json_payload(yaml);
+    assert!(!non_flow_ok);
+    let non_flow_val: serde_json::Value =
+      serde_json::from_str(&non_flow_json).expect("valid error json");
+    assert_eq!(non_flow_val["ok"], false);
+    assert!(non_flow_val["error"].as_str().is_some());
   }
 }

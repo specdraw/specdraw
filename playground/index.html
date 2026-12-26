@@ -63,6 +63,7 @@
       cursor: pointer;
     }
     button:hover { background: #f1f5f9; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     button:focus-visible, select:focus-visible, textarea:focus-visible {
       outline: 2px solid #2563eb;
       outline-offset: 1px;
@@ -193,8 +194,7 @@
       padding: 5px 8px;
       border-radius: 10px;
       border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.92);
-      backdrop-filter: blur(8px);
+      background: rgba(255, 255, 255, 0.96);
       box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
     }
     .viewport-bar button {
@@ -218,8 +218,23 @@
       box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
     }
     dialog.mermaid-dialog::backdrop {
-      background: rgba(15, 23, 42, 0.45);
-      backdrop-filter: blur(2px);
+      background: rgba(15, 23, 42, 0.48);
+    }
+    .dialog-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      font-size: 12.5px;
+    }
+    .dialog-option {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
     }
     .dialog-body {
       display: flex;
@@ -317,6 +332,7 @@
         <option value="off">Flow: Off</option>
       </select>
       <button id="import-mmd-btn" type="button">Import Mermaid</button>
+      <button id="upgrade-arch-btn" type="button" hidden title="Upgrade active Flowchart to 12-column Layered Architecture">Upgrade → Arch</button>
       <button id="copy-ir-btn" type="button">Copy IR</button>
       <button id="copy-svg-btn" type="button">Copy SVG</button>
       <button id="download-png-btn" type="button">Download PNG (2×)</button>
@@ -369,6 +385,16 @@
       </div>
       <p class="dialog-desc">Paste Mermaid <code>flowchart</code>/<code>graph</code>, <code>sequenceDiagram</code>, <code>mindmap</code>, <code>classDiagram</code>, <code>erDiagram</code>, or <code>stateDiagram-v2</code> to convert into canonical <code>.specdraw.yaml</code> and run all 8 geometric lint gates.</p>
       <textarea id="mermaid-input" class="dialog-textarea" spellcheck="false" aria-label="Mermaid source"></textarea>
+      <div class="dialog-options">
+        <label class="dialog-option">
+          <input id="mermaid-enhance-cb" type="checkbox" checked />
+          <span>SpecDraw Auto-Enhance (semantic tones &amp; main-path flow)</span>
+        </label>
+        <label class="dialog-option">
+          <input id="mermaid-as-arch-cb" type="checkbox" />
+          <span>Upgrade Flowchart → Layered Arch</span>
+        </label>
+      </div>
       <div id="mermaid-error" class="dialog-error" role="alert"></div>
       <div class="dialog-actions">
         <button id="mermaid-cancel-btn" type="button">Cancel</button>
@@ -378,12 +404,12 @@
   </dialog>
 
   <script type="module">
-    const FONT_FILES = [
-      './dist/fonts/Inter-Regular.ttf',
-      './dist/fonts/Inter-Bold.ttf',
-      './dist/fonts/JetBrainsMono-Regular.ttf',
-      './dist/fonts/NotoSansSC-Regular.otf',
-      './dist/fonts/NotoSansSC-Bold.otf',
+    const FONT_SPECS = [
+      { family: 'Inter', weight: 400, format: 'truetype', mime: 'font/ttf', url: './dist/fonts/Inter-Regular.ttf' },
+      { family: 'Inter', weight: 700, format: 'truetype', mime: 'font/ttf', url: './dist/fonts/Inter-Bold.ttf' },
+      { family: 'JetBrains Mono', weight: 400, format: 'truetype', mime: 'font/ttf', url: './dist/fonts/JetBrainsMono-Regular.ttf' },
+      { family: 'Noto Sans SC', weight: 400, format: 'opentype', mime: 'font/otf', url: './dist/fonts/NotoSansSC-Regular.otf' },
+      { family: 'Noto Sans SC', weight: 700, format: 'opentype', mime: 'font/otf', url: './dist/fonts/NotoSansSC-Bold.otf' },
     ];
 
     const MERMAID_FLOW_SAMPLE =
@@ -411,6 +437,7 @@
     const metricsLabel = document.getElementById('metrics-label');
     const latencyLabel = document.getElementById('latency-label');
     const importMmdBtn = document.getElementById('import-mmd-btn');
+    const upgradeArchBtn = document.getElementById('upgrade-arch-btn');
     const copyIrBtn = document.getElementById('copy-ir-btn');
     const copySvgBtn = document.getElementById('copy-svg-btn');
     const downloadPngBtn = document.getElementById('download-png-btn');
@@ -424,6 +451,8 @@
 
     const mermaidDialog = document.getElementById('mermaid-dialog');
     const mermaidInput = document.getElementById('mermaid-input');
+    const mermaidEnhanceCb = document.getElementById('mermaid-enhance-cb');
+    const mermaidAsArchCb = document.getElementById('mermaid-as-arch-cb');
     const mermaidError = document.getElementById('mermaid-error');
     const mermaidCancelBtn = document.getElementById('mermaid-cancel-btn');
     const mermaidConvertBtn = document.getElementById('mermaid-convert-btn');
@@ -440,6 +469,8 @@
     const MAX_ZOOM = 4.0;
 
     let wasm = null;
+    let loadedFonts = [];
+    let embeddedFontCssCache = null;
     let lastSvg = '';
     let lastWidth = 0;
     let lastHeight = 0;
@@ -447,7 +478,37 @@
     let rafId = null;
     let panState = null;
     let hoveredNodeId = null;
+    let wheelGestureMode = null;
+    let wheelGestureTimer = null;
     const camera = { zoom: 1.0, panX: 24.0, panY: 24.0 };
+
+    function bytesToBase64(bytes) {
+      const CHUNK = 0x8000;
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+      }
+      return btoa(binary);
+    }
+
+    function getEmbeddedFontStyleCss() {
+      if (embeddedFontCssCache !== null) return embeddedFontCssCache;
+      embeddedFontCssCache = loadedFonts
+        .map(({ spec, bytes }) => {
+          const b64 = bytesToBase64(bytes);
+          return `@font-face{font-family:'${spec.family}';font-weight:${spec.weight};src:url('data:${spec.mime};base64,${b64}') format('${spec.format}');}`;
+        })
+        .join('\n');
+      return embeddedFontCssCache;
+    }
+
+    function embedFontsInSvg(svgMarkup) {
+      const css = getEmbeddedFontStyleCss();
+      if (!css) return svgMarkup;
+      const openEnd = svgMarkup.indexOf('>');
+      if (openEnd < 0) return svgMarkup;
+      return `${svgMarkup.slice(0, openEnd + 1)}<style>${css}</style>${svgMarkup.slice(openEnd + 1)}`;
+    }
 
     function clearHoverFocus() {
       hoveredNodeId = null;
@@ -592,6 +653,9 @@
         lastWidth = Number(payload.width) || 0;
         lastHeight = Number(payload.height) || 0;
         svgHost.innerHTML = payload.svg;
+        const renderedSvg = svgHost.querySelector('svg');
+        const isFlowchart = renderedSvg && renderedSvg.getAttribute('data-diagram-kind') === 'flowchart';
+        upgradeArchBtn.hidden = !isFlowchart;
         if (shouldFit) {
           fitCanvas();
         }
@@ -625,10 +689,12 @@
       wasm = instance.exports;
 
       const fontBuffers = await Promise.all(
-        FONT_FILES.map((url) => fetch(url).then((r) => r.arrayBuffer()))
+        FONT_SPECS.map((spec) => fetch(spec.url).then((r) => r.arrayBuffer()))
       );
-      for (const buf of fontBuffers) {
-        const bytes = new Uint8Array(buf);
+      loadedFonts = [];
+      for (let i = 0; i < fontBuffers.length; i += 1) {
+        const bytes = new Uint8Array(fontBuffers[i]);
+        loadedFonts.push({ spec: FONT_SPECS[i], bytes });
         const ptr = writeBytes(bytes);
         wasm.wasm_load_font(ptr, bytes.length);
         wasm.wasm_dealloc(ptr, bytes.length);
@@ -687,8 +753,35 @@
     });
     canvasStage.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const rect = canvasStage.getBoundingClientRect();
-      zoomAround(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0018));
+      const dx = Number(e.deltaX) || 0;
+      const dy = Number(e.deltaY) || 0;
+      const mode = Number(e.deltaMode) || 0;
+      let gesture = 'pan';
+      if (e.ctrlKey || e.metaKey) {
+        gesture = 'zoom';
+      } else if (dx !== 0) {
+        wheelGestureMode = 'pan';
+        gesture = 'pan';
+      } else if (wheelGestureMode !== null) {
+        gesture = wheelGestureMode;
+      } else {
+        const isDiscreteMouse = mode !== 0 || (Math.abs(dy) >= 100 && Number.isInteger(dy));
+        wheelGestureMode = isDiscreteMouse ? 'zoom' : 'pan';
+        gesture = wheelGestureMode;
+      }
+      if (gesture === 'pan') {
+        camera.panX -= e.shiftKey && dx === 0 ? dy : dx;
+        camera.panY -= e.shiftKey && dx === 0 ? 0 : dy;
+        scheduleCameraFrame();
+      } else {
+        const rect = canvasStage.getBoundingClientRect();
+        const rawDy = mode === 1 ? dy * 16 : mode === 2 ? dy * 240 : dy;
+        const isPinch = Boolean(e.ctrlKey) && mode === 0 && Math.abs(rawDy) < 50;
+        const factor = Math.exp(-clamp(rawDy, -240, 240) * (isPinch ? 0.009 : 0.0018));
+        zoomAround(e.clientX - rect.left, e.clientY - rect.top, factor);
+      }
+      clearTimeout(wheelGestureTimer);
+      wheelGestureTimer = setTimeout(() => { wheelGestureMode = null; }, 180);
     }, { passive: false });
     canvasStage.addEventListener('dblclick', (e) => {
       if (!e.target.closest('[data-no-pan]')) fitCanvas();
@@ -755,10 +848,15 @@
       mermaidInput.value = MERMAID_STATE_SAMPLE;
     });
     mermaidConvertBtn.addEventListener('click', () => {
-      if (!wasm || !wasm.wasm_import_mermaid) return;
+      if (!wasm || (!wasm.wasm_import_mermaid_opts && !wasm.wasm_import_mermaid)) return;
       const srcBytes = enc.encode(mermaidInput.value);
       const ptr = writeBytes(srcBytes);
-      wasm.wasm_import_mermaid(ptr, srcBytes.length);
+      const flags = (mermaidEnhanceCb.checked ? 1 : 0) | (mermaidAsArchCb.checked ? 2 : 0);
+      if (wasm.wasm_import_mermaid_opts) {
+        wasm.wasm_import_mermaid_opts(ptr, srcBytes.length, flags);
+      } else {
+        wasm.wasm_import_mermaid(ptr, srcBytes.length);
+      }
       wasm.wasm_dealloc(ptr, srcBytes.length);
       const outPtr = wasm.wasm_result_ptr();
       const outLen = wasm.wasm_result_len();
@@ -768,8 +866,27 @@
         mermaidDialog.close();
         editor.value = payload.yaml;
         renderNow(true);
+        reportActionStatus(flags & 2 ? 'Imported as Layered Arch' : 'Mermaid imported', true);
       } else {
         mermaidError.textContent = `Mermaid import error: ${payload.error || 'unknown'}`;
+      }
+    });
+
+    upgradeArchBtn.addEventListener('click', () => {
+      if (!wasm || !wasm.wasm_convert_to_arch) return;
+      const srcBytes = enc.encode(editor.value);
+      const ptr = writeBytes(srcBytes);
+      wasm.wasm_convert_to_arch(ptr, srcBytes.length);
+      wasm.wasm_dealloc(ptr, srcBytes.length);
+      const outPtr = wasm.wasm_result_ptr();
+      const outLen = wasm.wasm_result_len();
+      const payload = JSON.parse(dec.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen)));
+      if (payload.ok && payload.yaml) {
+        editor.value = payload.yaml;
+        renderNow(true);
+        reportActionStatus('Upgraded to Layered Arch', true);
+      } else {
+        reportActionStatus(payload.error || 'Upgrade failed', false);
       }
     });
 
@@ -813,9 +930,14 @@
 
     downloadPngBtn.addEventListener('click', async () => {
       if (!lastSvg || !lastWidth || !lastHeight) return;
-      const svgBlob = new Blob([lastSvg], { type: 'image/svg+xml;charset=utf-8' });
+      downloadPngBtn.disabled = true;
+      const selfContainedSvg = embedFontsInSvg(lastSvg);
+      const svgBlob = new Blob([selfContainedSvg], { type: 'image/svg+xml;charset=utf-8' });
       const svgUrl = URL.createObjectURL(svgBlob);
       try {
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
         const img = new Image();
         img.decoding = 'async';
         await new Promise((resolve, reject) => {
@@ -839,7 +961,7 @@
           a.href = pngUrl;
           a.download = presetSelect.value.replace(/\.(specdraw|darch)\.yaml$/, '.png');
           a.click();
-          reportActionStatus('PNG downloaded', true);
+          reportActionStatus('PNG (2×) downloaded', true);
         } finally {
           URL.revokeObjectURL(pngUrl);
         }
@@ -847,6 +969,7 @@
         reportActionStatus('PNG export failed', false);
       } finally {
         URL.revokeObjectURL(svgUrl);
+        downloadPngBtn.disabled = false;
       }
     });
 

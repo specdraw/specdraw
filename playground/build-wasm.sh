@@ -3,7 +3,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/playground/dist"
-TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT_DIR/target}"
+if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
+  TARGET_DIR="$CARGO_TARGET_DIR"
+else
+  TARGET_DIR="$(cargo metadata --manifest-path "$ROOT_DIR/Cargo.toml" --no-deps --format-version 1 | sed -nE 's/.*"target_directory":"([^"]+)".*/\1/p')"
+  TARGET_DIR="${TARGET_DIR:-$ROOT_DIR/target}"
+fi
 
 mkdir -p "$DIST_DIR/fonts" "$DIST_DIR/examples"
 

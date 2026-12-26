@@ -39,14 +39,14 @@
 - **5 套 WCAG-AA 校验主题**：`editorial-light`、`editorial-dark`、`blueprint`、`academic`、`sketch`，全量 8 色语义调色板与 4 种连线样式均通过对比度数学检验。
 - **零 `<foreignObject>` 跨端像素一致**：内置 5 款 SIL OFL 1.1 字体（`Inter`、`JetBrains Mono`、GB2312 子集 `Noto Sans SC`），由 `cosmic-text` 统一测量换行，CLI `resvg` PNG、`svg2pdf` 矢量 PDF、浏览器与 macOS `WKWebView` 实测误差 `<= 1.06px`。
 - **8px 网格 A* 正交避障路由与 8 项确定性几何质检**：自动端口分散、圆角折线、跨线桥（line-jump）、避障胶囊标签、多段自定义拐点路由，以及输出结构化修复建议的 8 项质检门禁（`TEXT_OVERFLOW`、`NODE_OVERLAP`、`EDGE_THROUGH_NODE`、`LABEL_COLLISION`、`SUBGRAPH_BOUNDARY_VIOLATION`、`FORBIDDEN_TOKEN`、`ASPECT_RATIO_OUT_OF_RANGE`、`ROUTING_FALLBACK`）。
-- **Mermaid 单向导入（`import --from mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`（支持 `classDef`/`class`/`style`/`linkStyle` 语义色彩映射）、`sequenceDiagram`、`mindmap`、`classDiagram`、`erDiagram` 与 `stateDiagram-v2` 转为规范 `.specdraw.yaml` 并自动运行全部 8 项几何质检。
-- **连线配色、依赖流向动效与 60fps 交互拐点**：
-  - 任意连线可通过语义 `tone` 或 `#RRGGBB` `color` 自定义描边与箭头/UML/ER 标记颜色（同步支持 Mermaid `linkStyle` 导入）。
-  - 内置 SVG 依赖流向脉冲动画（流程图与类图默认开启，支持 `Auto / All / Marked / Off` 切换，遵循 `prefers-reduced-motion`，且导出 PNG/PDF 自动保持 100% 静态清晰）。
-  - 选中任意正交连线后，可直接以 60fps 拖拽线段中点插入拐点、拖移已有拐点（支持 `Shift` 8px 网格吸附、`Esc` 取消、双击删除），松手后原子写入 `overrides.edges[*].waypoints` 并接入 Undo/Redo。
+- **Mermaid 单向导入与升格（`import --from mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`（支持 `classDef`/`class`/`style`/`linkStyle` 色彩与线型及无损起终点端头）、`sequenceDiagram`、`mindmap`、`classDiagram`、`erDiagram` 与 `stateDiagram-v2` 转为规范 `.specdraw.yaml`；支持 `--enhance` 美学自动强化与 `--as-arch` / `specdraw convert --to arch` 确定性升格为 12 列分层架构图。
+- **统一连线视觉样式、空间锁定、流向动效与 60fps 交互拐点**：
+  - 任意连线支持内联配置 `line_style`（`solid`/`dashed`/`dotted`/`thick`）、对称 `start_marker` / `end_marker`（含 UML 与乌鸦脚共 12 种端头）、语义 `tone` 或 `#RRGGBB` `color`（按 `override > inline > semantic default` 解析）。
+  - 内置 SVG 依赖流向脉冲动画（桌面端默认 `悬停`，Playground 默认 `Auto`，支持 `悬停 / 自动 / 全部 / 仅标记 / 关闭` 切换，遵循 `prefers-reduced-motion`，且导出 PNG/PDF 保持 100% 静态清晰）。
+  - 增删连线与节点前自动以向后兼容的 `overrides.nodes.<id>.{x, y}` 冻结节点坐标实现 `0px` 零漂移，搭配一键 `Auto-Layout` 与 60fps 交互连线拐点拖拽（`overrides.edges[*].waypoints`）。
 - **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
-  - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生三栏工作台：双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR ↔ 画布行定位与防抖 Auto-Apply、全 7 图种 `+ Node`/快速连线/`⌘D` 复制、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、纯 SVG 缩略导览图（`M`）、系统剪贴板复制（**Copy 2× PNG** `⇧⌘C` / **Copy SVG** `⌥⌘C` / **Copy IR**）、单文件另存为（SVG / PNG / PDF），以及开箱即用的 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 原生桌面安装包。
-  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（零 host import、零 `'unsafe-eval'`），[playground/](playground/) 开箱支持平移/缩放/自适应预览、流向模式切换、悬停依赖聚焦、复制 IR/SVG、下载 2× PNG/SVG 与实时 Mermaid 导入。
+  - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号）、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
+  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `4.5 MiB`，零 host import、零 `'unsafe-eval'`），[playground/](playground/) 开箱支持平移/缩放/自适应预览、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
 
 ---
 
@@ -60,22 +60,32 @@ cargo build --release -p specdraw-cli
 # 生成零告警起步模板（arch | mindmap | sequence | flowchart | class | er | state）
 ./target/release/specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
-# 执行排版 + A* 路由 + 全部 8 项确定性几何质检
+# 执行排版 + A* 路由 + 全部 8 项确定性几何质检（支持多文件批量复用单引擎）
 ./target/release/specdraw validate order.specdraw.yaml --strict
 
-# 一次导出浅色/深色 SVG + 2x PNG + 矢量 PDF（也支持 --themes blueprint|academic|sketch|all）
+# 一次导出浅色/深色 SVG + 2x PNG + 矢量 PDF（也支持 --themes blueprint|academic|sketch|all 或 --stdout 管道输出纯 SVG）
 ./target/release/specdraw render order.specdraw.yaml \
   --out-dir ./exports \
   --formats svg,png,pdf \
   --themes both
+
+# 规范化 YAML/JSON 格式并原地清理孤立 overrides
+./target/release/specdraw fmt order.specdraw.yaml --prune-overrides --in-place
 ```
 
-### 2. 一键导入存量 Mermaid 图表
+### 2. 一键导入存量 Mermaid 并升格分层架构图
 
 ```bash
 ./target/release/specdraw import fixtures/mermaid/order-flow.mmd \
   --from mermaid \
+  --enhance \
   --out order-flow.specdraw.yaml \
+  --strict
+
+# 将既有流程图 IR 确定性升格为 12 列泳道分层架构图
+./target/release/specdraw convert order-flow.specdraw.yaml \
+  --to arch \
+  --out order-arch.specdraw.yaml \
   --strict
 ```
 
@@ -94,7 +104,7 @@ cargo build --release -p specdraw-cli
 }
 ```
 
-内置 5 个 MCP 工具：`specdraw_schema`、`specdraw_init`、`specdraw_import`、`specdraw_validate`、`specdraw_render`。  
+内置 **7 个 MCP 工具**（全面支持省 Token 的本地 `path` 直读与 `specdraw_render.include_png_preview` 多模态 Base64 PNG 视觉自检）：`specdraw_schema`、`specdraw_init`、`specdraw_import`、`specdraw_validate`、`specdraw_render`、`specdraw_convert`、`specdraw_format`。  
 搭配仓库自带的开源 Agent Skill（[skills/specdraw/SKILL.md](skills/specdraw/SKILL.md)），即可实现 1–2 轮自愈出图闭环。
 
 ### 4. 启动 SpecDraw 原生桌面端（Dioxus 0.7）
@@ -120,15 +130,15 @@ python3 -m http.server 8080 --directory playground
 
 | 图种 | 黄金样例 | 画布尺寸 | 交叉数 | 几何质检 | 纯 SVG 耗时 | 2× PNG + PDF |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `arch` | [arch-engine.specdraw.yaml](fixtures/arch-engine.specdraw.yaml) | 1440×872 | 0 | 0 错 / 0 警 | **3.27 ms** | 140.47 ms |
-| `mindmap` | [mindmap-roadmap.specdraw.yaml](fixtures/mindmap-roadmap.specdraw.yaml) | 1392×720 | 0 | 0 错 / 0 警 | **4.70 ms** | 58.94 ms |
-| `sequence` | [sequence-self-heal.specdraw.yaml](fixtures/sequence-self-heal.specdraw.yaml) | 1408×1208 | 0 | 0 错 / 0 警 | **2.72 ms** | 78.57 ms |
-| `flowchart` | [flowchart-ecommerce.specdraw.yaml](fixtures/flowchart-ecommerce.specdraw.yaml) | 1408×1960 | 0 | 0 错 / 0 警 | **17.95 ms** | 140.58 ms |
-| `class` | [class-order-domain.specdraw.yaml](fixtures/class-order-domain.specdraw.yaml) | 1321×998 | 0 | 0 错 / 0 警 | **4.70 ms** | 156.40 ms |
-| `er` | [er-saas-billing.specdraw.yaml](fixtures/er-saas-billing.specdraw.yaml) | 770×1342 | 0 | 0 错 / 0 警 | **4.06 ms** | 139.56 ms |
-| `state` | [state-order-lifecycle.specdraw.yaml](fixtures/state-order-lifecycle.specdraw.yaml) | 905×1228 | 0 | 0 错 / 0 警 | **5.14 ms** | 71.57 ms |
+| `arch` | [arch-engine.specdraw.yaml](fixtures/arch-engine.specdraw.yaml) | 1440×876 | 0 | 0 错 / 0 警 | **2.92 ms** | 159.81 ms |
+| `mindmap` | [mindmap-roadmap.specdraw.yaml](fixtures/mindmap-roadmap.specdraw.yaml) | 1394×727 | 0 | 0 错 / 0 警 | **5.45 ms** | 57.91 ms |
+| `sequence` | [sequence-self-heal.specdraw.yaml](fixtures/sequence-self-heal.specdraw.yaml) | 1461×1208 | 0 | 0 错 / 0 警 | **2.04 ms** | 77.36 ms |
+| `flowchart` | [flowchart-ecommerce.specdraw.yaml](fixtures/flowchart-ecommerce.specdraw.yaml) | 1408×1972 | 0 | 0 错 / 0 警 | **14.93 ms** | 140.07 ms |
+| `class` | [class-order-domain.specdraw.yaml](fixtures/class-order-domain.specdraw.yaml) | 1321×998 | 0 | 0 错 / 0 警 | **5.69 ms** | 153.52 ms |
+| `er` | [er-saas-billing.specdraw.yaml](fixtures/er-saas-billing.specdraw.yaml) | 770×1342 | 0 | 0 错 / 0 警 | **3.65 ms** | 132.03 ms |
+| `state` | [state-order-lifecycle.specdraw.yaml](fixtures/state-order-lifecycle.specdraw.yaml) | 929×1228 | 0 | 0 错 / 0 警 | **3.88 ms** | 69.29 ms |
 
-完整 Mermaid 迁移对比与 5 套主题效果见 [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)。
+大图压测（跨边复用 A\* 缓冲区 + AABB 标签预过滤）：200 节点 / 320 边流程图纯 SVG 渲染仅 **118.3 ms**（0 错）。完整 Mermaid 迁移对比与 5 套主题效果见 [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)。
 
 ---
 
@@ -137,10 +147,10 @@ python3 -m http.server 8080 --directory playground
 | Crate / 目录 | 职责 | 架构硬边界 |
 | :--- | :--- | :--- |
 | `crates/specdraw-core` | IR v0.1、Mermaid 导入器、`cosmic-text` 排版、7 图种布局、8px A* 路由与拐点、8 项几何质检、5 套主题、SVG/PNG/PDF/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
-| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`validate`/`render`/`schema`）与 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
-| `crates/specdraw-studio` | 原生 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，支持文件热重载、系统剪贴板导出、零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
+| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`render`/`schema`）与 7 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
+| `crates/specdraw-studio` | 原生中英双语 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，含 `设置 ⌘,`、文件热重载、后台非阻塞导出与零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
 | `skills/specdraw` | 开源 AI Agent Skill（`SKILL.md`、字段速查表与 7 类零告警样例） | 与 `specdraw-core` Schema 严格同步 |
-| `playground/` | 零后端浏览器 WASM Playground（7 图种、5 主题、实时 Mermaid 导入、2× PNG 下载） | 严格兼容无 `'unsafe-eval'` CSP |
+| `playground/` | 零后端浏览器 WASM Playground（7 图种、5 主题、Mermaid 导入含 Enhance 与升格架构图、字体一致 2× PNG 下载） | 严格兼容无 `'unsafe-eval'` CSP |
 
 ---
 
