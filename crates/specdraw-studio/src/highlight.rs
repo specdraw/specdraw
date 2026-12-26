@@ -120,11 +120,14 @@ enum MermaidDialect {
   Class,
   Er,
   State,
+  C4,
+  Gantt,
 }
 
 /// Renders line-by-line syntax-highlighted HTML for Mermaid diagram source
 /// (`flowchart`/`graph`, `sequenceDiagram`, `mindmap`, `classDiagram`,
-/// `erDiagram`, `stateDiagram-v2`, including YAML frontmatter and `%%` comments),
+/// `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`,
+/// and `gantt`, including YAML frontmatter and `%%` comments),
 /// optionally marking 1-based `error_line` with `.is-err`.
 #[must_use]
 pub fn highlight_mermaid_html(source: &str, error_line: Option<usize>) -> String {
@@ -1118,6 +1121,10 @@ fn detect_mermaid_dialect(trimmed: &str) -> MermaidDialect {
     "classDiagram" | "classDiagram-v2" => MermaidDialect::Class,
     "erDiagram" => MermaidDialect::Er,
     "stateDiagram" | "stateDiagram-v2" => MermaidDialect::State,
+    "C4Context" | "C4Container" | "C4Component" | "C4Dynamic" | "C4Deployment" => {
+      MermaidDialect::C4
+    }
+    "gantt" => MermaidDialect::Gantt,
     _ => MermaidDialect::Unknown,
   }
 }
@@ -1449,6 +1456,59 @@ fn is_mermaid_keyword(word: &str) -> bool {
       | "erDiagram"
       | "stateDiagram"
       | "stateDiagram-v2"
+      | "C4Context"
+      | "C4Container"
+      | "C4Component"
+      | "C4Dynamic"
+      | "C4Deployment"
+      | "gantt"
+      | "dateFormat"
+      | "axisFormat"
+      | "tickInterval"
+      | "todayMarker"
+      | "excludes"
+      | "includes"
+      | "weekday"
+      | "weekend"
+      | "section"
+      | "after"
+      | "until"
+      | "Person"
+      | "Person_Ext"
+      | "System"
+      | "System_Ext"
+      | "SystemDb"
+      | "SystemDb_Ext"
+      | "SystemQueue"
+      | "SystemQueue_Ext"
+      | "Container"
+      | "Container_Ext"
+      | "ContainerDb"
+      | "ContainerDb_Ext"
+      | "ContainerQueue"
+      | "ContainerQueue_Ext"
+      | "Component"
+      | "Component_Ext"
+      | "ComponentDb"
+      | "ComponentDb_Ext"
+      | "ComponentQueue"
+      | "ComponentQueue_Ext"
+      | "Enterprise_Boundary"
+      | "System_Boundary"
+      | "Container_Boundary"
+      | "Boundary"
+      | "Rel"
+      | "Rel_D"
+      | "Rel_U"
+      | "Rel_L"
+      | "Rel_R"
+      | "Rel_Back"
+      | "BiRel"
+      | "RelIndex"
+      | "UpdateElementStyle"
+      | "UpdateRelStyle"
+      | "UpdateLayoutConfig"
+      | "title"
       | "direction"
       | "subgraph"
       | "end"
@@ -1504,7 +1564,23 @@ fn is_mermaid_style_key(word: &str) -> bool {
 fn is_mermaid_constant(word: &str) -> bool {
   matches!(
     word,
-    "TB" | "TD" | "LR" | "RL" | "BT" | "PK" | "FK" | "UK" | "entry" | "exit" | "true" | "false"
+    "TB"
+      | "TD"
+      | "LR"
+      | "RL"
+      | "BT"
+      | "PK"
+      | "FK"
+      | "UK"
+      | "entry"
+      | "exit"
+      | "true"
+      | "false"
+      | "done"
+      | "active"
+      | "crit"
+      | "milestone"
+      | "vert"
   )
 }
 
@@ -1853,6 +1929,8 @@ mod tests {
         Diagram::Class(c) => c.classes[0].id.clone(),
         Diagram::Er(e) => e.entities[0].id.clone(),
         Diagram::State(st) => st.states[0].id.clone(),
+        Diagram::C4(c4) => c4.elements[0].id.clone(),
+        Diagram::Gantt(g) => g.tasks[0].id.clone(),
       };
 
       let yaml_range =
@@ -1921,6 +1999,7 @@ mod tests {
     let class_src = include_str!("../../../fixtures/mermaid/payment-class.mmd");
     let er_src = include_str!("../../../fixtures/mermaid/saas-billing-er.mmd");
     let state_src = include_str!("../../../fixtures/mermaid/order-state.mmd");
+    let c4_src = include_str!("../../../fixtures/mermaid/c4-containers.mmd");
 
     for (name, src) in [
       ("flowchart", flow),
@@ -1929,6 +2008,7 @@ mod tests {
       ("class", class_src),
       ("er", er_src),
       ("state", state_src),
+      ("c4", c4_src),
     ] {
       let html = highlight_mermaid_html(src, Some(2));
       assert!(
@@ -1987,6 +2067,22 @@ mod tests {
     assert!(st_html.contains(r#"<span class="hl-bool">&lt;&lt;choice&gt;&gt;</span>"#));
     assert!(st_html.contains(r#"<span class="hl-bool">entry</span>"#));
     assert!(st_html.contains(r#"<span class="hl-key">classDef</span>"#));
+
+    let c4_html = highlight_mermaid_html(c4_src, None);
+    assert!(c4_html.contains(r#"<span class="hl-key">C4Container</span>"#));
+
+    let gantt_mmd = "gantt\n  title Release\n  dateFormat YYYY-MM-DD\n  section Core\n  Spec :done, s1, 2026-01-01, 14d\n  Ship :crit, milestone, m1, after s1, 0d";
+    let gantt_html = highlight_mermaid_html(gantt_mmd, None);
+    assert!(gantt_html.contains(r#"<span class="hl-key">gantt</span>"#));
+    assert!(gantt_html.contains(r#"<span class="hl-key">section</span>"#));
+    assert!(gantt_html.contains(r#"<span class="hl-key">after</span>"#));
+    assert!(gantt_html.contains(r#"<span class="hl-bool">done</span>"#));
+    assert!(gantt_html.contains(r#"<span class="hl-bool">crit</span>"#));
+    assert!(gantt_html.contains(r#"<span class="hl-bool">milestone</span>"#));
+    assert_eq!(strip_html_tags(&gantt_html), gantt_mmd);
+    assert!(c4_html.contains(r#"<span class="hl-key">System_Boundary</span>"#));
+    assert!(c4_html.contains(r#"<span class="hl-key">ContainerDb</span>"#));
+    assert!(c4_html.contains(r#"<span class="hl-key">Rel</span>"#));
 
     // Empty input stays empty so textarea placeholder renders cleanly.
     assert_eq!(highlight_mermaid_html("", None), "");

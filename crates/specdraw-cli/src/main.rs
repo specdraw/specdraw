@@ -100,7 +100,7 @@ USAGE:
   specdraw <SUBCOMMAND> [OPTIONS]
 
 SUBCOMMANDS:
-  init       Generate a valid starter template (--kind arch|mindmap|sequence|flowchart|class|er|state)
+  init       Generate a valid starter template (--kind arch|c4|gantt|mindmap|sequence|flowchart|class|er|state)
   import     Convert external syntax (--from mermaid) into canonical IR + auto-lint
   convert    Upgrade canonical IR diagrams (e.g. --to arch for flowcharts) + auto-lint
   fmt        Canonicalize YAML/JSON formatting and optionally --prune-overrides
@@ -127,7 +127,7 @@ fn cmd_init(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw init [--kind arch|mindmap|sequence|flowchart|class|er|state] [--format yaml|json] [--slug NAME] [--out PATH]"
+          "Usage: specdraw init [--kind arch|c4|gantt|mindmap|sequence|flowchart|class|er|state] [--format yaml|json] [--slug NAME] [--out PATH]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1075,7 +1075,7 @@ fn cmd_schema(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw schema [--kind arch|mindmap|sequence|flowchart|class|er|state] [--out PATH]"
+          "Usage: specdraw schema [--kind arch|c4|mindmap|sequence|flowchart|class|er|state] [--out PATH]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1133,6 +1133,8 @@ mod tests {
     let mut engine = Engine::bundled();
     for kind in [
       DiagramKind::Arch,
+      DiagramKind::C4,
+      DiagramKind::Gantt,
       DiagramKind::Mindmap,
       DiagramKind::Sequence,
       DiagramKind::Flowchart,
@@ -1204,6 +1206,18 @@ mod tests {
         include_str!("../../../fixtures/mermaid/styled-deploy-flow.mmd"),
         DiagramKind::Flowchart,
         false,
+      ),
+      (
+        "c4-containers",
+        include_str!("../../../fixtures/mermaid/c4-containers.mmd"),
+        DiagramKind::C4,
+        true,
+      ),
+      (
+        "release-gantt",
+        include_str!("../../../fixtures/mermaid/release-gantt.mmd"),
+        DiagramKind::Gantt,
+        true,
       ),
     ];
 

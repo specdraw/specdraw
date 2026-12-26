@@ -14,7 +14,10 @@ use crate::ir::{
 };
 use crate::lint::{LintEdge, LintLabel, LintNode, LintScene, TextBoxCheck};
 use crate::render::RenderTarget;
-use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height};
+use crate::render::svg::{
+  EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height, render_cache_node_shape,
+  render_cloud_node_shape, render_gateway_node_shape, render_user_node_shape,
+};
 use crate::routing::{Obstacle, RouteInput, RouteRequest, RoutedEdge, route_edges};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
@@ -154,14 +157,8 @@ pub fn render_arch(
         let w = ov.and_then(|o| o.width).unwrap_or(base_w).max(88.0);
         let x = base_x;
 
-        let avail_text_w = (w
-          - NODE_PAD_X * 2.0
-          - if node.shape == ArchShape::Queue {
-            18.0
-          } else {
-            0.0
-          })
-        .max(48.0) as f32;
+        let (extra_left, extra_right) = arch_shape_text_insets(node.shape);
+        let avail_text_w = (w - NODE_PAD_X * 2.0 - extra_left - extra_right).max(48.0) as f32;
         let title_shaped = text_engine.shape(&node.title, title_style, Some(avail_text_w));
         let subtitle_shaped = node
           .subtitle
@@ -176,6 +173,9 @@ pub fn render_arch(
         let extra_shape_h = match node.shape {
           ArchShape::Database => 14.0,
           ArchShape::Kernel => 10.0,
+          ArchShape::Cache => 6.0,
+          ArchShape::Gateway => 4.0,
+          ArchShape::Cloud | ArchShape::User => 2.0,
           _ => 0.0,
         };
         let min_h = (content_h + NODE_PAD_Y * 2.0 + extra_shape_h).max(MIN_NODE_H);
@@ -322,7 +322,8 @@ pub fn render_arch(
           other => other,
         };
 
-        let avail_w = (rect.w - NODE_PAD_X * 2.0 + 4.0) as f32;
+        let (extra_left, extra_right) = arch_shape_text_insets(resolved_shape);
+        let avail_w = (rect.w - NODE_PAD_X * 2.0 - extra_left - extra_right + 4.0) as f32;
         let title_h = dn.title_shaped.total_height;
         let sub_h = dn
           .subtitle_shaped
@@ -970,6 +971,63 @@ fn render_arch_node(
       ));
       canvas.push_raw("\n");
     }
+    ArchShape::Cloud => {
+      render_cloud_node_shape(
+        canvas,
+        r,
+        &palette.fill,
+        stroke_color,
+        stroke_w,
+        palette,
+        dash_attr,
+        shadow_attr,
+      );
+      if pn.node.featured {
+        render_featured_top_bar_inset(canvas, r, &palette.accent, 16.0);
+      }
+    }
+    ArchShape::Gateway => {
+      render_gateway_node_shape(
+        canvas,
+        r,
+        &palette.fill,
+        stroke_color,
+        stroke_w.max(1.5),
+        palette,
+        dash_attr,
+        shadow_attr,
+      );
+    }
+    ArchShape::Cache => {
+      render_cache_node_shape(
+        canvas,
+        r,
+        fill_color,
+        stroke_color,
+        stroke_w,
+        palette,
+        dash_attr,
+        shadow_attr,
+      );
+      if pn.node.featured {
+        render_featured_top_bar(canvas, r, &palette.accent);
+      }
+    }
+    ArchShape::User => {
+      render_user_node_shape(
+        canvas,
+        r,
+        &palette.fill,
+        stroke_color,
+        stroke_w,
+        palette,
+        dash_attr,
+        shadow_attr,
+      );
+      if pn.node.featured {
+        render_featured_top_bar_inset(canvas, r, &palette.accent, 14.0);
+      }
+    }
     ArchShape::Auto | ArchShape::Card => {
       canvas.push_raw(&format!(
         r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="10" fill="{fill_color}" stroke="{stroke_color}" stroke-width="{stroke_w:.1}"{dash_attr}{shadow_attr}/>"#,
@@ -983,13 +1041,11 @@ fn render_arch_node(
   }
 
   // Render node title + optional subtitle vertically centered inside the card.
-  let right_inset = if pn.shape == ArchShape::Queue {
-    NODE_PAD_X + 18.0
-  } else {
-    NODE_PAD_X
-  };
-  let text_x = r.x + NODE_PAD_X;
-  let text_w = (r.w - NODE_PAD_X - right_inset).max(40.0);
+  let (extra_left, extra_right) = arch_shape_text_insets(pn.shape);
+  let left_inset = NODE_PAD_X + extra_left;
+  let right_inset = NODE_PAD_X + extra_right;
+  let text_x = r.x + left_inset;
+  let text_w = (r.w - left_inset - right_inset).max(40.0);
 
   if pn.is_container {
     canvas.push_raw(&pn.title_shaped.render_svg_text(
@@ -1009,11 +1065,17 @@ fn render_arch_node(
     let total_text_h = title_h + sub_h;
     let extra_top = match pn.shape {
       ArchShape::Database => 6.0,
+      ArchShape::Cache => -2.0,
+      ArchShape::Gateway => 1.5,
       _ if pn.node.featured => 2.0,
       _ => 0.0,
     };
     let start_y = r.y + (r.h - total_text_h) * 0.5 + extra_top;
-    let title_ink = if pn.node.featured || pn.shape == ArchShape::Kernel {
+    let title_ink = if pn.node.featured
+      || matches!(
+        pn.shape,
+        ArchShape::Kernel | ArchShape::Cloud | ArchShape::Gateway | ArchShape::User
+      ) {
       &palette.ink
     } else {
       &theme.ink
@@ -1043,12 +1105,27 @@ fn render_arch_node(
   canvas.push_raw("    </g>\n");
 }
 
+fn arch_shape_text_insets(shape: ArchShape) -> (f64, f64) {
+  match shape {
+    ArchShape::Queue => (0.0, 18.0),
+    ArchShape::Cloud => (26.0, 2.0),
+    ArchShape::Gateway => (26.0, 6.0),
+    ArchShape::Cache => (26.0, 2.0),
+    ArchShape::User => (28.0, 2.0),
+    _ => (0.0, 0.0),
+  }
+}
+
 fn render_featured_top_bar(canvas: &mut SvgCanvas, r: Rect, accent: &str) {
+  render_featured_top_bar_inset(canvas, r, accent, 12.0);
+}
+
+fn render_featured_top_bar_inset(canvas: &mut SvgCanvas, r: Rect, accent: &str, inset: f64) {
   canvas.push_raw(&format!(
     r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="3.5" rx="1.75" fill="{accent}"/>"#,
-    r.x + 12.0,
+    r.x + inset,
     r.y + 0.8,
-    (r.w - 24.0).max(16.0)
+    (r.w - inset * 2.0).max(16.0)
   ));
   canvas.push_raw("\n");
 }
@@ -1094,6 +1171,105 @@ mod tests {
       assert!(png.len() > 20_000, "non-trivial PNG payload");
       assert!(pdf.starts_with(b"%PDF-"), "valid PDF signature");
       assert!(pdf.len() > 10_000, "non-trivial PDF payload");
+    }
+  }
+
+  #[test]
+  fn arch_cloud_native_shapes_render_zero_lint_across_all_five_themes() {
+    let yaml = r#"version: "0.1"
+meta:
+  slug: "arch-cloud-shapes"
+  title: "Cloud-Native Edge & Core Architecture"
+  subtitle: "User, Gateway, Cache, Cloud, Queue & Database semantic shapes"
+canvas:
+  width: 1020
+diagram:
+  kind: "arch"
+  layers:
+    - id: "edge"
+      name: "Edge & Access"
+      tone: "blue"
+      nodes:
+        - id: "usr"
+          title: "Web & Mobile Users"
+          subtitle: "HTTPS / HTTP3"
+          shape: "user"
+          col: 0.4
+          span: 3.4
+        - id: "gw"
+          title: "API Gateway"
+          subtitle: "Envoy · Rate Limit & Auth"
+          shape: "gateway"
+          col: 4.3
+          span: 3.4
+          featured: true
+        - id: "cdn"
+          title: "Global Cloud CDN"
+          subtitle: "Edge PoPs & WAF"
+          shape: "cloud"
+          col: 8.2
+          span: 3.4
+    - id: "data"
+      name: "Compute & Data"
+      tone: "amber"
+      nodes:
+        - id: "cache"
+          title: "Redis Cluster"
+          subtitle: "Sub-ms Hot KV Cache"
+          shape: "cache"
+          col: 0.4
+          span: 3.4
+        - id: "mq"
+          title: "Event Stream"
+          subtitle: "Kafka Partitioned Bus"
+          shape: "queue"
+          col: 4.3
+          span: 3.4
+        - id: "db"
+          title: "Primary Store"
+          subtitle: "PostgreSQL HA"
+          shape: "database"
+          col: 8.2
+          span: 3.4
+  edges:
+    - from: "usr"
+      to: "gw"
+      kind: "main"
+      label: "TLS 1.3"
+    - from: "gw"
+      to: "cdn"
+      label: "Static Assets"
+    - from: "gw"
+      to: "cache"
+      kind: "main"
+      label: "Hot Read"
+    - from: "gw"
+      to: "mq"
+      label: "Async Events"
+    - from: "cache"
+      to: "db"
+      kind: "dashed"
+      label: "Cache Miss"
+"#;
+    let mut doc = Document::from_yaml(yaml).expect("parse cloud arch");
+    let mut engine = Engine::bundled();
+    for preset in ThemePreset::ALL {
+      doc.theme.preset = preset;
+      let rendered = engine.render(&doc).expect("render cloud arch");
+      assert!(
+        rendered.report.ok,
+        "cloud arch failed lint under {:?}: {:?}",
+        preset, rendered.report.diagnostics
+      );
+      assert_eq!(
+        rendered.report.warning_count, 0,
+        "cloud arch warnings under {:?}: {:?}",
+        preset, rendered.report.diagnostics
+      );
+      assert!(!rendered.svg.contains("<foreignObject"));
+      for id in ["usr", "gw", "cdn", "cache", "mq", "db"] {
+        assert!(rendered.svg.contains(&format!(r#"data-node="{id}""#)));
+      }
     }
   }
 }

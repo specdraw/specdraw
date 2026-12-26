@@ -1,6 +1,9 @@
 //! Edge overrides, colors, flow animation, and visual connector styling on [`StudioWorkspace`].
 
-use super::ops::{find_edge_by_key, find_edge_by_key_mut, find_seq_message, find_seq_message_mut};
+use super::ops::{
+  find_edge_by_key, find_edge_by_key_mut, find_seq_message, find_seq_message_mut,
+  upsert_gantt_dep_mut,
+};
 use super::*;
 
 impl StudioWorkspace {
@@ -289,6 +292,18 @@ impl StudioWorkspace {
         kind: t.kind,
         action: t.action.clone(),
       }),
+      Diagram::C4(c4) => find_edge_by_key(&c4.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| EdgeSemantics::C4 {
+        kind: r.kind,
+        bidirectional: r.bidirectional,
+      }),
+      Diagram::Gantt(gantt) => gantt
+        .effective_dependencies()
+        .into_iter()
+        .find(|d| d.key == key)
+        .map(|d| EdgeSemantics::Gantt { kind: d.kind }),
     }
   }
 
@@ -330,6 +345,15 @@ impl StudioWorkspace {
         (t.id.as_deref(), t.from.as_str(), t.to.as_str())
       })
       .map(|t| (t.line_style, t.start_marker, t.end_marker)),
+      Diagram::C4(c4) => find_edge_by_key(&c4.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| (r.line_style, r.start_marker, r.end_marker)),
+      Diagram::Gantt(gantt) => gantt
+        .effective_dependencies()
+        .into_iter()
+        .find(|d| d.key == key)
+        .map(|d| (d.line_style, d.start_marker, d.end_marker)),
     }
   }
 
@@ -582,6 +606,44 @@ impl StudioWorkspace {
         r.start_marker = in_start;
         r.end_marker = in_end;
       }
+      Diagram::C4(c4) => {
+        let Some(r) = find_edge_by_key_mut(&mut c4.relations, key, |r| {
+          (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+        }) else {
+          return Err(format!("C4 relation '{key}' was not found."));
+        };
+        apply_generic_edge_visual(
+          &mut r.kind,
+          Some(&mut r.bidirectional),
+          line_style,
+          start_marker,
+          end_marker,
+          &mut in_line,
+          &mut in_start,
+          &mut in_end,
+        );
+        r.line_style = in_line;
+        r.start_marker = in_start;
+        r.end_marker = in_end;
+      }
+      Diagram::Gantt(gantt) => {
+        let Some(d) = upsert_gantt_dep_mut(gantt, key) else {
+          return Err(format!("Gantt dependency '{key}' was not found."));
+        };
+        apply_generic_edge_visual(
+          &mut d.kind,
+          None,
+          line_style,
+          start_marker,
+          end_marker,
+          &mut in_line,
+          &mut in_start,
+          &mut in_end,
+        );
+        d.line_style = in_line;
+        d.start_marker = in_start;
+        d.end_marker = in_end;
+      }
     }
 
     // Clear legacy visual entries in `overrides.edges.<key>` so inline edge fields stay single source of truth.
@@ -723,6 +785,21 @@ impl StudioWorkspace {
         r.line_style = None;
         changed
       }),
+      Diagram::C4(c4) => find_edge_by_key_mut(&mut c4.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| {
+        let changed = r.kind != kind || r.line_style.is_some() || had_line_ov;
+        r.kind = kind;
+        r.line_style = None;
+        changed
+      }),
+      Diagram::Gantt(gantt) => upsert_gantt_dep_mut(gantt, key).map(|d| {
+        let changed = d.kind != kind || d.line_style.is_some() || had_line_ov;
+        d.kind = kind;
+        d.line_style = None;
+        changed
+      }),
       _ => return Err("EdgeKind is not used on this diagram kind.".to_owned()),
     };
 
@@ -785,7 +862,24 @@ impl StudioWorkspace {
         e.end_marker = None;
         changed
       }),
-      _ => return Err("Bidirectional toggle is only supported on arch and flowchart.".to_owned()),
+      Diagram::C4(c4) => find_edge_by_key_mut(&mut c4.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| {
+        let changed = r.bidirectional != bidirectional
+          || r.start_marker.is_some()
+          || r.end_marker.is_some()
+          || had_marker_ov;
+        r.bidirectional = bidirectional;
+        r.start_marker = None;
+        r.end_marker = None;
+        changed
+      }),
+      _ => {
+        return Err(
+          "Bidirectional toggle is only supported on arch, flowchart, and C4.".to_owned(),
+        );
+      }
     };
 
     match updated {
@@ -1372,10 +1466,14 @@ fn semantic_edge_visual_defaults(sem: &EdgeSemantics) -> (EdgeLineStyle, EdgeMar
       kind,
       bidirectional,
       ..
-    } => generic_edge_visual_defaults(*kind, *bidirectional),
-    EdgeSemantics::State { kind, .. } | EdgeSemantics::Mindmap { kind } => {
-      generic_edge_visual_defaults(*kind, false)
     }
+    | EdgeSemantics::C4 {
+      kind,
+      bidirectional,
+    } => generic_edge_visual_defaults(*kind, *bidirectional),
+    EdgeSemantics::State { kind, .. }
+    | EdgeSemantics::Mindmap { kind }
+    | EdgeSemantics::Gantt { kind } => generic_edge_visual_defaults(*kind, false),
   }
 }
 
@@ -1428,6 +1526,10 @@ fn describe_edge_visual_badge(
       kind,
       bidirectional,
       ..
+    }
+    | EdgeSemantics::C4 {
+      kind,
+      bidirectional,
     } => {
       if !has_visual_override {
         if *bidirectional {
@@ -1439,7 +1541,9 @@ fn describe_edge_visual_badge(
         format!("{} · Custom", line_style.label())
       }
     }
-    EdgeSemantics::State { kind, .. } | EdgeSemantics::Mindmap { kind } => {
+    EdgeSemantics::State { kind, .. }
+    | EdgeSemantics::Mindmap { kind }
+    | EdgeSemantics::Gantt { kind } => {
       if !has_visual_override {
         kind.label().to_owned()
       } else {

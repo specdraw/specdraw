@@ -272,16 +272,16 @@
 - [x] **S13.1** *(DONE)*: 向上游 `dioxus-ui` 集中反哺 `FB-diagram-006` / `FB-diagram-007` / `FB-diagram-008` 并清理下游临时兜底（上游 PR #39/#40 合入并发布 `dioxus-shadcn 0.11.0` 至 crates.io，标签 `v0.11.0`；下游提交 `874da68` 升级至 `0.11.0`、移除 `ctx_opened_at` 180ms 兜底与 `::after` 箭头回退/豁免、透传 `AlertDialog` `data-testid` 并更新 `docs/DIOXUS_UI_FEEDBACK.md` 为 `LANDED`，全仓 180/180 测试与 6 项门禁全绿）
   - 在上游 `dioxus-ui` 独立分支落地 `AlertDialogAction`/`AlertDialogCancel` `..attributes` 透传、`MenubarSubTrigger` 内联 `<svg>` 箭头及 `anchored_overlay` 纵向 `y` 视口钳制与二次右键竞态修复，通过上游 `npm run verify` 与发版门禁
   - 本仓升级至新版本 `dioxus-shadcn`，移除下游 180ms 右键竞态兜底与 `after:[mask:` 豁免，更新 `docs/DIOXUS_UI_FEEDBACK.md` 状态为 `LANDED`
-- [ ] **S13.2**: 完成 `v0.6.0` 开源发版校验与发布（`crates.io` + GitHub Release 四端 CLI/桌面安装包）
+- [x] **S13.2** *(DONE)*: 完成 `v0.6.0` 开源发版校验与发布（`crates.io` + GitHub Release 四端 CLI/桌面安装包）（PR #3 合入 `main` @ `23842e6`，已推送 annotated tag `v0.6.0` 触发全平台 GitHub Release 流水线，`specdraw-core 0.6.0` 与 `specdraw-cli 0.6.0` 已成功发布至 `crates.io`；全仓 180/180 测试、`RUSTDOCFLAGS="-D warnings" cargo doc`、14/14 `--strict` 及 6 项门禁全绿）
   - 升级工作区版本至 `0.6.0`，通过 `cargo publish --dry-run --locked -p specdraw-core -p specdraw-cli` 与 `RUSTDOCFLAGS="-D warnings" cargo doc`
   - 复核 `.github/workflows/{ci,release}.yml` 全平台构建与校验和，经用户确认后打 tag 触发发版与 `crates.io` 发布
-- [ ] **S13.3**: 扩展图种 8 — C4 软件架构模型 (`kind: "c4"`，Context / Container / Component) 并打通全端闭环
+- [x] **S13.3** *(DONE)*: 扩展图种 8 — C4 软件架构模型 (`kind: "c4"`，Context / Container / Component) 并打通全端闭环（提交 `c9dd617`；落地 `C4Diagram` IR 与 8 类元素、`layout::c4` 纯 SVG 轮廓渲染器、`import::mermaid::c4`（`C4Context`/`C4Container`/`C4Component`）、CLI/MCP/Skill/WASM Playground 与 Studio 双语检查器及 Mermaid 高亮，新增 `fixtures/c4-ecommerce-containers.specdraw.yaml`、`fixtures/mermaid/c4-containers.mmd` 与 `skills/specdraw/examples/c4.specdraw.yaml`，全 5 套主题 0 错误/0 告警/0 交叉且 2× PNG 视觉目检通过，全仓 184/184 测试与 6 项门禁全绿）
   - 在 `specdraw-core` 新增 `C4Diagram` IR（人物/外部系统/系统/容器/数据库/队列、技术栈标签、虚线系统边界容器、带协议标注的关系连线），复用 `layout::layered` + 8px A* 正交路由 + 8 项几何质检
   - 扩展 Mermaid 导入器支持 `C4Context` / `C4Container` / `C4Component`，同步 CLI / MCP / Skill / WASM Playground 与 Studio 模板/检查器/双语界面及零告警黄金样例
-- [ ] **S13.4**: 扩展图种 9 — 出版级甘特图 / 演进路线图 (`kind: "gantt"`) 并打通全端闭环
+- [x] **S13.4** *(DONE)*: 扩展图种 9 — 出版级甘特图 / 演进路线图 (`kind: "gantt"`) 并打通全端闭环（提交 `00ec71b`；落地零依赖公历与工期计算 `ir/gantt_time.rs`、`GanttDiagram` IR 与反向校验、纯 Rust 甘特图排版与 5 主题纯 SVG 渲染器 `layout/gantt.rs`、Mermaid `gantt` 导入器、CLI/MCP/Skill/WASM Playground 与 Studio 双语检查器及 Mermaid 高亮，新增 `fixtures/gantt-release-roadmap.specdraw.yaml`、`fixtures/mermaid/release-gantt.mmd` 与 `skills/specdraw/examples/gantt.specdraw.yaml`，全 5 套主题与 Mermaid 导入 0 错误/0 告警且 2× PNG 视觉目检通过，全仓 190/190 测试、`RUSTDOCFLAGS="-D warnings" cargo doc` 与 6 项门禁全绿）
   - 在 `specdraw-core` 新增 `GanttDiagram` IR（分组泳道、任务条、进度百分比、里程碑菱形、前置依赖连线与今日基线），实现纯 Rust 时间轴排版引擎、5 套主题渲染与确定性几何质检
   - 扩展 Mermaid 导入器支持主流 `gantt` 语法，同步 CLI / MCP / Skill / WASM Playground 与 Studio 模板/检查器/双语界面及零告警黄金样例
-- [ ] **S13.5**: 为 `arch` / `flowchart` 增强高频云原生语义节点形态（替代单开冗余 `deployment` 图种）
+- [x] **S13.5** *(DONE)*: 为 `arch` / `flowchart` 增强高频云原生语义节点形态（替代单开冗余 `deployment` 图种）（提交 `0f9b671`；向后兼容扩展 `ArchShape` 与 `FlowShape` 新增 `cloud`/`gateway`/`cache`/`user`，在 `render/svg.rs` 落地四类纯 SVG 矢量轮廓与徽章图元并在 `arch`/`flowchart` 统一文本留白与 Gate 1 测量，支持 `flowchart -> arch` 1:1 形状保真升格与 Mermaid v11 `@{ shape: ... }` 语法导入，同步 Studio 中英双语检查器与 Skill 速查卡，全 5 套主题 0 错误/0 告警且 2× PNG 视觉目检通过，全仓 193/193 测试、`RUSTDOCFLAGS="-D warnings" cargo doc` 与 6 项门禁全绿）
   - 向后兼容扩展常用工程与云原生节点形状/图标（如 `cloud`、`gateway`、`cache`、`user`），同步渲染器、Studio 检查器、Skill 速查卡与全量回归测试
 
 

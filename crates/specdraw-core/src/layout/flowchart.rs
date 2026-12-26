@@ -20,7 +20,10 @@ use crate::ir::{
 };
 use crate::lint::{LintEdge, LintGroup, LintLabel, LintNode, LintScene, TextBoxCheck};
 use crate::render::RenderTarget;
-use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height};
+use crate::render::svg::{
+  EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height, render_cache_node_shape,
+  render_cloud_node_shape, render_gateway_node_shape, render_user_node_shape,
+};
 use crate::routing::{Obstacle, RouteInput, RouteRequest, RoutedEdge, route_edges};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
@@ -93,16 +96,14 @@ pub fn render_flowchart(
   let mut measured_nodes: Vec<(&FlowNode, f64, f64, ShapedText, Option<ShapedText>)> =
     Vec::with_capacity(flow.nodes.len());
   for node in &flow.nodes {
-    let extra_w = match node.shape {
-      FlowShape::Decision => DECISION_TIP_W * 2.0,
-      FlowShape::Io => IO_SKEW_W * 2.0,
-      FlowShape::Subroutine => 20.0,
-      FlowShape::Queue => 18.0,
-      _ => 0.0,
-    };
+    let (extra_left, extra_right) = flow_shape_text_insets(node.shape);
+    let extra_w = extra_left + extra_right;
     let extra_h = match node.shape {
       FlowShape::Database => 14.0,
       FlowShape::Decision => 8.0,
+      FlowShape::Cache => 6.0,
+      FlowShape::Gateway => 4.0,
+      FlowShape::Cloud | FlowShape::User => 2.0,
       _ => 0.0,
     };
     let explicit_w = overrides.nodes.get(&node.id).and_then(|o| o.width);
@@ -733,6 +734,10 @@ fn resolve_flow_node_tone(node: &FlowNode, groups: &HashMap<&str, &FlowGroup>) -
     FlowShape::Decision => return Tone::Amber,
     FlowShape::Database => return Tone::Purple,
     FlowShape::Queue => return Tone::Teal,
+    FlowShape::Cloud => return Tone::Blue,
+    FlowShape::Gateway => return Tone::Teal,
+    FlowShape::Cache => return Tone::Amber,
+    FlowShape::User => return Tone::Blue,
     _ => {}
   }
   if let Some(gid) = node.group.as_deref()
@@ -757,13 +762,8 @@ fn build_lint_scene(
   let mut lint_nodes = Vec::with_capacity(nodes.len());
 
   for pn in nodes {
-    let extra_w = match pn.node.shape {
-      FlowShape::Decision => DECISION_TIP_W * 2.0,
-      FlowShape::Io => IO_SKEW_W * 2.0,
-      FlowShape::Subroutine => 20.0,
-      FlowShape::Queue => 18.0,
-      _ => 0.0,
-    };
+    let (extra_left, extra_right) = flow_shape_text_insets(pn.node.shape);
+    let extra_w = extra_left + extra_right;
     let avail_w = (pn.rect.w - NODE_PAD_X * 2.0 - extra_w + 6.0) as f32;
     let content_h =
       pn.label_shaped.total_height + pn.sub_shaped.as_ref().map_or(0.0, |s| 3.0 + s.total_height);
@@ -1044,6 +1044,18 @@ fn render_flow_node(
         pal.accent,
       ));
     }
+    FlowShape::Cloud => {
+      render_cloud_node_shape(canvas, r, &pal.fill, &pal.accent, 1.5, pal, "", shadow);
+    }
+    FlowShape::Gateway => {
+      render_gateway_node_shape(canvas, r, &pal.fill, &pal.accent, 1.6, pal, "", shadow);
+    }
+    FlowShape::Cache => {
+      render_cache_node_shape(canvas, r, &theme.surface, &pal.accent, 1.5, pal, "", shadow);
+    }
+    FlowShape::User => {
+      render_user_node_shape(canvas, r, &pal.fill, &pal.accent, 1.5, pal, "", shadow);
+    }
     FlowShape::Process => {
       canvas.push_raw(&format!(
         r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="10" fill="{}" stroke="{}" stroke-width="1.4"{shadow}/>
@@ -1063,11 +1075,9 @@ fn render_flow_node(
     }
   }
 
-  let (left_pad, right_pad) = match pn.node.shape {
-    FlowShape::Decision => (DECISION_TIP_W + 6.0, DECISION_TIP_W + 6.0),
-    FlowShape::Queue => (NODE_PAD_X, NODE_PAD_X + 18.0),
-    _ => (NODE_PAD_X, NODE_PAD_X),
-  };
+  let (extra_left, extra_right) = flow_shape_text_insets(pn.node.shape);
+  let left_pad = NODE_PAD_X + extra_left;
+  let right_pad = NODE_PAD_X + extra_right;
   let text_x = r.x + left_pad;
   let text_w = (r.w - left_pad - right_pad).max(40.0);
   let title_h = f64::from(pn.label_shaped.total_height);
@@ -1075,14 +1085,15 @@ fn render_flow_node(
     .sub_shaped
     .as_ref()
     .map_or(0.0, |s| 3.0 + f64::from(s.total_height));
-  let extra_top = if pn.node.shape == FlowShape::Database {
-    5.0
-  } else {
-    0.0
+  let extra_top = match pn.node.shape {
+    FlowShape::Database => 5.0,
+    FlowShape::Cache => -2.0,
+    FlowShape::Gateway => 1.5,
+    _ => 0.0,
   };
   let start_y = r.y + (r.h - (title_h + sub_h)) * 0.5 + extra_top;
   let title_ink = match pn.node.shape {
-    FlowShape::Process | FlowShape::Subroutine => &theme.ink,
+    FlowShape::Process | FlowShape::Subroutine | FlowShape::Cache => &theme.ink,
     _ => &pal.ink,
   };
 
@@ -1107,6 +1118,20 @@ fn render_flow_node(
   }
 
   canvas.push_raw("    </g>\n");
+}
+
+fn flow_shape_text_insets(shape: FlowShape) -> (f64, f64) {
+  match shape {
+    FlowShape::Decision => (DECISION_TIP_W, DECISION_TIP_W),
+    FlowShape::Io => (IO_SKEW_W, IO_SKEW_W),
+    FlowShape::Subroutine => (10.0, 10.0),
+    FlowShape::Queue => (0.0, 18.0),
+    FlowShape::Cloud => (26.0, 2.0),
+    FlowShape::Gateway => (26.0, 6.0),
+    FlowShape::Cache => (26.0, 2.0),
+    FlowShape::User => (28.0, 2.0),
+    _ => (0.0, 0.0),
+  }
 }
 
 #[cfg(all(test, feature = "bundled-fonts"))]
@@ -1149,5 +1174,81 @@ mod tests {
       "flowchart LR failed lint: {:?}",
       lr_rendered.report.diagnostics
     );
+  }
+
+  #[test]
+  fn flowchart_cloud_native_shapes_render_zero_lint_across_all_five_themes() {
+    let yaml = r#"version: "0.1"
+meta:
+  slug: "flow-cloud-shapes"
+  title: "Cloud Request Lifecycle"
+  subtitle: "User, Gateway, Cache & Cloud semantic flowchart shapes"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  nodes:
+    - id: "u"
+      label: "Client App"
+      subtitle: "iOS / Web"
+      shape: "user"
+    - id: "gw"
+      label: "API Gateway"
+      subtitle: "Auth & Throttle"
+      shape: "gateway"
+    - id: "hit"
+      label: "Cache Hit?"
+      shape: "decision"
+    - id: "cache"
+      label: "Redis Cache"
+      subtitle: "TTL 60s"
+      shape: "cache"
+    - id: "cloud"
+      label: "Partner Cloud API"
+      subtitle: "SaaS Webhook"
+      shape: "cloud"
+    - id: "db"
+      label: "Primary DB"
+      subtitle: "PostgreSQL"
+      shape: "database"
+  edges:
+    - from: "u"
+      to: "gw"
+      kind: "main"
+      label: "HTTPS"
+    - from: "gw"
+      to: "hit"
+      kind: "main"
+    - from: "hit"
+      to: "cache"
+      kind: "main"
+      label: "Hit"
+    - from: "hit"
+      to: "db"
+      label: "Miss"
+    - from: "db"
+      to: "cloud"
+      kind: "dashed"
+      label: "Notify"
+"#;
+    let mut doc = Document::from_yaml(yaml).expect("parse cloud flowchart");
+    let mut engine = Engine::bundled();
+    for preset in ThemePreset::ALL {
+      doc.theme.preset = preset;
+      let rendered = engine.render(&doc).expect("render cloud flowchart");
+      assert!(
+        rendered.report.ok,
+        "cloud flowchart failed lint under {:?}: {:?}",
+        preset, rendered.report.diagnostics
+      );
+      assert_eq!(
+        rendered.report.warning_count, 0,
+        "cloud flowchart warnings under {:?}: {:?}",
+        preset, rendered.report.diagnostics
+      );
+      assert!(!rendered.svg.contains("<foreignObject"));
+      for id in ["u", "gw", "hit", "cache", "cloud", "db"] {
+        assert!(rendered.svg.contains(&format!(r#"data-node="{id}""#)));
+      }
+    }
   }
 }

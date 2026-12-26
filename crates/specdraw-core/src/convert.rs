@@ -435,6 +435,10 @@ fn map_flow_shape_to_arch(shape: FlowShape) -> ArchShape {
     FlowShape::Queue => ArchShape::Queue,
     FlowShape::Decision => ArchShape::Kernel,
     FlowShape::Subroutine => ArchShape::Macro,
+    FlowShape::Cloud => ArchShape::Cloud,
+    FlowShape::Gateway => ArchShape::Gateway,
+    FlowShape::Cache => ArchShape::Cache,
+    FlowShape::User => ArchShape::User,
     FlowShape::Start | FlowShape::End | FlowShape::Process | FlowShape::Io => ArchShape::Card,
   }
 }
@@ -452,7 +456,12 @@ fn infer_layer_title_and_tone(
     .any(|(n, _, _)| n.shape == FlowShape::Decision);
   let data_count = entries
     .iter()
-    .filter(|(n, _, _)| matches!(n.shape, FlowShape::Database | FlowShape::Queue))
+    .filter(|(n, _, _)| {
+      matches!(
+        n.shape,
+        FlowShape::Database | FlowShape::Queue | FlowShape::Cache
+      )
+    })
     .count();
 
   if idx == 0 && has_start {
@@ -715,5 +724,50 @@ flowchart TB
     };
     assert_eq!(ca.edges[1].line_style, Some(EdgeLineStyle::Dotted));
     assert_eq!(ca.edges[1].start_marker, Some(EdgeMarker::HollowDiamond));
+
+    // 5. Cloud-native semantic shapes (`cloud`, `gateway`, `cache`, `user`) map 1:1 into `arch`.
+    let cloud_yaml = r#"version: "0.1"
+meta:
+  title: "Cloud Native Flow"
+diagram:
+  kind: "flowchart"
+  nodes:
+    - id: "u"
+      label: "Web Client"
+      shape: "user"
+    - id: "gw"
+      label: "Edge Gateway"
+      shape: "gateway"
+    - id: "rc"
+      label: "Redis Cache"
+      shape: "cache"
+    - id: "cdn"
+      label: "Cloud CDN"
+      shape: "cloud"
+  edges:
+    - from: "u"
+      to: "gw"
+    - from: "gw"
+      to: "rc"
+    - from: "gw"
+      to: "cdn"
+"#;
+    let cloud_doc = Document::from_yaml(cloud_yaml).expect("parse cloud flow");
+    let cloud_arch = convert_flowchart_to_arch(&cloud_doc).expect("convert cloud flow");
+    let Diagram::Arch(ca_cloud) = &cloud_arch.diagram else {
+      panic!("expected arch");
+    };
+    let find_shape = |id: &str| {
+      ca_cloud
+        .layers
+        .iter()
+        .flat_map(|l| l.nodes.iter())
+        .find(|n| n.id == id)
+        .map(|n| n.shape)
+    };
+    assert_eq!(find_shape("u"), Some(ArchShape::User));
+    assert_eq!(find_shape("gw"), Some(ArchShape::Gateway));
+    assert_eq!(find_shape("rc"), Some(ArchShape::Cache));
+    assert_eq!(find_shape("cdn"), Some(ArchShape::Cloud));
   }
 }

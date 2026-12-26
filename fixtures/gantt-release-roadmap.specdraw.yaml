@@ -1,0 +1,90 @@
+version: "0.1"
+meta:
+  slug: "gantt-release-roadmap"
+  title: "SpecDraw v1.0 演进路线图"
+  subtitle: "2026 Q1–Q2 · 核心引擎、桌面 Studio 与开源生态交付计划"
+  domain: "工程研发路线图"
+  stack: "Rust"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "gantt"
+  today: "2026-03-18"
+  sections:
+    - { id: "sec_core", title: "Core Engine · 纯 Rust 排版内核", tone: "blue" }
+    - { id: "sec_studio", title: "Desktop Studio · 交互微调工作台", tone: "teal" }
+    - { id: "sec_eco", title: "Open Ecosystem · 多端集成与发版", tone: "purple" }
+  tasks:
+    - id: "ir_spec"
+      label: "IR v0.1 规格与校验器"
+      section: "sec_core"
+      start: "2026-01-12"
+      duration: "21d"
+      status: "done"
+      progress: 100
+      owner: "@core"
+    - id: "astar_router"
+      label: "8px A* 正交避障路由"
+      section: "sec_core"
+      after: ["ir_spec"]
+      duration: "24d"
+      status: "done"
+      progress: 100
+      owner: "@core"
+    - id: "timeline_engine"
+      label: "C4 与甘特图排版引擎"
+      section: "sec_core"
+      after: ["astar_router"]
+      duration: "28d"
+      status: "active"
+      progress: 72
+      owner: "@layout"
+    - id: "m_beta"
+      label: "v0.7 Beta 内核冻结"
+      section: "sec_core"
+      after: ["timeline_engine"]
+      status: "milestone"
+      owner: "Beta"
+    - id: "studio_viewport"
+      label: "60fps 视口与端口连线"
+      section: "sec_studio"
+      start: "2026-02-09"
+      duration: "30d"
+      status: "done"
+      progress: 100
+      owner: "@studio"
+    - id: "studio_inspector"
+      label: "双语界面与检查器"
+      section: "sec_studio"
+      after: ["studio_viewport"]
+      duration: "25d"
+      status: "active"
+      progress: 65
+      owner: "@studio"
+    - id: "mermaid_import"
+      label: "Mermaid 全图种无损导入"
+      section: "sec_eco"
+      start: "2026-03-02"
+      duration: "26d"
+      status: "critical"
+      progress: 55
+      owner: "@eco"
+    - id: "wasm_playground"
+      label: "WASM Playground 与 MCP"
+      section: "sec_eco"
+      after: ["mermaid_import"]
+      duration: "18d"
+      status: "planned"
+      owner: "@eco"
+    - id: "m_ga"
+      label: "v1.0 正式开源发布"
+      section: "sec_eco"
+      after: ["m_beta", "wasm_playground"]
+      status: "milestone"
+      owner: "GA"
+      tone: "red"
+  dependencies:
+    - { id: "d_crit_beta", from: "timeline_engine", to: "m_beta", kind: "main" }
+    - { id: "d_crit_launch", from: "wasm_playground", to: "m_ga", kind: "main" }

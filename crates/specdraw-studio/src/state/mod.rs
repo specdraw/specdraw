@@ -25,13 +25,14 @@ use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationReport};
 use specdraw_core::geometry::{Point, Rect, snap_to_grid};
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
-  ArchEdge, ArchLayer, ArchNode, ArchShape, Cardinality, ClassMember, ClassNode, ClassRelation,
-  ClassRelationKind, ClassStereotype, Diagram, DiagramKind, Document, EdgeKind, EdgeLineStyle,
-  EdgeMarker, EdgeOverride, ErColumn, ErEntity, ErKeyKind, ErRelation, FlowDirection, FlowEdge,
-  FlowNode, FlowShape, MessageKind, MindmapLayout, MindmapNode, MindmapRelation, MindmapSide,
-  NodeOverride, Overrides, Participant, ParticipantKind, SeqEvent, SeqMessage, Side, StateKind,
-  StateNode, StateTransition, ThemeConfig, ThemePreset, ThemeTokens, Tone, ViewportState,
-  Visibility, Waypoint, deterministic_edge_key, normalize_hex_color,
+  ArchEdge, ArchLayer, ArchNode, ArchShape, C4Element, C4ElementKind, C4Level, C4Relation,
+  Cardinality, ClassMember, ClassNode, ClassRelation, ClassRelationKind, ClassStereotype, Diagram,
+  DiagramKind, Document, EdgeKind, EdgeLineStyle, EdgeMarker, EdgeOverride, ErColumn, ErEntity,
+  ErKeyKind, ErRelation, FlowDirection, FlowEdge, FlowNode, FlowShape, GanttDependency, GanttTask,
+  GanttTaskStatus, GanttTickUnit, MessageKind, MindmapLayout, MindmapNode, MindmapRelation,
+  MindmapSide, NodeOverride, Overrides, Participant, ParticipantKind, SeqEvent, SeqMessage, Side,
+  StateKind, StateNode, StateTransition, ThemeConfig, ThemePreset, ThemeTokens, Tone,
+  ViewportState, Visibility, Waypoint, deterministic_edge_key, normalize_hex_color,
 };
 use specdraw_core::render::{Engine, RenderTarget, RenderedDiagram, RgbaImage};
 use specdraw_core::theme::ResolvedTheme;
@@ -51,11 +52,17 @@ const SAMPLE_CLASS_YAML: &str =
 const SAMPLE_ER_YAML: &str = include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml");
 const SAMPLE_STATE_YAML: &str =
   include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml");
+const SAMPLE_C4_YAML: &str =
+  include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml");
+const SAMPLE_GANTT_YAML: &str =
+  include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml");
 
 /// Built-in golden fixture samples bundled into Desktop Studio for instant exploration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BuiltInSample {
   Arch,
+  C4,
+  Gantt,
   Mindmap,
   Sequence,
   Flowchart,
@@ -65,9 +72,11 @@ pub enum BuiltInSample {
 }
 
 impl BuiltInSample {
-  /// All 7 built-in diagram samples in canonical order.
-  pub const ALL: [Self; 7] = [
+  /// All 9 built-in diagram samples in canonical order.
+  pub const ALL: [Self; 9] = [
     Self::Arch,
+    Self::C4,
+    Self::Gantt,
     Self::Mindmap,
     Self::Sequence,
     Self::Flowchart,
@@ -80,6 +89,8 @@ impl BuiltInSample {
   pub const fn id(self) -> &'static str {
     match self {
       Self::Arch => "arch",
+      Self::C4 => "c4",
+      Self::Gantt => "gantt",
       Self::Mindmap => "mindmap",
       Self::Sequence => "sequence",
       Self::Flowchart => "flowchart",
@@ -93,6 +104,8 @@ impl BuiltInSample {
   pub const fn label(self) -> &'static str {
     match self {
       Self::Arch => "Architecture",
+      Self::C4 => "C4 Model",
+      Self::Gantt => "Gantt Roadmap",
       Self::Mindmap => "Mindmap",
       Self::Sequence => "Sequence",
       Self::Flowchart => "Flowchart",
@@ -106,6 +119,8 @@ impl BuiltInSample {
   pub const fn source(self) -> &'static str {
     match self {
       Self::Arch => SAMPLE_ARCH_YAML,
+      Self::C4 => SAMPLE_C4_YAML,
+      Self::Gantt => SAMPLE_GANTT_YAML,
       Self::Mindmap => SAMPLE_MINDMAP_YAML,
       Self::Sequence => SAMPLE_SEQUENCE_YAML,
       Self::Flowchart => SAMPLE_FLOWCHART_YAML,
@@ -119,6 +134,8 @@ impl BuiltInSample {
   pub fn from_id(id: &str) -> Option<Self> {
     match id {
       "arch" => Some(Self::Arch),
+      "c4" => Some(Self::C4),
+      "gantt" => Some(Self::Gantt),
       "mindmap" => Some(Self::Mindmap),
       "sequence" => Some(Self::Sequence),
       "flowchart" => Some(Self::Flowchart),
@@ -267,6 +284,13 @@ pub enum EdgeSemantics {
     kind: EdgeKind,
     action: Option<String>,
   },
+  C4 {
+    kind: EdgeKind,
+    bidirectional: bool,
+  },
+  Gantt {
+    kind: EdgeKind,
+  },
 }
 
 /// Resolved WYSIWYG visual connector style (line style + start/end markers) for any edge.
@@ -328,6 +352,18 @@ pub enum NodeSemantics {
     entry_action: Option<String>,
     exit_action: Option<String>,
   },
+  C4 {
+    kind: C4ElementKind,
+    technology: Option<String>,
+    external: bool,
+  },
+  Gantt {
+    status: GanttTaskStatus,
+    progress: Option<u8>,
+    start: Option<String>,
+    duration: Option<String>,
+    owner: Option<String>,
+  },
 }
 
 /// Target compartment when adding, editing, or removing a UML class member.
@@ -338,9 +374,17 @@ pub enum ClassMemberSlot {
 }
 
 /// Document-level layout control state exposed in the Studio Document Inspector.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiagramLayoutConfig {
   Direction(FlowDirection),
+  C4 {
+    level: C4Level,
+    direction: FlowDirection,
+  },
+  Gantt {
+    tick_unit: GanttTickUnit,
+    today: Option<String>,
+  },
   MindmapLayout(MindmapLayout),
   SequenceAutonumber(bool),
   ArchFixed,
@@ -1647,6 +1691,63 @@ pub fn build_outline(doc: &Document) -> Vec<OutlineEntry> {
         .collect();
       build_compound_outline("States", "Transitions", &groups, &nodes, &edges)
     }
+    Diagram::C4(c4) => {
+      let groups: Vec<(&str, &str, Option<&str>)> = c4
+        .boundaries
+        .iter()
+        .map(|b| (b.id.as_str(), b.title.as_str(), b.parent.as_deref()))
+        .collect();
+      let nodes: Vec<(&str, &str, Option<&str>)> = c4
+        .elements
+        .iter()
+        .map(|e| (e.id.as_str(), e.name.as_str(), e.boundary.as_deref()))
+        .collect();
+      let rel_labels: Vec<Option<String>> =
+        c4.relations.iter().map(|r| r.formatted_label()).collect();
+      let edges: Vec<(Option<&str>, &str, &str, Option<&str>)> = c4
+        .relations
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+          (
+            r.id.as_deref(),
+            r.from.as_str(),
+            r.to.as_str(),
+            rel_labels[i].as_deref(),
+          )
+        })
+        .collect();
+      build_compound_outline("Elements", "Relations", &groups, &nodes, &edges)
+    }
+    Diagram::Gantt(gantt) => {
+      let groups: Vec<(&str, &str, Option<&str>)> = gantt
+        .sections
+        .iter()
+        .map(|s| (s.id.as_str(), s.title.as_str(), None))
+        .collect();
+      let nodes: Vec<(&str, &str, Option<&str>)> = gantt
+        .tasks
+        .iter()
+        .map(|t| (t.id.as_str(), t.label.as_str(), t.section.as_deref()))
+        .collect();
+      let eff = gantt.effective_dependencies();
+      let edges: Vec<(Option<&str>, &str, &str, Option<&str>)> = eff
+        .iter()
+        .map(|d| {
+          let explicit_id = d
+            .explicit_index
+            .and_then(|idx| gantt.dependencies.get(idx))
+            .and_then(|raw| raw.id.as_deref());
+          (
+            explicit_id,
+            d.from.as_str(),
+            d.to.as_str(),
+            d.label.as_deref(),
+          )
+        })
+        .collect();
+      build_compound_outline("Tasks", "Dependencies", &groups, &nodes, &edges)
+    }
   }
 }
 
@@ -1871,6 +1972,8 @@ pub const fn kind_badge_label(kind: DiagramKind) -> &'static str {
     DiagramKind::Class => "class",
     DiagramKind::Er => "er",
     DiagramKind::State => "state",
+    DiagramKind::C4 => "c4",
+    DiagramKind::Gantt => "gantt",
   }
 }
 

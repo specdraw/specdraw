@@ -278,7 +278,7 @@ fn all_skill_examples_pass_batch_validate_strict() {
     .map(|p| p.display().to_string())
     .collect();
   paths.sort();
-  assert_eq!(paths.len(), 7, "expected all 7 skill example files");
+  assert_eq!(paths.len(), 9, "expected all 9 skill example files");
 
   let mut args = vec!["validate".to_owned()];
   args.extend(paths);
@@ -296,6 +296,6 @@ fn all_skill_examples_pass_batch_validate_strict() {
   );
   let json: Value = serde_json::from_slice(&out.stdout).expect("parse batch json");
   assert_eq!(json["ok"], true);
-  assert_eq!(json["total"], 7);
-  assert_eq!(json["passed"], 7);
+  assert_eq!(json["total"], 9);
+  assert_eq!(json["passed"], 9);
 }

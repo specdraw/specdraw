@@ -2,16 +2,18 @@
 name: specdraw
 description: >-
   Generate publication-grade engineering diagrams (layered architecture `arch`,
+  C4 software architecture `c4`, publication-grade Gantt roadmaps `gantt`,
   balanced mindmaps `mindmap`, UML sequence diagrams `sequence`, nested
   flowcharts `flowchart`, UML class diagrams `class`, ER schemas `er`, and
-  finite state machines `state`) from a single declarative IR (`.specdraw.yaml` /
-  `.specdraw.json`) using the Pure-Rust `specdraw` CLI or stdio MCP server, with
-  deterministic 8-gate geometric self-checking, Mermaid one-way import
+  finite state machines `state`) from a single declarative IR (`.specdraw.yaml`
+  / `.specdraw.json`) using the Pure-Rust `specdraw` CLI or stdio MCP server,
+  with deterministic 8-gate geometric self-checking, Mermaid one-way import
   (`flowchart`/`graph`, `sequenceDiagram`, `mindmap`, `classDiagram`,
-  `erDiagram`, `stateDiagram-v2`), and multi-theme SVG, PNG, and vector PDF export. Use
-  whenever the user asks to draw a system architecture diagram, mindmap, UML
-  sequence/class/state diagram, ER schema, flowchart, workflow, dataflow, or
-  engineering illustration.
+  `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`,
+  `gantt`), and multi-theme SVG, PNG, and vector PDF export. Use whenever the
+  user asks to draw a system architecture or C4 diagram, Gantt chart or release
+  roadmap, mindmap, UML sequence/class/state diagram, ER schema, flowchart,
+  workflow, dataflow, or engineering illustration.
 ---
 
 # `SpecDraw` — AI-Native Declarative Engineering Diagramming
@@ -41,18 +43,20 @@ cargo install specdraw-cli
 | User Request | `diagram.kind` | Layout Engine | Best For |
 | :--- | :--- | :--- | :--- |
 | System / microservice / layered stack | `arch` | 12-column horizontal swimlanes + 8px A* | Architecture overviews, module pipelines, hot-path traces |
+| C4 Context / Container / Component model | `c4` | Compound `dagre` boundaries + C4 silhouettes + 8px A* | Personas, system boundaries, containers, DBs, queues & protocols |
 | Topic breakdown / roadmap / knowledge map | `mindmap` | Balanced bi-directional Tidy Tree + tapered Bezier | Technical roadmaps, RFC breakdowns, mindmaps |
 | API call flow / RPC / protocol handshake | `sequence` | Lifelines + activation bars + nested `alt`/`loop`/`opt` | Request lifecycles, auth flows, distributed protocols |
 | Decision tree / order lifecycle / workflow | `flowchart` | Compound `dagre` nested subgraphs + 8px A* | Business workflows, retry loops, multi-domain processes |
 | Domain model / traits / interfaces / classes | `class` | Compound `dagre` packages + UML markers + 8px A* | DDD models, OOP hierarchies, Rust traits & structs |
 | Relational database tables & foreign keys | `er` | Compound `dagre` domains + Crow's-Foot + 8px A* | SQL schemas, PK/FK/UK columns, cardinality modeling |
 | Finite state machine / lifecycle transitions | `state` | Compound `dagre` composite regions + self-loops + 8px A* | Order lifecycles, protocol states, guard/action rules |
+| Project schedule / release roadmap / milestones | `gantt` | Pure-Rust calendar timeline + swimlanes + 8px A* dependencies | Release plans, milestones, progress bars & critical-path schedules |
 
 ### Practical Selection & Aspect-Ratio Rules
 - **`arch` vs `flowchart`**: Use `arch` when components belong to horizontal architectural tiers (Client → Gateway → Services → Storage) and you want clean 12-column swimlane symmetry. Use `flowchart` when branching decisions (`decision`), retries, or nested execution subgraphs dominate. You can upgrade any existing IR flowchart to `arch` via `specdraw convert flow.specdraw.yaml --to arch` (or MCP `specdraw_convert`).
 - **Keep canvas aspect ratio inside `0.45..=2.60`**:
   - For compact 2–3 layer `arch` diagrams, set `canvas.width: 1080` (instead of the default `1440`) so the diagram is not overly wide.
-  - For tall linear `flowchart`/`class`/`er`/`state` diagrams (`ratio < 0.45`), flip `direction: "lr"`; for very wide diagrams (`ratio > 2.60`), switch back to `direction: "tb"`.
+  - For tall linear `flowchart`/`class`/`er`/`state`/`c4` diagrams (`ratio < 0.45`), flip `direction: "lr"`; for very wide diagrams (`ratio > 2.60`), switch back to `direction: "tb"`.
 
 ## 2. Mandatory 3-Step Self-Healing Workflow
 
@@ -60,7 +64,7 @@ cargo install specdraw-cli
 - Start from `specdraw init --kind <kind>` (or MCP `specdraw_init`) or copy the closest example in [examples/](examples/).
 - Consult [references/ir-quickref.md](references/ir-quickref.md) for exact allowed fields — **unknown fields are strictly rejected** (`deny_unknown_fields`).
 - Wrap code symbols, crate names, or CLI flags in backticks (e.g. `` "`specdraw` + MCP" ``) to automatically render inline `JetBrains Mono`.
-- Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 7 diagram kinds also accept optional inline `tone`, `color` (`#RRGGBB`), `animated: true | false`, `line_style` (`solid|dashed|dotted|thick`), `start_marker`, and `end_marker` (12 symmetric markers including arrows, UML diamonds/triangles, dot, cross, and Crow's-Foot). Omit inline visual fields when semantic `kind`/`from_card`/`to_card` already expresses the target connector.
+- Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 9 diagram kinds also accept optional inline `tone`, `color` (`#RRGGBB`), `animated: true | false`, `line_style` (`solid|dashed|dotted|thick`), `start_marker`, and `end_marker` (12 symmetric markers including arrows, UML diamonds/triangles, dot, cross, and Crow's-Foot). Omit inline visual fields when semantic `kind`/`from_card`/`to_card` already expresses the target connector.
 - To convert existing Mermaid files into canonical IR v0.1, run `specdraw import input.mmd --from mermaid [--theme editorial-light|editorial-dark|blueprint|academic|sketch] [--enhance] [--as-arch]` (or MCP `specdraw_import` with `path`, `theme`, `enhance: true`, and optional `target_kind: "arch"`).
 - To canonicalize formatting, switch YAML ↔ JSON, or clean up stale `overrides`, run `specdraw fmt diagram.specdraw.yaml --prune-overrides --in-place` (or MCP `specdraw_format`).
 

@@ -1,14 +1,16 @@
 //! One-way Mermaid importer to canonical IR v0.1.
 //!
 //! Converts mainstream real-world Mermaid sources (`flowchart` / `graph`,
-//! `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, and
-//! `stateDiagram-v2`) into clean, idiomatic `.specdraw.yaml` documents without
-//! external regex or parser crates so the importer stays fast, deterministic,
-//! and `wasm32-unknown-unknown` compatible.
+//! `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`,
+//! `C4Context` / `C4Container` / `C4Component`, and `gantt`) into clean, idiomatic
+//! `.specdraw.yaml` documents without external regex or parser crates so the
+//! importer stays fast, deterministic, and `wasm32-unknown-unknown` compatible.
 
+mod c4;
 mod class;
 mod er;
 mod flowchart;
+mod gantt;
 mod mindmap;
 mod sequence;
 mod state;
@@ -19,8 +21,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::ir::{
-  ClassStereotype, Diagram, Document, EdgeKind, ErKeyKind, FlowDirection, FlowShape,
-  ParticipantKind, StateKind, ThemePreset, Tone,
+  C4ElementKind, ClassStereotype, Diagram, Document, EdgeKind, ErKeyKind, FlowDirection, FlowShape,
+  GanttTaskStatus, ParticipantKind, StateKind, ThemePreset, Tone,
 };
 
 /// Recognized Mermaid diagram family supported by the importer.
@@ -33,6 +35,8 @@ pub enum MermaidKind {
   Class,
   Er,
   State,
+  C4,
+  Gantt,
 }
 
 /// Optional overrides applied while importing Mermaid input.
@@ -145,6 +149,20 @@ pub fn import_mermaid(
     || header_lower.starts_with("statediagram ")
   {
     state::parse_state(body, frontmatter_title, options)
+  } else if header_lower == "c4context"
+    || header_lower.starts_with("c4context ")
+    || header_lower == "c4container"
+    || header_lower.starts_with("c4container ")
+    || header_lower == "c4component"
+    || header_lower.starts_with("c4component ")
+    || header_lower == "c4dynamic"
+    || header_lower.starts_with("c4dynamic ")
+    || header_lower == "c4deployment"
+    || header_lower.starts_with("c4deployment ")
+  {
+    c4::parse_c4(header_raw, body, frontmatter_title, options)
+  } else if header_lower == "gantt" || header_lower.starts_with("gantt ") {
+    gantt::parse_gantt(body, frontmatter_title, options)
   } else {
     Err(ImportError::UnsupportedDiagram(header_raw.to_owned()))
   }?;
@@ -175,6 +193,10 @@ pub(crate) fn apply_specdraw_enhancement(doc: &mut Document) {
           FlowShape::Queue => Some(Tone::Teal),
           FlowShape::Subroutine => Some(Tone::Purple),
           FlowShape::Io => Some(Tone::Blue),
+          FlowShape::Cloud => Some(Tone::Blue),
+          FlowShape::Gateway => Some(Tone::Teal),
+          FlowShape::Cache => Some(Tone::Amber),
+          FlowShape::User => Some(Tone::Blue),
           FlowShape::Process => node.group.is_none().then_some(Tone::Blue),
         };
       }
@@ -270,6 +292,52 @@ pub(crate) fn apply_specdraw_enhancement(doc: &mut Document) {
       for (i, child) in mm.root.children.iter_mut().enumerate() {
         if child.tone.is_none() {
           child.tone = Some(BRANCH_TONES[i % BRANCH_TONES.len()]);
+        }
+      }
+    }
+    Diagram::C4(c4) => {
+      for el in &mut c4.elements {
+        if el.tone.is_some() {
+          continue;
+        }
+        el.tone = Some(if el.is_external() {
+          Tone::Slate
+        } else {
+          match el.kind {
+            C4ElementKind::Person => Tone::Blue,
+            C4ElementKind::ExternalPerson | C4ElementKind::ExternalSystem => Tone::Slate,
+            C4ElementKind::System => Tone::Blue,
+            C4ElementKind::Container => Tone::Green,
+            C4ElementKind::Component => Tone::Teal,
+            C4ElementKind::Database => Tone::Purple,
+            C4ElementKind::Queue => Tone::Amber,
+          }
+        });
+      }
+      for rel in &mut c4.relations {
+        if rel.kind == EdgeKind::Main && rel.animated.is_none() {
+          rel.animated = Some(true);
+        }
+      }
+    }
+    Diagram::Gantt(gantt) => {
+      for (i, sec) in gantt.sections.iter_mut().enumerate() {
+        if sec.tone.is_none() {
+          sec.tone = Some(GROUP_TONES[i % GROUP_TONES.len()]);
+        }
+      }
+      for task in &mut gantt.tasks {
+        if task.status == GanttTaskStatus::Done && task.progress.is_none() {
+          task.progress = Some(100);
+        } else if task.status == GanttTaskStatus::Active && task.progress.is_none() {
+          task.progress = Some(50);
+        } else if task.status == GanttTaskStatus::Critical && task.tone.is_none() {
+          task.tone = Some(Tone::Red);
+        }
+      }
+      for dep in &mut gantt.dependencies {
+        if dep.kind == EdgeKind::Main && dep.animated.is_none() {
+          dep.animated = Some(true);
         }
       }
     }
@@ -1404,7 +1472,7 @@ sequenceDiagram
       ImportError::EmptyInput
     );
     assert!(matches!(
-      import_mermaid("gantt\n  title Schedule", &MermaidImportOptions::default()),
+      import_mermaid("pie\n  \"Rust\" : 80", &MermaidImportOptions::default()),
       Err(ImportError::UnsupportedDiagram(_))
     ));
     assert!(matches!(
@@ -1812,6 +1880,14 @@ stateDiagram-v2
         include_str!("../../../../../fixtures/mermaid/styled-deploy-flow.mmd"),
         MermaidKind::Flowchart,
       ),
+      (
+        include_str!("../../../../../fixtures/mermaid/c4-containers.mmd"),
+        MermaidKind::C4,
+      ),
+      (
+        include_str!("../../../../../fixtures/mermaid/release-gantt.mmd"),
+        MermaidKind::Gantt,
+      ),
     ];
 
     #[cfg(feature = "bundled-fonts")]
@@ -1848,6 +1924,16 @@ stateDiagram-v2
         Diagram::Mindmap(mm) => {
           assert_eq!(mm.root.id, "root");
           assert_eq!(mm.root.children.len(), 4);
+        }
+        Diagram::C4(c4) => {
+          assert_eq!(c4.boundaries.len(), 1);
+          assert_eq!(c4.elements.len(), 7);
+          assert_eq!(c4.relations.len(), 6);
+        }
+        Diagram::Gantt(gantt) => {
+          assert_eq!(gantt.sections.len(), 2);
+          assert_eq!(gantt.tasks.len(), 6);
+          assert!(gantt.effective_dependencies().len() >= 5);
         }
         other => panic!("unexpected diagram variant: {other:?}"),
       }
@@ -2443,5 +2529,230 @@ sequenceDiagram
     assert_eq!(seq.participants[0].tone, Some(Tone::Amber));
     assert_eq!(seq.participants[1].tone, Some(Tone::Blue));
     assert_eq!(seq.participants[2].tone, Some(Tone::Purple));
+  }
+
+  #[test]
+  fn imports_c4_context_and_component_with_styles_birel_rel_back_and_enhance() {
+    use crate::ir::{C4BoundaryKind, C4ElementKind, C4Level};
+
+    let ctx_mmd = r##"
+C4Context
+  title Platform System Context
+  Enterprise_Boundary(b_ent, "Acme Corp") {
+    Person(dev, "Developer", "Builds and deploys services")
+    System(core, "SpecDraw Engine", "Deterministic diagram compiler")
+    SystemQueue(bus, "Event Mesh", "Async domain events")
+  }
+  Person_Ext(partner, "Partner User", "External API consumer")
+  System_Ext(idp, "Identity Provider", "OIDC / SAML SSO")
+
+  Rel(dev, core, "Submits specs", "HTTPS / JSON")
+  BiRel(core, idp, "Validates tokens", "OIDC")
+  Rel_Back(bus, core, "Publishes audit events", "Kafka Async")
+  Rel(partner, core, "Reads diagrams", $techn="HTTPS")
+  UpdateElementStyle(core, $bgColor="#10b981", $borderColor="#047857")
+  UpdateRelStyle(dev, core, $lineColor="#2563eb")
+  UpdateLayoutConfig($c4ShapeInRow="3")
+"##;
+    let res = import_mermaid(
+      ctx_mmd,
+      &MermaidImportOptions {
+        enhance: true,
+        ..MermaidImportOptions::default()
+      },
+    )
+    .expect("import C4Context");
+    assert_eq!(res.source_kind, MermaidKind::C4);
+    assert!(res.warnings.is_empty(), "warnings: {:?}", res.warnings);
+    assert_eq!(res.document.meta.title, "Platform System Context");
+    let Diagram::C4(c4) = &res.document.diagram else {
+      panic!("expected C4 diagram");
+    };
+    assert_eq!(c4.level, C4Level::Context);
+    assert_eq!(c4.boundaries.len(), 1);
+    assert_eq!(c4.boundaries[0].kind, C4BoundaryKind::Enterprise);
+    assert_eq!(c4.elements.len(), 5);
+    assert_eq!(
+      c4.elements.iter().find(|e| e.id == "core").unwrap().tone,
+      Some(Tone::Green),
+      "UpdateElementStyle color must not be overwritten by enhance"
+    );
+    assert_eq!(
+      c4.elements.iter().find(|e| e.id == "idp").unwrap().kind,
+      C4ElementKind::ExternalSystem
+    );
+    assert_eq!(
+      c4.elements.iter().find(|e| e.id == "idp").unwrap().tone,
+      Some(Tone::Slate)
+    );
+    assert_eq!(
+      c4.elements.iter().find(|e| e.id == "partner").unwrap().kind,
+      C4ElementKind::ExternalPerson
+    );
+    assert!(
+      c4.relations
+        .iter()
+        .any(|r| r.from == "dev" && r.to == "core" && r.color.as_deref() == Some("#2563EB"))
+    );
+    assert!(
+      c4.relations
+        .iter()
+        .any(|r| r.from == "core" && r.to == "idp" && r.bidirectional)
+    );
+    // Rel_Back(bus, core, ...) swaps direction to core -> bus and infers dashed from Kafka Async.
+    assert!(
+      c4.relations
+        .iter()
+        .any(|r| r.from == "core" && r.to == "bus" && r.kind == EdgeKind::Dashed)
+    );
+    assert!(res.document.validate().ok);
+
+    // Component level with Container_Boundary and ComponentDb / ComponentQueue.
+    let comp_mmd = r#"
+C4Component
+  title API Container Components
+  Container_Boundary(api_b, "Order API Container") {
+    Component(ctrl, "Order Controller", "Axum Router", "Validates HTTP requests")
+    Component(svc, "Order Service", "Rust Domain", "Orchestrates order lifecycle")
+    ComponentDb(cache, "Idempotency Store", "Redis", "Deduplicates retries")
+    ComponentQueue(outbox, "Outbox Relay", "Kafka Producer", "Publishes committed events")
+  }
+  Rel(ctrl, svc, "Delegates command", "in-process")
+  Rel(svc, cache, "Checks token", "RESP")
+  Rel(svc, outbox, "Enqueues event", "async")
+"#;
+    let comp_res = import_mermaid(comp_mmd, &MermaidImportOptions::default()).expect("C4Component");
+    let Diagram::C4(comp) = &comp_res.document.diagram else {
+      panic!("expected C4");
+    };
+    assert_eq!(comp.level, C4Level::Component);
+    assert_eq!(comp.boundaries[0].kind, C4BoundaryKind::Container);
+    assert_eq!(comp.elements[0].kind, C4ElementKind::Component);
+    assert_eq!(comp.elements[2].kind, C4ElementKind::Database);
+    assert_eq!(comp.elements[3].kind, C4ElementKind::Queue);
+
+    #[cfg(feature = "bundled-fonts")]
+    {
+      let mut engine = Engine::bundled();
+      for doc in [&res.document, &comp_res.document] {
+        let rendered = engine.render(doc).expect("render imported c4");
+        assert!(
+          rendered.report.ok,
+          "imported C4 lint errors: {:?}",
+          rendered.report.diagnostics
+        );
+      }
+    }
+
+    // Empty C4 returns ParseError.
+    assert!(matches!(
+      import_mermaid("C4Context\n  %% empty", &MermaidImportOptions::default()),
+      Err(ImportError::ParseError { .. })
+    ));
+  }
+
+  #[test]
+  fn imports_mermaid_gantt_with_custom_date_format_multi_after_statuses_and_enhance() {
+    let mmd = r#"
+gantt
+  title Q3 Storage Rewrite
+  dateFormat YYYY/MM/DD
+  axisFormat %b %d
+  section Architecture
+  RFC Design        :done, rfc, 2026/07/01, 2026/07/12
+  WAL Engine        :active, wal, after rfc, 2w
+  Replication Core  :crit, repl, after rfc, 18d
+  section Release
+  Cutover Gate      :crit, milestone, gate, after wal repl, 0d
+"#;
+    let res = import_mermaid(
+      mmd,
+      &MermaidImportOptions {
+        enhance: true,
+        ..MermaidImportOptions::default()
+      },
+    )
+    .expect("import gantt");
+    assert_eq!(res.source_kind, MermaidKind::Gantt);
+    assert!(res.warnings.is_empty(), "warnings: {:?}", res.warnings);
+    assert_eq!(res.document.meta.title, "Q3 Storage Rewrite");
+    let Diagram::Gantt(gantt) = &res.document.diagram else {
+      panic!("expected gantt diagram");
+    };
+    assert_eq!(gantt.sections.len(), 2);
+    assert_eq!(gantt.tasks.len(), 4);
+    assert_eq!(gantt.tasks[0].start.as_deref(), Some("2026-07-01"));
+    assert_eq!(gantt.tasks[0].end.as_deref(), Some("2026-07-12"));
+    assert_eq!(gantt.tasks[0].status, GanttTaskStatus::Done);
+    assert_eq!(gantt.tasks[0].progress, Some(100));
+    assert_eq!(gantt.tasks[1].status, GanttTaskStatus::Active);
+    assert_eq!(gantt.tasks[1].progress, Some(50));
+    assert_eq!(gantt.tasks[2].status, GanttTaskStatus::Critical);
+    assert_eq!(gantt.tasks[2].tone, Some(Tone::Red));
+    assert_eq!(gantt.tasks[3].status, GanttTaskStatus::Milestone);
+    assert_eq!(gantt.tasks[3].after, vec!["wal", "repl"]);
+    assert_eq!(gantt.tasks[3].tone, Some(Tone::Red));
+    assert!(res.document.validate().ok);
+
+    #[cfg(feature = "bundled-fonts")]
+    {
+      let mut engine = Engine::bundled();
+      let rendered = engine.render(&res.document).expect("render imported gantt");
+      assert!(
+        rendered.report.ok,
+        "imported gantt lint errors: {:?}",
+        rendered.report.diagnostics
+      );
+    }
+
+    // Empty gantt returns ParseError.
+    assert!(matches!(
+      import_mermaid("gantt\n  %% empty", &MermaidImportOptions::default()),
+      Err(ImportError::ParseError { .. })
+    ));
+  }
+
+  #[test]
+  fn imports_mermaid_v11_cloud_native_shapes_with_enhance() {
+    let mmd = r#"flowchart LR
+  u@{ shape: user, label: "Browser Client" } --> gw@{ shape: gateway, label: "Edge API Gateway" }
+  gw --> rc@{ shape: cache, label: "Redis Cluster" }
+  gw --> cdn@{ shape: cloud, label: "Multi-Region CDN" }
+  rc --> db@{ shape: cyl, label: "PostgreSQL" }
+"#;
+    let res = import_mermaid(
+      mmd,
+      &MermaidImportOptions {
+        enhance: true,
+        ..MermaidImportOptions::default()
+      },
+    )
+    .expect("import mermaid v11 cloud-native shapes");
+    let Diagram::Flowchart(flow) = &res.document.diagram else {
+      panic!("expected flowchart");
+    };
+    let find = |id: &str| flow.nodes.iter().find(|n| n.id == id).expect("node");
+    assert_eq!(find("u").shape, FlowShape::User);
+    assert_eq!(find("u").label, "Browser Client");
+    assert_eq!(find("u").tone, Some(Tone::Blue));
+    assert_eq!(find("gw").shape, FlowShape::Gateway);
+    assert_eq!(find("gw").tone, Some(Tone::Teal));
+    assert_eq!(find("rc").shape, FlowShape::Cache);
+    assert_eq!(find("rc").tone, Some(Tone::Amber));
+    assert_eq!(find("cdn").shape, FlowShape::Cloud);
+    assert_eq!(find("cdn").tone, Some(Tone::Blue));
+    assert_eq!(find("db").shape, FlowShape::Database);
+    assert!(res.document.validate().ok);
+
+    #[cfg(feature = "bundled-fonts")]
+    {
+      let mut engine = Engine::bundled();
+      let rendered = engine.render(&res.document).expect("render v11 flow");
+      assert!(
+        rendered.report.ok,
+        "v11 cloud-native flow lint errors: {:?}",
+        rendered.report.diagnostics
+      );
+    }
   }
 }

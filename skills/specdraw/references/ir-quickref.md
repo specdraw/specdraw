@@ -24,7 +24,7 @@ canvas:
   height: null              # optional u32 (120..=32000; auto)
   padding: 36               # optional u32 (0..=512; default 36)
 diagram:
-  kind: "arch"              # "arch" | "mindmap" | "sequence" | "flowchart" | "class" | "er" | "state"
+  kind: "arch"              # "arch" | "c4" | "gantt" | "mindmap" | "sequence" | "flowchart" | "class" | "er" | "state"
 overrides: {}               # optional desktop interactive tweaks (coords within ±32000, width <= 8000)
 ```
 
@@ -32,7 +32,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 - **`EdgeKind`**: `main | normal | dashed | error` (default `normal`)
 - **`EdgeLineStyle`**: `solid | dashed | dotted | thick`
 - **`EdgeMarker`**: `none | arrow | open_arrow | hollow_triangle | filled_diamond | hollow_diamond | cross | dot | er_one | er_zero_one | er_one_more | er_zero_more`
-- **Per-Edge Inline Visuals (all 7 kinds; also supported in `overrides.edges.<key>` with precedence `override > inline > semantic default`)**: `tone?: Tone`, `color?: "#RRGGBB"`, `animated?: bool` (`flowchart` & `class` flow automatically in browser SVG; `animated: false` disables per edge; static PNG/PDF export strips animation cleanly), `line_style?: EdgeLineStyle`, `start_marker?: EdgeMarker`, `end_marker?: EdgeMarker` (symmetrical on both start and end; omit when semantic fields like `kind`/`from_card`/`to_card` already express the desired look)
+- **Per-Edge Inline Visuals (all 9 kinds; also supported in `overrides.edges.<key>` with precedence `override > inline > semantic default`)**: `tone?: Tone`, `color?: "#RRGGBB"`, `animated?: bool` (`flowchart` & `class` flow automatically in browser SVG; `animated: false` disables per edge; static PNG/PDF export strips animation cleanly), `line_style?: EdgeLineStyle`, `start_marker?: EdgeMarker`, `end_marker?: EdgeMarker` (symmetrical on both start and end; omit when semantic fields like `kind`/`from_card`/`to_card` already express the desired look)
 - **Manual Edge Waypoints (`overrides.edges.<key>`)**: `waypoints?: [{ x, y }, ...]` (explicit orthogonal bend points in pre-expansion canvas coordinates; interactive drag handles in Desktop Studio)
 - **`Side`**: `top | bottom | left | right`
 - **`Corridor`**: `left | right | top | bottom`
@@ -43,7 +43,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 
 ### `kind: "arch"` (12-Column Layered Swimlanes)
 - `layers[]`: `{ id, name, tone, height_weight?: 1.0, nodes[] }`
-  - `nodes[]`: `{ id, title, subtitle?, shape?: auto|card|queue|macro|kernel|database|container, row?: 0, col?: 0..12, span?: 1.2..12, featured?: false, dashed?: false, enclose?: [] }`
+  - `nodes[]`: `{ id, title, subtitle?, shape?: auto|card|queue|macro|kernel|database|container|cloud|gateway|cache|user, row?: 0, col?: 0..12, span?: 1.2..12, featured?: false, dashed?: false, enclose?: [] }`
 - `edges[]`: `{ id?, from, to, label?, kind?, step?: 1..20, bidirectional?: false, via?, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }` (`from`/`to` accept node ID or `"layer:<layer_id>"`)
 - `legend[]`: `{ kind, label }`
 
@@ -64,7 +64,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 ### `kind: "flowchart"` (Nested Subgraphs + Cycles + 8px A* Routing)
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `groups[]`: `{ id, title, parent?, tone? }` (must form an acyclic forest; IDs must not collide with node IDs)
-- `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine, group?, tone? }`
+- `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine|cloud|gateway|cache|user, group?, tone? }`
 - `edges[]`: `{ id?, from, to, label?, kind?, bidirectional?: false, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }`
 
 ### `kind: "class"` (UML Class & Package Diagram)
@@ -84,6 +84,20 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 - `regions[]`: `{ id, title, parent?, tone? }`
 - `states[]`: `{ id, label, kind?: initial|final|normal|choice|fork_join, region?, tone?, entry_action?, exit_action? }`
 - `transitions[]`: `{ id?, from, to, event?, guard?, action?, kind?, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }` (`from == to` renders a right-side self-loop)
+
+### `kind: "c4"` (C4 Software Architecture: Context / Container / Component)
+- `level`: `context` | `container` (default) | `component`
+- `direction`: `tb` (default) | `lr` | `bt` | `rl`
+- `boundaries[]`: `{ id, title, kind?: enterprise|system|container|boundary, parent?, tone? }` (dashed scope boundary containers)
+- `elements[]`: `{ id, name, kind?: person|external_person|system|external_system|container|component|database|queue, technology?, description?, boundary?, tone?, external?: false }`
+- `relations[]`: `{ id?, from, to, label?, technology?, kind?, bidirectional?: false, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }` (`label` + `technology` format as `label [technology]`)
+
+### `kind: "gantt"` (Publication-Grade Gantt / Engineering Roadmap)
+- `today?`: `"YYYY-MM-DD"` (optional vertical dashed baseline + header pill)
+- `tick_unit`: `auto` (default) | `day` | `week` | `month` | `quarter`
+- `sections[]`: `{ id, title, tone? }` (optional horizontal swimlane bands)
+- `tasks[]`: `{ id, label, section?, start?: "YYYY-MM-DD", end?: "YYYY-MM-DD", duration?: "14d"|"2w"|"1m"|"12h", after?: [task_id...], status?: planned|active|done|critical|milestone, progress?: 0..100, owner?, tone? }` (`after` auto-schedules start after predecessors and draws finish-to-start dependency arrows)
+- `dependencies[]`: `{ id?, from, to, label?, kind?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }` (optional explicit/styled dependency connectors; deduplicated with `task.after`)
 
 ---
 

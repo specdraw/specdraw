@@ -1973,15 +1973,22 @@ fn stage9_edge_and_node_semantics_members_columns_and_layout_direction_across_al
       bidirectional: true,
     })
   );
-  flow_ws
-    .set_flow_node_shape(&fl_node, FlowShape::Database)
-    .expect("flow shape db");
-  assert_eq!(
-    flow_ws.node_semantics(&fl_node),
-    Some(NodeSemantics::Flowchart {
-      shape: FlowShape::Database,
-    })
-  );
+  for shape in [
+    FlowShape::Database,
+    FlowShape::Cloud,
+    FlowShape::Gateway,
+    FlowShape::Cache,
+    FlowShape::User,
+  ] {
+    flow_ws
+      .set_flow_node_shape(&fl_node, shape)
+      .expect("flow cloud-native shape");
+    assert_eq!(
+      flow_ws.node_semantics(&fl_node),
+      Some(NodeSemantics::Flowchart { shape })
+    );
+    assert_eq!(flow_ws.rendered.report.error_count, 0);
+  }
   flow_ws
     .set_diagram_direction(FlowDirection::Lr)
     .expect("flow LR");
@@ -2008,17 +2015,26 @@ fn stage9_edge_and_node_semantics_members_columns_and_layout_direction_across_al
       step: Some(7),
     })
   );
-  arch_ws
-    .set_arch_node_style(&ar_node, ArchShape::Database, true, true)
-    .expect("arch node style");
-  assert_eq!(
-    arch_ws.node_semantics(&ar_node),
-    Some(NodeSemantics::Arch {
-      shape: ArchShape::Database,
-      featured: true,
-      dashed: true,
-    })
-  );
+  for shape in [
+    ArchShape::Database,
+    ArchShape::Cloud,
+    ArchShape::Gateway,
+    ArchShape::Cache,
+    ArchShape::User,
+  ] {
+    arch_ws
+      .set_arch_node_style(&ar_node, shape, true, true)
+      .expect("arch cloud-native node style");
+    assert_eq!(
+      arch_ws.node_semantics(&ar_node),
+      Some(NodeSemantics::Arch {
+        shape,
+        featured: true,
+        dashed: true,
+      })
+    );
+    assert_eq!(arch_ws.rendered.report.error_count, 0);
+  }
 
   // 6. State Machine: transition kind + action + state kind & entry/exit actions.
   let mut state_ws = StudioWorkspace::from_sample(BuiltInSample::State).expect("load state");
@@ -2547,4 +2563,284 @@ fn background_export_thread_produces_identical_png_and_bundle_off_ui_thread() {
     assert!(art.path.exists(), "missing exported {}", art.path.display());
     assert!(art.bytes > 0);
   }
+}
+
+#[test]
+fn c4_full_studio_lifecycle_semantics_mermaid_import_and_undo() {
+  use specdraw_core::ir::{C4ElementKind, C4Level, EdgeKind, EdgeLineStyle, EdgeMarker};
+
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::C4).expect("load C4 sample");
+  assert_eq!(ws.doc.kind(), DiagramKind::C4);
+  assert!(
+    ws.rendered.report.ok && ws.rendered.report.warning_count == 0,
+    "C4 sample must render with zero lint issues: {:?}",
+    ws.rendered.report.diagnostics
+  );
+  assert!(
+    matches!(
+      ws.diagram_layout_config(),
+      DiagramLayoutConfig::C4 {
+        level: C4Level::Container,
+        direction: FlowDirection::Tb
+      }
+    ),
+    "C4 layout config should expose level + direction"
+  );
+
+  // Switch C4 level & direction with Undo round-trip.
+  assert!(ws.set_c4_level(C4Level::Component).expect("set c4 level"));
+  assert!(matches!(
+    ws.diagram_layout_config(),
+    DiagramLayoutConfig::C4 {
+      level: C4Level::Component,
+      ..
+    }
+  ));
+  assert!(ws.undo().expect("undo level").is_some());
+  assert!(matches!(
+    ws.diagram_layout_config(),
+    DiagramLayoutConfig::C4 {
+      level: C4Level::Container,
+      ..
+    }
+  ));
+  assert!(
+    ws.set_diagram_direction(FlowDirection::Lr)
+      .expect("set C4 LR")
+  );
+  assert!(ws.undo().expect("undo LR").is_some());
+
+  // Node semantics: kind, technology, external flag + rename primary & description.
+  assert!(
+    ws.set_c4_element_semantics("api_gw", C4ElementKind::Component, Some("Axum 0.8"), true)
+      .expect("update c4 element semantics")
+  );
+  assert_eq!(
+    ws.node_semantics("api_gw"),
+    Some(NodeSemantics::C4 {
+      kind: C4ElementKind::Component,
+      technology: Some("Axum 0.8".to_owned()),
+      external: true,
+    })
+  );
+  let node_sel = EntitySelection {
+    id: "api_gw".to_owned(),
+    kind: EntityKind::Node,
+  };
+  assert!(
+    ws.rename_entity(&node_sel, "Edge Gateway", Some("TLS & Auth"))
+      .expect("rename c4 node")
+  );
+  let fields = ws.entity_text_fields(&node_sel).expect("c4 node fields");
+  assert_eq!(fields.primary, "Edge Gateway");
+  assert_eq!(fields.secondary.as_deref(), Some("TLS & Auth"));
+
+  // Edge semantics: label + protocol/technology + kind + bidirectional + WYSIWYG markers.
+  let edge_sel = EntitySelection {
+    id: "r_web_gw".to_owned(),
+    kind: EntityKind::Edge,
+  };
+  assert!(
+    ws.rename_entity(&edge_sel, "Submits API calls", Some("gRPC / HTTP2"))
+      .expect("rename c4 relation")
+  );
+  assert!(
+    ws.set_edge_bidirectional("r_web_gw", true)
+      .expect("set c4 bidir")
+  );
+  assert!(
+    ws.set_edge_kind("r_web_gw", EdgeKind::Dashed)
+      .expect("set c4 dashed")
+  );
+  assert!(
+    ws.set_edge_visual_style(
+      "r_web_gw",
+      EdgeLineStyle::Dotted,
+      EdgeMarker::Dot,
+      EdgeMarker::OpenArrow,
+    )
+    .expect("set c4 custom visual")
+  );
+  let vis = ws.edge_visual_style("r_web_gw").expect("c4 visual");
+  assert_eq!(vis.line_style, EdgeLineStyle::Dotted);
+  assert_eq!(vis.start_marker, EdgeMarker::Dot);
+  assert_eq!(vis.end_marker, EdgeMarker::OpenArrow);
+
+  // Authoring ops: add node, insert on edge, duplicate, reconnect, reverse, disconnect, delete.
+  let added = ws.add_node().expect("add c4 node");
+  assert!(ws.can_delete_entity(&EntitySelection {
+    id: added.clone(),
+    kind: EntityKind::Node
+  }));
+  let connected = ws
+    .add_edge(
+      "customer",
+      &added,
+      Some("Queries".to_owned()),
+      EdgeKind::Normal,
+    )
+    .expect("connect c4");
+  let reversed = ws.reverse_edge(&connected).expect("reverse c4 edge");
+  let inserted = ws
+    .insert_node_on_edge(&reversed, None)
+    .expect("insert node on c4 edge");
+  assert!(ws.disconnect_node_edges(&inserted).expect("disconnect") >= 2);
+  let del = ws
+    .delete_entity(&EntitySelection {
+      id: inserted,
+      kind: EntityKind::Node,
+    })
+    .expect("delete c4 node");
+  assert_eq!(del.kind, EntityKind::Node);
+
+  // Mermaid C4Container import inside Studio works cleanly with enhance.
+  let mmd_c4 = include_str!("../../../../fixtures/mermaid/c4-containers.mmd");
+  let warning_count = ws
+    .import_mermaid_source_with_options(mmd_c4, true)
+    .expect("import mermaid C4 in studio");
+  assert_eq!(ws.doc.kind(), DiagramKind::C4);
+  assert!(ws.rendered.report.ok);
+  assert_eq!(warning_count, 0);
+
+  // New Diagram starter template for C4 passes strict 0-lint checks.
+  ws.new_from_template(DiagramKind::C4).expect("new c4 tpl");
+  assert_eq!(ws.doc.kind(), DiagramKind::C4);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
+}
+
+#[test]
+fn gantt_full_studio_lifecycle_semantics_mermaid_import_and_undo() {
+  use specdraw_core::ir::{EdgeKind, EdgeLineStyle, EdgeMarker, GanttTaskStatus, GanttTickUnit};
+
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Gantt).expect("load Gantt sample");
+  assert_eq!(ws.doc.kind(), DiagramKind::Gantt);
+  assert!(
+    ws.rendered.report.ok && ws.rendered.report.warning_count == 0,
+    "Gantt sample must render with zero lint issues: {:?}",
+    ws.rendered.report.diagnostics
+  );
+  assert!(matches!(
+    ws.diagram_layout_config(),
+    DiagramLayoutConfig::Gantt {
+      tick_unit: GanttTickUnit::Auto,
+      today: Some(_)
+    }
+  ));
+
+  // Switch tick unit & today marker with Undo round-trip + invalid date guard.
+  assert!(
+    ws.set_gantt_tick_unit(GanttTickUnit::Month)
+      .expect("set gantt month")
+  );
+  assert!(matches!(
+    ws.diagram_layout_config(),
+    DiagramLayoutConfig::Gantt {
+      tick_unit: GanttTickUnit::Month,
+      ..
+    }
+  ));
+  assert!(ws.undo().expect("undo tick unit").is_some());
+  assert!(ws.set_gantt_today(Some("2026-04-01")).expect("set today"));
+  assert!(ws.set_gantt_today(Some("2026-02-31")).is_err());
+  assert!(ws.undo().expect("undo today").is_some());
+
+  // Task semantics: status, progress, start, duration, owner + validation guard.
+  assert!(
+    ws.set_gantt_task_semantics(
+      "timeline_engine",
+      GanttTaskStatus::Critical,
+      Some(85),
+      Some("2026-02-20"),
+      Some("3w"),
+      Some("@perf"),
+    )
+    .expect("update gantt task")
+  );
+  assert_eq!(
+    ws.node_semantics("timeline_engine"),
+    Some(NodeSemantics::Gantt {
+      status: GanttTaskStatus::Critical,
+      progress: Some(85),
+      start: Some("2026-02-20".to_owned()),
+      duration: Some("3w".to_owned()),
+      owner: Some("@perf".to_owned()),
+    })
+  );
+  assert!(
+    ws.set_gantt_task_semantics(
+      "timeline_engine",
+      GanttTaskStatus::Active,
+      Some(50),
+      Some("not-a-date"),
+      None,
+      None,
+    )
+    .is_err()
+  );
+
+  // Rename task & implicit `after` dependency (promotes seamlessly to explicit dep preserving key).
+  let task_sel = EntitySelection {
+    id: "ir_spec".to_owned(),
+    kind: EntityKind::Node,
+  };
+  assert!(
+    ws.rename_entity(&task_sel, "IR v0.1 Core", Some("@team"))
+      .expect("rename gantt task")
+  );
+  let imp_key = "ir_spec->astar_router";
+  assert!(
+    ws.set_edge_kind(imp_key, EdgeKind::Main)
+      .expect("style implicit gantt dep")
+  );
+  assert!(
+    ws.set_edge_visual_style(
+      imp_key,
+      EdgeLineStyle::Dotted,
+      EdgeMarker::Dot,
+      EdgeMarker::OpenArrow,
+    )
+    .expect("custom gantt dep style")
+  );
+  let vis = ws.edge_visual_style(imp_key).expect("gantt edge visual");
+  assert_eq!(vis.line_style, EdgeLineStyle::Dotted);
+  assert_eq!(vis.start_marker, EdgeMarker::Dot);
+  assert_eq!(vis.end_marker, EdgeMarker::OpenArrow);
+
+  // Authoring ops: add task, connect, reverse, insert on edge, disconnect, delete.
+  let added = ws.add_node().expect("add gantt task");
+  let connected = ws
+    .add_edge(
+      "ir_spec",
+      &added,
+      Some("blocks".to_owned()),
+      EdgeKind::Normal,
+    )
+    .expect("connect gantt tasks");
+  let reversed = ws.reverse_edge(&connected).expect("reverse gantt dep");
+  let inserted = ws
+    .insert_node_on_edge(&reversed, None)
+    .expect("insert task on gantt dep");
+  assert!(ws.disconnect_node_edges(&inserted).expect("disconnect") >= 2);
+  let del = ws
+    .delete_entity(&EntitySelection {
+      id: inserted,
+      kind: EntityKind::Node,
+    })
+    .expect("delete gantt task");
+  assert_eq!(del.kind, EntityKind::Node);
+
+  // Mermaid gantt import inside Studio works cleanly with enhance.
+  let mmd_gantt = include_str!("../../../../fixtures/mermaid/release-gantt.mmd");
+  let warning_count = ws
+    .import_mermaid_source_with_options(mmd_gantt, true)
+    .expect("import mermaid gantt in studio");
+  assert_eq!(ws.doc.kind(), DiagramKind::Gantt);
+  assert!(ws.rendered.report.ok);
+  assert_eq!(warning_count, 0);
+
+  // New Diagram starter template for Gantt passes strict 0-lint checks.
+  ws.new_from_template(DiagramKind::Gantt)
+    .expect("new gantt tpl");
+  assert_eq!(ws.doc.kind(), DiagramKind::Gantt);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
 }

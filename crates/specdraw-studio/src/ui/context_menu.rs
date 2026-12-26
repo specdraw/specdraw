@@ -530,7 +530,9 @@ pub(crate) fn CanvasContextMenuOverlay() -> Element {
                         EdgeSemantics::Flowchart { kind, .. }
                         | EdgeSemantics::Arch { kind, .. }
                         | EdgeSemantics::State { kind, .. }
-                        | EdgeSemantics::Mindmap { kind } => rsx! {
+                        | EdgeSemantics::Mindmap { kind }
+                        | EdgeSemantics::C4 { kind, .. }
+                        | EdgeSemantics::Gantt { kind } => rsx! {
                           div {
                             class: "studio-ctx-type-grid",
                             for ek in EdgeKind::ALL {
