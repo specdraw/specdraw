@@ -269,7 +269,7 @@
 
 ## Stage 13 — 上游 `dioxus-ui` 反哺、`v0.6.0` 正式发版与高价值新图种扩展 (`c4` / `gantt`)
 
-- [ ] **S13.1**: 向上游 `dioxus-ui` 集中反哺 `FB-diagram-006` / `FB-diagram-007` / `FB-diagram-008` 并清理下游临时兜底
+- [x] **S13.1** *(DONE)*: 向上游 `dioxus-ui` 集中反哺 `FB-diagram-006` / `FB-diagram-007` / `FB-diagram-008` 并清理下游临时兜底（上游 PR #39/#40 合入并发布 `dioxus-shadcn 0.11.0` 至 crates.io，标签 `v0.11.0`；下游提交 `874da68` 升级至 `0.11.0`、移除 `ctx_opened_at` 180ms 兜底与 `::after` 箭头回退/豁免、透传 `AlertDialog` `data-testid` 并更新 `docs/DIOXUS_UI_FEEDBACK.md` 为 `LANDED`，全仓 180/180 测试与 6 项门禁全绿）
   - 在上游 `dioxus-ui` 独立分支落地 `AlertDialogAction`/`AlertDialogCancel` `..attributes` 透传、`MenubarSubTrigger` 内联 `<svg>` 箭头及 `anchored_overlay` 纵向 `y` 视口钳制与二次右键竞态修复，通过上游 `npm run verify` 与发版门禁
   - 本仓升级至新版本 `dioxus-shadcn`，移除下游 180ms 右键竞态兜底与 `after:[mask:` 豁免，更新 `docs/DIOXUS_UI_FEEDBACK.md` 状态为 `LANDED`
 - [ ] **S13.2**: 完成 `v0.6.0` 开源发版校验与发布（`crates.io` + GitHub Release 四端 CLI/桌面安装包）
