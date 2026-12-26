@@ -482,7 +482,8 @@ impl HistoryStack {
 }
 
 /// Global Studio / Playground directional flow preview mode (`data-flow-mode`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum FlowPreviewMode {
   /// Static at idle (0% WebKit GPU/CPU); flows incident dependency edges live when hovering a node.
   #[default]
@@ -546,7 +547,8 @@ impl FlowPreviewMode {
 }
 
 /// Theme scope for one-click Desktop Studio export.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ExportThemeMode {
   #[default]
   Both,

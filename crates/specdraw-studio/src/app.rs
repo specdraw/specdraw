@@ -48,8 +48,8 @@ use crate::clipboard;
 use crate::fonts::bundled_font_face_css;
 use crate::highlight;
 use crate::preferences::{
-  CodeFontPreset, EditorPreferences, MAX_CODE_FONT_SIZE_PX, MIN_CODE_FONT_SIZE_PX,
-  default_preferences_store_path, load_editor_preferences_from, save_editor_preferences_to,
+  CodeFontPreset, MAX_CODE_FONT_SIZE_PX, MIN_CODE_FONT_SIZE_PX, StudioPreferences,
+  default_preferences_store_path, load_studio_preferences_from, save_studio_preferences_to,
 };
 use crate::recent::{
   DroppedFileKind, classify_dropped_file, clear_recent_files, default_recent_store_path,
@@ -136,7 +136,7 @@ pub struct StudioLaunchConfig {
   pub initial_shortcuts_open: bool,
   pub initial_drop_overlay_open: bool,
   pub initial_recent_files: Option<Vec<PathBuf>>,
-  pub initial_editor_prefs: Option<EditorPreferences>,
+  pub initial_editor_prefs: Option<StudioPreferences>,
 }
 
 impl Default for StudioLaunchConfig {
@@ -371,17 +371,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     if let Some(explicit) = initial_prefs_seed {
       explicit.sanitized()
     } else if let Some(store) = prefs_store_for_init.as_deref() {
-      load_editor_preferences_from(store)
+      load_studio_preferences_from(store)
     } else {
-      EditorPreferences::default()
+      StudioPreferences::default()
     }
   });
   let prefs_store_sig = use_signal(move || prefs_store_path);
-  let mut apply_editor_prefs = move |next: EditorPreferences| {
+  let mut apply_editor_prefs = move |next: StudioPreferences| {
     let clean = next.sanitized();
     editor_prefs.set(clean.clone());
     if let Some(store) = prefs_store_sig.peek().as_deref() {
-      let _ = save_editor_preferences_to(store, &clean);
+      let _ = save_studio_preferences_to(store, &clean);
     }
   };
   let mut open_code_font_settings = move || {
@@ -7518,9 +7518,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       Button {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
-                        disabled: cur_editor_prefs.is_default(),
+                        disabled: cur_editor_prefs.is_code_editor_default(),
                         "data-testid": "btn-code-font-reset",
-                        onclick: move |_| apply_editor_prefs(EditorPreferences::default()),
+                        onclick: move |_| {
+                          let mut next = editor_prefs.peek().clone();
+                          next.reset_code_editor();
+                          apply_editor_prefs(next);
+                        },
                         "Reset"
                       }
                     }
@@ -10619,10 +10623,11 @@ mod tests {
       render_with_config(StudioLaunchConfig {
         initial_sample: BuiltInSample::Flowchart,
         initial_right_tab: Some("theme".to_owned()),
-        initial_editor_prefs: Some(EditorPreferences {
+        initial_editor_prefs: Some(StudioPreferences {
           font_preset: CodeFontPreset::Custom,
           custom_font_family: "Monaco".to_owned(),
           font_size_px: 14,
+          ..StudioPreferences::default()
         }),
         ..StudioLaunchConfig::default()
       }),
@@ -11841,10 +11846,11 @@ diagram:
       initial_left_tab: Some("source".to_owned()),
       initial_right_tab: Some("theme".to_owned()),
       initial_mermaid_open: true,
-      initial_editor_prefs: Some(EditorPreferences {
+      initial_editor_prefs: Some(StudioPreferences {
         font_preset: CodeFontPreset::Custom,
         custom_font_family: "Monaco".to_owned(),
         font_size_px: 14,
+        ..StudioPreferences::default()
       }),
       ..StudioLaunchConfig::default()
     });
