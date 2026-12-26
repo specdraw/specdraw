@@ -804,6 +804,36 @@ pub fn file_chip_label(locale: UiLocale, file_label: &str) -> String {
   }
 }
 
+/// Localizes the concise visual connector badge produced by `state::describe_edge_visual_badge`.
+#[must_use]
+pub fn localize_edge_visual_badge(locale: UiLocale, badge: &str) -> String {
+  if !locale.is_zh() {
+    return badge.to_owned();
+  }
+  badge
+    .replace("Sequence · ", "时序 · ")
+    .replace(" (Reversed)", "（反向）")
+    .replace("Inheritance", "继承")
+    .replace("Realization", "实现")
+    .replace("Composition", "组合")
+    .replace("Aggregation", "聚合")
+    .replace("Association", "关联")
+    .replace("Plain Link", "无向连接")
+    .replace("Dependency", "依赖")
+    .replace("Main Path", "主链路")
+    .replace("Bidirectional", "双向")
+    .replace("Custom", "自定义")
+    .replace("Normal", "普通")
+    .replace("Solid", "实线")
+    .replace("Dashed", "虚线")
+    .replace("Dotted", "点线")
+    .replace("Thick", "粗线")
+    .replace("Sync", "同步")
+    .replace("Async", "异步")
+    .replace("Return", "返回")
+    .replace("Error", "异常")
+}
+
 /// Returns a localized diagnostic presentation while keeping `specdraw-core`'s
 /// canonical English `DiagnosticCode` badge untouched for cross-tool consistency.
 #[must_use]
