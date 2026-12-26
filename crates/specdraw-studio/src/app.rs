@@ -2681,7 +2681,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     let scale = export_scale();
     #[cfg(target_os = "macos")]
     {
-      let res = workspace.read().render_clipboard_png(scale);
+      let res = workspace.write().render_clipboard_png(scale);
       match res {
         Ok(png) => match clipboard::copy_png_bytes(&png.bytes) {
           Ok((w, h)) => push_notice(
@@ -2708,7 +2708,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
     #[cfg(not(target_os = "macos"))]
     {
-      let res = workspace.read().render_clipboard_rgba(scale);
+      let res = workspace.write().render_clipboard_rgba(scale);
       match res {
         Ok(img) => match clipboard::copy_rgba_image(&img) {
           Ok(()) => push_notice(

@@ -18,7 +18,7 @@ use serde::Serialize;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use crate::import::{ImportWarning, MermaidImportOptions, MermaidKind, import_mermaid};
 use crate::ir::{Document, ThemePreset};
-use crate::render::Engine;
+use crate::render::{Engine, RenderTarget};
 use crate::text::FontBundle;
 
 #[derive(Default)]
@@ -274,7 +274,7 @@ pub fn render_json_payload(engine: &mut Engine, input: &str, theme_mode: u32) ->
     return (false, serde_json::to_string(&res).unwrap_or_default());
   }
 
-  match engine.render(&doc) {
+  match engine.render_with_target(&doc, RenderTarget::BrowserOnly) {
     Ok(rendered) => {
       let ok = rendered.report.ok;
       let res = WasmRenderResult {

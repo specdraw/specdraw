@@ -16,6 +16,7 @@ use crate::layout::layered::{
   build_layered_lint_scene, solve_layered_layout,
 };
 use crate::lint::{LintScene, TextBoxCheck};
+use crate::render::RenderTarget;
 use crate::render::svg::{CustomEdgeVisual, EdgeFlowState, SvgCanvas, marker_template_for_edge};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
@@ -52,6 +53,7 @@ pub fn render_er(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
   let title_style = TextStyle::sans(
@@ -225,30 +227,38 @@ pub fn render_er(
   let node_order: Vec<String> = er.entities.iter().map(|e| e.id.clone()).collect();
   let scene = build_layered_lint_scene(&layout, &node_order, text_checks);
 
-  let svg_browser = render_er_svg(
-    doc,
-    er,
-    &measured,
-    &formatted_labels,
-    &layout,
-    padding,
-    theme,
-    overrides,
-    text_engine,
-    TextRenderMode::BrowserClean,
-  );
-  let svg_usvg = render_er_svg(
-    doc,
-    er,
-    &measured,
-    &formatted_labels,
-    &layout,
-    padding,
-    theme,
-    overrides,
-    text_engine,
-    TextRenderMode::UsvgExact,
-  );
+  let svg_browser = if target.wants_browser() {
+    render_er_svg(
+      doc,
+      er,
+      &measured,
+      &formatted_labels,
+      &layout,
+      padding,
+      theme,
+      overrides,
+      text_engine,
+      TextRenderMode::BrowserClean,
+    )
+  } else {
+    String::new()
+  };
+  let svg_usvg = if target.wants_usvg() {
+    render_er_svg(
+      doc,
+      er,
+      &measured,
+      &formatted_labels,
+      &layout,
+      padding,
+      theme,
+      overrides,
+      text_engine,
+      TextRenderMode::UsvgExact,
+    )
+  } else {
+    String::new()
+  };
 
   (svg_browser, svg_usvg, scene)
 }
@@ -395,8 +405,9 @@ fn render_er_entity_card(
   mode: TextRenderMode,
 ) {
   let id_esc = xml_escape(&me.entity.id);
+  let shadow = theme.card_shadow_attr();
   canvas.push_raw(&format!(
-    r#"    <g data-node="{id_esc}" filter="url(#card-shadow)">
+    r#"    <g data-node="{id_esc}"{shadow}>
       <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" rx="10" fill="{surface}" stroke="{bd}" stroke-width="1.4"/>
       <path d="M {x:.1} {hy:.1} L {x:.1} {ry:.1} Q {x:.1} {y:.1} {rx:.1} {y:.1} L {rx2:.1} {y:.1} Q {r:.1} {y:.1} {r:.1} {ry:.1} L {r:.1} {hy:.1} Z" fill="{hbg}"/>
       <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="3.5" rx="1.75" fill="{acc}"/>

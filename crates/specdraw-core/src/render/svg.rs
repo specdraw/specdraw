@@ -324,12 +324,8 @@ impl SvgCanvas {
         ));
       }
       CanvasStyle::AcademicPaper => {
-        head_buf.push_str(
-          r##"    <filter id="card-shadow" x="0%" y="0%" width="100%" height="100%">
-      <feDropShadow dx="0" dy="0" stdDeviation="0" flood-color="#000000" flood-opacity="0"/>
-    </filter>
-"##,
-        );
+        // Print-ready flat academic cards intentionally omit `#card-shadow` to avoid
+        // unnecessary offscreen filter rasterization in `resvg`, `svg2pdf`, and browsers.
       }
       CanvasStyle::Editorial => {
         head_buf.push_str(&format!(

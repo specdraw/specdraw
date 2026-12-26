@@ -167,6 +167,22 @@ impl ResolvedTheme {
     theme
   }
 
+  /// Returns `true` when cards use the `#card-shadow` filter (flat `AcademicPaper` omits it).
+  #[must_use]
+  pub const fn has_card_shadow(&self) -> bool {
+    !matches!(self.canvas_style, CanvasStyle::AcademicPaper)
+  }
+
+  /// Returns the SVG filter attribute for shadowed themes, or `""` for flat `AcademicPaper`.
+  #[must_use]
+  pub const fn card_shadow_attr(&self) -> &'static str {
+    if self.has_card_shadow() {
+      r#" filter="url(#card-shadow)""#
+    } else {
+      ""
+    }
+  }
+
   /// Built-in crisp editorial light theme.
   #[must_use]
   pub fn editorial_light() -> Self {

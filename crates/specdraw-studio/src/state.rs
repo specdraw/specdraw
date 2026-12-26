@@ -20,7 +20,7 @@ use specdraw_core::ir::{
   StateNode, StateTransition, ThemeConfig, ThemePreset, ThemeTokens, Tone, ViewportState,
   Visibility, Waypoint, deterministic_edge_key, normalize_hex_color,
 };
-use specdraw_core::render::{Engine, RenderedDiagram, RgbaImage};
+use specdraw_core::render::{Engine, RenderTarget, RenderedDiagram, RgbaImage};
 use specdraw_core::theme::ResolvedTheme;
 
 use crate::i18n::{self, UiLocale};
@@ -773,7 +773,9 @@ impl StudioWorkspace {
   pub fn from_source_str(raw: &str, file_path: Option<PathBuf>) -> Result<Self, String> {
     let doc = Document::parse(raw).map_err(|e| e.to_string())?;
     let mut engine = Engine::bundled();
-    let rendered = engine.render(&doc).map_err(|e| e.to_string())?;
+    let rendered = engine
+      .render_with_target(&doc, RenderTarget::BrowserOnly)
+      .map_err(|e| e.to_string())?;
     let format = SourceFormat::detect(file_path.as_deref(), raw);
     let outline = build_outline(&doc);
     let camera = camera_from_doc(&doc);
@@ -821,7 +823,10 @@ impl StudioWorkspace {
     sample: Option<BuiltInSample>,
   ) -> Result<(), String> {
     let doc = Document::parse(raw).map_err(|e| e.to_string())?;
-    let rendered = self.engine.render(&doc).map_err(|e| e.to_string())?;
+    let rendered = self
+      .engine
+      .render_with_target(&doc, RenderTarget::BrowserOnly)
+      .map_err(|e| e.to_string())?;
     self.format = SourceFormat::detect(file_path.as_deref(), raw);
     self.outline = build_outline(&doc);
     self.camera = camera_from_doc(&doc);
@@ -845,7 +850,10 @@ impl StudioWorkspace {
   pub fn rerender_from_doc(&mut self, mark_dirty: bool) -> Result<(), String> {
     let prev_origin_x = self.rendered.scene.origin_shift_x;
     let prev_origin_y = self.rendered.scene.origin_shift_y;
-    let rendered = self.engine.render(&self.doc).map_err(|e| e.to_string())?;
+    let rendered = self
+      .engine
+      .render_with_target(&self.doc, RenderTarget::BrowserOnly)
+      .map_err(|e| e.to_string())?;
     let delta_origin_x = rendered.scene.origin_shift_x - prev_origin_x;
     let delta_origin_y = rendered.scene.origin_shift_y - prev_origin_y;
     if delta_origin_x.abs() > 1e-6 || delta_origin_y.abs() > 1e-6 {
@@ -892,7 +900,10 @@ impl StudioWorkspace {
       return Ok(false);
     }
 
-    let rendered = match self.engine.render(&incoming) {
+    let rendered = match self
+      .engine
+      .render_with_target(&incoming, RenderTarget::BrowserOnly)
+    {
       Ok(r) => r,
       Err(err) => {
         let msg = err.to_string();
@@ -949,7 +960,7 @@ impl StudioWorkspace {
     let imported = import_mermaid(mermaid_src, &opts).map_err(|e| e.to_string())?;
     let rendered = self
       .engine
-      .render(&imported.document)
+      .render_with_target(&imported.document, RenderTarget::BrowserOnly)
       .map_err(|e| e.to_string())?;
     let serialized = serialize_doc(&imported.document, self.format)?;
     let warning_count = imported.warnings.len();
@@ -979,7 +990,10 @@ impl StudioWorkspace {
   pub fn convert_flowchart_to_arch(&mut self) -> Result<(), String> {
     self.flush_pending_history();
     let converted = specdraw_core::convert_flowchart_to_arch(&self.doc)?;
-    let rendered = self.engine.render(&converted).map_err(|e| e.to_string())?;
+    let rendered = self
+      .engine
+      .render_with_target(&converted, RenderTarget::BrowserOnly)
+      .map_err(|e| e.to_string())?;
     let serialized = serialize_doc(&converted, self.format)?;
 
     let before = self.doc.clone();
@@ -1005,7 +1019,10 @@ impl StudioWorkspace {
     let yaml = specdraw_core::templates::starter_yaml(kind, &slug);
     let mut doc = Document::from_yaml(&yaml).map_err(|e| e.to_string())?;
     doc.theme.preset = self.doc.theme.preset;
-    let rendered = self.engine.render(&doc).map_err(|e| e.to_string())?;
+    let rendered = self
+      .engine
+      .render_with_target(&doc, RenderTarget::BrowserOnly)
+      .map_err(|e| e.to_string())?;
     let serialized = serialize_doc(&doc, self.format)?;
 
     let before = self.doc.clone();
@@ -1046,7 +1063,10 @@ impl StudioWorkspace {
           preserved_overrides = true;
         }
 
-        match self.engine.render(&incoming) {
+        match self
+          .engine
+          .render_with_target(&incoming, RenderTarget::BrowserOnly)
+        {
           Ok(rendered) => {
             let orphan_warnings = rendered
               .report
@@ -5044,13 +5064,14 @@ impl StudioWorkspace {
 
     let slug = sanitize_file_slug(&self.doc.meta.slug);
     let mut artifacts = Vec::new();
+    let target = RenderTarget::from_outputs(opts.svg, opts.png || opts.pdf);
 
     for (preset, suffix) in presets {
       let mut themed_doc = self.doc.clone();
       themed_doc.theme.preset = preset;
       let rendered = self
         .engine
-        .render(&themed_doc)
+        .render_with_target(&themed_doc, target)
         .map_err(|e| format!("render failed for {suffix} theme: {e}"))?;
 
       if opts.svg {
@@ -5155,6 +5176,7 @@ impl StudioWorkspace {
         data.len()
       }
       SingleExportFormat::Png => {
+        self.ensure_usvg_ready()?;
         let png_bytes = self
           .engine
           .export_png(&self.rendered, png_scale)
@@ -5164,6 +5186,7 @@ impl StudioWorkspace {
         png_bytes.len()
       }
       SingleExportFormat::Pdf => {
+        self.ensure_usvg_ready()?;
         let pdf_bytes = self
           .engine
           .export_pdf(&self.rendered)
@@ -5182,11 +5205,25 @@ impl StudioWorkspace {
     })
   }
 
+  /// Lazily populates `self.rendered.svg_usvg` on demand before PNG / RGBA / PDF export
+  /// so interactive previews stay on `RenderTarget::BrowserOnly`.
+  fn ensure_usvg_ready(&mut self) -> Result<(), String> {
+    if self.rendered.svg_usvg.is_empty() {
+      let usvg_rendered = self
+        .engine
+        .render_with_target(&self.doc, RenderTarget::UsvgOnly)
+        .map_err(|e| format!("export SVG generation failed: {e}"))?;
+      self.rendered.svg_usvg = usvg_rendered.svg_usvg;
+    }
+    Ok(())
+  }
+
   /// Rasterizes the active diagram into straight RGBA pixels ready for OS clipboard transfer.
-  pub fn render_clipboard_rgba(&self, scale: f32) -> Result<RgbaImage, String> {
+  pub fn render_clipboard_rgba(&mut self, scale: f32) -> Result<RgbaImage, String> {
     if !scale.is_finite() || scale <= 0.0 || scale > 8.0 {
       return Err(format!("Invalid clipboard PNG scale: {scale}"));
     }
+    self.ensure_usvg_ready()?;
     self
       .engine
       .export_rgba(&self.rendered, scale)
@@ -5195,10 +5232,11 @@ impl StudioWorkspace {
 
   /// Encodes the active diagram directly to lossless PNG bytes with exact pixel dimensions
   /// for native OS PNG pasteboard writes (bypassing macOS `NSImage`/`ImageIO` TIFF transcoding).
-  pub fn render_clipboard_png(&self, scale: f32) -> Result<ClipboardPng, String> {
+  pub fn render_clipboard_png(&mut self, scale: f32) -> Result<ClipboardPng, String> {
     if !scale.is_finite() || scale <= 0.0 || scale > 8.0 {
       return Err(format!("Invalid clipboard PNG scale: {scale}"));
     }
+    self.ensure_usvg_ready()?;
     let bytes = self
       .engine
       .export_png(&self.rendered, scale)

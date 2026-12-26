@@ -20,7 +20,7 @@ use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema,
 };
-use specdraw_core::render::Engine;
+use specdraw_core::render::{Engine, RenderTarget};
 
 use crate::templates::starter_content;
 
@@ -489,12 +489,16 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
   let mut outputs = Vec::new();
   let mut all_ok = true;
 
+  let need_browser = include_svg || (out_dir.is_some() && want_svg);
+  let need_usvg = out_dir.is_some() && (want_png || want_pdf);
+  let target = RenderTarget::from_outputs(need_browser, need_usvg);
+
   for (suffix, preset) in variants {
     let mut themed = doc.clone();
     themed.theme.preset = preset;
 
     let t0 = Instant::now();
-    let rendered = match engine.render(&themed) {
+    let rendered = match engine.render_with_target(&themed, target) {
       Ok(r) => r,
       Err(e) => return tool_error(id, e.to_string()),
     };

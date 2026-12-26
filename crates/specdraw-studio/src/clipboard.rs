@@ -161,7 +161,7 @@ mod tests {
     use objc2::{ClassType, msg_send};
     use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
 
-    let ws = crate::state::StudioWorkspace::from_sample(crate::state::BuiltInSample::Flowchart)
+    let mut ws = crate::state::StudioWorkspace::from_sample(crate::state::BuiltInSample::Flowchart)
       .expect("load flowchart sample");
     let png = ws.render_clipboard_png(1.0).expect("render clipboard png");
     let dims = validate_png_bytes(&png.bytes).expect("valid rendered png");

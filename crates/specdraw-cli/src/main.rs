@@ -23,7 +23,7 @@ use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
 };
-use specdraw_core::render::Engine;
+use specdraw_core::render::{Engine, RenderTarget};
 
 use crate::mcp::{parse_kind, syntax_error_report};
 use crate::templates::starter_content;
@@ -465,12 +465,15 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   let mut outputs = Vec::new();
   let mut all_ok = true;
 
+  let target = RenderTarget::from_outputs(want_svg, want_png || want_pdf);
   for (suffix, preset) in variants {
     let mut themed = doc.clone();
     themed.theme.preset = preset;
 
     let t0 = Instant::now();
-    let rendered = engine.render(&themed).map_err(|e| e.to_string())?;
+    let rendered = engine
+      .render_with_target(&themed, target)
+      .map_err(|e| e.to_string())?;
     let svg_ms = (t0.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
     all_ok &= rendered.report.ok;
 
