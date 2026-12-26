@@ -10,14 +10,14 @@ Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknow
 
 ```toml
 [dependencies]
-specdraw-core = "0.4"
+specdraw-core = "0.6"
 ```
 
 For minimal WASM or custom-font builds without PNG/PDF exporters or bundled fonts:
 
 ```toml
 [dependencies]
-specdraw-core = { version = "0.4", default-features = false }
+specdraw-core = { version = "0.6", default-features = false }
 ```
 
 ## Quick Example
@@ -57,11 +57,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `export-pdf` | Yes | Enables `svg2pdf` vector PDF export (`Engine::export_pdf`, `Engine::export_png_and_pdf`). |
 | `wasm` | No | Exposes the zero-host-import `extern "C"` WASM ABI for browser playgrounds. |
 
-## Supported Diagram Kinds & Themes
+## Key Capabilities
 
 - **7 Diagram Kinds**: `arch`, `mindmap`, `sequence`, `flowchart`, `class`, `er`, `state`
 - **5 WCAG-AA Themes**: `editorial-light`, `editorial-dark`, `blueprint`, `academic`, `sketch`
-- **Mermaid One-Way Importer**: `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle`), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`
+- **Unified Edge Visual Styling**: Inline `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), custom `tone` / `#RRGGBB` `color`, and `override > inline > semantic default` resolution across all 7 kinds
+- **Spatial Stability & Conversion**: Backward-compatible absolute node pinning (`overrides.nodes.<id>.{x, y}`), deterministic Flowchart → Layered Architecture upgrade (`convert::convert_flowchart_to_arch`), and bounded IR numerics with cross-edge A\* scratch reuse
+- **On-Demand Rendering Targets**: `Engine::render_with_target` (`RenderTarget::{LintOnly, BrowserOnly, UsvgOnly, Dual}`) skips unused SVG serialization during `validate` and live interactive previews
+- **Mermaid One-Way Importer**: `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle`, lossless connectors/markers & optional `MermaidImportOptions { enhance: true }`), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`
+- **WASM Bridge (`--features wasm`)**: Exposes `wasm_render`, `wasm_import_mermaid`, `wasm_import_mermaid_opts` (`enhance` / `as_arch`), and `wasm_convert_to_arch` with zero host imports and zero `'unsafe-eval'`
 
 ## Bundled Fonts & License
 

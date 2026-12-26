@@ -13,6 +13,7 @@ use crate::ir::{
   ResolvedOverrides, Side, Tone, deterministic_edge_key,
 };
 use crate::lint::{LintEdge, LintLabel, LintNode, LintScene, TextBoxCheck};
+use crate::render::RenderTarget;
 use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height};
 use crate::routing::{Obstacle, RouteInput, RouteRequest, RoutedEdge, route_edges};
 use crate::text::{
@@ -80,6 +81,7 @@ pub fn render_mindmap(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
 
@@ -387,31 +389,39 @@ pub fn render_mindmap(
     &routed_relations,
   );
 
-  // 7. Emit dual-mode pure SVG (`BrowserClean` and `UsvgExact`).
-  let svg_browser = emit_mindmap_svg(
-    doc,
-    canvas_w_u32,
-    canvas_h_u32,
-    padding,
-    &placed,
-    &routed_relations,
-    &relation_visuals,
-    theme,
-    text_engine,
-    TextRenderMode::BrowserClean,
-  );
-  let svg_usvg = emit_mindmap_svg(
-    doc,
-    canvas_w_u32,
-    canvas_h_u32,
-    padding,
-    &placed,
-    &routed_relations,
-    &relation_visuals,
-    theme,
-    text_engine,
-    TextRenderMode::UsvgExact,
-  );
+  // 7. Emit requested SVG mode(s) (`BrowserClean` and/or `UsvgExact`).
+  let svg_browser = if target.wants_browser() {
+    emit_mindmap_svg(
+      doc,
+      canvas_w_u32,
+      canvas_h_u32,
+      padding,
+      &placed,
+      &routed_relations,
+      &relation_visuals,
+      theme,
+      text_engine,
+      TextRenderMode::BrowserClean,
+    )
+  } else {
+    String::new()
+  };
+  let svg_usvg = if target.wants_usvg() {
+    emit_mindmap_svg(
+      doc,
+      canvas_w_u32,
+      canvas_h_u32,
+      padding,
+      &placed,
+      &routed_relations,
+      &relation_visuals,
+      theme,
+      text_engine,
+      TextRenderMode::UsvgExact,
+    )
+  } else {
+    String::new()
+  };
 
   (svg_browser, svg_usvg, lint_scene)
 }
@@ -1048,6 +1058,7 @@ fn render_mindmap_node(
   canvas.push_raw(&format!(r#"    <g data-node="{id_attr}">"#));
   canvas.push_raw("\n");
 
+  let shadow = theme.card_shadow_attr();
   let (pad_x, title_ink, note_ink) = match p.depth {
     0 => {
       // Hero central root card.
@@ -1055,7 +1066,7 @@ fn render_mindmap_node(
       let root_ink = "#F8FAFC";
       let root_sub = "#CBD5E1";
       canvas.push_raw(&format!(
-        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="16" fill="{root_fill}" stroke="{}" stroke-width="2.2" filter="url(#card-shadow)"/>"#,
+        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="16" fill="{root_fill}" stroke="{}" stroke-width="2.2"{shadow}/>"#,
         r.x, r.y, r.w, r.h, theme.accent
       ));
       canvas.push_raw("\n");
@@ -1064,7 +1075,7 @@ fn render_mindmap_node(
     1 => {
       // Primary branch pill card with vivid tone accent.
       canvas.push_raw(&format!(
-        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="12" fill="{}" stroke="{}" stroke-width="1.8" filter="url(#card-shadow)"/>"#,
+        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="12" fill="{}" stroke="{}" stroke-width="1.8"{shadow}/>"#,
         r.x, r.y, r.w, r.h, palette.fill, palette.accent
       ));
       canvas.push_raw("\n");

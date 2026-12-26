@@ -30,6 +30,45 @@ pub enum RenderError {
   Pdf(String),
 }
 
+/// Selects which SVG outputs [`Engine::render_with_target`] emits after layout and routing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RenderTarget {
+  /// Skip SVG serialization completely (only runs layout, routing, and 8-gate geometric lint).
+  LintOnly,
+  /// Emit only `BrowserClean` SVG (`svg_usvg` is left empty).
+  BrowserOnly,
+  /// Emit only `UsvgExact` SVG (`svg` is left empty) for headless PNG / RGBA / PDF export.
+  UsvgOnly,
+  /// Emit both `BrowserClean` and `UsvgExact` SVGs in one layout pass.
+  #[default]
+  Dual,
+}
+
+impl RenderTarget {
+  /// Chooses the minimal [`RenderTarget`] satisfying the requested browser and usvg outputs.
+  #[must_use]
+  pub const fn from_outputs(want_browser: bool, want_usvg: bool) -> Self {
+    match (want_browser, want_usvg) {
+      (false, false) => Self::LintOnly,
+      (true, false) => Self::BrowserOnly,
+      (false, true) => Self::UsvgOnly,
+      (true, true) => Self::Dual,
+    }
+  }
+
+  /// Returns `true` when `BrowserClean` SVG output should be emitted.
+  #[must_use]
+  pub const fn wants_browser(self) -> bool {
+    matches!(self, Self::BrowserOnly | Self::Dual)
+  }
+
+  /// Returns `true` when `UsvgExact` SVG output should be emitted.
+  #[must_use]
+  pub const fn wants_usvg(self) -> bool {
+    matches!(self, Self::UsvgOnly | Self::Dual)
+  }
+}
+
 /// Complete rendered output for a declarative diagram document.
 #[derive(Debug, Clone)]
 pub struct RenderedDiagram {
@@ -86,6 +125,8 @@ impl Engine {
   }
 
   /// Runs IR structural validation + diagram layout + orthogonal routing + all 8 geometric lint gates.
+  ///
+  /// Skips SVG serialization (`RenderTarget::LintOnly`) for minimal latency.
   #[must_use]
   pub fn validate(&mut self, doc: &Document) -> ValidationReport {
     let ir_report = validate_document(doc);
@@ -93,7 +134,7 @@ impl Engine {
       return ir_report;
     }
 
-    match self.render(doc) {
+    match self.render_with_target(doc, RenderTarget::LintOnly) {
       Ok(rendered) => rendered.report,
       Err(_) => ir_report,
     }
@@ -101,28 +142,37 @@ impl Engine {
 
   /// Layouts, routes, lints, and renders a [`Document`] into dual-mode pure SVG.
   pub fn render(&mut self, doc: &Document) -> Result<RenderedDiagram, RenderError> {
+    self.render_with_target(doc, RenderTarget::Dual)
+  }
+
+  /// Layouts, routes, lints, and emits only the requested [`RenderTarget`] SVG output(s).
+  pub fn render_with_target(
+    &mut self,
+    doc: &Document,
+    target: RenderTarget,
+  ) -> Result<RenderedDiagram, RenderError> {
     let theme = ResolvedTheme::resolve(&doc.theme);
     let overrides = doc.resolve_overrides();
 
     let (svg, svg_usvg, scene) = match &doc.diagram {
       Diagram::Arch(arch) => {
-        layout::arch::render_arch(doc, arch, &theme, &overrides, &mut self.text)
+        layout::arch::render_arch(doc, arch, &theme, &overrides, &mut self.text, target)
       }
       Diagram::Mindmap(mindmap) => {
-        layout::mindmap::render_mindmap(doc, mindmap, &theme, &overrides, &mut self.text)
+        layout::mindmap::render_mindmap(doc, mindmap, &theme, &overrides, &mut self.text, target)
       }
       Diagram::Sequence(seq) => {
-        layout::sequence::render_sequence(doc, seq, &theme, &overrides, &mut self.text)
+        layout::sequence::render_sequence(doc, seq, &theme, &overrides, &mut self.text, target)
       }
       Diagram::Flowchart(flow) => {
-        layout::flowchart::render_flowchart(doc, flow, &theme, &overrides, &mut self.text)
+        layout::flowchart::render_flowchart(doc, flow, &theme, &overrides, &mut self.text, target)
       }
       Diagram::Class(class_diag) => {
-        layout::class::render_class(doc, class_diag, &theme, &overrides, &mut self.text)
+        layout::class::render_class(doc, class_diag, &theme, &overrides, &mut self.text, target)
       }
-      Diagram::Er(er) => layout::er::render_er(doc, er, &theme, &overrides, &mut self.text),
+      Diagram::Er(er) => layout::er::render_er(doc, er, &theme, &overrides, &mut self.text, target),
       Diagram::State(state_diag) => {
-        layout::state::render_state(doc, state_diag, &theme, &overrides, &mut self.text)
+        layout::state::render_state(doc, state_diag, &theme, &overrides, &mut self.text, target)
       }
     };
 
@@ -143,6 +193,11 @@ impl Engine {
   /// Exports a rendered diagram to an RGBA PNG at `scale` (e.g. `2.0` for Retina).
   #[cfg(feature = "export-raster")]
   pub fn export_png(&self, rendered: &RenderedDiagram, scale: f32) -> Result<Vec<u8>, RenderError> {
+    if rendered.svg_usvg.is_empty() {
+      return Err(RenderError::SvgParse(
+        "rendered diagram lacks UsvgExact SVG (render with RenderTarget::Dual or UsvgOnly)".into(),
+      ));
+    }
     let tree = export::parse_usvg_tree(&rendered.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
     export::tree_to_png(&tree, scale)
   }
@@ -154,6 +209,11 @@ impl Engine {
     rendered: &RenderedDiagram,
     scale: f32,
   ) -> Result<RgbaImage, RenderError> {
+    if rendered.svg_usvg.is_empty() {
+      return Err(RenderError::SvgParse(
+        "rendered diagram lacks UsvgExact SVG (render with RenderTarget::Dual or UsvgOnly)".into(),
+      ));
+    }
     let tree = export::parse_usvg_tree(&rendered.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
     export::tree_to_rgba(&tree, scale)
   }
@@ -161,6 +221,11 @@ impl Engine {
   /// Exports a rendered diagram to a crisp vector PDF with auto-subsetted embedded fonts.
   #[cfg(feature = "export-pdf")]
   pub fn export_pdf(&self, rendered: &RenderedDiagram) -> Result<Vec<u8>, RenderError> {
+    if rendered.svg_usvg.is_empty() {
+      return Err(RenderError::SvgParse(
+        "rendered diagram lacks UsvgExact SVG (render with RenderTarget::Dual or UsvgOnly)".into(),
+      ));
+    }
     let tree = export::parse_usvg_tree(&rendered.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
     export::tree_to_pdf(&tree)
   }
@@ -172,6 +237,11 @@ impl Engine {
     rendered: &RenderedDiagram,
     scale: f32,
   ) -> Result<(Vec<u8>, Vec<u8>), RenderError> {
+    if rendered.svg_usvg.is_empty() {
+      return Err(RenderError::SvgParse(
+        "rendered diagram lacks UsvgExact SVG (render with RenderTarget::Dual or UsvgOnly)".into(),
+      ));
+    }
     let tree = export::parse_usvg_tree(&rendered.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
     let png = export::tree_to_png(&tree, scale)?;
     let pdf = export::tree_to_pdf(&tree)?;
@@ -1529,5 +1599,115 @@ diagram:
       Document::from_yaml(bad_yaml).is_err(),
       "deny_unknown_fields must reject unknown inline edge key"
     );
+  }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn render_target_modes_preserve_exact_lint_and_export_parity_and_academic_omits_noop_filter() {
+    use crate::ir::ThemePreset;
+
+    let fixtures = [
+      include_str!("../../../../fixtures/arch-engine.specdraw.yaml"),
+      include_str!("../../../../fixtures/mindmap-roadmap.specdraw.yaml"),
+      include_str!("../../../../fixtures/sequence-self-heal.specdraw.yaml"),
+      include_str!("../../../../fixtures/flowchart-ecommerce.specdraw.yaml"),
+      include_str!("../../../../fixtures/class-order-domain.specdraw.yaml"),
+      include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
+      include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml"),
+    ];
+    let mut engine = Engine::bundled();
+
+    for raw in fixtures {
+      let doc = Document::parse(raw).expect("parse fixture");
+      let dual = engine
+        .render_with_target(&doc, RenderTarget::Dual)
+        .expect("render dual");
+      let lint_only = engine
+        .render_with_target(&doc, RenderTarget::LintOnly)
+        .expect("render lint only");
+      let browser_only = engine
+        .render_with_target(&doc, RenderTarget::BrowserOnly)
+        .expect("render browser only");
+      let usvg_only = engine
+        .render_with_target(&doc, RenderTarget::UsvgOnly)
+        .expect("render usvg only");
+      let validated = engine.validate(&doc);
+
+      assert!(lint_only.svg.is_empty() && lint_only.svg_usvg.is_empty());
+      assert_eq!(browser_only.svg, dual.svg);
+      assert!(browser_only.svg_usvg.is_empty());
+      assert!(usvg_only.svg.is_empty());
+      assert_eq!(usvg_only.svg_usvg, dual.svg_usvg);
+      assert_eq!(lint_only.report, dual.report);
+      assert_eq!(browser_only.report, dual.report);
+      assert_eq!(usvg_only.report, dual.report);
+      assert_eq!(validated, dual.report);
+
+      // Academic theme must never emit the no-op `card-shadow` filter or reference it.
+      let mut academic = doc.clone();
+      academic.theme.preset = ThemePreset::Academic;
+      let acad_rendered = engine.render(&academic).expect("render academic");
+      assert!(acad_rendered.report.ok);
+      assert!(
+        !acad_rendered.svg.contains("card-shadow"),
+        "{:?} academic browser SVG must omit card-shadow filter",
+        doc.kind()
+      );
+      assert!(
+        !acad_rendered.svg_usvg.contains("card-shadow"),
+        "{:?} academic usvg SVG must omit card-shadow filter",
+        doc.kind()
+      );
+      // Non-academic editorial preset retains drop-shadow definition.
+      assert!(dual.svg.contains(r#"id="card-shadow""#));
+    }
+
+    // Export parity: UsvgOnly vs Dual yield byte-identical PNG & PDF, and BrowserOnly fails fast.
+    #[cfg(all(feature = "export-raster", feature = "export-pdf"))]
+    {
+      let mut doc = Document::parse(include_str!(
+        "../../../../fixtures/arch-engine.specdraw.yaml"
+      ))
+      .expect("parse arch");
+      let dual = engine
+        .render_with_target(&doc, RenderTarget::Dual)
+        .expect("dual");
+      let usvg_only = engine
+        .render_with_target(&doc, RenderTarget::UsvgOnly)
+        .expect("usvg_only");
+      let browser_only = engine
+        .render_with_target(&doc, RenderTarget::BrowserOnly)
+        .expect("browser_only");
+
+      assert!(engine.export_png(&browser_only, 2.0).is_err());
+      assert!(engine.export_rgba(&browser_only, 2.0).is_err());
+      assert!(engine.export_pdf(&browser_only).is_err());
+      assert!(engine.export_png_and_pdf(&browser_only, 2.0).is_err());
+
+      let (png_dual, pdf_dual) = engine
+        .export_png_and_pdf(&dual, 2.0)
+        .expect("export dual png+pdf");
+      let (png_usvg, pdf_usvg) = engine
+        .export_png_and_pdf(&usvg_only, 2.0)
+        .expect("export usvg_only png+pdf");
+      assert_eq!(png_dual, png_usvg, "PNG bytes must be identical");
+      assert!(pdf_dual.starts_with(b"%PDF-") && pdf_usvg.starts_with(b"%PDF-"));
+      assert_eq!(
+        pdf_dual.len(),
+        pdf_usvg.len(),
+        "PDF output size must match for identical UsvgExact input"
+      );
+
+      // Academic PNG + PDF export also succeeds cleanly without card-shadow filter.
+      doc.theme.preset = ThemePreset::Academic;
+      let acad = engine
+        .render_with_target(&doc, RenderTarget::UsvgOnly)
+        .expect("render academic usvg");
+      let (acad_png, acad_pdf) = engine
+        .export_png_and_pdf(&acad, 2.0)
+        .expect("export academic png+pdf");
+      assert!(acad_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+      assert!(acad_pdf.starts_with(b"%PDF-"));
+    }
   }
 }

@@ -10,6 +10,23 @@ use crate::ir::{
   ViewportState, deterministic_edge_key, normalize_hex_color,
 };
 
+/// Minimum allowed explicit `canvas.width` / `canvas.height` in SVG px.
+pub const MIN_CANVAS_DIM: u32 = 120;
+/// Maximum allowed explicit `canvas.width` / `canvas.height` in SVG px.
+pub const MAX_CANVAS_DIM: u32 = 32_000;
+/// Maximum allowed outer `canvas.padding` in SVG px.
+pub const MAX_CANVAS_PADDING: u32 = 512;
+/// Maximum absolute coordinate or offset magnitude in `overrides` (SVG px).
+pub const MAX_OVERRIDE_COORD: f64 = 32_000.0;
+/// Maximum allowed explicit `overrides.nodes.*.width` in SVG px.
+pub const MAX_OVERRIDE_NODE_WIDTH: f64 = 8_000.0;
+/// Maximum allowed `overrides.viewport.zoom` multiplier.
+pub const MAX_VIEWPORT_ZOOM: f64 = 64.0;
+/// Maximum absolute `overrides.viewport.pan_x` / `pan_y` offset.
+pub const MAX_VIEWPORT_PAN: f64 = 100_000.0;
+/// Maximum allowed architecture layer `height_weight`.
+pub const MAX_HEIGHT_WEIGHT: f32 = 100.0;
+
 /// Active overrides matched against the current `diagram` plus orphan warnings.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ResolvedOverrides {
@@ -52,6 +69,7 @@ pub fn validate_document(doc: &Document) -> ValidationReport {
     ));
   }
 
+  validate_canvas_numerics(doc, &mut diagnostics);
   validate_overrides_numerics(doc, &mut diagnostics);
 
   let (node_count, edge_count) = match &doc.diagram {
@@ -123,6 +141,44 @@ pub fn resolve_overrides(doc: &Document) -> ResolvedOverrides {
   resolved
 }
 
+fn validate_canvas_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
+  if let Some(w) = doc.canvas.width
+    && !(MIN_CANVAS_DIM..=MAX_CANVAS_DIM).contains(&w)
+  {
+    out.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      None,
+      format!(
+        "canvas.width must be within {MIN_CANVAS_DIM}..={MAX_CANVAS_DIM} (got {w})"
+      ),
+      format!("Set `canvas.width` between {MIN_CANVAS_DIM} and {MAX_CANVAS_DIM}, or omit it for auto-sizing."),
+    ));
+  }
+  if let Some(h) = doc.canvas.height
+    && !(MIN_CANVAS_DIM..=MAX_CANVAS_DIM).contains(&h)
+  {
+    out.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      None,
+      format!(
+        "canvas.height must be within {MIN_CANVAS_DIM}..={MAX_CANVAS_DIM} (got {h})"
+      ),
+      format!("Set `canvas.height` between {MIN_CANVAS_DIM} and {MAX_CANVAS_DIM}, or omit it for auto-sizing."),
+    ));
+  }
+  if doc.canvas.padding > MAX_CANVAS_PADDING {
+    out.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      None,
+      format!(
+        "canvas.padding must be <= {MAX_CANVAS_PADDING} (got {})",
+        doc.canvas.padding
+      ),
+      format!("Set `canvas.padding` between 0 and {MAX_CANVAS_PADDING} (default 36)."),
+    ));
+  }
+}
+
 fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
   for (id, ov) in &doc.overrides.nodes {
     if ov.x.is_some_and(|v| !v.is_finite()) || ov.y.is_some_and(|v| !v.is_finite()) {
@@ -132,6 +188,17 @@ fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
         format!("overrides.nodes.{id} has non-finite x/y position"),
         "Use finite numeric coordinates for pinned node positions.",
       ));
+    } else if ov.x.is_some_and(|v| v.abs() > MAX_OVERRIDE_COORD)
+      || ov.y.is_some_and(|v| v.abs() > MAX_OVERRIDE_COORD)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(id.clone()),
+        format!("overrides.nodes.{id} x/y position must be within ±{MAX_OVERRIDE_COORD:.0}"),
+        format!(
+          "Keep pinned node coordinates within -{MAX_OVERRIDE_COORD:.0}..={MAX_OVERRIDE_COORD:.0}."
+        ),
+      ));
     }
     if !ov.dx.is_finite() || !ov.dy.is_finite() {
       out.push(Diagnostic::error(
@@ -140,15 +207,30 @@ fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
         format!("overrides.nodes.{id} has non-finite dx/dy offset"),
         "Use finite numeric offsets (e.g. multiples of 8.0).",
       ));
+    } else if ov.dx.abs() > MAX_OVERRIDE_COORD || ov.dy.abs() > MAX_OVERRIDE_COORD {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(id.clone()),
+        format!(
+          "overrides.nodes.{id} dx/dy offset must be within ±{MAX_OVERRIDE_COORD:.0}"
+        ),
+        format!(
+          "Keep node dx/dy offsets within -{MAX_OVERRIDE_COORD:.0}..={MAX_OVERRIDE_COORD:.0} (multiples of 8.0)."
+        ),
+      ));
     }
     if let Some(w) = ov.width
-      && (!w.is_finite() || w <= 0.0)
+      && (!w.is_finite() || w <= 0.0 || w > MAX_OVERRIDE_NODE_WIDTH)
     {
       out.push(Diagnostic::error(
         DiagnosticCode::IrSyntaxError,
         Some(id.clone()),
-        format!("overrides.nodes.{id}.width must be finite and > 0 (got {w})"),
-        "Remove width override or set a positive width in pixels.",
+        format!(
+          "overrides.nodes.{id}.width must be finite and within (0..={MAX_OVERRIDE_NODE_WIDTH:.0}] (got {w})"
+        ),
+        format!(
+          "Remove width override or set a width in pixels between 1 and {MAX_OVERRIDE_NODE_WIDTH:.0}."
+        ),
       ));
     }
   }
@@ -160,6 +242,15 @@ fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
         Some(key.clone()),
         format!("overrides.edges.{key} has non-finite label_dx/label_dy"),
         "Use finite numeric label offsets.",
+      ));
+    } else if ov.label_dx.abs() > MAX_OVERRIDE_COORD || ov.label_dy.abs() > MAX_OVERRIDE_COORD {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(key.clone()),
+        format!("overrides.edges.{key} label_dx/label_dy must be within ±{MAX_OVERRIDE_COORD:.0}"),
+        format!(
+          "Keep edge label offsets within -{MAX_OVERRIDE_COORD:.0}..={MAX_OVERRIDE_COORD:.0}."
+        ),
       ));
     }
     validate_optional_hex_color(
@@ -176,17 +267,36 @@ fn validate_overrides_numerics(doc: &Document, out: &mut Vec<Diagnostic>) {
           format!("overrides.edges.{key}.waypoints[{idx}] has non-finite x/y coordinates"),
           "Use finite numeric coordinates for every edge waypoint.",
         ));
+      } else if wp.x.abs() > MAX_OVERRIDE_COORD || wp.y.abs() > MAX_OVERRIDE_COORD {
+        out.push(Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          Some(key.clone()),
+          format!(
+            "overrides.edges.{key}.waypoints[{idx}] x/y must be within ±{MAX_OVERRIDE_COORD:.0}"
+          ),
+          format!(
+            "Keep every edge waypoint within -{MAX_OVERRIDE_COORD:.0}..={MAX_OVERRIDE_COORD:.0}."
+          ),
+        ));
       }
     }
   }
 
   if let Some(vp) = &doc.overrides.viewport
-    && (!vp.zoom.is_finite() || vp.zoom <= 0.0 || !vp.pan_x.is_finite() || !vp.pan_y.is_finite())
+    && (!vp.zoom.is_finite()
+      || vp.zoom <= 0.0
+      || vp.zoom > MAX_VIEWPORT_ZOOM
+      || !vp.pan_x.is_finite()
+      || vp.pan_x.abs() > MAX_VIEWPORT_PAN
+      || !vp.pan_y.is_finite()
+      || vp.pan_y.abs() > MAX_VIEWPORT_PAN)
   {
     out.push(Diagnostic::error(
       DiagnosticCode::IrSyntaxError,
       None,
-      "overrides.viewport must have finite pan_x/pan_y and zoom > 0",
+      format!(
+        "overrides.viewport must have zoom in (0..={MAX_VIEWPORT_ZOOM:.0}] and pan_x/pan_y within ±{MAX_VIEWPORT_PAN:.0}"
+      ),
       "Reset viewport zoom to 1.0 and pan_x/pan_y to 0.0.",
     ));
   }
@@ -243,15 +353,20 @@ fn validate_arch(arch: &ArchDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize
       ));
     }
 
-    if !layer.height_weight.is_finite() || layer.height_weight <= 0.0 {
+    if !layer.height_weight.is_finite()
+      || layer.height_weight <= 0.0
+      || layer.height_weight > MAX_HEIGHT_WEIGHT
+    {
       out.push(Diagnostic::error(
         DiagnosticCode::IrSyntaxError,
         Some(layer.id.clone()),
         format!(
-          "Layer '{}' has invalid height_weight {}",
+          "Layer '{}' has invalid height_weight {} (expected (0..={MAX_HEIGHT_WEIGHT:.0}])",
           layer.id, layer.height_weight
         ),
-        "Use a finite positive `height_weight` (default 1.0).",
+        format!(
+          "Use a finite positive `height_weight` up to {MAX_HEIGHT_WEIGHT:.0} (default 1.0)."
+        ),
       ));
     }
 
@@ -1925,5 +2040,98 @@ diagram:
     let mm_codes: HashSet<DiagnosticCode> = mm_rep.diagnostics.iter().map(|d| d.code).collect();
     assert!(mm_codes.contains(&DiagnosticCode::DuplicateId));
     assert!(mm_codes.contains(&DiagnosticCode::UnknownRef));
+  }
+
+  #[test]
+  fn rejects_out_of_range_canvas_and_override_numerics_and_accepts_fixed_doc() {
+    let extreme_yaml = r#"
+version: "0.1"
+meta:
+  title: "Extreme Bounds Reverse Validation"
+canvas:
+  width: 999999
+  height: 40
+  padding: 2048
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "a", label: "A" }
+    - { id: "b", label: "B" }
+  edges:
+    - { from: "a", to: "b", label: "go" }
+overrides:
+  viewport: { zoom: 128.0, pan_x: 250000.0, pan_y: 0.0 }
+  nodes:
+    a: { x: 1000000.0, y: 120.0, dx: 40000.0, dy: 0.0, width: 20000.0 }
+  edges:
+    "a->b":
+      label_dx: -50000.0
+      waypoints:
+        - { x: 100.0, y: 9999999.0 }
+"#;
+    let bad_doc = Document::from_yaml(extreme_yaml).expect("parse extreme yaml");
+    let bad_rep = bad_doc.validate();
+    assert!(!bad_rep.ok, "extreme numeric bounds must fail validation");
+    let ir_errors: Vec<&str> = bad_rep
+      .diagnostics
+      .iter()
+      .filter(|d| d.code == DiagnosticCode::IrSyntaxError)
+      .map(|d| d.message.as_str())
+      .collect();
+    assert!(ir_errors.iter().any(|m| m.contains("canvas.width")));
+    assert!(ir_errors.iter().any(|m| m.contains("canvas.height")));
+    assert!(ir_errors.iter().any(|m| m.contains("canvas.padding")));
+    assert!(
+      ir_errors
+        .iter()
+        .any(|m| m.contains("overrides.nodes.a x/y"))
+    );
+    assert!(
+      ir_errors
+        .iter()
+        .any(|m| m.contains("overrides.nodes.a dx/dy"))
+    );
+    assert!(
+      ir_errors
+        .iter()
+        .any(|m| m.contains("overrides.nodes.a.width"))
+    );
+    assert!(ir_errors.iter().any(|m| m.contains("label_dx/label_dy")));
+    assert!(ir_errors.iter().any(|m| m.contains("waypoints[0]")));
+    assert!(ir_errors.iter().any(|m| m.contains("overrides.viewport")));
+
+    // Reverse check: bringing every field inside bounds turns validation green.
+    let fixed_yaml = r#"
+version: "0.1"
+meta:
+  title: "Extreme Bounds Reverse Validation"
+canvas:
+  width: 1440
+  height: 880
+  padding: 36
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "a", label: "A" }
+    - { id: "b", label: "B" }
+  edges:
+    - { from: "a", to: "b", label: "go" }
+overrides:
+  viewport: { zoom: 1.5, pan_x: 120.0, pan_y: -40.0 }
+  nodes:
+    a: { x: 8000.0, y: 120.0, dx: 16.0, dy: 0.0, width: 240.0 }
+  edges:
+    "a->b":
+      label_dx: -12.0
+      waypoints:
+        - { x: 400.0, y: 240.0 }
+"#;
+    let good_doc = Document::from_yaml(fixed_yaml).expect("parse fixed yaml");
+    let good_rep = good_doc.validate();
+    assert!(
+      good_rep.ok && good_rep.error_count == 0,
+      "valid bounded document should pass, got: {:?}",
+      good_rep.diagnostics
+    );
   }
 }

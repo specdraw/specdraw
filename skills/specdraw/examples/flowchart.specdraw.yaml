@@ -51,10 +51,10 @@ diagram:
     - { from: "manual_rev", to: "end", label: "风控拦截", kind: "error" }
     - { from: "pay_req", to: "pay_cb", label: "支付请求", kind: "main" }
     - { from: "pay_cb", to: "order_db", label: "支付成功", kind: "main" }
-    - { from: "pay_cb", to: "pay_retry", label: "超时/失败", kind: "error" }
-    - { id: "e_pay_retry", from: "pay_retry", to: "pay_req", label: "重试 ≤ 3 次", kind: "error" }
-    - { from: "order_db", to: "mq", label: "事务提交", kind: "main" }
+    - { from: "pay_cb", to: "pay_retry", label: "超时/失败", kind: "error", line_style: "dashed" }
+    - { id: "e_pay_retry", from: "pay_retry", to: "pay_req", label: "重试 ≤ 3 次", kind: "error", tone: "amber", line_style: "dotted", end_marker: "open_arrow" }
+    - { from: "order_db", to: "mq", label: "事务提交", kind: "main", line_style: "thick" }
     - { from: "mq", to: "warehouse", label: "履约消费", kind: "main" }
-    - { from: "mq", to: "notify", label: "通知消费" }
+    - { from: "mq", to: "notify", label: "通知消费", tone: "teal", animated: false }
     - { from: "warehouse", to: "end", kind: "main" }
-    - { from: "notify", to: "end" }
+    - { from: "notify", to: "end", animated: false }

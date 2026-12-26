@@ -15,6 +15,7 @@ use crate::ir::{
   SequenceDiagram, Tone, deterministic_edge_key,
 };
 use crate::lint::{LintLabel, LintNode, LintScene, TextBoxCheck};
+use crate::render::RenderTarget;
 use crate::render::svg::{
   EdgeFlowState, SvgCanvas, marker_template_for_edge, measure_header_height, resolve_edge_paint,
 };
@@ -124,6 +125,7 @@ pub fn render_sequence(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
   let p_count = seq.participants.len();
@@ -431,32 +433,40 @@ pub fn render_sequence(
   );
 
   // 5. Emit dual-mode pure SVG (`BrowserClean` and `UsvgExact`).
-  let svg_browser = emit_sequence_svg(
-    doc,
-    canvas_w_u32,
-    canvas_h_u32,
-    padding,
-    lifeline_start_y,
-    lifeline_end_y,
-    &placed_participants,
-    &acc,
-    theme,
-    text_engine,
-    TextRenderMode::BrowserClean,
-  );
-  let svg_usvg = emit_sequence_svg(
-    doc,
-    canvas_w_u32,
-    canvas_h_u32,
-    padding,
-    lifeline_start_y,
-    lifeline_end_y,
-    &placed_participants,
-    &acc,
-    theme,
-    text_engine,
-    TextRenderMode::UsvgExact,
-  );
+  let svg_browser = if target.wants_browser() {
+    emit_sequence_svg(
+      doc,
+      canvas_w_u32,
+      canvas_h_u32,
+      padding,
+      lifeline_start_y,
+      lifeline_end_y,
+      &placed_participants,
+      &acc,
+      theme,
+      text_engine,
+      TextRenderMode::BrowserClean,
+    )
+  } else {
+    String::new()
+  };
+  let svg_usvg = if target.wants_usvg() {
+    emit_sequence_svg(
+      doc,
+      canvas_w_u32,
+      canvas_h_u32,
+      padding,
+      lifeline_start_y,
+      lifeline_end_y,
+      &placed_participants,
+      &acc,
+      theme,
+      text_engine,
+      TextRenderMode::UsvgExact,
+    )
+  } else {
+    String::new()
+  };
 
   (svg_browser, svg_usvg, lint_scene)
 }
@@ -1442,12 +1452,13 @@ fn emit_sequence_svg(
   // 6. Folded-corner editorial notes.
   if !acc.notes.is_empty() {
     let note_pal = theme.tone(Tone::Amber);
+    let note_shadow = theme.card_shadow_attr();
     canvas.push_raw("  <g class=\"seq-notes\">\n");
     for note in &acc.notes {
       let r = note.rect;
       let fold = 11.0;
       canvas.push_raw(&format!(
-        r#"    <polygon points="{x:.1},{y:.1} {fx:.1},{y:.1} {rgt:.1},{fy:.1} {rgt:.1},{bot:.1} {x:.1},{bot:.1}" fill="{fill}" stroke="{border}" stroke-width="1.2" filter="url(#card-shadow)"/>
+        r#"    <polygon points="{x:.1},{y:.1} {fx:.1},{y:.1} {rgt:.1},{fy:.1} {rgt:.1},{bot:.1} {x:.1},{bot:.1}" fill="{fill}" stroke="{border}" stroke-width="1.2"{note_shadow}/>
     <polyline points="{fx:.1},{y:.1} {fx:.1},{fy:.1} {rgt:.1},{fy:.1}" fill="{hdr}" stroke="{border}" stroke-width="1.1"/>
 "#,
         x = r.x,
@@ -1502,7 +1513,7 @@ fn render_participant_box(
   let shadow = if is_footer {
     ""
   } else {
-    r#" filter="url(#card-shadow)""#
+    theme.card_shadow_attr()
   };
 
   canvas.push_raw(&format!(

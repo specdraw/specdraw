@@ -16,7 +16,25 @@ description: >-
 
 # `SpecDraw` — AI-Native Declarative Engineering Diagramming
 
-Write **semantic topology only** (`.specdraw.yaml` or `.specdraw.json`); never compute pixel coordinates by hand. Let `specdraw` (or the `specdraw` MCP server) perform exact `cosmic-text` typography measurement, deterministic layout, 8px-grid A* orthogonal obstacle-avoiding routing, and 8-gate geometric self-checking.
+Write **semantic topology only** (`.specdraw.yaml` or `.specdraw.json`); never compute pixel coordinates by hand. Let `specdraw` (CLI or stdio MCP server) perform exact `cosmic-text` typography measurement, deterministic layout, 8px-grid A* orthogonal obstacle-avoiding routing, and 8-gate geometric self-checking.
+
+## 0. Environment Check & Installation
+
+Before authoring, check whether `specdraw` MCP tools are already registered or the `specdraw` CLI is installed:
+
+```bash
+command -v specdraw && specdraw --version
+```
+
+If missing, install the single zero-dependency Rust binary (no Node.js / Chromium required):
+
+```bash
+# Option A: crates.io (Rust 1.89+)
+cargo install specdraw-cli
+
+# Option B: Prebuilt release binaries (macOS / Linux / Windows)
+# https://github.com/specdraw/specdraw/releases
+```
 
 ## 1. Choose the Right Diagram Kind
 
@@ -30,36 +48,50 @@ Write **semantic topology only** (`.specdraw.yaml` or `.specdraw.json`); never c
 | Relational database tables & foreign keys | `er` | Compound `dagre` domains + Crow's-Foot + 8px A* | SQL schemas, PK/FK/UK columns, cardinality modeling |
 | Finite state machine / lifecycle transitions | `state` | Compound `dagre` composite regions + self-loops + 8px A* | Order lifecycles, protocol states, guard/action rules |
 
+### Practical Selection & Aspect-Ratio Rules
+- **`arch` vs `flowchart`**: Use `arch` when components belong to horizontal architectural tiers (Client → Gateway → Services → Storage) and you want clean 12-column swimlane symmetry. Use `flowchart` when branching decisions (`decision`), retries, or nested execution subgraphs dominate. You can upgrade any existing IR flowchart to `arch` via `specdraw convert flow.specdraw.yaml --to arch` (or MCP `specdraw_convert`).
+- **Keep canvas aspect ratio inside `0.45..=2.60`**:
+  - For compact 2–3 layer `arch` diagrams, set `canvas.width: 1080` (instead of the default `1440`) so the diagram is not overly wide.
+  - For tall linear `flowchart`/`class`/`er`/`state` diagrams (`ratio < 0.45`), flip `direction: "lr"`; for very wide diagrams (`ratio > 2.60`), switch back to `direction: "tb"`.
+
 ## 2. Mandatory 3-Step Self-Healing Workflow
 
-### Step 1 — Author Semantic IR (`.specdraw.yaml` or JSON)
+### Step 1 — Author Semantic IR (`.specdraw.yaml` or `.specdraw.json`)
 - Start from `specdraw init --kind <kind>` (or MCP `specdraw_init`) or copy the closest example in [examples/](examples/).
 - Consult [references/ir-quickref.md](references/ir-quickref.md) for exact allowed fields — **unknown fields are strictly rejected** (`deny_unknown_fields`).
 - Wrap code symbols, crate names, or CLI flags in backticks (e.g. `` "`specdraw` + MCP" ``) to automatically render inline `JetBrains Mono`.
 - Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 7 diagram kinds also accept optional inline `tone`, `color` (`#RRGGBB`), `animated: true | false`, `line_style` (`solid|dashed|dotted|thick`), `start_marker`, and `end_marker` (12 symmetric markers including arrows, UML diamonds/triangles, dot, cross, and Crow's-Foot). Omit inline visual fields when semantic `kind`/`from_card`/`to_card` already expresses the target connector.
-- To convert existing Mermaid sources into canonical IR v0.1, run `specdraw import input.mmd --from mermaid [--enhance] [--as-arch]` (or MCP `specdraw_import` with optional `enhance: true` for semantic tone/flow polish and `target_kind: "arch"` to upgrade flowcharts into 12-column layered architecture diagrams).
+- To convert existing Mermaid files into canonical IR v0.1, run `specdraw import input.mmd --from mermaid [--theme editorial-light|editorial-dark|blueprint|academic|sketch] [--enhance] [--as-arch]` (or MCP `specdraw_import` with `path`, `theme`, `enhance: true`, and optional `target_kind: "arch"`).
+- To canonicalize formatting, switch YAML ↔ JSON, or clean up stale `overrides`, run `specdraw fmt diagram.specdraw.yaml --prune-overrides --in-place` (or MCP `specdraw_format`).
 
 ### Step 2 — Validate & Self-Heal (1–2 Turns to Zero Errors)
-Run validation before rendering:
+Run strict validation before rendering (supports multiple files in one pass reusing a single engine):
 
 ```bash
-specdraw validate path/to/diagram.specdraw.yaml
+specdraw validate path/to/diagram.specdraw.yaml --strict
 ```
 
-*(Or call MCP tool `specdraw_validate` with `{ "source": "<yaml>" }` or `{ "document": { ... } }`.)*
+*(Or call MCP tool `specdraw_validate` with `{ "path": "path/to/diagram.specdraw.yaml", "strict": true }` — passing `path` avoids copying the full YAML into tool arguments and saves context tokens.)*
 
-Inspect the returned JSON report (`ok`, `error_count`, `warning_count`, `metrics`, `diagnostics[]`). If `ok == false`, fix every reported `code` using its `target_id` and `suggestion` (see remediation table in [references/ir-quickref.md](references/ir-quickref.md)), then re-validate until `ok == true` and `error_count == 0`.
+Inspect the returned JSON report (`ok`, `error_count`, `warning_count`, `metrics`, `diagnostics[]`). If `ok == false` (or warnings remain under `--strict`), fix every reported `code` using its `target_id` and `suggestion` (see remediation table in [references/ir-quickref.md](references/ir-quickref.md)), then re-validate until `ok == true` and `error_count == 0`.
 
-### Step 3 — Render Artifacts (Light / Dark SVG, PNG, PDF)
+### Step 3 — Render Artifacts & Multimodal Visual Self-Check
+
+5 built-in theme presets are available: `editorial-light` (`light`), `editorial-dark` (`dark`), `blueprint`, `academic`, and `sketch` — plus `doc`, `both` (light+dark), and `all` (all 5 presets).
 
 ```bash
+# Multi-theme file export (supports batching multiple input files in one call)
 specdraw render path/to/diagram.specdraw.yaml \
   --out-dir ./diagrams \
   --formats svg,png,pdf \
-  --themes both
+  --themes both \
+  --scale 2.0
+
+# Single-theme pure SVG piped straight to stdout
+specdraw render path/to/diagram.specdraw.yaml --themes light --stdout > diagram.svg
 ```
 
-*(Or call MCP tool `specdraw_render` with `{ "source": "...", "out_dir": "./diagrams", "formats": ["svg", "png"], "themes": "both" }`.)*
+- **Multimodal Visual Self-Check (Recommended for Vision-Capable Agents)**: Call MCP `specdraw_render` with `{ "path": "path/to/diagram.specdraw.yaml", "themes": "light", "scale": 1.5, "include_png_preview": true }`. SpecDraw returns a standard MCP `image` (`image/png`) block alongside the JSON metrics so you can visually verify whitespace rhythm, label readability, and balanced proportions before handing artifacts to the user.
 
 ## 3. MCP Server Configuration
 
@@ -76,13 +108,20 @@ Register the single-binary `specdraw` CLI as a stdio MCP server (zero Node.js / 
 }
 ```
 
-Exposed MCP tools: `specdraw_schema`, `specdraw_init`, `specdraw_import`, `specdraw_validate`, `specdraw_render`.
+Exposed MCP tools (all document-consuming tools accept `path` in addition to `source`/`document` to minimize context tokens):
+- `specdraw_schema` — Export IR v0.1 JSON Schema (full or per `kind`)
+- `specdraw_init` — Generate a zero-lint starter `.specdraw.yaml` / `.specdraw.json`
+- `specdraw_import` — Convert Mermaid (`path` or `source`) with optional `theme`, `enhance`, and `target_kind: "arch"`
+- `specdraw_convert` — Upgrade canonical Flowchart IR into 12-column layered `arch` IR
+- `specdraw_format` — Canonicalize YAML ↔ JSON and optionally `prune_overrides: true`
+- `specdraw_validate` — Run IR + layout + A* routing + all 8 geometric lint gates (supports `strict: true`)
+- `specdraw_render` — Render SVG / PNG / PDF artifacts with optional `include_png_preview: true` for visual self-check
 
 ## 4. Common Anti-Patterns to Avoid
 
-- **Hallucinating unsupported keys** (e.g. `src`/`dst`, `style`, `x`/`y` on semantic nodes): Every struct uses `deny_unknown_fields`. Always use `from`/`to`, `tone`/`color`/`animated`, `kind`, and check `specdraw schema --kind <kind>` when unsure.
+- **Hallucinating unsupported keys** (e.g. `src`/`dst`, `style`, `x`/`y` on semantic nodes): Every struct uses `deny_unknown_fields`. Always use `from`/`to`, `tone`/`color`/`animated`/`line_style`/`start_marker`/`end_marker`, `kind`, and check `specdraw schema --kind <kind>` when unsure.
 - **Marking every edge `kind: "main"`**: When everything is highlighted, nothing stands out. Reserve `main` for the primary happy path.
 - **Stuffing prose into edge labels**: Keep edge labels terse (`<= 22` chars or concise verb phrases) so pill badges stay crisp and collision-free.
 - **Omitting `corridor` on long skip/retry edges**: For edges jumping across 2+ layers or back to an earlier stage, hint `corridor: "left"` or `corridor: "right"` for clean outer routing.
 - **Forgetting `meta.forbidden` neutrality**: When documenting cross-platform projects, avoid host-specific names (e.g., `M2 Max`) or placeholder captions (`示意图`).
-- **Touching `overrides` during semantic edits**: Leave user-owned `overrides` untouched when updating `diagram`; the engine preserves matching IDs and only warns (`ORPHAN_OVERRIDE`) on deleted IDs.
+- **Touching `overrides` during semantic edits**: Leave user-owned `overrides` untouched when updating `diagram`; the engine preserves matching IDs and only warns (`ORPHAN_OVERRIDE`) on deleted IDs (clean them with `specdraw fmt --prune-overrides`).

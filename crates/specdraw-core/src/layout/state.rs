@@ -16,6 +16,7 @@ use crate::layout::layered::{
   build_layered_lint_scene, solve_layered_layout,
 };
 use crate::lint::{LintScene, TextBoxCheck};
+use crate::render::RenderTarget;
 use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
@@ -42,6 +43,7 @@ pub fn render_state(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
   let title_style = TextStyle::sans(
@@ -246,30 +248,38 @@ pub fn render_state(
   let node_order: Vec<String> = state_diag.states.iter().map(|s| s.id.clone()).collect();
   let scene = build_layered_lint_scene(&layout, &node_order, text_checks);
 
-  let svg_browser = render_state_svg(
-    doc,
-    state_diag,
-    &measured,
-    &formatted_labels,
-    &layout,
-    padding,
-    theme,
-    overrides,
-    text_engine,
-    TextRenderMode::BrowserClean,
-  );
-  let svg_usvg = render_state_svg(
-    doc,
-    state_diag,
-    &measured,
-    &formatted_labels,
-    &layout,
-    padding,
-    theme,
-    overrides,
-    text_engine,
-    TextRenderMode::UsvgExact,
-  );
+  let svg_browser = if target.wants_browser() {
+    render_state_svg(
+      doc,
+      state_diag,
+      &measured,
+      &formatted_labels,
+      &layout,
+      padding,
+      theme,
+      overrides,
+      text_engine,
+      TextRenderMode::BrowserClean,
+    )
+  } else {
+    String::new()
+  };
+  let svg_usvg = if target.wants_usvg() {
+    render_state_svg(
+      doc,
+      state_diag,
+      &measured,
+      &formatted_labels,
+      &layout,
+      padding,
+      theme,
+      overrides,
+      text_engine,
+      TextRenderMode::UsvgExact,
+    )
+  } else {
+    String::new()
+  };
 
   (svg_browser, svg_usvg, scene)
 }
@@ -439,8 +449,9 @@ fn render_state_node(
         rect.bottom(),
         rect.x
       );
+      let shadow = theme.card_shadow_attr();
       canvas.push_raw(&format!(
-        r#"    <g data-node="{id_esc}" filter="url(#card-shadow)">
+        r#"    <g data-node="{id_esc}"{shadow}>
       <polygon points="{pts}" fill="{}" stroke="{}" stroke-width="1.5" stroke-linejoin="round"/>
 "#,
         pal.fill, pal.border
@@ -458,8 +469,9 @@ fn render_state_node(
     }
     StateKind::Normal => {
       let has_actions = ms.entry_shaped.is_some() || ms.exit_shaped.is_some();
+      let shadow = theme.card_shadow_attr();
       canvas.push_raw(&format!(
-        r#"    <g data-node="{id_esc}" filter="url(#card-shadow)">
+        r#"    <g data-node="{id_esc}"{shadow}>
       <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" rx="14" fill="{fill}" stroke="{bd}" stroke-width="1.5"/>
 "#,
         x = rect.x,

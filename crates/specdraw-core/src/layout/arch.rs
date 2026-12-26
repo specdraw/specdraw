@@ -13,6 +13,7 @@ use crate::ir::{
   Tone, deterministic_edge_key,
 };
 use crate::lint::{LintEdge, LintLabel, LintNode, LintScene, TextBoxCheck};
+use crate::render::RenderTarget;
 use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height};
 use crate::routing::{Obstacle, RouteInput, RouteRequest, RoutedEdge, route_edges};
 use crate::text::{
@@ -57,6 +58,7 @@ pub fn render_arch(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
   let canvas_w_u32 = doc.canvas.width.unwrap_or(DEFAULT_ARCH_WIDTH);
@@ -633,36 +635,44 @@ pub fn render_arch(
 
   // Pass 7: Emit both `BrowserClean` and `UsvgExact` pure-SVG strings.
   let legend_y = canvas_h - padding - 28.0;
-  let svg_browser = emit_arch_svg(
-    doc,
-    arch,
-    canvas_w_u32,
-    canvas_h_u32,
-    padding,
-    legend_y,
-    &placed_layers,
-    &placed_nodes,
-    &routing.edges,
-    &edge_visuals,
-    theme,
-    text_engine,
-    TextRenderMode::BrowserClean,
-  );
-  let svg_usvg = emit_arch_svg(
-    doc,
-    arch,
-    canvas_w_u32,
-    canvas_h_u32,
-    padding,
-    legend_y,
-    &placed_layers,
-    &placed_nodes,
-    &routing.edges,
-    &edge_visuals,
-    theme,
-    text_engine,
-    TextRenderMode::UsvgExact,
-  );
+  let svg_browser = if target.wants_browser() {
+    emit_arch_svg(
+      doc,
+      arch,
+      canvas_w_u32,
+      canvas_h_u32,
+      padding,
+      legend_y,
+      &placed_layers,
+      &placed_nodes,
+      &routing.edges,
+      &edge_visuals,
+      theme,
+      text_engine,
+      TextRenderMode::BrowserClean,
+    )
+  } else {
+    String::new()
+  };
+  let svg_usvg = if target.wants_usvg() {
+    emit_arch_svg(
+      doc,
+      arch,
+      canvas_w_u32,
+      canvas_h_u32,
+      padding,
+      legend_y,
+      &placed_layers,
+      &placed_nodes,
+      &routing.edges,
+      &edge_visuals,
+      theme,
+      text_engine,
+      TextRenderMode::UsvgExact,
+    )
+  } else {
+    String::new()
+  };
 
   (svg_browser, svg_usvg, lint_scene)
 }
@@ -871,7 +881,7 @@ fn render_arch_node(
     ""
   };
   let shadow_attr = if pn.node.featured && !pn.is_container {
-    r#" filter="url(#card-shadow)""#
+    theme.card_shadow_attr()
   } else {
     ""
   };

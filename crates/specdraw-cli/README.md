@@ -18,16 +18,23 @@ Prebuilt single-binary archives for macOS, Linux, and Windows are also published
 # 1. Generate a zero-lint starter template (arch | mindmap | sequence | flowchart | class | er | state)
 specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
-# 2. Import existing Mermaid diagrams (flowchart, sequence, mindmap, class, er, state)
-specdraw import flow.mmd --from mermaid --out flow.specdraw.yaml --strict
+# 2. Import existing Mermaid diagrams (with optional --enhance and --as-arch upgrade)
+specdraw import flow.mmd --from mermaid --enhance --out flow.specdraw.yaml --strict
 
-# 3. Run layout + 8px A* orthogonal routing + all 8 deterministic geometric lint gates
-specdraw validate order.specdraw.yaml --strict
+# 3. Upgrade an existing IR flowchart into a 12-column layered architecture diagram
+specdraw convert flow.specdraw.yaml --to arch --out arch.specdraw.yaml --strict
 
-# 4. Render SVG, 2x PNG, and vector PDF across themes (doc | light | dark | both | blueprint | academic | sketch | all)
+# 4. Canonicalize YAML/JSON formatting and prune orphan overrides in place
+specdraw fmt order.specdraw.yaml --prune-overrides --in-place
+
+# 5. Batch-validate one or more files (reusing a single bundled engine)
+specdraw validate order.specdraw.yaml flow.specdraw.yaml --strict
+
+# 6. Render SVG, 2x PNG (--scale 0.25..=8.0), and vector PDF across themes, or pipe single SVG via --stdout
 specdraw render order.specdraw.yaml --out-dir ./exports --formats svg,png,pdf --themes both
+specdraw render order.specdraw.yaml --stdout > order.svg
 
-# 5. Export Draft 2020-12 JSON Schema for the canonical IR v0.1 contract
+# 7. Export Draft 2020-12 JSON Schema for the canonical IR v0.1 contract
 specdraw schema --kind flowchart
 ```
 
@@ -46,12 +53,14 @@ Register `specdraw` as a zero-dependency stdio MCP server (compatible with Claud
 }
 ```
 
-Exposed MCP tools:
+Exposed MCP tools (7 tools, supporting token-saving local `path` inputs in addition to inline `source`):
 - `specdraw_schema` — export canonical IR v0.1 JSON Schema (full document or per diagram kind)
 - `specdraw_init` — generate a valid zero-lint starter `.specdraw.yaml` / `.specdraw.json`
-- `specdraw_import` — convert Mermaid sources into canonical IR with automatic 8-gate lint
-- `specdraw_validate` — validate IR + layout + A\* routing + 8 geometric lint gates with structured remediation hints
-- `specdraw_render` — render SVG / 2× PNG / vector PDF artifacts across themes
+- `specdraw_import` — convert Mermaid sources (or `path`) into canonical IR with optional `enhance`, `theme`, `target_kind: "arch"`, and automatic 8-gate lint
+- `specdraw_validate` — validate IR (inline `source` or `path`) + layout + A\* routing + 8 geometric lint gates with optional `strict` mode and structured remediation hints
+- `specdraw_render` — render SVG / 2× PNG / vector PDF artifacts across themes, with optional `include_png_preview: true` returning a Base64 PNG `image` block for multimodal visual self-inspection
+- `specdraw_convert` — deterministically upgrade an existing `flowchart` IR into a 12-column layered `arch` diagram
+- `specdraw_format` — canonicalize YAML/JSON IR formatting and optionally `prune_overrides`
 
 Pair with the open-source Agent Skill at [github.com/specdraw/specdraw/tree/main/skills/specdraw](https://github.com/specdraw/specdraw/tree/main/skills/specdraw).
 

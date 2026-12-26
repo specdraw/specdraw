@@ -86,6 +86,10 @@ const GRID_MARGIN_CELLS: i32 = 4;
 const PORT_STUB_PX: f64 = 16.0;
 const CORNER_RADIUS: f64 = 8.0;
 const JUMP_RADIUS: f64 = 5.0;
+/// Maximum total cells allocated for A* obstacle grid (2M cells = 10M directional states).
+const MAX_GRID_CELLS: usize = 2_000_000;
+/// Maximum finite coordinate span (in SVG px) before disabling A* grid allocation safely.
+const MAX_GRID_SPAN_PX: f64 = 200_000.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct AStarState {
@@ -115,11 +119,52 @@ impl PartialOrd for AStarState {
   }
 }
 
+struct AStarScratch {
+  generation: u16,
+  seen_gen: Vec<u16>,
+  best_g: Vec<i32>,
+  came_from: Vec<u32>,
+  heap: BinaryHeap<AStarState>,
+}
+
+impl AStarScratch {
+  fn new() -> Self {
+    Self {
+      generation: 0,
+      seen_gen: Vec::new(),
+      best_g: Vec::new(),
+      came_from: Vec::new(),
+      heap: BinaryHeap::new(),
+    }
+  }
+
+  /// Prepares reusable search buffers for `total_states` directional states and
+  /// advances the generation counter in O(1) without per-edge heap churn.
+  fn begin(&mut self, total_states: usize) -> u16 {
+    if self.seen_gen.len() < total_states {
+      self.seen_gen.resize(total_states, 0);
+      self.best_g.resize(total_states, 0);
+      self.came_from.resize(total_states, 0);
+      self.generation = 0;
+    }
+    self.heap.clear();
+    if self.generation == u16::MAX {
+      self.seen_gen.fill(0);
+      self.generation = 1;
+    } else {
+      self.generation += 1;
+    }
+    self.generation
+  }
+}
+
 struct Grid {
   min_x: f64,
   min_y: f64,
+  step: f64,
   cols: i32,
   rows: i32,
+  disabled: bool,
   /// 0 = free, 1 = soft clearance near node, 2 = hard obstacle interior.
   base_cells: Vec<u8>,
   /// Tracks routed segment occupancy per axis to spread parallel edges & discourage crossings.
@@ -128,7 +173,25 @@ struct Grid {
 }
 
 impl Grid {
+  fn disabled() -> Self {
+    Self {
+      min_x: 0.0,
+      min_y: 0.0,
+      step: GRID_STEP,
+      cols: 0,
+      rows: 0,
+      disabled: true,
+      base_cells: Vec::new(),
+      used_h: Vec::new(),
+      used_v: Vec::new(),
+    }
+  }
+
   fn new(canvas_w: f64, canvas_h: f64, obstacles: &[Obstacle], edges: &[RouteRequest]) -> Self {
+    if !canvas_w.is_finite() || !canvas_h.is_finite() || canvas_w < 0.0 || canvas_h < 0.0 {
+      return Self::disabled();
+    }
+
     let margin_px = f64::from(GRID_MARGIN_CELLS) * GRID_STEP;
     let mut min_x = -margin_px;
     let mut min_y = -margin_px;
@@ -144,15 +207,58 @@ impl Grid {
         }
       }
     }
-    let cols = ((max_x - min_x) / GRID_STEP).ceil() as i32 + 1;
-    let rows = ((max_y - min_y) / GRID_STEP).ceil() as i32 + 1;
-    let total = (cols * rows).max(1) as usize;
+
+    let span_x = max_x - min_x;
+    let span_y = max_y - min_y;
+    if !span_x.is_finite()
+      || !span_y.is_finite()
+      || span_x <= 0.0
+      || span_y <= 0.0
+      || span_x > MAX_GRID_SPAN_PX
+      || span_y > MAX_GRID_SPAN_PX
+    {
+      return Self::disabled();
+    }
+
+    let mut step = GRID_STEP;
+    let mut cols_u64 = (span_x / step).ceil() as u64 + 1;
+    let mut rows_u64 = (span_y / step).ceil() as u64 + 1;
+    let raw_cells = cols_u64.saturating_mul(rows_u64);
+    if raw_cells > MAX_GRID_CELLS as u64 {
+      let scale = ((raw_cells as f64) / (MAX_GRID_CELLS as f64))
+        .sqrt()
+        .ceil()
+        .max(2.0);
+      step = GRID_STEP * scale;
+      cols_u64 = (span_x / step).ceil() as u64 + 1;
+      rows_u64 = (span_y / step).ceil() as u64 + 1;
+      while cols_u64.saturating_mul(rows_u64) > MAX_GRID_CELLS as u64 {
+        step += GRID_STEP;
+        cols_u64 = (span_x / step).ceil() as u64 + 1;
+        rows_u64 = (span_y / step).ceil() as u64 + 1;
+      }
+    }
+
+    let (Ok(cols), Ok(rows)) = (i32::try_from(cols_u64), i32::try_from(rows_u64)) else {
+      return Self::disabled();
+    };
+    let Some(total) = (cols as usize).checked_mul(rows as usize) else {
+      return Self::disabled();
+    };
+    if total == 0
+      || total > MAX_GRID_CELLS
+      || total.checked_mul(5).is_none_or(|s| s > u32::MAX as usize)
+    {
+      return Self::disabled();
+    }
 
     let mut grid = Self {
       min_x,
       min_y,
+      step,
       cols,
       rows,
+      disabled: false,
       base_cells: vec![0; total],
       used_h: vec![0; total],
       used_v: vec![0; total],
@@ -170,6 +276,9 @@ impl Grid {
   }
 
   fn mark_rect(&mut self, rect: Rect, value: u8) {
+    if self.disabled {
+      return;
+    }
     let x0 = self.to_gx(rect.x).max(0);
     let x1 = self.to_gx(rect.right()).min(self.cols - 1);
     let y0 = self.to_gy(rect.y).max(0);
@@ -185,33 +294,42 @@ impl Grid {
   }
 
   fn to_gx(&self, x: f64) -> i32 {
-    ((x - self.min_x) / GRID_STEP)
+    if self.disabled || self.cols <= 0 {
+      return 0;
+    }
+    ((x - self.min_x) / self.step)
       .round()
       .clamp(0.0, f64::from(self.cols - 1)) as i32
   }
 
   fn to_gy(&self, y: f64) -> i32 {
-    ((y - self.min_y) / GRID_STEP)
+    if self.disabled || self.rows <= 0 {
+      return 0;
+    }
+    ((y - self.min_y) / self.step)
       .round()
       .clamp(0.0, f64::from(self.rows - 1)) as i32
   }
 
   fn to_point(&self, gx: i32, gy: i32) -> Point {
     Point::new(
-      self.min_x + f64::from(gx) * GRID_STEP,
-      self.min_y + f64::from(gy) * GRID_STEP,
+      self.min_x + f64::from(gx) * self.step,
+      self.min_y + f64::from(gy) * self.step,
     )
   }
 
   fn in_bounds(&self, gx: i32, gy: i32) -> bool {
-    gx >= 0 && gx < self.cols && gy >= 0 && gy < self.rows
+    !self.disabled && gx >= 0 && gx < self.cols && gy >= 0 && gy < self.rows
   }
 
   fn idx(&self, gx: i32, gy: i32) -> usize {
-    (gy * self.cols + gx) as usize
+    (gy as usize) * (self.cols as usize) + (gx as usize)
   }
 
   fn record_path(&mut self, points: &[Point]) {
+    if self.disabled {
+      return;
+    }
     for seg in points.windows(2) {
       let (a, b) = (seg[0], seg[1]);
       let gx0 = self.to_gx(a.x);
@@ -234,58 +352,6 @@ impl Grid {
         }
       }
     }
-  }
-
-  /// Returns `true` when any orthogonal segment of `points` runs collinearly over (or within
-  /// `track_gap_cells` parallel tracks of) an already-routed same-axis segment.
-  fn has_collinear_overlap(&self, points: &[Point], track_gap_cells: i32) -> bool {
-    for seg in points.windows(2) {
-      let (a, b) = (seg[0], seg[1]);
-      let gx0 = self.to_gx(a.x);
-      let gy0 = self.to_gy(a.y);
-      let gx1 = self.to_gx(b.x);
-      let gy1 = self.to_gy(b.y);
-      if (a.y - b.y).abs() < 0.5 && (a.x - b.x).abs() >= GRID_STEP {
-        let lo = gx0.min(gx1);
-        let hi = gx0.max(gx1);
-        let (c_lo, c_hi) = if hi - lo >= 2 {
-          (lo + 1, hi - 1)
-        } else {
-          (lo, hi)
-        };
-        for dy in -track_gap_cells..=track_gap_cells {
-          let gy = gy0 + dy;
-          if gy < 0 || gy >= self.rows {
-            continue;
-          }
-          for gx in c_lo..=c_hi {
-            if self.used_h[self.idx(gx, gy)] > 0 {
-              return true;
-            }
-          }
-        }
-      } else if (a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() >= GRID_STEP {
-        let lo = gy0.min(gy1);
-        let hi = gy0.max(gy1);
-        let (c_lo, c_hi) = if hi - lo >= 2 {
-          (lo + 1, hi - 1)
-        } else {
-          (lo, hi)
-        };
-        for dx in -track_gap_cells..=track_gap_cells {
-          let gx = gx0 + dx;
-          if gx < 0 || gx >= self.cols {
-            continue;
-          }
-          for gy in c_lo..=c_hi {
-            if self.used_v[self.idx(gx, gy)] > 0 {
-              return true;
-            }
-          }
-        }
-      }
-    }
-    false
   }
 }
 
@@ -321,14 +387,17 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
       .then_with(|| a.cmp(&b))
   });
 
-  // 4. Route each edge on the 8px obstacle grid.
+  // 4. Route each edge on the 8px obstacle grid (reusing A* scratch across all edges).
   let mut grid = Grid::new(
     input.canvas_width,
     input.canvas_height,
     &input.obstacles,
     &input.edges,
   );
+  let mut scratch = AStarScratch::new();
   let mut routed_points: Vec<Vec<Point>> = vec![Vec::new(); input.edges.len()];
+  let mut poly_bboxes: Vec<Rect> = vec![Rect::default(); input.edges.len()];
+  let mut routed_bboxes: Vec<(usize, Rect)> = Vec::with_capacity(input.edges.len());
   let mut fallbacks: Vec<bool> = vec![false; input.edges.len()];
 
   for &idx in &order {
@@ -340,6 +409,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
     let (pts, used_fb) = if !req.waypoints.is_empty() {
       route_via_waypoints(
         &grid,
+        &mut scratch,
         p_start,
         fs,
         p_end,
@@ -349,6 +419,8 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         req.to_rect,
         req.corridor,
         &input.obstacles,
+        &routed_points,
+        &routed_bboxes,
         &req.from_id,
         &req.to_id,
       )
@@ -356,6 +428,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
       let via_in = via_rect.center();
       let (seg1, fb1) = route_single(
         &grid,
+        &mut scratch,
         p_start,
         fs,
         via_in,
@@ -364,11 +437,14 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         via_rect,
         req.corridor,
         &input.obstacles,
+        &routed_points,
+        &routed_bboxes,
         &req.from_id,
         &req.to_id,
       );
       let (seg2, fb2) = route_single(
         &grid,
+        &mut scratch,
         via_in,
         ts,
         p_end,
@@ -377,6 +453,8 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         req.to_rect,
         req.corridor,
         &input.obstacles,
+        &routed_points,
+        &routed_bboxes,
         &req.from_id,
         &req.to_id,
       );
@@ -386,6 +464,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
     } else {
       route_single(
         &grid,
+        &mut scratch,
         p_start,
         fs,
         p_end,
@@ -394,18 +473,23 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         req.to_rect,
         req.corridor,
         &input.obstacles,
+        &routed_points,
+        &routed_bboxes,
         &req.from_id,
         &req.to_id,
       )
     };
 
     grid.record_path(&pts);
+    let bb = polyline_bbox(&pts);
     routed_points[idx] = pts;
+    poly_bboxes[idx] = bb;
+    routed_bboxes.push((idx, bb));
     fallbacks[idx] = used_fb;
   }
 
-  // 5. Compute exact orthogonal crossings for line-jump bridges and crossing metrics.
-  let (jumps_per_edge, crossings) = compute_line_jumps(&routed_points);
+  // 5. Compute exact orthogonal crossings for jump bridges using recorded polyline bounding boxes.
+  let (jumps_per_edge, crossings) = compute_line_jumps(&routed_points, &poly_bboxes);
 
   // 6. Place collision-free pill labels and step badges.
   let mut placed_labels: Vec<Rect> = Vec::new();
@@ -418,6 +502,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
     if let Some((lw, lh)) = req.label_size {
       let base = place_pill_label(
         pts,
+        poly_bboxes[idx],
         lw,
         lh,
         input.canvas_width,
@@ -426,6 +511,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         &input.label_avoid_rects,
         &placed_labels,
         &routed_points,
+        &poly_bboxes,
         idx,
       );
       let shifted = Rect::new(base.x + req.label_dx, base.y + req.label_dy, base.w, base.h);
@@ -438,6 +524,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
     } else if req.step.is_some() {
       let base = place_pill_label(
         pts,
+        poly_bboxes[idx],
         20.0,
         20.0,
         input.canvas_width,
@@ -446,6 +533,7 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
         &input.label_avoid_rects,
         &placed_labels,
         &routed_points,
+        &poly_bboxes,
         idx,
       );
       let shifted = Rect::new(base.x + req.label_dx, base.y + req.label_dy, base.w, base.h);
@@ -645,6 +733,7 @@ fn stub_point(port: Point, side: Side, dist: f64) -> Point {
 #[allow(clippy::too_many_arguments)]
 fn route_via_waypoints(
   grid: &Grid,
+  scratch: &mut AStarScratch,
   from_port: Point,
   from_side: Side,
   to_port: Point,
@@ -654,13 +743,27 @@ fn route_via_waypoints(
   to_rect: Rect,
   corridor: Option<Corridor>,
   obstacles: &[Obstacle],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
   from_id: &str,
   to_id: &str,
 ) -> (Vec<Point>, bool) {
   let Some(&first_wp) = waypoints.first() else {
     return route_single(
-      grid, from_port, from_side, to_port, to_side, from_rect, to_rect, corridor, obstacles,
-      from_id, to_id,
+      grid,
+      scratch,
+      from_port,
+      from_side,
+      to_port,
+      to_side,
+      from_rect,
+      to_rect,
+      corridor,
+      obstacles,
+      routed_points,
+      routed_bboxes,
+      from_id,
+      to_id,
     );
   };
 
@@ -669,7 +772,7 @@ fn route_via_waypoints(
 
   // Leg 0: `from_port` (exiting `from_side`) -> `first_wp`.
   let (leg0, fb0) = route_port_to_waypoint(
-    grid, from_port, from_side, first_wp, from_rect, corridor, obstacles, from_id, to_id,
+    grid, scratch, from_port, from_side, first_wp, from_rect, corridor, obstacles, from_id, to_id,
   );
   used_fallback |= fb0;
   merged.extend(leg0);
@@ -685,6 +788,7 @@ fn route_via_waypoints(
       .is_none_or(|(p, c)| (p.y - c.y).abs() < 0.5);
     let (leg, fb) = route_waypoint_to_waypoint(
       grid,
+      scratch,
       a,
       b,
       prefer_horiz,
@@ -700,7 +804,7 @@ fn route_via_waypoints(
   // Final leg: `last_wp` -> `to_port` (entering `to_side`).
   if let Some(&last_wp) = waypoints.last() {
     let (leg_end, fb_end) = route_waypoint_to_port(
-      grid, last_wp, to_port, to_side, to_rect, corridor, obstacles, from_id, to_id,
+      grid, scratch, last_wp, to_port, to_side, to_rect, corridor, obstacles, from_id, to_id,
     );
     used_fallback |= fb_end;
     merged.extend(leg_end.into_iter().skip(1));
@@ -786,6 +890,7 @@ fn stitch_grid_to_exact_end(grid_pts: &[Point], end: Point) -> Vec<Point> {
 #[allow(clippy::too_many_arguments)]
 fn route_port_to_waypoint(
   grid: &Grid,
+  scratch: &mut AStarScratch,
   from_port: Point,
   from_side: Side,
   wp: Point,
@@ -811,6 +916,7 @@ fn route_port_to_waypoint(
   for relax in [false, true] {
     if let Some(grid_pts) = astar_search(
       grid,
+      scratch,
       (sgx, sgy),
       (egx, egy),
       from_rect,
@@ -838,6 +944,7 @@ fn route_port_to_waypoint(
 #[allow(clippy::too_many_arguments)]
 fn route_waypoint_to_port(
   grid: &Grid,
+  scratch: &mut AStarScratch,
   wp: Point,
   to_port: Point,
   to_side: Side,
@@ -848,7 +955,7 @@ fn route_waypoint_to_port(
   to_id: &str,
 ) -> (Vec<Point>, bool) {
   let (mut rev, fb) = route_port_to_waypoint(
-    grid, to_port, to_side, wp, to_rect, corridor, obstacles, to_id, from_id,
+    grid, scratch, to_port, to_side, wp, to_rect, corridor, obstacles, to_id, from_id,
   );
   rev.reverse();
   (simplify_polyline(&rev), fb)
@@ -857,6 +964,7 @@ fn route_waypoint_to_port(
 #[allow(clippy::too_many_arguments)]
 fn route_waypoint_to_waypoint(
   grid: &Grid,
+  scratch: &mut AStarScratch,
   a: Point,
   b: Point,
   prefer_horiz: bool,
@@ -882,9 +990,16 @@ fn route_waypoint_to_waypoint(
   let b_box = Rect::new(b.x - 4.0, b.y - 4.0, 8.0, 8.0);
 
   for relax in [false, true] {
-    if let Some(grid_pts) =
-      astar_search(grid, (sgx, sgy), (egx, egy), a_box, b_box, corridor, relax)
-    {
+    if let Some(grid_pts) = astar_search(
+      grid,
+      scratch,
+      (sgx, sgy),
+      (egx, egy),
+      a_box,
+      b_box,
+      corridor,
+      relax,
+    ) {
       let mut pts = Vec::with_capacity(grid_pts.len() + 4);
       pts.push(a);
       if let Some(&first) = grid_pts.first()
@@ -904,6 +1019,7 @@ fn route_waypoint_to_waypoint(
 #[allow(clippy::too_many_arguments)]
 fn route_single(
   grid: &Grid,
+  scratch: &mut AStarScratch,
   from_port: Point,
   from_side: Side,
   to_port: Point,
@@ -912,6 +1028,8 @@ fn route_single(
   to_rect: Rect,
   corridor: Option<Corridor>,
   obstacles: &[Obstacle],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
   from_id: &str,
   to_id: &str,
 ) -> (Vec<Point>, bool) {
@@ -929,7 +1047,15 @@ fn route_single(
   // cleanly separated.
   if corridor.is_none()
     && let Some(direct) = try_clean_direct_path(
-      grid, from_port, from_side, to_port, to_side, obstacles, from_id, to_id,
+      from_port,
+      from_side,
+      to_port,
+      to_side,
+      obstacles,
+      routed_points,
+      routed_bboxes,
+      from_id,
+      to_id,
     )
   {
     return (direct, false);
@@ -940,6 +1066,7 @@ fn route_single(
   for allow_soft_only in [false, true] {
     if let Some(grid_pts) = astar_search(
       grid,
+      scratch,
       (sgx, sgy),
       (egx, egy),
       from_rect,
@@ -957,44 +1084,131 @@ fn route_single(
   (fb, true)
 }
 
+/// Returns `true` when any orthogonal segment of `points` overlaps collinearly with (or runs
+/// closer than the required track clearance to) an already-routed same-axis segment.
+///
+/// For 3-segment Z-paths (`points.len() == 4`), `middle_gap_px` governs the movable channel
+/// segment (`seg_idx == 1`), while `stub_gap_px` governs the fixed port-attached stubs
+/// (`seg_idx == 0` / `2`) and straight 1-segment paths so dense hub ports spaced 8–15px apart
+/// are not falsely kicked into A*, while sub-pixel grid-boundary overlaps are always caught.
+fn has_collinear_overlap(
+  points: &[Point],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
+  stub_gap_px: f64,
+  middle_gap_px: f64,
+) -> bool {
+  if points.len() < 2 || routed_bboxes.is_empty() {
+    return false;
+  }
+  let max_gap = stub_gap_px.max(middle_gap_px);
+  let cand_bb = polyline_bbox(points).inflate(max_gap);
+  let seg_count = points.len() - 1;
+
+  for &(edge_idx, bb) in routed_bboxes {
+    if !cand_bb.intersects(&bb) {
+      continue;
+    }
+    let other = &routed_points[edge_idx];
+    for (seg_idx, sa) in points.windows(2).enumerate() {
+      let min_gap = if seg_count == 3 && seg_idx == 1 {
+        middle_gap_px
+      } else {
+        stub_gap_px
+      };
+      let a_horiz = (sa[0].y - sa[1].y).abs() < 0.5 && (sa[0].x - sa[1].x).abs() > 2.0;
+      let a_vert = (sa[0].x - sa[1].x).abs() < 0.5 && (sa[0].y - sa[1].y).abs() > 2.0;
+      if !a_horiz && !a_vert {
+        continue;
+      }
+      for sb in other.windows(2) {
+        if a_horiz {
+          let b_horiz = (sb[0].y - sb[1].y).abs() < 0.5 && (sb[0].x - sb[1].x).abs() > 2.0;
+          if b_horiz && (sa[0].y - sb[0].y).abs() < min_gap {
+            let lo = sa[0].x.min(sa[1].x).max(sb[0].x.min(sb[1].x));
+            let hi = sa[0].x.max(sa[1].x).min(sb[0].x.max(sb[1].x));
+            if hi - lo > 2.0 {
+              return true;
+            }
+          }
+        } else {
+          let b_vert = (sb[0].x - sb[1].x).abs() < 0.5 && (sb[0].y - sb[1].y).abs() > 2.0;
+          if b_vert && (sa[0].x - sb[0].x).abs() < min_gap {
+            let lo = sa[0].y.min(sa[1].y).max(sb[0].y.min(sb[1].y));
+            let hi = sa[0].y.max(sa[1].y).min(sb[0].y.max(sb[1].y));
+            if hi - lo > 2.0 {
+              return true;
+            }
+          }
+        }
+      }
+    }
+  }
+  false
+}
+
 #[allow(clippy::too_many_arguments)]
 fn try_clean_direct_path(
-  grid: &Grid,
   from_port: Point,
   from_side: Side,
   to_port: Point,
   to_side: Side,
   obstacles: &[Obstacle],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
   from_id: &str,
   to_id: &str,
 ) -> Option<Vec<Point>> {
-  const CHANNEL_OFFSETS: [f64; 7] = [0.0, -16.0, 16.0, -24.0, 24.0, -32.0, 32.0];
-  const MIN_STUB_CLEARANCE: f64 = 12.0;
+  const STUB_GAP_PX: f64 = 4.0;
+  const WIDE_OFFSETS: &[f64] = &[0.0, -16.0, 16.0, -24.0, 24.0, -32.0, 32.0];
+  const TIGHT_OFFSETS: &[f64] = &[
+    0.0, -8.0, 8.0, -16.0, 16.0, -24.0, 24.0, -32.0, 32.0, -40.0, 40.0,
+  ];
+  const PASSES: [(&[f64], f64, f64); 2] = [
+    // Pass 1: spacious 16px channel separation with comfortable 12px stubs.
+    (WIDE_OFFSETS, 12.0, 12.0),
+    // Pass 2: compact 8px channel separation for tight (< 56px) or crowded channels.
+    (TIGHT_OFFSETS, 8.0, 6.0),
+  ];
 
-  let accept = |candidate: Vec<Point>, track_gap_cells: i32| -> Option<Vec<Point>> {
+  let accept = |candidate: Vec<Point>, middle_gap_px: f64| -> Option<Vec<Point>> {
     let simplified = simplify_polyline(&candidate);
     if !is_polyline_obstacle_free(&simplified, obstacles, from_id, to_id) {
       return None;
     }
-    if grid.has_collinear_overlap(&simplified, track_gap_cells) {
+    if has_collinear_overlap(
+      &simplified,
+      routed_points,
+      routed_bboxes,
+      STUB_GAP_PX,
+      middle_gap_px,
+    ) {
       return None;
     }
     Some(simplified)
   };
 
-  match (from_side, to_side) {
-    (Side::Bottom, Side::Top) if to_port.y > from_port.y + 8.0 => {
-      if (from_port.x - to_port.x).abs() < 2.0 {
-        let mid_x = (from_port.x + to_port.x) * 0.5;
-        return accept(
-          vec![Point::new(mid_x, from_port.y), Point::new(mid_x, to_port.y)],
-          0,
-        );
-      }
-      let base_y = (from_port.y + to_port.y) * 0.5;
-      let min_y = from_port.y + MIN_STUB_CLEARANCE;
-      let max_y = to_port.y - MIN_STUB_CLEARANCE;
-      for delta in CHANNEL_OFFSETS {
+  let (is_vertical, span_lo, span_hi) = match (from_side, to_side) {
+    (Side::Bottom, Side::Top) if to_port.y > from_port.y + 8.0 => (true, from_port.y, to_port.y),
+    (Side::Top, Side::Bottom) if from_port.y > to_port.y + 8.0 => (true, to_port.y, from_port.y),
+    (Side::Right, Side::Left) if to_port.x > from_port.x + 8.0 => (false, from_port.x, to_port.x),
+    (Side::Left, Side::Right) if from_port.x > to_port.x + 8.0 => (false, to_port.x, from_port.x),
+    _ => return None,
+  };
+
+  if is_vertical {
+    if (from_port.x - to_port.x).abs() < 2.0 {
+      let mid_x = (from_port.x + to_port.x) * 0.5;
+      return accept(
+        vec![Point::new(mid_x, from_port.y), Point::new(mid_x, to_port.y)],
+        STUB_GAP_PX,
+      );
+    }
+    let base_y = (from_port.y + to_port.y) * 0.5;
+    for (offsets, min_stub, middle_gap) in PASSES {
+      let min_y = span_lo + min_stub;
+      let max_y = span_hi - min_stub;
+      for &delta in offsets {
         let mid_y = base_y + delta;
         if delta != 0.0 && (mid_y < min_y || mid_y > max_y) {
           continue;
@@ -1005,52 +1219,25 @@ fn try_clean_direct_path(
           Point::new(to_port.x, mid_y),
           to_port,
         ];
-        if let Some(ok) = accept(cand, 1) {
+        if let Some(ok) = accept(cand, middle_gap) {
           return Some(ok);
         }
       }
-      None
     }
-    (Side::Top, Side::Bottom) if from_port.y > to_port.y + 8.0 => {
-      if (from_port.x - to_port.x).abs() < 2.0 {
-        let mid_x = (from_port.x + to_port.x) * 0.5;
-        return accept(
-          vec![Point::new(mid_x, from_port.y), Point::new(mid_x, to_port.y)],
-          0,
-        );
-      }
-      let base_y = (from_port.y + to_port.y) * 0.5;
-      let min_y = to_port.y + MIN_STUB_CLEARANCE;
-      let max_y = from_port.y - MIN_STUB_CLEARANCE;
-      for delta in CHANNEL_OFFSETS {
-        let mid_y = base_y + delta;
-        if delta != 0.0 && (mid_y < min_y || mid_y > max_y) {
-          continue;
-        }
-        let cand = vec![
-          from_port,
-          Point::new(from_port.x, mid_y),
-          Point::new(to_port.x, mid_y),
-          to_port,
-        ];
-        if let Some(ok) = accept(cand, 1) {
-          return Some(ok);
-        }
-      }
-      None
+    None
+  } else {
+    if (from_port.y - to_port.y).abs() < 2.0 {
+      let mid_y = (from_port.y + to_port.y) * 0.5;
+      return accept(
+        vec![Point::new(from_port.x, mid_y), Point::new(to_port.x, mid_y)],
+        STUB_GAP_PX,
+      );
     }
-    (Side::Right, Side::Left) if to_port.x > from_port.x + 8.0 => {
-      if (from_port.y - to_port.y).abs() < 2.0 {
-        let mid_y = (from_port.y + to_port.y) * 0.5;
-        return accept(
-          vec![Point::new(from_port.x, mid_y), Point::new(to_port.x, mid_y)],
-          0,
-        );
-      }
-      let base_x = (from_port.x + to_port.x) * 0.5;
-      let min_x = from_port.x + MIN_STUB_CLEARANCE;
-      let max_x = to_port.x - MIN_STUB_CLEARANCE;
-      for delta in CHANNEL_OFFSETS {
+    let base_x = (from_port.x + to_port.x) * 0.5;
+    for (offsets, min_stub, middle_gap) in PASSES {
+      let min_x = span_lo + min_stub;
+      let max_x = span_hi - min_stub;
+      for &delta in offsets {
         let mid_x = base_x + delta;
         if delta != 0.0 && (mid_x < min_x || mid_x > max_x) {
           continue;
@@ -1061,46 +1248,19 @@ fn try_clean_direct_path(
           Point::new(mid_x, to_port.y),
           to_port,
         ];
-        if let Some(ok) = accept(cand, 1) {
+        if let Some(ok) = accept(cand, middle_gap) {
           return Some(ok);
         }
       }
-      None
     }
-    (Side::Left, Side::Right) if from_port.x > to_port.x + 8.0 => {
-      if (from_port.y - to_port.y).abs() < 2.0 {
-        let mid_y = (from_port.y + to_port.y) * 0.5;
-        return accept(
-          vec![Point::new(from_port.x, mid_y), Point::new(to_port.x, mid_y)],
-          0,
-        );
-      }
-      let base_x = (from_port.x + to_port.x) * 0.5;
-      let min_x = to_port.x + MIN_STUB_CLEARANCE;
-      let max_x = from_port.x - MIN_STUB_CLEARANCE;
-      for delta in CHANNEL_OFFSETS {
-        let mid_x = base_x + delta;
-        if delta != 0.0 && (mid_x < min_x || mid_x > max_x) {
-          continue;
-        }
-        let cand = vec![
-          from_port,
-          Point::new(mid_x, from_port.y),
-          Point::new(mid_x, to_port.y),
-          to_port,
-        ];
-        if let Some(ok) = accept(cand, 1) {
-          return Some(ok);
-        }
-      }
-      None
-    }
-    _ => None,
+    None
   }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn astar_search(
   grid: &Grid,
+  scratch: &mut AStarScratch,
   start: (i32, i32),
   goal: (i32, i32),
   from_rect: Rect,
@@ -1109,20 +1269,29 @@ fn astar_search(
   relax_margin: bool,
 ) -> Option<Vec<Point>> {
   const DIRS: [(i32, i32, u8); 4] = [(1, 0, 0), (-1, 0, 1), (0, 1, 2), (0, -1, 3)];
-  let total_states = (grid.cols * grid.rows * 5) as usize;
-  let mut best_g = vec![i32::MAX; total_states];
-  let mut came_from = vec![u32::MAX; total_states];
-  let mut heap = BinaryHeap::new();
+  if grid.disabled || !grid.in_bounds(start.0, start.1) || !grid.in_bounds(goal.0, goal.1) {
+    return None;
+  }
+  let cols_usize = grid.cols as usize;
+  let total_cells = cols_usize.checked_mul(grid.rows as usize)?;
+  let total_states = total_cells.checked_mul(5)?;
+  if total_cells > MAX_GRID_CELLS || total_states > u32::MAX as usize {
+    return None;
+  }
+
+  let epoch = scratch.begin(total_states);
 
   let state_id = |gx: i32, gy: i32, dir: u8| -> usize {
-    ((gy * grid.cols + gx) as usize) * 5 + usize::from(dir)
+    ((gy as usize) * cols_usize + (gx as usize)) * 5 + usize::from(dir)
   };
 
   let h = |gx: i32, gy: i32| -> i32 { ((gx - goal.0).abs() + (gy - goal.1).abs()) * 10 };
 
   let start_sid = state_id(start.0, start.1, 4);
-  best_g[start_sid] = 0;
-  heap.push(AStarState {
+  scratch.seen_gen[start_sid] = epoch;
+  scratch.best_g[start_sid] = 0;
+  scratch.came_from[start_sid] = u32::MAX;
+  scratch.heap.push(AStarState {
     f_cost: h(start.0, start.1),
     g_cost: 0,
     gx: start.0,
@@ -1137,11 +1306,11 @@ fn astar_search(
 
   let mut goal_sid = None;
   let mut expansions = 0usize;
-  let max_expansions = ((grid.cols * grid.rows) as usize * 5).clamp(20_000, 400_000);
+  let max_expansions = total_states.clamp(20_000, 400_000);
 
-  while let Some(cur) = heap.pop() {
+  while let Some(cur) = scratch.heap.pop() {
     let cur_sid = state_id(cur.gx, cur.gy, cur.dir);
-    if cur.g_cost > best_g[cur_sid] {
+    if scratch.seen_gen[cur_sid] != epoch || cur.g_cost > scratch.best_g[cur_sid] {
       continue;
     }
     if (cur.gx, cur.gy) == goal {
@@ -1206,10 +1375,16 @@ fn astar_search(
 
       let ng = cur.g_cost + step_cost;
       let next_sid = state_id(nx, ny, ndir);
-      if ng < best_g[next_sid] {
-        best_g[next_sid] = ng;
-        came_from[next_sid] = cur_sid as u32;
-        heap.push(AStarState {
+      let prev_best = if scratch.seen_gen[next_sid] == epoch {
+        scratch.best_g[next_sid]
+      } else {
+        i32::MAX
+      };
+      if ng < prev_best {
+        scratch.seen_gen[next_sid] = epoch;
+        scratch.best_g[next_sid] = ng;
+        scratch.came_from[next_sid] = cur_sid as u32;
+        scratch.heap.push(AStarState {
           f_cost: ng + h(nx, ny),
           g_cost: ng,
           gx: nx,
@@ -1223,11 +1398,11 @@ fn astar_search(
   let mut sid = goal_sid?;
   let mut rev_pts = Vec::new();
   loop {
-    let cell_num = (sid / 5) as i32;
-    let gx = cell_num % grid.cols;
-    let gy = cell_num / grid.cols;
+    let cell_num = sid / 5;
+    let gx = (cell_num % cols_usize) as i32;
+    let gy = (cell_num / cols_usize) as i32;
     rev_pts.push(grid.to_point(gx, gy));
-    let prev = came_from[sid];
+    let prev = scratch.came_from[sid];
     if prev == u32::MAX {
       break;
     }
@@ -1341,12 +1516,40 @@ struct SegmentJump {
   x: f64,
 }
 
-fn compute_line_jumps(polylines: &[Vec<Point>]) -> (Vec<Vec<SegmentJump>>, usize) {
+fn polyline_bbox(points: &[Point]) -> Rect {
+  let Some(&first) = points.first() else {
+    return Rect::default();
+  };
+  let (mut min_x, mut max_x) = (first.x, first.x);
+  let (mut min_y, mut max_y) = (first.y, first.y);
+  for &p in &points[1..] {
+    min_x = min_x.min(p.x);
+    max_x = max_x.max(p.x);
+    min_y = min_y.min(p.y);
+    max_y = max_y.max(p.y);
+  }
+  // Inflate by 1.0px so axis-aligned straight polylines still have non-zero area for `Rect::intersects`.
+  Rect::new(
+    min_x - 1.0,
+    min_y - 1.0,
+    (max_x - min_x) + 2.0,
+    (max_y - min_y) + 2.0,
+  )
+}
+
+fn compute_line_jumps(
+  polylines: &[Vec<Point>],
+  poly_bboxes: &[Rect],
+) -> (Vec<Vec<SegmentJump>>, usize) {
   let mut jumps: Vec<Vec<SegmentJump>> = vec![Vec::new(); polylines.len()];
   let mut crossings = 0usize;
 
   for i in 0..polylines.len() {
+    let bb_i = poly_bboxes[i];
     for j in (i + 1)..polylines.len() {
+      if !bb_i.intersects(&poly_bboxes[j]) {
+        continue;
+      }
       let pi = &polylines[i];
       let pj = &polylines[j];
       for (si, seg_a) in pi.windows(2).enumerate() {
@@ -1474,6 +1677,7 @@ fn build_svg_orthogonal_path(points: &[Point], jumps: &[SegmentJump]) -> String 
 #[allow(clippy::too_many_arguments)]
 fn place_pill_label(
   points: &[Point],
+  own_bbox: Rect,
   lw: f64,
   lh: f64,
   canvas_w: f64,
@@ -1482,11 +1686,43 @@ fn place_pill_label(
   label_avoid_rects: &[Rect],
   placed_labels: &[Rect],
   all_polylines: &[Vec<Point>],
+  poly_bboxes: &[Rect],
   own_edge_idx: usize,
 ) -> Rect {
   let fallback_pt = points.first().copied().unwrap_or_default();
   let mut best_rect = Rect::new(fallback_pt.x - lw * 0.5, fallback_pt.y - lh * 0.5, lw, lh);
   let mut best_score = f64::INFINITY;
+
+  // Pre-filter obstacles, avoid boxes, placed labels, and peer polylines to the local
+  // search window around this edge so large diagrams avoid O(E * N) full-canvas rescans.
+  let pad_x = lw * 0.5 + 72.0;
+  let pad_y = lh * 0.5 + 72.0;
+  let search_area = Rect::new(
+    own_bbox.x - pad_x,
+    own_bbox.y - pad_y,
+    own_bbox.w + pad_x * 2.0,
+    own_bbox.h + pad_y * 2.0,
+  );
+  let near_obstacles: Vec<Rect> = obstacles
+    .iter()
+    .filter(|o| !o.is_container && o.rect.intersects(&search_area))
+    .map(|o| o.rect)
+    .collect();
+  let near_avoids: Vec<Rect> = label_avoid_rects
+    .iter()
+    .copied()
+    .filter(|r| r.intersects(&search_area))
+    .collect();
+  let near_labels: Vec<Rect> = placed_labels
+    .iter()
+    .copied()
+    .filter(|r| r.intersects(&search_area))
+    .collect();
+  let near_polylines: Vec<usize> = poly_bboxes
+    .iter()
+    .enumerate()
+    .filter_map(|(ei, bb)| (ei != own_edge_idx && bb.intersects(&search_area)).then_some(ei))
+    .collect();
 
   // Compute total polyline length and each segment's midpoint fraction for preference.
   let seg_lens: Vec<f64> = points.windows(2).map(|w| w[0].distance(w[1])).collect();
@@ -1513,10 +1749,21 @@ fn place_pill_label(
       );
       let path_frac = (cum_len + len * t) / total_len;
       let center_bias = (path_frac - 0.5).abs() * 20.0;
+      if center_bias >= best_score {
+        continue;
+      }
 
       for &off in &perp_offsets {
+        let base_off = center_bias + off.abs() * 0.8;
+        if base_off >= best_score {
+          continue;
+        }
         for &toff in &tangent_offsets {
           if toff != 0.0 && off.abs() < 26.0 {
+            continue;
+          }
+          let mut score = base_off + toff.abs() * 0.5;
+          if score >= best_score {
             continue;
           }
           let (cx, cy) = if is_horiz {
@@ -1525,7 +1772,6 @@ fn place_pill_label(
             (anchor.x + off, anchor.y + toff)
           };
           let cand = Rect::new(cx - lw * 0.5, cy - lh * 0.5, lw, lh);
-          let mut score = center_bias + off.abs() * 0.8 + toff.abs() * 0.5;
 
           // Keep pills cleanly inside the visible canvas margin.
           if cand.x < 4.0
@@ -1534,45 +1780,69 @@ fn place_pill_label(
             || cand.bottom() > canvas_h - 4.0
           {
             score += 6_000.0;
+            if score >= best_score {
+              continue;
+            }
           }
 
           // Strong preference for segments long enough to comfortably host the pill.
           if is_horiz && len < lw * 0.75 {
             score += 18.0;
+            if score >= best_score {
+              continue;
+            }
           }
 
           // Heavy penalty for overlapping any non-container node obstacle.
-          for obs in obstacles {
-            if obs.is_container {
-              continue;
-            }
-            if cand.intersects_with_gap(&obs.rect, 4.0) {
+          for obs_rect in &near_obstacles {
+            if cand.intersects_with_gap(obs_rect, 4.0) {
               score += 10_000.0;
+              if score >= best_score {
+                break;
+              }
             }
+          }
+          if score >= best_score {
+            continue;
           }
 
           // Heavy penalty for overlapping group/composite-state header bars or tabs.
-          for avoid in label_avoid_rects {
+          for avoid in &near_avoids {
             if cand.intersects_with_gap(avoid, 4.0) {
               score += 10_000.0;
+              if score >= best_score {
+                break;
+              }
             }
+          }
+          if score >= best_score {
+            continue;
           }
 
           // Heavy penalty for overlapping any already-placed pill label.
-          for other in placed_labels {
+          for other in &near_labels {
             if cand.intersects_with_gap(other, 4.0) {
               score += 8_000.0;
+              if score >= best_score {
+                break;
+              }
             }
+          }
+          if score >= best_score {
+            continue;
           }
 
           // Soft penalty for overlapping other edges' segments.
-          for (ei, poly) in all_polylines.iter().enumerate() {
-            if ei == own_edge_idx {
+          'poly_scan: for &ei in &near_polylines {
+            if !poly_bboxes[ei].intersects(&cand) {
               continue;
             }
-            for oseg in poly.windows(2) {
+            for oseg in all_polylines[ei].windows(2) {
               if segment_intersects_rect_interior(oseg[0], oseg[1], cand, 0.5) {
                 score += 120.0;
+                if score >= best_score {
+                  break 'poly_scan;
+                }
               }
             }
           }
@@ -1941,6 +2211,77 @@ mod tests {
     }
   }
 
+  #[test]
+  fn handles_extreme_canvas_and_waypoint_spans_without_overflow_or_oom() {
+    let a = Rect::new(40.0, 40.0, 100.0, 48.0);
+    let blocker = Rect::new(40.0, 120.0, 100.0, 48.0);
+    let b = Rect::new(40.0, 220.0, 100.0, 48.0);
+
+    // Unvalidated extreme canvas dimensions must disable A* safely and return deterministic fallback.
+    let extreme = RouteInput {
+      canvas_width: 1e9,
+      canvas_height: 1e9,
+      obstacles: vec![
+        Obstacle {
+          id: "a".into(),
+          rect: a,
+          is_container: false,
+        },
+        Obstacle {
+          id: "blocker".into(),
+          rect: blocker,
+          is_container: false,
+        },
+        Obstacle {
+          id: "b".into(),
+          rect: b,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![RouteRequest {
+        key: "a->b".into(),
+        from_id: "a".into(),
+        to_id: "b".into(),
+        from_rect: a,
+        to_rect: b,
+        kind: EdgeKind::Normal,
+        from_side: None,
+        to_side: None,
+        corridor: None,
+        via_rect: None,
+        waypoints: Vec::new(),
+        label_size: None,
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: None,
+      }],
+    };
+    let out = route_edges(&extreme);
+    assert_eq!(out.edges.len(), 1);
+    assert!(out.edges[0].used_fallback);
+
+    // Coarse-step adaptive scaling when cell count exceeds MAX_GRID_CELLS but span is bounded.
+    let grid = Grid::new(20_000.0, 20_000.0, &[], &[]);
+    assert!(!grid.disabled);
+    assert!(grid.step > GRID_STEP);
+    assert!((grid.cols as usize) * (grid.rows as usize) <= MAX_GRID_CELLS);
+  }
+
+  #[test]
+  fn astar_scratch_generation_wrap_remains_exact() {
+    let mut scratch = AStarScratch::new();
+    let initial = scratch.begin(10);
+    assert_eq!(initial, 1);
+    scratch.generation = u16::MAX - 1;
+    let g1 = scratch.begin(10);
+    assert_eq!(g1, u16::MAX);
+    scratch.seen_gen[3] = g1;
+    let g2 = scratch.begin(10);
+    assert_eq!(g2, 1);
+    assert_eq!(scratch.seen_gen[3], 0);
+  }
+
   fn edges_have_collinear_overlap(a: &[Point], b: &[Point]) -> bool {
     for sa in a.windows(2) {
       let a_horiz = (sa[0].y - sa[1].y).abs() < 0.5 && (sa[0].x - sa[1].x).abs() > 2.0;
@@ -2112,6 +2453,227 @@ mod tests {
     assert!(
       !edges_have_collinear_overlap(&out.edges[0].points, &out.edges[1].points),
       "crossing adjacent-layer edges must not collinearly overlap: e0={:?}, e1={:?}",
+      out.edges[0].points,
+      out.edges[1].points
+    );
+  }
+
+  #[test]
+  fn dense_hub_fanout_keeps_clean_direct_z_paths_without_astar_jogs() {
+    // 48px-tall hub with 4 Right->Left outgoing edges spreads ports ~10.24px apart (1 grid cell
+    // for adjacent pairs). Fixed port stubs must NOT be falsely rejected by middle-channel gap.
+    let hub = Rect::new(40.0, 140.0, 120.0, 48.0);
+    let targets = [
+      ("t0", Rect::new(280.0, 20.0, 120.0, 48.0)),
+      ("t1", Rect::new(280.0, 96.0, 120.0, 48.0)),
+      ("t2", Rect::new(280.0, 176.0, 120.0, 48.0)),
+      ("t3", Rect::new(280.0, 256.0, 120.0, 48.0)),
+    ];
+    let mut obstacles = vec![Obstacle {
+      id: "h".into(),
+      rect: hub,
+      is_container: false,
+    }];
+    let mut edges = Vec::new();
+    for (id, rect) in targets {
+      obstacles.push(Obstacle {
+        id: id.into(),
+        rect,
+        is_container: false,
+      });
+      edges.push(RouteRequest {
+        key: format!("h->{id}"),
+        from_id: "h".into(),
+        to_id: id.into(),
+        from_rect: hub,
+        to_rect: rect,
+        kind: EdgeKind::Normal,
+        from_side: Some(Side::Right),
+        to_side: Some(Side::Left),
+        corridor: None,
+        via_rect: None,
+        waypoints: Vec::new(),
+        label_size: None,
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: None,
+      });
+    }
+
+    let out = route_edges(&RouteInput {
+      canvas_width: 480.0,
+      canvas_height: 360.0,
+      obstacles,
+      label_avoid_rects: Vec::new(),
+      edges,
+    });
+    for e in &out.edges {
+      assert!(!e.used_fallback);
+      assert_eq!(
+        e.points.len(),
+        4,
+        "hub edge {} should stay a clean 3-segment direct Z-path without A* jogs: {:?}",
+        e.key,
+        e.points
+      );
+    }
+    for i in 0..out.edges.len() {
+      for j in (i + 1)..out.edges.len() {
+        assert!(
+          !edges_have_collinear_overlap(&out.edges[i].points, &out.edges[j].points),
+          "hub edges {} and {} must not collinearly overlap",
+          out.edges[i].key,
+          out.edges[j].key
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn tight_channel_parallel_edges_stay_direct_without_collinear_overlap() {
+    // 40px vertical channel (y=96..136) is narrower than the 56px minimum needed for ±16px
+    // offsets with 12px stubs; tight-channel Pass 2 (±8px) keeps both edges clean 4-point Z-paths.
+    let top_right = Rect::new(360.0, 40.0, 200.0, 56.0);
+    let bot_left = Rect::new(60.0, 136.0, 200.0, 56.0);
+    let out = route_edges(&RouteInput {
+      canvas_width: 640.0,
+      canvas_height: 240.0,
+      obstacles: vec![
+        Obstacle {
+          id: "tr".into(),
+          rect: top_right,
+          is_container: false,
+        },
+        Obstacle {
+          id: "bl".into(),
+          rect: bot_left,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![
+        RouteRequest {
+          key: "tr->bl#1".into(),
+          from_id: "tr".into(),
+          to_id: "bl".into(),
+          from_rect: top_right,
+          to_rect: bot_left,
+          kind: EdgeKind::Main,
+          from_side: None,
+          to_side: None,
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "tr->bl#2".into(),
+          from_id: "tr".into(),
+          to_id: "bl".into(),
+          from_rect: top_right,
+          to_rect: bot_left,
+          kind: EdgeKind::Normal,
+          from_side: None,
+          to_side: None,
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+      ],
+    });
+    assert!(!out.edges[0].used_fallback && !out.edges[1].used_fallback);
+    assert_eq!(out.edges[0].points.len(), 4);
+    assert_eq!(out.edges[1].points.len(), 4);
+    assert!(
+      !edges_have_collinear_overlap(&out.edges[0].points, &out.edges[1].points),
+      "tight-channel parallel edges must not overlap: e0={:?}, e1={:?}",
+      out.edges[0].points,
+      out.edges[1].points
+    );
+  }
+
+  #[test]
+  fn direct_straight_path_detects_subpixel_grid_boundary_collinear_overlap() {
+    // Horizontal Z-segment at y=148.1 (rounds to gy=23) vs straight horizontal line at y=147.9
+    // (rounds to gy=22) are only 0.2px apart across an 8px grid cell boundary.
+    let l1 = Rect::new(40.0, 123.9, 80.0, 48.0);
+    let r1 = Rect::new(500.0, 123.9, 80.0, 48.0);
+    let t2 = Rect::new(160.0, 40.0, 100.0, 48.0);
+    let b2 = Rect::new(340.0, 208.2, 100.0, 48.0);
+    let out = route_edges(&RouteInput {
+      canvas_width: 640.0,
+      canvas_height: 300.0,
+      obstacles: vec![
+        Obstacle {
+          id: "l1".into(),
+          rect: l1,
+          is_container: false,
+        },
+        Obstacle {
+          id: "r1".into(),
+          rect: r1,
+          is_container: false,
+        },
+        Obstacle {
+          id: "t2".into(),
+          rect: t2,
+          is_container: false,
+        },
+        Obstacle {
+          id: "b2".into(),
+          rect: b2,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![
+        RouteRequest {
+          key: "t2->b2".into(),
+          from_id: "t2".into(),
+          to_id: "b2".into(),
+          from_rect: t2,
+          to_rect: b2,
+          kind: EdgeKind::Main,
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "l1->r1".into(),
+          from_id: "l1".into(),
+          to_id: "r1".into(),
+          from_rect: l1,
+          to_rect: r1,
+          kind: EdgeKind::Normal,
+          from_side: Some(Side::Right),
+          to_side: Some(Side::Left),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+      ],
+    });
+    assert!(!out.edges[0].used_fallback && !out.edges[1].used_fallback);
+    assert!(
+      !edges_have_collinear_overlap(&out.edges[0].points, &out.edges[1].points),
+      "0.2px grid-boundary near-overlap must be avoided: e0={:?}, e1={:?}",
       out.edges[0].points,
       out.edges[1].points
     );

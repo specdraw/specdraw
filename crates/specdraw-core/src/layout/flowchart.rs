@@ -19,6 +19,7 @@ use crate::ir::{
   ResolvedOverrides, Tone, deterministic_edge_key,
 };
 use crate::lint::{LintEdge, LintGroup, LintLabel, LintNode, LintScene, TextBoxCheck};
+use crate::render::RenderTarget;
 use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height};
 use crate::routing::{Obstacle, RouteInput, RouteRequest, RoutedEdge, route_edges};
 use crate::text::{
@@ -57,6 +58,7 @@ pub fn render_flowchart(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
 
@@ -638,33 +640,41 @@ pub fn render_flowchart(
     &routing.edges,
   );
 
-  // 7. Emit dual-mode pure SVG (`BrowserClean` and `UsvgExact`).
-  let svg_browser = emit_flowchart_svg(
-    doc,
-    canvas_w_u32,
-    canvas_h_u32,
-    padding,
-    &raw_groups,
-    &raw_nodes,
-    &routing.edges,
-    &edge_visuals,
-    theme,
-    text_engine,
-    TextRenderMode::BrowserClean,
-  );
-  let svg_usvg = emit_flowchart_svg(
-    doc,
-    canvas_w_u32,
-    canvas_h_u32,
-    padding,
-    &raw_groups,
-    &raw_nodes,
-    &routing.edges,
-    &edge_visuals,
-    theme,
-    text_engine,
-    TextRenderMode::UsvgExact,
-  );
+  // 7. Emit requested SVG mode(s) (`BrowserClean` and/or `UsvgExact`).
+  let svg_browser = if target.wants_browser() {
+    emit_flowchart_svg(
+      doc,
+      canvas_w_u32,
+      canvas_h_u32,
+      padding,
+      &raw_groups,
+      &raw_nodes,
+      &routing.edges,
+      &edge_visuals,
+      theme,
+      text_engine,
+      TextRenderMode::BrowserClean,
+    )
+  } else {
+    String::new()
+  };
+  let svg_usvg = if target.wants_usvg() {
+    emit_flowchart_svg(
+      doc,
+      canvas_w_u32,
+      canvas_h_u32,
+      padding,
+      &raw_groups,
+      &raw_nodes,
+      &routing.edges,
+      &edge_visuals,
+      theme,
+      text_engine,
+      TextRenderMode::UsvgExact,
+    )
+  } else {
+    String::new()
+  };
 
   (svg_browser, svg_usvg, lint_scene)
 }
@@ -908,6 +918,7 @@ fn render_flow_node(
   mode: TextRenderMode,
 ) {
   let pal = theme.tone(pn.tone);
+  let shadow = theme.card_shadow_attr();
   let r = pn.rect;
   let id_attr = xml_escape(&pn.node.id);
   canvas.push_raw(&format!(r#"    <g data-node="{id_attr}">"#));
@@ -917,7 +928,7 @@ fn render_flow_node(
     FlowShape::Start => {
       let rx = r.h * 0.5;
       canvas.push_raw(&format!(
-        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{}" stroke="{}" stroke-width="1.8" filter="url(#card-shadow)"/>"#,
+        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{}" stroke="{}" stroke-width="1.8"{shadow}/>"#,
         r.x, r.y, r.w, r.h, pal.fill, pal.accent
       ));
       canvas.push_raw("\n");
@@ -925,7 +936,7 @@ fn render_flow_node(
     FlowShape::End => {
       let rx = r.h * 0.5;
       canvas.push_raw(&format!(
-        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{}" stroke="{}" stroke-width="2.0" filter="url(#card-shadow)"/>
+        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{}" stroke="{}" stroke-width="2.0"{shadow}/>
       <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="none" stroke="{}" stroke-width="1.0" opacity="0.6"/>
 "#,
         r.x,
@@ -947,7 +958,7 @@ fn render_flow_node(
       let tip = DECISION_TIP_W;
       let cy = r.center_y();
       canvas.push_raw(&format!(
-        r#"      <polygon points="{x1:.1},{y:.1} {x2:.1},{y:.1} {rgt:.1},{cy:.1} {x2:.1},{bot:.1} {x1:.1},{bot:.1} {x:.1},{cy:.1}" fill="{}" stroke="{}" stroke-width="1.7" filter="url(#card-shadow)"/>"#,
+        r#"      <polygon points="{x1:.1},{y:.1} {x2:.1},{y:.1} {rgt:.1},{cy:.1} {x2:.1},{bot:.1} {x1:.1},{bot:.1} {x:.1},{cy:.1}" fill="{}" stroke="{}" stroke-width="1.7"{shadow}/>"#,
         pal.fill,
         pal.accent,
         x = r.x,
@@ -962,7 +973,7 @@ fn render_flow_node(
     FlowShape::Io => {
       let skew = IO_SKEW_W;
       canvas.push_raw(&format!(
-        r#"      <polygon points="{x1:.1},{y:.1} {rgt:.1},{y:.1} {x2:.1},{bot:.1} {x:.1},{bot:.1}" fill="{}" stroke="{}" stroke-width="1.5" filter="url(#card-shadow)"/>"#,
+        r#"      <polygon points="{x1:.1},{y:.1} {rgt:.1},{y:.1} {x2:.1},{bot:.1} {x:.1},{bot:.1}" fill="{}" stroke="{}" stroke-width="1.5"{shadow}/>"#,
         pal.fill,
         pal.accent,
         x = r.x,
@@ -981,7 +992,7 @@ fn render_flow_node(
       let top_y = r.y + ry;
       let bot_y = r.bottom() - ry;
       canvas.push_raw(&format!(
-        r#"      <path d="M {x:.1} {top_y:.1} A {rx:.1} {ry:.1} 0 0 1 {rgt:.1} {top_y:.1} L {rgt:.1} {bot_y:.1} A {rx:.1} {ry:.1} 0 0 1 {x:.1} {bot_y:.1} Z" fill="{}" stroke="{}" stroke-width="1.6" filter="url(#card-shadow)"/>
+        r#"      <path d="M {x:.1} {top_y:.1} A {rx:.1} {ry:.1} 0 0 1 {rgt:.1} {top_y:.1} L {rgt:.1} {bot_y:.1} A {rx:.1} {ry:.1} 0 0 1 {x:.1} {bot_y:.1} Z" fill="{}" stroke="{}" stroke-width="1.6"{shadow}/>
       <ellipse cx="{cx:.1}" cy="{top_y:.1}" rx="{rx:.1}" ry="{ry:.1}" fill="{}" stroke="{}" stroke-width="1.6"/>
 "#,
         pal.fill,
@@ -994,7 +1005,7 @@ fn render_flow_node(
     }
     FlowShape::Queue => {
       canvas.push_raw(&format!(
-        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="10" fill="{}" stroke="{}" stroke-width="1.5" filter="url(#card-shadow)"/>"#,
+        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="10" fill="{}" stroke="{}" stroke-width="1.5"{shadow}/>"#,
         r.x, r.y, r.w, r.h, pal.fill, pal.accent
       ));
       canvas.push_raw("\n");
@@ -1011,7 +1022,7 @@ fn render_flow_node(
     }
     FlowShape::Subroutine => {
       canvas.push_raw(&format!(
-        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="{}" stroke="{}" stroke-width="1.5" filter="url(#card-shadow)"/>
+        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="{}" stroke="{}" stroke-width="1.5"{shadow}/>
       <line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{}" stroke-width="1.3"/>
       <line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{}" stroke-width="1.3"/>
 "#,
@@ -1035,7 +1046,7 @@ fn render_flow_node(
     }
     FlowShape::Process => {
       canvas.push_raw(&format!(
-        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="10" fill="{}" stroke="{}" stroke-width="1.4" filter="url(#card-shadow)"/>
+        r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="10" fill="{}" stroke="{}" stroke-width="1.4"{shadow}/>
       <rect x="{:.1}" y="{:.1}" width="3.5" height="{:.1}" rx="1.75" fill="{}"/>
 "#,
         r.x,
