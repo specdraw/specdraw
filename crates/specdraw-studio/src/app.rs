@@ -10575,6 +10575,44 @@ mod tests {
         initial_multi_selected: vec!["ai_skill".to_owned(), "cli_mcp".to_owned()],
         ..StudioLaunchConfig::default()
       }),
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Flowchart,
+        initial_right_tab: Some("theme".to_owned()),
+        initial_editor_prefs: Some(EditorPreferences {
+          font_preset: CodeFontPreset::Custom,
+          custom_font_family: "Monaco".to_owned(),
+          font_size_px: 14,
+        }),
+        ..StudioLaunchConfig::default()
+      }),
+      render_with_config(StudioLaunchConfig {
+        initial_source: Some(
+          r#"
+version: "0.1"
+meta:
+  title: "Wide Horizontal Flow"
+diagram:
+  kind: "flowchart"
+  direction: "lr"
+  nodes:
+    - { id: "n1", label: "Step 1" }
+    - { id: "n2", label: "Step 2" }
+    - { id: "n3", label: "Step 3" }
+    - { id: "n4", label: "Step 4" }
+    - { id: "n5", label: "Step 5" }
+    - { id: "n6", label: "Step 6" }
+  edges:
+    - { from: "n1", to: "n2" }
+    - { from: "n2", to: "n3" }
+    - { from: "n3", to: "n4" }
+    - { from: "n4", to: "n5" }
+    - { from: "n5", to: "n6" }
+"#
+          .to_owned(),
+        ),
+        initial_right_tab: Some("lint".to_owned()),
+        ..StudioLaunchConfig::default()
+      }),
     ];
 
     let mut emitted = BTreeSet::new();
@@ -10678,6 +10716,15 @@ mod tests {
       !css.contains(r#".-translate-x-1\/2 { transform:"#)
         && !css.contains(r#".-translate-y-1\/2 { transform:"#),
       "legacy conflicting `transform:` translate utilities must be removed"
+    );
+    assert!(
+      css.contains("@property --tw-translate-x")
+        && css.contains("@property --tw-translate-y")
+        && css.contains("inherits: false;")
+        && css.contains(
+          ".translate-x-4 { --tw-translate-x: 1rem; translate: var(--tw-translate-x, 0px) 0px; }"
+        ),
+      "translate custom properties must be non-inheriting so Switch thumbs inside centered dialogs never drift vertically"
     );
 
     // 4. Form controls and list elements must be reset inside @layer preflight to prevent WKWebView bevels & bullets.
@@ -11689,5 +11736,97 @@ mod tests {
         sample
       );
     }
+  }
+
+  #[test]
+  fn ssr_renders_lint_quickfixes_singular_badge_mermaid_layout_and_custom_code_font_prefs() {
+    let wide_flow_yaml = r#"
+version: "0.1"
+meta:
+  title: "Wide Horizontal Flow"
+diagram:
+  kind: "flowchart"
+  direction: "lr"
+  nodes:
+    - { id: "n1", label: "Step 1" }
+    - { id: "n2", label: "Step 2" }
+    - { id: "n3", label: "Step 3" }
+    - { id: "n4", label: "Step 4" }
+    - { id: "n5", label: "Step 5" }
+    - { id: "n6", label: "Step 6" }
+  edges:
+    - { from: "n1", to: "n2" }
+    - { from: "n2", to: "n3" }
+    - { from: "n3", to: "n4" }
+    - { from: "n4", to: "n5" }
+    - { from: "n5", to: "n6" }
+"#;
+    let lint_html = render_with_config(StudioLaunchConfig {
+      initial_source: Some(wide_flow_yaml.to_owned()),
+      initial_right_tab: Some("lint".to_owned()),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(
+      lint_html.contains("1 warning") && !lint_html.contains("1 warnings"),
+      "single warning badge must use singular grammar"
+    );
+    assert!(lint_html.contains("AspectRatioOutOfRange"));
+    assert!(
+      lint_html.contains(r#"class="studio-inline-code">direction</code>"#)
+        && !lint_html.contains("`direction`"),
+      "lint suggestion backticks must render as inline <code> pills"
+    );
+    assert!(
+      lint_html.contains(r#"data-testid="btn-lint-quickfix-direction""#)
+        && lint_html.contains("Switch to TB")
+        && lint_html.contains(r#"data-testid="btn-lint-quickfix-arch""#)
+        && lint_html.contains("Upgrade to Arch"),
+      "AspectRatioOutOfRange on wide LR flowchart must expose Switch to TB and Upgrade to Arch quick-fixes"
+    );
+
+    let font_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Arch,
+      initial_left_tab: Some("source".to_owned()),
+      initial_right_tab: Some("theme".to_owned()),
+      initial_mermaid_open: true,
+      initial_editor_prefs: Some(EditorPreferences {
+        font_preset: CodeFontPreset::Custom,
+        custom_font_family: "Monaco".to_owned(),
+        font_size_px: 14,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    let shell_idx = font_html
+      .find(r#"data-studio-root="true""#)
+      .expect("studio root");
+    let shell_tag =
+      &font_html[shell_idx.saturating_sub(240)..(shell_idx + 240).min(font_html.len())];
+    assert!(
+      font_html.contains("--studio-code-font: &#x27;Monaco&#x27;, &#x27;Maple Mono CN&#x27;")
+        || font_html.contains("--studio-code-font: &#39;Monaco&#39;, &#39;Maple Mono CN&#39;")
+        || font_html.contains("--studio-code-font: &apos;Monaco&apos;, &apos;Maple Mono CN&apos;")
+        || font_html.contains("--studio-code-font: 'Monaco', 'Maple Mono CN'"),
+      "studio root must propagate custom code font CSS variable; got: {shell_tag}"
+    );
+    assert!(
+      font_html.contains("--studio-code-size: 14px; --studio-code-line-height: 22px;"),
+      "studio root must propagate integer code size and line-height CSS variables"
+    );
+    assert!(font_html.contains(r#"data-testid="tb-ir-font-settings""#));
+    assert!(font_html.contains(r#"data-testid="code-editor-font-section""#));
+    assert!(font_html.contains(r#"data-testid="select-code-font""#));
+    assert!(font_html.contains(r#"data-testid="input-custom-code-font""#));
+    assert!(font_html.contains(r#"data-testid="btn-code-font-dec""#));
+    assert!(font_html.contains(r#"data-testid="btn-code-font-inc""#));
+    assert!(
+      font_html.contains(r#"data-testid="code-font-size-value""#) && font_html.contains("14px")
+    );
+    assert!(font_html.contains(r#"data-testid="code-font-preview""#));
+    assert!(
+      font_html.contains("max-w-xl")
+        && font_html.contains("whitespace-nowrap")
+        && font_html.contains("studio-mermaid-enhance-row"),
+      "Mermaid dialog must render widened max-w-xl layout with non-wrapping title and spacious enhance row"
+    );
   }
 }
