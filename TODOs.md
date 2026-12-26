@@ -281,7 +281,7 @@
 - [x] **S13.4** *(DONE)*: 扩展图种 9 — 出版级甘特图 / 演进路线图 (`kind: "gantt"`) 并打通全端闭环（提交 `00ec71b`；落地零依赖公历与工期计算 `ir/gantt_time.rs`、`GanttDiagram` IR 与反向校验、纯 Rust 甘特图排版与 5 主题纯 SVG 渲染器 `layout/gantt.rs`、Mermaid `gantt` 导入器、CLI/MCP/Skill/WASM Playground 与 Studio 双语检查器及 Mermaid 高亮，新增 `fixtures/gantt-release-roadmap.specdraw.yaml`、`fixtures/mermaid/release-gantt.mmd` 与 `skills/specdraw/examples/gantt.specdraw.yaml`，全 5 套主题与 Mermaid 导入 0 错误/0 告警且 2× PNG 视觉目检通过，全仓 190/190 测试、`RUSTDOCFLAGS="-D warnings" cargo doc` 与 6 项门禁全绿）
   - 在 `specdraw-core` 新增 `GanttDiagram` IR（分组泳道、任务条、进度百分比、里程碑菱形、前置依赖连线与今日基线），实现纯 Rust 时间轴排版引擎、5 套主题渲染与确定性几何质检
   - 扩展 Mermaid 导入器支持主流 `gantt` 语法，同步 CLI / MCP / Skill / WASM Playground 与 Studio 模板/检查器/双语界面及零告警黄金样例
-- [ ] **S13.5**: 为 `arch` / `flowchart` 增强高频云原生语义节点形态（替代单开冗余 `deployment` 图种）
+- [x] **S13.5** *(DONE)*: 为 `arch` / `flowchart` 增强高频云原生语义节点形态（替代单开冗余 `deployment` 图种）（提交 `0f9b671`；向后兼容扩展 `ArchShape` 与 `FlowShape` 新增 `cloud`/`gateway`/`cache`/`user`，在 `render/svg.rs` 落地四类纯 SVG 矢量轮廓与徽章图元并在 `arch`/`flowchart` 统一文本留白与 Gate 1 测量，支持 `flowchart -> arch` 1:1 形状保真升格与 Mermaid v11 `@{ shape: ... }` 语法导入，同步 Studio 中英双语检查器与 Skill 速查卡，全 5 套主题 0 错误/0 告警且 2× PNG 视觉目检通过，全仓 193/193 测试、`RUSTDOCFLAGS="-D warnings" cargo doc` 与 6 项门禁全绿）
   - 向后兼容扩展常用工程与云原生节点形状/图标（如 `cloud`、`gateway`、`cache`、`user`），同步渲染器、Studio 检查器、Skill 速查卡与全量回归测试
 
 
