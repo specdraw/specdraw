@@ -145,6 +145,26 @@ pub const fn diagram_kind_label(locale: UiLocale, kind: DiagramKind) -> &'static
 }
 
 #[must_use]
+pub const fn kind_short_badge(locale: UiLocale, kind: DiagramKind) -> &'static str {
+  match (locale, kind) {
+    (UiLocale::En, DiagramKind::Arch) => "arch",
+    (UiLocale::En, DiagramKind::Mindmap) => "mindmap",
+    (UiLocale::En, DiagramKind::Sequence) => "sequence",
+    (UiLocale::En, DiagramKind::Flowchart) => "flowchart",
+    (UiLocale::En, DiagramKind::Class) => "class",
+    (UiLocale::En, DiagramKind::Er) => "er",
+    (UiLocale::En, DiagramKind::State) => "state",
+    (UiLocale::ZhCn, DiagramKind::Arch) => "分层架构",
+    (UiLocale::ZhCn, DiagramKind::Mindmap) => "思维导图",
+    (UiLocale::ZhCn, DiagramKind::Sequence) => "时序图",
+    (UiLocale::ZhCn, DiagramKind::Flowchart) => "流程图",
+    (UiLocale::ZhCn, DiagramKind::Class) => "UML 类图",
+    (UiLocale::ZhCn, DiagramKind::Er) => "ER 图",
+    (UiLocale::ZhCn, DiagramKind::State) => "状态机",
+  }
+}
+
+#[must_use]
 pub const fn sample_label(locale: UiLocale, sample: BuiltInSample) -> &'static str {
   match (locale, sample) {
     (UiLocale::En, BuiltInSample::Arch) => "Architecture",

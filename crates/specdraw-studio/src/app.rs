@@ -62,8 +62,7 @@ use crate::state::{
   EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode, FlowPreviewMode, NewEdgeStyle,
   NodeAlignKind, NodeDistributeAxis, NodeSemantics, NoticeLevel, OutlineEntry, ReloadOutcome,
   SingleExportFormat, SourceFormat, StudioNotice, StudioWorkspace, ThemeTokenField,
-  default_expanded_outline_ids, filter_outline, find_outline_entity, kind_badge_label,
-  rank_command_actions,
+  default_expanded_outline_ids, filter_outline, find_outline_entity, rank_command_actions,
 };
 use crate::viewport::{
   ALIGN_SNAP_TOL, FREE_DRAG_GRID_STEP, ViewportCamera, ViewportCommand, ViewportEvent,
@@ -1009,7 +1008,6 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let display_name = ws_read.display_name();
   let doc_title = ws_read.doc.meta.title.clone();
   let doc_kind_enum = ws_read.doc.kind();
-  let doc_kind = kind_badge_label(doc_kind_enum);
   let doc_preset = ws_read.doc.theme.preset;
   let resolved_doc_theme = ResolvedTheme::resolve(&ws_read.doc.theme);
   let has_theme_token_overrides = !ws_read.doc.theme.tokens.is_empty();
@@ -2819,29 +2817,29 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           }
           Menubar {
             class: "h-7 border-none bg-transparent p-0 gap-0.5",
-            "aria-label": "SpecDraw application menu",
+            "aria-label": locale.t("SpecDraw application menu", "SpecDraw 应用菜单"),
 
             MenubarMenu {
               value: "file".to_owned(),
-              MenubarTrigger { "File" }
+              MenubarTrigger { {locale.t("File", "文件")} }
               MenubarContent {
                 MenubarItem {
                   onclick: move |_| request_replace_action(PendingReplaceAction::OpenNewDialog),
-                  "New Diagram..."
+                  {locale.t("New Diagram...", "新建图表…")}
                   MenubarShortcut { "⌘N" }
                 }
                 MenubarItem {
                   onclick: move |_| request_replace_action(PendingReplaceAction::OpenFileDialog),
-                  "Open File..."
+                  {locale.t("Open File...", "打开文件…")}
                   MenubarShortcut { "⌘O" }
                 }
                 MenubarSub {
-                  MenubarSubTrigger { "Open Recent" }
+                  MenubarSubTrigger { {locale.t("Open Recent", "最近打开")} }
                   MenubarSubContent {
                     if recent_snapshot.is_empty() {
                       MenubarItem {
                         disabled: true,
-                        "No Recent Files"
+                        {locale.t("No Recent Files", "暂无最近文件")}
                       }
                     } else {
                       for path in recent_snapshot.iter() {
@@ -2874,84 +2872,89 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                           let _ = clear_recent_files(store.as_deref());
                           recent_files.set(Vec::new());
                           push_notice(
-                            "Recent Files Cleared",
-                            "Removed all entries from Open Recent.".to_owned(),
+                            locale.t("Recent Files Cleared", "已清空最近打开记录"),
+                            locale
+                              .t(
+                                "Removed all entries from Open Recent.",
+                                "已移除「最近打开」中的全部历史路径。",
+                              )
+                              .to_owned(),
                             NoticeLevel::Info,
                           );
                         },
-                        "Clear Recent Files"
+                        {locale.t("Clear Recent Files", "清空最近文件")}
                       }
                     }
                   }
                 }
                 MenubarItem {
                   onclick: move |_| do_save(),
-                  "Save"
+                  {locale.t("Save", "保存")}
                   MenubarShortcut { "⌘S" }
                 }
                 MenubarItem {
                   onclick: move |_| do_save_as(),
-                  "Save As..."
+                  {locale.t("Save As...", "另存为…")}
                   MenubarShortcut { "⇧⌘S" }
                 }
                 MenubarItem {
                   disabled: !has_file,
                   onclick: move |_| do_reload_from_disk(),
-                  "Reload from Disk"
+                  {locale.t("Reload from Disk", "从磁盘重载")}
                   MenubarShortcut { "⌘R" }
                 }
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| open_settings_dialog(),
-                  "Settings…"
+                  {locale.t("Settings…", "设置…")}
                   MenubarShortcut { "⌘," }
                 }
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| request_replace_action(PendingReplaceAction::OpenMermaidDialog),
-                  "Import Mermaid..."
+                  {locale.t("Import Mermaid...", "导入 Mermaid…")}
                   MenubarShortcut { "⇧⌘M" }
                 }
                 MenubarItem {
                   onclick: move |_| do_copy_png(),
-                  "Copy PNG Image"
+                  {locale.t("Copy PNG Image", "拷贝 PNG 图片")}
                   MenubarShortcut { "⇧⌘C" }
                 }
                 MenubarItem {
                   onclick: move |_| do_copy_svg(),
-                  "Copy Pure SVG"
+                  {locale.t("Copy Pure SVG", "拷贝纯 SVG")}
                   MenubarShortcut { "⌥⌘C" }
                 }
                 MenubarItem {
                   onclick: move |_| do_copy_ir(),
-                  "Copy IR Source"
+                  {locale.t("Copy IR Source", "拷贝 IR 源码")}
                 }
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| do_export_single_as(SingleExportFormat::Svg),
-                  "Export SVG As..."
+                  {locale.t("Export SVG As...", "导出 SVG 为…")}
                 }
                 MenubarItem {
                   onclick: move |_| do_export_single_as(SingleExportFormat::Png),
-                  "Export PNG As..."
+                  {locale.t("Export PNG As...", "导出 PNG 为…")}
                 }
                 MenubarItem {
                   onclick: move |_| do_export_single_as(SingleExportFormat::Pdf),
-                  "Export PDF As..."
+                  {locale.t("Export PDF As...", "导出 PDF 为…")}
                 }
                 MenubarItem {
                   onclick: move |_| {
                     right_tab.set("export".to_owned());
                     do_export_bundle();
                   },
-                  "Export Bundle"
+                  {locale.t("Export Bundle", "批量导出")}
                   MenubarShortcut { "⇧⌘E" }
                 }
                 MenubarSeparator {}
                 for sample in BuiltInSample::ALL {
                   MenubarItem {
                     onclick: move |_| request_replace_action(PendingReplaceAction::SwitchSample(sample)),
-                    "Open Sample: {sample.label()}"
+                    {format!("{}{}", locale.t("Open Sample: ", "打开示例："), i18n::sample_label(locale, sample))}
                   }
                 }
               }
@@ -2959,15 +2962,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
             MenubarMenu {
               value: "edit".to_owned(),
-              MenubarTrigger { "Edit" }
+              MenubarTrigger { {locale.t("Edit", "编辑")} }
               MenubarContent {
                 MenubarItem {
                   disabled: !can_undo,
                   onclick: move |_| do_undo(),
                   if let Some(lbl) = &undo_label {
-                    "Undo: {lbl}"
+                    {format!("{}{lbl}", locale.t("Undo: ", "撤销："))}
                   } else {
-                    "Undo"
+                    {locale.t("Undo", "撤销")}
                   }
                   MenubarShortcut { "⌘Z" }
                 }
@@ -2975,21 +2978,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   disabled: !can_redo,
                   onclick: move |_| do_redo(),
                   if let Some(lbl) = &redo_label {
-                    "Redo: {lbl}"
+                    {format!("{}{lbl}", locale.t("Redo: ", "重做："))}
                   } else {
-                    "Redo"
+                    {locale.t("Redo", "重做")}
                   }
                   MenubarShortcut { "⇧⌘Z" }
                 }
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| do_add_node(),
-                  "Add Node"
+                  {locale.t("Add Node", "添加节点")}
                 }
                 MenubarItem {
                   disabled: !is_node_selected,
                   onclick: move |_| do_duplicate_selected(),
-                  "Duplicate Selected"
+                  {locale.t("Duplicate Selected", "复制选中节点")}
                   MenubarShortcut { "⌘D" }
                 }
                 MenubarItem {
@@ -3005,7 +3008,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       do_start_connect_mode(id);
                     }
                   },
-                  "Connect from Selected"
+                  {locale.t("Connect from Selected", "从选中节点开始连线")}
                   MenubarShortcut { "C" }
                 }
                 MenubarItem {
@@ -3015,12 +3018,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     right_tab.set("inspector".to_owned());
                     focus_connect_select();
                   },
-                  "Connect Selected to…"
+                  {locale.t("Connect Selected to…", "将选中节点连至…")}
                 }
                 MenubarItem {
                   disabled: !has_positional_overrides,
                   onclick: move |_| do_auto_layout(),
-                  "Auto-Layout Diagram"
+                  {locale.t("Auto-Layout Diagram", "自动重排图表")}
                 }
                 MenubarSeparator {}
                 MenubarItem {
@@ -3031,69 +3034,89 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       do_delete_entity(sel);
                     }
                   },
-                  "Delete Selected"
+                  {locale.t("Delete Selected", "删除选中图元")}
                   MenubarShortcut { "⌫" }
                 }
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| do_prune_orphans(),
-                  "Prune Orphan Overrides"
+                  {locale.t("Prune Orphan Overrides", "清理孤立视觉覆写")}
                 }
                 MenubarItem {
                   destructive: true,
                   onclick: move |_| do_reset_overrides(),
-                  "Reset All Overrides"
+                  {locale.t("Reset All Overrides", "重置全部视觉覆写")}
                 }
               }
             }
 
             MenubarMenu {
               value: "view".to_owned(),
-              MenubarTrigger { "View" }
+              MenubarTrigger { {locale.t("View", "视图")} }
               MenubarContent {
                 MenubarItem {
                   onclick: move |_| apply_fit(),
-                  "Fit Canvas"
+                  {locale.t("Fit Canvas", "适配画布")}
                   MenubarShortcut { "⌘0" }
                 }
                 MenubarItem {
                   onclick: move |_| apply_zoom_100(),
-                  "Reset Zoom (100%)"
+                  {locale.t("Reset Zoom (100%)", "重置缩放 (100%)")}
                 }
                 MenubarItem {
                   onclick: move |_| command_open.set(true),
-                  "Command Palette"
+                  {locale.t("Command Palette", "命令面板")}
                   MenubarShortcut { "⌘K" }
                 }
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| do_toggle_left_panel(),
-                  if left_is_collapsed { "Show Left Sidebar" } else { "Hide Left Sidebar" }
+                  if left_is_collapsed {
+                    {locale.t("Show Left Sidebar", "显示左侧栏")}
+                  } else {
+                    {locale.t("Hide Left Sidebar", "收起左侧栏")}
+                  }
                   MenubarShortcut { "⌘[" }
                 }
                 MenubarItem {
                   onclick: move |_| do_toggle_right_panel(),
-                  if right_is_collapsed { "Show Right Inspector" } else { "Hide Right Inspector" }
+                  if right_is_collapsed {
+                    {locale.t("Show Right Inspector", "显示右侧检查器")}
+                  } else {
+                    {locale.t("Hide Right Inspector", "收起右侧检查器")}
+                  }
                   MenubarShortcut { "⌘]" }
                 }
                 MenubarItem {
                   onclick: move |_| do_toggle_zen_mode(),
-                  if zen_active { "Exit Zen Focus Mode" } else { "Zen Focus Mode" }
+                  if zen_active {
+                    {locale.t("Exit Zen Focus Mode", "退出专注模式")}
+                  } else {
+                    {locale.t("Zen Focus Mode", "专注模式")}
+                  }
                   MenubarShortcut { "⌘\\" }
                 }
                 MenubarItem {
                   onclick: move |_| shortcuts_open.set(true),
-                  "Keyboard Shortcuts"
+                  {locale.t("Keyboard Shortcuts", "快捷键速查")}
                   MenubarShortcut { "?" }
                 }
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| set_show_grid_pref(!show_grid()),
-                  if show_grid() { "Hide Dot Grid" } else { "Show Dot Grid" }
+                  if show_grid() {
+                    {locale.t("Hide Dot Grid", "隐藏点阵网格")}
+                  } else {
+                    {locale.t("Show Dot Grid", "显示点阵网格")}
+                  }
                 }
                 MenubarItem {
                   onclick: move |_| minimap_open.set(!minimap_open()),
-                  if minimap_open() { "Hide Minimap" } else { "Show Minimap" }
+                  if minimap_open() {
+                    {locale.t("Hide Minimap", "隐藏缩略图")}
+                  } else {
+                    {locale.t("Show Minimap", "显示缩略图")}
+                  }
                   MenubarShortcut { "M" }
                 }
                 MenubarSeparator {}
@@ -3101,17 +3124,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   MenubarItem {
                     key: "{fm.as_str()}",
                     onclick: move |_| set_flow_mode_pref(fm),
-                    if flow_mode() == fm { "✓ {fm.label()}" } else { "{fm.label()}" }
+                    if flow_mode() == fm {
+                      {format!("✓ {}", i18n::flow_mode_label(locale, fm))}
+                    } else {
+                      {i18n::flow_mode_label(locale, fm)}
+                    }
                   }
                 }
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| right_tab.set("lint".to_owned()),
-                  "Focus Lint Diagnostics"
+                  {locale.t("Focus Lint Diagnostics", "查看质检诊断")}
                 }
                 MenubarItem {
                   onclick: move |_| open_settings_dialog(),
-                  "Settings…"
+                  {locale.t("Settings…", "设置…")}
                   MenubarShortcut { "⌘," }
                 }
               }
@@ -3119,13 +3146,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
             MenubarMenu {
               value: "theme".to_owned(),
-              MenubarTrigger { "Theme" }
+              MenubarTrigger { {locale.t("Theme", "主题")} }
               MenubarContent {
                 for preset in ThemePreset::ALL {
                   MenubarItem {
                     key: "{preset.as_str()}",
                     onclick: move |_| toggle_doc_theme(preset),
-                    "{preset.label()}"
+                    "{i18n::theme_preset_label(locale, preset)}"
                   }
                 }
               }
@@ -3136,14 +3163,14 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
           span {
             class: "studio-file-chip",
-            title: "{display_name}",
+            title: "{i18n::file_chip_label(locale, &display_name)}",
             span {
               class: if is_dirty { "studio-status-dot is-dirty" } else { "studio-status-dot" },
               "aria-hidden": "true",
             }
             span {
               class: "studio-file-chip-name",
-              "{display_name}"
+              "{i18n::file_chip_label(locale, &display_name)}"
             }
           }
         }
@@ -3153,8 +3180,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           Button {
             variant: if left_is_collapsed { ButtonVariant::Soft } else { ButtonVariant::Ghost },
             size: ButtonSize::Xs,
-            title: if left_is_collapsed { "Show Left Sidebar (⌘[)" } else { "Hide Left Sidebar (⌘[)" },
-            "aria-label": "Toggle Left Sidebar",
+            title: if left_is_collapsed {
+              locale.t("Show Left Sidebar (⌘[)", "显示左侧栏 (⌘[)")
+            } else {
+              locale.t("Hide Left Sidebar (⌘[)", "收起左侧栏 (⌘[)")
+            },
+            "aria-label": locale.t("Toggle Left Sidebar", "切换左侧栏"),
             "aria-pressed": (!left_is_collapsed).to_string(),
             "data-testid": "btn-toggle-left-panel",
             onclick: move |_| do_toggle_left_panel(),
@@ -3176,8 +3207,12 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           Button {
             variant: if right_is_collapsed { ButtonVariant::Soft } else { ButtonVariant::Ghost },
             size: ButtonSize::Xs,
-            title: if right_is_collapsed { "Show Right Inspector (⌘])" } else { "Hide Right Inspector (⌘])" },
-            "aria-label": "Toggle Right Inspector",
+            title: if right_is_collapsed {
+              locale.t("Show Right Inspector (⌘])", "显示右侧检查器 (⌘])")
+            } else {
+              locale.t("Hide Right Inspector (⌘])", "收起右侧检查器 (⌘])")
+            },
+            "aria-label": locale.t("Toggle Right Inspector", "切换右侧检查器"),
             "aria-pressed": (!right_is_collapsed).to_string(),
             "data-testid": "btn-toggle-right-panel",
             onclick: move |_| do_toggle_right_panel(),
@@ -3200,7 +3235,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             variant: ButtonVariant::Outline,
             size: ButtonSize::Xs,
             class: "gap-1",
-            title: "Create new diagram from starter template (⌘N)",
+            title: locale.t("Create new diagram from starter template (⌘N)", "从标准模板新建图表 (⌘N)"),
             "data-testid": "btn-new-diagram",
             onclick: move |_| request_replace_action(PendingReplaceAction::OpenNewDialog),
             svg {
@@ -3215,13 +3250,16 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               path { d: "M12 5v14" }
               path { d: "M5 12h14" }
             }
-            span { "New" }
+            span { {locale.t("New", "新建")} }
           }
           Button {
             variant: ButtonVariant::Soft,
             size: ButtonSize::Xs,
             class: "gap-1.5",
-            title: "Import Mermaid flowchart, sequence, class, ER, or state diagram (⇧⌘M)",
+            title: locale.t(
+              "Import Mermaid flowchart, sequence, class, ER, or state diagram (⇧⌘M)",
+              "导入 Mermaid 流程图、时序图、导图、类图、ER 图或状态机 (⇧⌘M)",
+            ),
             "data-testid": "btn-import-mermaid",
             onclick: move |_| request_replace_action(PendingReplaceAction::OpenMermaidDialog),
             svg {
@@ -3237,7 +3275,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               path { d: "m8 11 4 4 4-4" }
               path { d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" }
             }
-            span { "Import Mermaid" }
+            span { {locale.t("Import Mermaid", "导入 Mermaid")} }
           }
           Button {
             variant: ButtonVariant::Outline,
@@ -3257,7 +3295,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
               circle { cx: "11", cy: "11", r: "8" }
               path { d: "m21 21-4.3-4.3" }
             }
-            span { "Search" }
+            span { {locale.t("Search", "搜索")} }
             Kbd { size: KbdSize::Sm, "⌘K" }
           }
           Badge {
@@ -3265,7 +3303,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             style: BadgeStyle::Soft,
             size: BadgeSize::Sm,
             "data-testid": "badge-kind",
-            "{doc_kind}"
+            "{i18n::kind_short_badge(locale, doc_kind_enum)}"
           }
           Badge {
             variant: BadgeVariant::Outline,
@@ -3276,21 +3314,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           button {
             r#type: "button",
             class: "studio-status-badge-btn",
-            title: "Open Lint Diagnostics",
+            title: locale.t("Open Lint Diagnostics", "打开质检诊断面板"),
             onclick: move |_| right_tab.set("lint".to_owned()),
             if error_count > 0 {
               Badge {
                 variant: BadgeVariant::Destructive,
                 size: BadgeSize::Sm,
                 "data-testid": "badge-lint-status",
-                if error_count == 1 { "1 error" } else { "{error_count} errors" }
+                "{i18n::warnings_badge(locale, error_count, warning_count)}"
               }
             } else if warning_count > 0 {
               Badge {
                 variant: BadgeVariant::Warning,
                 size: BadgeSize::Sm,
                 "data-testid": "badge-lint-status",
-                if warning_count == 1 { "1 warning" } else { "{warning_count} warnings" }
+                "{i18n::warnings_badge(locale, error_count, warning_count)}"
               }
             } else {
               Badge {
@@ -3298,7 +3336,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 style: BadgeStyle::Soft,
                 size: BadgeSize::Sm,
                 "data-testid": "badge-lint-status",
-                "0 issues"
+                "{i18n::warnings_badge(locale, error_count, warning_count)}"
               }
             }
           }
@@ -3306,6 +3344,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
             variant: ButtonVariant::Outline,
             size: ButtonSize::Xs,
             class: "gap-1.5",
+            title: locale.t("Toggle diagram Light / Dark theme", "切换当前图表浅色 / 深色主题"),
             "data-testid": "btn-toggle-theme",
             onclick: move |_| {
               let next = if doc_preset.is_dark() {
@@ -3335,7 +3374,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 path { d: "m6.34 17.66-1.41 1.41" }
                 path { d: "m19.07 4.93-1.41 1.41" }
               }
-              span { "Light" }
+              span { {locale.t("Light", "浅色")} }
             } else {
               svg {
                 class: "size-3 shrink-0",
@@ -3348,7 +3387,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 stroke_linejoin: "round",
                 path { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" }
               }
-              span { "Dark" }
+              span { {locale.t("Dark", "深色")} }
             }
           }
           Button {
@@ -3398,7 +3437,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   class: "flex-1 min-w-0",
                   NativeSelect {
                     size: NativeSelectSize::Sm,
-                    "aria-label": "Select built-in diagram sample",
+                    "aria-label": locale.t("Select built-in diagram sample", "选择内置示例图表"),
                     on_value_change: move |v: String| {
                       if let Some(sample) = BuiltInSample::from_id(&v) {
                         request_replace_action(PendingReplaceAction::SwitchSample(sample));
@@ -3409,7 +3448,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         value: "__custom".to_owned(),
                         selected: true,
                         disabled: true,
-                        "{display_name}"
+                        "{i18n::file_chip_label(locale, &display_name)}"
                       }
                     }
                     for sample in BuiltInSample::ALL {
@@ -3417,7 +3456,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         key: "{sample.id()}",
                         value: sample.id().to_owned(),
                         selected: active_sample == Some(sample),
-                        "{sample.label()}"
+                        "{i18n::sample_label(locale, sample)}"
                       }
                     }
                   }
@@ -3426,7 +3465,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   variant: ButtonVariant::Outline,
                   size: ButtonSize::Xs,
                   onclick: move |_| request_replace_action(PendingReplaceAction::OpenFileDialog),
-                  "Open"
+                  {locale.t("Open", "打开")}
                 }
               }
 
@@ -3444,7 +3483,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
 
                 TabsList {
                   class: "studio-tabs-bar px-3 pt-1",
-                  TabsTrigger { value: "outline".to_owned(), "Outline" }
+                  TabsTrigger { value: "outline".to_owned(), {locale.t("Outline", "大纲")} }
                   TabsTrigger { value: "source".to_owned(), "IR ({format_label})" }
                 }
 
@@ -3456,22 +3495,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
                     Input {
                       value: outline_query(),
-                      placeholder: "Filter outline...".to_owned(),
+                      placeholder: locale.t("Filter outline...", "筛选大纲图元…").to_owned(),
                       size: InputSize::Sm,
                       on_value_change: move |q| outline_query.set(q),
-                      "aria-label": "Filter outline",
+                      "aria-label": locale.t("Filter outline", "筛选大纲"),
                     }
                   }
                   if filtered_outline.is_empty() {
                     div {
                       class: "studio-empty-card",
-                      span { "No matching elements" }
+                      span { {locale.t("No matching elements", "无匹配图元")} }
                       if !outline_query().is_empty() {
                         Button {
                           variant: ButtonVariant::Outline,
                           size: ButtonSize::Xs,
                           onclick: move |_| outline_query.set(String::new()),
-                          "Clear Filter"
+                          {locale.t("Clear Filter", "清除筛选")}
                         }
                       }
                     }
@@ -3487,7 +3526,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         }
                       },
                       toggle_on_select: false,
-                      "aria-label": "Diagram outline",
+                      "aria-label": locale.t("Diagram outline", "图表大纲"),
                       for entry in &filtered_outline {
                         OutlineTreeBranch {
                           entry: entry.clone(),
@@ -3548,10 +3587,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                           onkeydown: move |e: KeyboardEvent| stop_arrow_key_bubble(&e),
                           Toolbar {
                             class: "w-full justify-between",
-                            "aria-label": "IR source editor actions",
+                            "aria-label": locale.t("IR source editor actions", "IR 源码编辑操作"),
                             "data-testid": "ir-editor-toolbar",
                             ToolbarGroup {
-                              "aria-label": "IR serialization format",
+                              "aria-label": locale.t("IR serialization format", "IR 序列化格式"),
                               ToolbarToggle {
                                 pressed: format_enum == SourceFormat::Yaml,
                                 "data-testid": "tb-format-yaml",
@@ -3567,7 +3606,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                             }
                             ToolbarSeparator {}
                             ToolbarGroup {
-                              "aria-label": "Apply or revert source edits",
+                              "aria-label": locale.t("Apply or revert source edits", "应用或还原源码改动"),
                               ToolbarButton {
                                 "data-testid": "tb-ir-font-settings",
                                 title: locale.t("Code Editor Font & Settings (⌘,)", "代码字体与设置 (⌘,)"),
@@ -3577,7 +3616,10 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               ToolbarToggle {
                                 pressed: auto_on,
                                 "data-testid": "tb-ir-auto",
-                                title: "Automatically re-render 300ms after typing stops",
+                                title: locale.t(
+                                  "Automatically re-render 300ms after typing stops",
+                                  "停止输入 300ms 后自动重新渲染",
+                                ),
                                 onclick: move |_| {
                                   let next = !auto_apply();
                                   set_auto_apply_pref(next);
@@ -3585,13 +3627,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     schedule_ir_auto_apply();
                                   }
                                 },
-                                "Auto"
+                                {locale.t("Auto", "自动")}
                               }
                               if draft_modified {
                                 ToolbarButton {
                                   "data-testid": "tb-ir-revert",
                                   onclick: move |_| editor_draft.set(raw_revert.clone()),
-                                  "Revert"
+                                  {locale.t("Revert", "还原")}
                                 }
                               }
                               ToolbarButton {
@@ -3603,7 +3645,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                   ""
                                 },
                                 onclick: move |_| do_apply_editor(),
-                                "Apply ⌘↵"
+                                {locale.t("Apply ⌘↵", "应用 ⌘↵")}
                               }
                             }
                           }
@@ -3635,7 +3677,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                             textarea {
                               class: "studio-code-editor",
                               "data-testid": "studio-ir-editor",
-                              "aria-label": "Live IR source editor",
+                              "aria-label": locale.t("Live IR source editor", "实时 IR 源码编辑器"),
                               spellcheck: "false",
                               autocomplete: "off",
                               value: "{draft_text}",
@@ -3709,7 +3751,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                 div {
                   class: "studio-error-banner",
                   role: "alert",
-                  strong { "IR Parse Error (showing last valid render): " }
+                  strong {
+                    {locale.t("IR Parse Error (showing last valid render): ", "IR 语法错误（保持上次合法渲染）：")}
+                  }
                   span { "{err}" }
                 }
               }
@@ -3763,7 +3807,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         "data-testid": "studio-minimap",
                         div {
                           class: "studio-minimap-header",
-                          span { "Minimap · {minimap_nodes.len()}" }
+                          span {
+                            {format!("{} · {}", locale.t("Minimap", "缩略图"), minimap_nodes.len())}
+                          }
                           span { "{zoom_pct}%" }
                         }
                         svg {
@@ -3774,7 +3820,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                           view_box: "0 0 {canvas_w} {canvas_h}",
                           preserve_aspect_ratio: "xMidYMid meet",
                           role: "img",
-                          "aria-label": "Canvas minimap navigator",
+                          "aria-label": locale.t("Canvas minimap navigator", "画布缩略导览图"),
                           rect {
                             class: "studio-minimap-canvas",
                             x: "0",
@@ -3829,64 +3875,70 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   onkeydown: move |e: KeyboardEvent| stop_arrow_key_bubble(&e),
                   Toolbar {
                     class: "studio-floating-controls flex-nowrap",
-                    "aria-label": "Canvas viewport controls",
+                    "aria-label": locale.t("Canvas viewport controls", "画布视口工具栏"),
                     "data-testid": "canvas-viewport-toolbar",
                     ToolbarGroup {
-                      "aria-label": "Create and history",
+                      "aria-label": locale.t("Create and history", "新增与历史操作"),
                       ToolbarButton {
                         "data-testid": "tb-add-node",
-                        title: "Append a semantic node to the current diagram",
+                        title: locale.t("Append a semantic node to the current diagram", "向当前图表添加一个新节点"),
                         onclick: move |_| do_add_node(),
-                        "+ Node"
+                        {locale.t("+ Node", "+ 节点")}
                       }
                       ToolbarButton {
                         disabled: !has_positional_overrides,
                         "data-testid": "tb-auto-layout",
-                        title: "Clear pinned positions and re-run automatic layout (⌘Z to undo)",
+                        title: locale.t(
+                          "Clear pinned positions and re-run automatic layout (⌘Z to undo)",
+                          "清空固定坐标并重新执行确定性自动布局 (⌘Z 可撤回)",
+                        ),
                         onclick: move |_| do_auto_layout(),
-                        "Auto-Layout"
+                        {locale.t("Auto-Layout", "自动重排")}
                       }
                       ToolbarButton {
                         disabled: !can_undo,
                         "data-testid": "tb-undo",
                         onclick: move |_| do_undo(),
-                        "Undo"
+                        {locale.t("Undo", "撤销")}
                       }
                       ToolbarButton {
                         disabled: !can_redo,
                         "data-testid": "tb-redo",
                         onclick: move |_| do_redo(),
-                        "Redo"
+                        {locale.t("Redo", "重做")}
                       }
                     }
                     ToolbarSeparator {}
                     ToolbarGroup {
-                      "aria-label": "Flow preview",
+                      "aria-label": locale.t("Flow preview", "连线流动预览"),
                       ToolbarToggle {
                         pressed: flow_mode() != FlowPreviewMode::Off,
                         "data-testid": "tb-flow-mode",
-                        title: "Cycle flow animation mode (Hover / Auto / All / Marked / Off)",
+                        title: locale.t(
+                          "Cycle flow animation mode (Hover / Auto / All / Marked / Off)",
+                          "循环切换连线流动模式（悬停 / 自动 / 全部 / 仅标记 / 关闭）",
+                        ),
                         onclick: move |_| set_flow_mode_pref(flow_mode().next()),
-                        "{flow_mode().label()}"
+                        "{i18n::flow_mode_label(locale, flow_mode())}"
                       }
                     }
                     ToolbarSeparator {}
                     ToolbarGroup {
-                      "aria-label": "Zoom and fit",
+                      "aria-label": locale.t("Zoom and fit", "缩放与适配"),
                       ToolbarButton {
-                        "aria-label": "Zoom out",
+                        "aria-label": locale.t("Zoom out", "缩小"),
                         "data-testid": "tb-zoom-out",
                         onclick: move |_| apply_zoom_factor(1.0 / 1.2),
                         "−"
                       }
                       ToolbarButton {
-                        "aria-label": "Reset zoom to 100%",
+                        "aria-label": locale.t("Reset zoom to 100%", "重置缩放为 100%"),
                         "data-testid": "tb-zoom-reset",
                         onclick: move |_| apply_zoom_100(),
                         span { class: "studio-zoom-readout", "{zoom_pct}%" }
                       }
                       ToolbarButton {
-                        "aria-label": "Zoom in",
+                        "aria-label": locale.t("Zoom in", "放大"),
                         "data-testid": "tb-zoom-in",
                         onclick: move |_| apply_zoom_factor(1.2),
                         "+"
@@ -3894,18 +3946,21 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                       ToolbarButton {
                         "data-testid": "tb-fit",
                         onclick: move |_| apply_fit(),
-                        "Fit"
+                        {locale.t("Fit", "适配")}
                       }
                       ToolbarToggle {
                         pressed: minimap_open(),
                         "data-testid": "tb-minimap",
                         title: if minimap_hint {
-                          "Toggle pure-SVG Minimap navigator (M) — recommended for large diagrams"
+                          locale.t(
+                            "Toggle pure-SVG Minimap navigator (M) — recommended for large diagrams",
+                            "切换纯 SVG 缩略导览图 (M) — 大图推荐开启",
+                          )
                         } else {
-                          "Toggle pure-SVG Minimap navigator (M)"
+                          locale.t("Toggle pure-SVG Minimap navigator (M)", "切换纯 SVG 缩略导览图 (M)")
                         },
                         onclick: move |_| minimap_open.set(!minimap_open()),
-                        "Map"
+                        {locale.t("Map", "导览")}
                         if !minimap_open() && minimap_hint {
                           span {
                             class: "studio-minimap-hint-dot",
@@ -7834,16 +7889,22 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         div {
           class: "studio-statusbar-group",
           span { "IR v{specdraw_core::IR_VERSION}" }
-          span { "Format: {format_label}" }
+          span { {format!("{}{format_label}", locale.t("Format: ", "格式："))} }
           if has_file {
-            span { "Watch: active (reloads: {reload_count})" }
+            span {
+              {if locale.is_zh() {
+                format!("监听：已开启（重载 {reload_count} 次）")
+              } else {
+                format!("Watch: active (reloads: {reload_count})")
+              }}
+            }
           } else {
-            span { "Watch: sample mode" }
+            span { {locale.t("Watch: sample mode", "监听：示例模式")} }
           }
         }
         div {
           class: "studio-statusbar-group",
-          span { "Pure SVG · Zero foreignObject" }
+          span { {locale.t("Pure SVG · Zero foreignObject", "纯标准 SVG · 零 foreignObject")} }
           span { "{canvas_w}×{canvas_h}px" }
         }
       }
@@ -9774,10 +9835,13 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         "data-testid": "studio-file-drop-overlay",
         div {
           class: "studio-drop-card",
-          div { class: "studio-drop-title", "Drop Diagram File to Open" }
+          div { class: "studio-drop-title", {locale.t("Drop Diagram File to Open", "拖放图表文件即可打开")} }
           div {
             class: "studio-drop-subtitle",
-            "Supports .specdraw.yaml / .specdraw.json (with live file watch) and .mmd / .mermaid (auto Mermaid import)."
+            {locale.t(
+              "Supports .specdraw.yaml / .specdraw.json (with live file watch) and .mmd / .mermaid (auto Mermaid import).",
+              "支持 .specdraw.yaml / .specdraw.json（自动开启实时热重载）与 .mmd / .mermaid（自动转译为规范 IR）。",
+            )}
           }
         }
       }
