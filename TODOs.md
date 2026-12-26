@@ -195,5 +195,15 @@
 - [x] **S10.6** *(DONE)*: 同步 AI Skill 速查卡与 IR 规范文档，跑通全仓 6 项强制门禁并重编签名本地 `dist/SpecDraw.app`（提交 `fd52fad`；全仓 150 项测试、`clippy -D warnings`、`fmt`、双 `wasm32`、`viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 打包签名与 `codesign --verify --deep --strict` 通过）
   - 更新 `skills/specdraw/references/ir-quickref.md` 与 `docs/ir-spec-v0.1.md` 记录内联连线字段、`--enhance` 与 `--as-arch`
   - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新打包并通过 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
+- [x] **S10.7** *(DONE)*: 在 `specdraw-studio` 内置子集化 SIL OFL 1.1 中英 1:2 等宽字体 (`Maple Mono CN`) 并落地持久化代码字体/字号配置模块 (`preferences.rs`)（提交 `f0422dd`；`MapleMonoCN-Regular.woff` 1.31 MiB 严格 `2.0000:1` 宽比验证通过，`fonts` 与 `preferences` 单测及 `clippy -D warnings` 全绿）
+  - 下载官方 `MapleMono-CN` (`v7.9`) 校验 SHA-256，使用 `hb-subset` 子集化（ASCII + Latin + 技术符号 + GB2312 常用汉字与全角标点）放入 `crates/specdraw-studio/assets/fonts/`，并在 `fonts.rs` 注入 `@font-face`（不改动 `specdraw-core` 的 5 套 SVG 字体）
+  - 新增 `crates/specdraw-studio/src/preferences.rs` 支持预设字体（内置 `Maple Mono CN` / `JetBrains Mono` / 系统 `Monaco` / `SF Mono` / `Menlo` / `Custom`）与字号（`10–20px`）校验、CSS 注入安全转义及原子落盘 `preferences.json`，补齐单测
+- [x] **S10.8** *(DONE)*: 修复弹窗 `Switch` 滑块错位与 `AspectRatioOutOfRange` 诊断交互，并在 Studio 接入代码字体/字号实时设置（IR + Mermaid 共用）（提交 `d9d08dc`；修复 `@property --tw-translate-*` 继承错位、Mermaid 弹窗 `max-w-xl` 与 `Tab` 缩进、`1 warning` 单复数、反引号 inline code、一键 `Switch to TB/LR` & `Upgrade to Arch` 快捷修复及 `Code Editor` 字体/字号实时配置，83 项 Studio 测试与 `clippy -D warnings` 全绿）
+  - 在 `studio.css` 为 `--tw-translate-x`/`--tw-translate-y` 补充 `@property { inherits: false; }` 与显式水平位移，修复弹窗内 `Switch` 滑块上漂；放宽 Mermaid 导入弹窗至 `max-w-xl`、防标题折行并优化开关间距
+  - 修复顶栏 `1 warning` 单复数、Lint 建议反引号改渲染为 inline code 胶囊，并为 `AspectRatioOutOfRange` 提供一键 `Switch to TB/LR` 与 `Upgrade to Arch` 快捷修复按钮（无嵌套 `<button>`）
+  - 在 `Theme` 面板与 IR 工具栏 / `View` 菜单 / `⌘K` 接入「Code Editor」字体预设、自定义字体名、字号步进器与中英混排实时预览；同步 `viewport.js` 动态行高滚动与 Mermaid 输入框 `Tab`/`Shift+Tab` 缩进
+- [x] **S10.9** *(DONE)*: 补齐 `dioxus-ssr` 与 `viewport_js_test.mjs` 回归测试，跑通全仓 6 项强制门禁并重编签名验证本地 `dist/SpecDraw.app`（提交 `b12cedf`；全仓 154 项测试 0 失败、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 打包签名与 `codesign --verify --deep --strict` 通过）
+  - 覆盖 `@property` 隔离、Mermaid 弹窗布局、`AspectRatioOutOfRange` 一键修复、单复数、代码字体/字号 CSS 变量与动态行高滚动测试
+  - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新打包并 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
 
 
