@@ -6,8 +6,8 @@
 //! - Thin WebView JS viewport controller (`assets/viewport.js`) running pan,
 //!   wheel-zoom, and node-drag preview with `setPointerCapture` + `rAF` + CSS
 //!   `transform: matrix(...)` and **zero per-frame Rust IPC**.
-//! - Modular `#[component]` panes under [`crate::ui`] backed by a `Copy`
-//!   [`StudioCtx`] so typing in dialogs, sidebars, or inspectors never re-renders
+//! - Modular `#[component]` panes under `crate::ui` backed by a `Copy`
+//!   `StudioCtx` so typing in dialogs, sidebars, or inspectors never re-renders
 //!   unrelated panes or hidden tabs.
 //! - All floating overlays (`ContextMenu`, `Dialog`/`Command`, `AlertDialog`,
 //!   `SonnerViewport`) are strictly mounted **outside** `ResizablePanelGroup`

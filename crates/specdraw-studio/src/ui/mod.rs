@@ -89,7 +89,7 @@ impl PendingReplaceAction {
   }
 }
 
-/// Launch parameters for [`StudioApp`], supporting both CLI file startup and
+/// Launch parameters for [`crate::app::StudioApp`], supporting both CLI file startup and
 /// deterministic `dioxus-ssr` component tests across every workbench state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StudioLaunchConfig {
