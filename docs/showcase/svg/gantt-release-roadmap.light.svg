@@ -1,0 +1,321 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1344" height="776" viewBox="0 0 1344 776" role="img" aria-label="SpecDraw v1.0 演进路线图" data-diagram-kind="gantt">
+  <title>SpecDraw v1.0 演进路线图</title>
+  <desc>Rust 工程研发路线图 — SpecDraw v1.0 演进路线图: 2026 Q1–Q2 · 核心引擎、桌面 Studio 与开源生态交付计划</desc>
+  <defs>
+    <style>
+      @keyframes specdraw-dash-flow {
+        from { stroke-dashoffset: var(--specdraw-period, 20); }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes specdraw-pulse-flow {
+        from { stroke-dashoffset: 56; }
+        to { stroke-dashoffset: 0; }
+      }
+      .specdraw-pulse { opacity: 0; pointer-events: none; }
+      .specdraw-edge-hit { cursor: pointer; }
+      [data-edge-label] { cursor: pointer; }
+      @media (prefers-reduced-motion: no-preference) {
+        .specdraw-edge[data-flow="on"][data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        .specdraw-edge[data-flow="on"][data-dashed="false"] { stroke-opacity: 0.44; }
+        .specdraw-pulse[data-flow="on"] { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="hover"] .specdraw-edge,
+        [data-flow-mode="hover"] .specdraw-edge[data-flow][data-dashed] { animation: none; stroke-opacity: 1; }
+        [data-flow-mode="hover"] .specdraw-pulse,
+        [data-flow-mode="hover"] .specdraw-pulse[data-flow] { opacity: 0; animation: none; }
+        [data-flow-mode="hover"] .specdraw-edge.specdraw-edge-related[data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="hover"] .specdraw-edge.specdraw-edge-related[data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="hover"] .specdraw-pulse.specdraw-edge-related { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="all"] .specdraw-edge[data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="all"] .specdraw-edge[data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="all"] .specdraw-pulse { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="marked"] .specdraw-edge,
+        [data-flow-mode="marked"] .specdraw-edge[data-flow][data-dashed] { animation: none; stroke-opacity: 1; }
+        [data-flow-mode="marked"] .specdraw-pulse,
+        [data-flow-mode="marked"] .specdraw-pulse[data-flow] { opacity: 0; animation: none; }
+        [data-flow-mode="marked"] .specdraw-edge[data-flow-explicit="true"][data-dashed="true"] { animation: specdraw-dash-flow 1.35s linear infinite; }
+        [data-flow-mode="marked"] .specdraw-edge[data-flow-explicit="true"][data-dashed="false"] { stroke-opacity: 0.44; }
+        [data-flow-mode="marked"] .specdraw-pulse[data-flow-explicit="true"] { opacity: 0.96; animation: specdraw-pulse-flow 1.85s linear infinite; }
+        [data-flow-mode="off"] .specdraw-edge,
+        [data-flow-mode="off"] .specdraw-edge[data-flow][data-dashed] { animation: none; stroke-opacity: 1; }
+        [data-flow-mode="off"] .specdraw-pulse,
+        [data-flow-mode="off"] .specdraw-pulse[data-flow] { opacity: 0; animation: none; }
+        [data-studio-paused="true"] .specdraw-edge,
+        [data-studio-paused="true"] .specdraw-pulse { animation-play-state: paused !important; }
+      }
+      .specdraw-dimmed { opacity: 0.22; transition: opacity 140ms ease; }
+      .specdraw-edge-selected { stroke-width: 3.1px !important; stroke-opacity: 1 !important; filter: drop-shadow(0 0 3px rgba(37, 99, 235, 0.72)); }
+      .specdraw-label-selected rect { stroke: #2563eb !important; stroke-width: 1.8 !important; }
+      .specdraw-edge-related { stroke-opacity: 1; }
+    </style>
+    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrow-main" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#EA580C"/>
+    </marker>
+    <marker id="arrow-normal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-dashed" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrow-error" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#DC2626"/>
+    </marker>
+    <marker id="uml-hollow-triangle" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 11 6 L 1 10.5 Z" fill="#FAFBFD" stroke="#64748B" stroke-width="1.4" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-filled-diamond" viewBox="0 0 14 10" refX="13" refY="5" markerWidth="12" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="#EA580C" stroke="#EA580C" stroke-width="1.2" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-hollow-diamond" viewBox="0 0 14 10" refX="13" refY="5" markerWidth="12" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="#FAFBFD" stroke="#64748B" stroke-width="1.3" stroke-linejoin="round"/>
+    </marker>
+    <marker id="uml-open-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1.5 1.8 L 8.8 5 L 1.5 8.2" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="marker-cross" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 2.5 2.5 L 9.5 9.5 M 9.5 2.5 L 2.5 9.5" fill="none" stroke="#64748B" stroke-width="1.7" stroke-linecap="round"/>
+    </marker>
+    <marker id="marker-dot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <circle cx="5" cy="5" r="3.2" fill="#64748B"/>
+    </marker>
+    <marker id="er-one" viewBox="0 0 14 12" refX="12" refY="6" markerWidth="12" markerHeight="10" orient="auto-start-reverse">
+      <line x1="6" y1="1.5" x2="6" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="10" y1="1.5" x2="10" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-zero-one" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="5" cy="6" r="3.1" fill="#FAFBFD" stroke="#64748B" stroke-width="1.5"/>
+      <line x1="11.5" y1="1.5" x2="11.5" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+    </marker>
+    <marker id="er-one-more" viewBox="0 0 16 12" refX="14" refY="6" markerWidth="14" markerHeight="10" orient="auto-start-reverse">
+      <line x1="4" y1="1.5" x2="4" y2="10.5" stroke="#64748B" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M 14 1.5 L 5.5 6 L 14 10.5 M 5.5 6 L 14 6" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="er-zero-more" viewBox="0 0 18 12" refX="16" refY="6" markerWidth="15" markerHeight="10" orient="auto-start-reverse">
+      <circle cx="4.5" cy="6" r="3.0" fill="#FAFBFD" stroke="#64748B" stroke-width="1.5"/>
+      <path d="M 16 1.5 L 8 6 L 16 10.5 M 8 6 L 16 6" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1344" height="776" fill="#FAFBFD"/>
+  <g class="doc-header">
+<text x="36.00" y="56.59" font-size="22.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">SpecDraw v1.0 </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">演进路线图</tspan></text>
+<text x="36.00" y="79.17" font-size="13.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">2026 Q1–Q2 · </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">核心引擎、桌面</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Studio </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">与开源生态交付计划</tspan></text>
+    <line x1="36.0" y1="93.0" x2="1308.0" y2="93.0" stroke="#E2E8F0" stroke-width="1"/>
+    <rect x="36.0" y="91.5" width="56" height="3" rx="1.5" fill="#EA580C"/>
+  </g>
+  <g class="gantt-frame">
+    <rect x="36.0" y="112.0" width="1272.0" height="580.0" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2" filter="url(#card-shadow)"/>
+    <path d="M 36.0 164.0 L 36.0 122.0 Q 36.0 112.0 46.0 112.0 L 1298.0 112.0 Q 1308.0 112.0 1308.0 122.0 L 1308.0 164.0 Z" fill="#F4F7FB"/>
+    <line x1="36.0" y1="164.0" x2="1308.0" y2="164.0" stroke="#CBD5E1" stroke-width="1.1"/>
+    <line x1="236.0" y1="136.0" x2="1308.0" y2="136.0" stroke="#E2E8F0" stroke-width="0.8"/>
+<text x="52.00" y="142.00" font-size="11.0" font-weight="700" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Task / Milestone</tspan></text>
+  </g>
+  <g class="gantt-grid">
+    <line x1="40.0" y1="244.0" x2="1308.0" y2="244.0" stroke="#E2E8F0" stroke-width="0.7" opacity="0.75"/>
+    <rect x="40.0" y="244.0" width="1267.0" height="48.0" fill="#F4F7FB" opacity="0.52"/>
+    <line x1="40.0" y1="292.0" x2="1308.0" y2="292.0" stroke="#E2E8F0" stroke-width="0.7" opacity="0.75"/>
+    <line x1="40.0" y1="340.0" x2="1308.0" y2="340.0" stroke="#E2E8F0" stroke-width="0.7" opacity="0.75"/>
+    <rect x="40.0" y="340.0" width="1267.0" height="48.0" fill="#F4F7FB" opacity="0.52"/>
+    <line x1="40.0" y1="388.0" x2="1308.0" y2="388.0" stroke="#E2E8F0" stroke-width="0.7" opacity="0.75"/>
+    <line x1="40.0" y1="468.0" x2="1308.0" y2="468.0" stroke="#E2E8F0" stroke-width="0.7" opacity="0.75"/>
+    <rect x="40.0" y="468.0" width="1267.0" height="48.0" fill="#F4F7FB" opacity="0.52"/>
+    <line x1="40.0" y1="516.0" x2="1308.0" y2="516.0" stroke="#E2E8F0" stroke-width="0.7" opacity="0.75"/>
+    <line x1="40.0" y1="596.0" x2="1308.0" y2="596.0" stroke="#E2E8F0" stroke-width="0.7" opacity="0.75"/>
+    <rect x="40.0" y="596.0" width="1267.0" height="48.0" fill="#F4F7FB" opacity="0.52"/>
+    <line x1="40.0" y1="644.0" x2="1308.0" y2="644.0" stroke="#E2E8F0" stroke-width="0.7" opacity="0.75"/>
+    <line x1="40.0" y1="692.0" x2="1308.0" y2="692.0" stroke="#E2E8F0" stroke-width="0.7" opacity="0.75"/>
+    <line x1="268.0" y1="112.0" x2="268.0" y2="136.0" stroke="#CBD5E1" stroke-width="0.9" opacity="0.7"/>
+<text x="344.74" y="128.00" font-size="11.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Jan 2026</tspan></text>
+    <line x1="472.2" y1="112.0" x2="472.2" y2="136.0" stroke="#CBD5E1" stroke-width="0.9" opacity="0.7"/>
+<text x="576.76" y="128.00" font-size="11.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Feb 2026</tspan></text>
+    <line x1="732.0" y1="112.0" x2="732.0" y2="136.0" stroke="#CBD5E1" stroke-width="0.9" opacity="0.7"/>
+<text x="849.78" y="128.00" font-size="11.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Mar 2026</tspan></text>
+    <line x1="1019.7" y1="112.0" x2="1019.7" y2="136.0" stroke="#CBD5E1" stroke-width="0.9" opacity="0.7"/>
+<text x="1096.44" y="128.00" font-size="11.0" font-weight="700" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Apr 2026</tspan></text>
+    <line x1="286.6" y1="164.0" x2="286.6" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="270.56" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Jan 12</tspan></text>
+    <line x1="351.5" y1="164.0" x2="351.5" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="335.52" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Jan 19</tspan></text>
+    <line x1="416.5" y1="164.0" x2="416.5" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="400.48" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Jan 26</tspan></text>
+    <line x1="481.4" y1="164.0" x2="481.4" y2="692.0" stroke="#CBD5E1" stroke-width="0.9" opacity="0.85"/>
+<text x="465.44" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Feb 02</tspan></text>
+    <line x1="546.4" y1="164.0" x2="546.4" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="530.40" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Feb 09</tspan></text>
+    <line x1="611.4" y1="164.0" x2="611.4" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="595.36" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Feb 16</tspan></text>
+    <line x1="676.3" y1="164.0" x2="676.3" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="660.32" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Feb 23</tspan></text>
+    <line x1="741.3" y1="164.0" x2="741.3" y2="692.0" stroke="#CBD5E1" stroke-width="0.9" opacity="0.85"/>
+<text x="725.28" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Mar 02</tspan></text>
+    <line x1="806.2" y1="164.0" x2="806.2" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="790.25" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Mar 09</tspan></text>
+    <line x1="871.2" y1="164.0" x2="871.2" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+    <line x1="936.2" y1="164.0" x2="936.2" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="920.17" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Mar 23</tspan></text>
+    <line x1="1001.1" y1="164.0" x2="1001.1" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="985.13" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Mar 30</tspan></text>
+    <line x1="1066.1" y1="164.0" x2="1066.1" y2="692.0" stroke="#CBD5E1" stroke-width="0.9" opacity="0.85"/>
+<text x="1050.09" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Apr 06</tspan></text>
+    <line x1="1131.0" y1="164.0" x2="1131.0" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="1115.05" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Apr 13</tspan></text>
+    <line x1="1196.0" y1="164.0" x2="1196.0" y2="692.0" stroke="#E2E8F0" stroke-width="0.9" opacity="0.72" stroke-dasharray="3 3"/>
+<text x="1180.01" y="153.60" font-size="10.0" font-weight="400" fill="#64748B" text-anchor="start" xml:space="preserve"><tspan font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace">Apr 20</tspan></text>
+    <line x1="236.0" y1="112.0" x2="236.0" y2="692.0" stroke="#CBD5E1" stroke-width="1.1"/>
+    <g data-group="sec_core">
+      <rect x="36.0" y="164.0" width="1272.0" height="32.0" fill="#F8FBFF"/>
+      <rect x="36.0" y="164.0" width="4" height="224.0" fill="#2563EB"/>
+      <line x1="36.0" y1="164.0" x2="1308.0" y2="164.0" stroke="#E2E8F0" stroke-width="0.9"/>
+      <line x1="36.0" y1="196.0" x2="1308.0" y2="196.0" stroke="#E2E8F0" stroke-width="0.8"/>
+<text x="52.00" y="185.23" font-size="12.0" font-weight="700" fill="#1E3A8A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Core Engine · </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">纯</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> Rust </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">排版内核</tspan></text>
+    </g>
+    <g data-group="sec_studio">
+      <rect x="36.0" y="388.0" width="1272.0" height="32.0" fill="#F7FEFD"/>
+      <rect x="36.0" y="388.0" width="4" height="128.0" fill="#0D9488"/>
+      <line x1="36.0" y1="388.0" x2="1308.0" y2="388.0" stroke="#E2E8F0" stroke-width="0.9"/>
+      <line x1="36.0" y1="420.0" x2="1308.0" y2="420.0" stroke="#E2E8F0" stroke-width="0.8"/>
+<text x="52.00" y="409.23" font-size="12.0" font-weight="700" fill="#134E4A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Desktop Studio · </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">交互微调工作台</tspan></text>
+    </g>
+    <g data-group="sec_eco">
+      <rect x="36.0" y="516.0" width="1272.0" height="32.0" fill="#FAF9FF"/>
+      <rect x="36.0" y="516.0" width="4" height="176.0" fill="#7C3AED"/>
+      <line x1="36.0" y1="516.0" x2="1308.0" y2="516.0" stroke="#E2E8F0" stroke-width="0.9"/>
+      <line x1="36.0" y1="548.0" x2="1308.0" y2="548.0" stroke="#E2E8F0" stroke-width="0.8"/>
+<text x="52.00" y="537.23" font-size="12.0" font-weight="700" fill="#4C1D95" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Open Ecosystem · </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">多端集成与发版</tspan></text>
+    </g>
+  </g>
+  <g class="gantt-today">
+    <line x1="889.8" y1="164.0" x2="889.8" y2="692.0" stroke="#EA580C" stroke-width="1.6" stroke-dasharray="5 3" opacity="0.88"/>
+    <rect x="869.5" y="145.0" width="40.5" height="17.0" rx="8.5" fill="#EA580C"/>
+<text x="875.52" y="156.96" font-size="9.5" font-weight="700" fill="#FFFFFF" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Today</tspan></text>
+  </g>
+  <g class="gantt-row-labels">
+    <circle cx="55.0" cy="220.0" r="3.2" fill="#2563EB" stroke="#2563EB" stroke-width="1.4"/>
+<text x="66.00" y="225.23" font-size="12.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">IR v0.1 </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">规格与校验器</tspan></text>
+    <circle cx="55.0" cy="268.0" r="3.2" fill="#2563EB" stroke="#2563EB" stroke-width="1.4"/>
+<text x="66.00" y="273.23" font-size="12.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">8px A* </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">正交避障路由</tspan></text>
+    <circle cx="55.0" cy="316.0" r="3.2" fill="#2563EB" stroke="#2563EB" stroke-width="1.4"/>
+<text x="66.00" y="321.23" font-size="12.0" font-weight="400" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">C4 </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">与甘特图排版引擎</tspan></text>
+    <polygon points="55.0,360.0 59.0,364.0 55.0,368.0 51.0,364.0" fill="#2563EB"/>
+<text x="66.00" y="369.23" font-size="12.0" font-weight="400" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">v0.7 Beta </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">内核冻结</tspan></text>
+    <circle cx="55.0" cy="444.0" r="3.2" fill="#0D9488" stroke="#0D9488" stroke-width="1.4"/>
+<text x="66.00" y="449.23" font-size="12.0" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">60fps </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">视口与端口连线</tspan></text>
+    <circle cx="55.0" cy="492.0" r="3.2" fill="#0D9488" stroke="#0D9488" stroke-width="1.4"/>
+<text x="66.00" y="497.23" font-size="12.0" font-weight="400" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">双语界面与检查器</tspan></text>
+    <circle cx="55.0" cy="572.0" r="3.2" fill="#DC2626" stroke="#DC2626" stroke-width="1.4"/>
+<text x="66.00" y="577.23" font-size="12.0" font-weight="400" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Mermaid </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">全图种无损导入</tspan></text>
+    <circle cx="55.0" cy="620.0" r="3.2" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.4"/>
+<text x="66.00" y="625.23" font-size="12.0" font-weight="400" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">WASM Playground </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">与</tspan><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"> MCP</tspan></text>
+    <polygon points="55.0,664.0 59.0,668.0 55.0,672.0 51.0,668.0" fill="#DC2626"/>
+<text x="66.00" y="673.23" font-size="12.0" font-weight="400" fill="#0F172A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">v1.0 </tspan><tspan font-family="'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">正式开源发布</tspan></text>
+  </g>
+  <g class="edges">
+    <path class="specdraw-edge" data-edge="ir_spec-&gt;astar_router" data-from="ir_spec" data-to="astar_router" data-from-side="right" data-to-side="left" data-dashed="false" data-flow="off" data-flow-explicit="false" data-edge-points="481.5,220.0;496.0,220.0;496.0,248.0;464.0,248.0;464.0,268.0;481.5,268.0" d="M 481.50 220.00 L 490.20 220.00 Q 496.00 220.00 496.00 225.80 L 496.00 240.00 Q 496.00 248.00 488.00 248.00 L 472.00 248.00 Q 464.00 248.00 464.00 256.00 L 464.00 261.00 Q 464.00 268.00 471.00 268.00 L 481.50 268.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path class="specdraw-pulse" data-edge-pulse="ir_spec-&gt;astar_router" data-from="ir_spec" data-to="astar_router" data-flow="off" data-flow-explicit="false" d="M 481.50 220.00 L 490.20 220.00 Q 496.00 220.00 496.00 225.80 L 496.00 240.00 Q 496.00 248.00 488.00 248.00 L 472.00 248.00 Q 464.00 248.00 464.00 256.00 L 464.00 261.00 Q 464.00 268.00 471.00 268.00 L 481.50 268.00" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="specdraw-edge-hit" data-edge="ir_spec-&gt;astar_router" data-from="ir_spec" data-to="astar_router" d="M 481.50 220.00 L 490.20 220.00 Q 496.00 220.00 496.00 225.80 L 496.00 240.00 Q 496.00 248.00 488.00 248.00 L 472.00 248.00 Q 464.00 248.00 464.00 256.00 L 464.00 261.00 Q 464.00 268.00 471.00 268.00 L 481.50 268.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="specdraw-edge" data-edge="astar_router-&gt;timeline_engine" data-from="astar_router" data-to="timeline_engine" data-from-side="right" data-to-side="left" data-dashed="false" data-flow="off" data-flow-explicit="false" data-edge-points="704.0,268.0;720.0,268.0;720.0,296.0;688.0,296.0;688.0,316.0;704.0,316.0" d="M 704.00 268.00 L 713.60 268.00 Q 720.00 268.00 720.00 274.40 L 720.00 288.00 Q 720.00 296.00 712.00 296.00 L 696.00 296.00 Q 688.00 296.00 688.00 304.00 L 688.00 309.60 Q 688.00 316.00 694.40 316.00 L 704.00 316.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path class="specdraw-pulse" data-edge-pulse="astar_router-&gt;timeline_engine" data-from="astar_router" data-to="timeline_engine" data-flow="off" data-flow-explicit="false" d="M 704.00 268.00 L 713.60 268.00 Q 720.00 268.00 720.00 274.40 L 720.00 288.00 Q 720.00 296.00 712.00 296.00 L 696.00 296.00 Q 688.00 296.00 688.00 304.00 L 688.00 309.60 Q 688.00 316.00 694.40 316.00 L 704.00 316.00" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="specdraw-edge-hit" data-edge="astar_router-&gt;timeline_engine" data-from="astar_router" data-to="timeline_engine" d="M 704.00 268.00 L 713.60 268.00 Q 720.00 268.00 720.00 274.40 L 720.00 288.00 Q 720.00 296.00 712.00 296.00 L 696.00 296.00 Q 688.00 296.00 688.00 304.00 L 688.00 309.60 Q 688.00 316.00 694.40 316.00 L 704.00 316.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="specdraw-edge" data-edge="studio_viewport-&gt;studio_inspector" data-from="studio_viewport" data-to="studio_inspector" data-from-side="right" data-to-side="left" data-dashed="false" data-flow="off" data-flow-explicit="false" data-edge-points="825.0,444.0;840.0,444.0;840.0,472.0;808.0,472.0;808.0,492.0;825.0,492.0" d="M 825.00 444.00 L 834.00 444.00 Q 840.00 444.00 840.00 450.00 L 840.00 464.00 Q 840.00 472.00 832.00 472.00 L 816.00 472.00 Q 808.00 472.00 808.00 480.00 L 808.00 485.20 Q 808.00 492.00 814.80 492.00 L 825.00 492.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path class="specdraw-pulse" data-edge-pulse="studio_viewport-&gt;studio_inspector" data-from="studio_viewport" data-to="studio_inspector" data-flow="off" data-flow-explicit="false" d="M 825.00 444.00 L 834.00 444.00 Q 840.00 444.00 840.00 450.00 L 840.00 464.00 Q 840.00 472.00 832.00 472.00 L 816.00 472.00 Q 808.00 472.00 808.00 480.00 L 808.00 485.20 Q 808.00 492.00 814.80 492.00 L 825.00 492.00" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="specdraw-edge-hit" data-edge="studio_viewport-&gt;studio_inspector" data-from="studio_viewport" data-to="studio_inspector" d="M 825.00 444.00 L 834.00 444.00 Q 840.00 444.00 840.00 450.00 L 840.00 464.00 Q 840.00 472.00 832.00 472.00 L 816.00 472.00 Q 808.00 472.00 808.00 480.00 L 808.00 485.20 Q 808.00 492.00 814.80 492.00 L 825.00 492.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="specdraw-edge" data-edge="mermaid_import-&gt;wasm_playground" data-from="mermaid_import" data-to="wasm_playground" data-from-side="right" data-to-side="left" data-dashed="false" data-flow="off" data-flow-explicit="false" data-edge-points="982.5,572.0;1000.0,572.0;1000.0,600.0;968.0,600.0;968.0,620.0;982.5,620.0" d="M 982.50 572.00 L 993.00 572.00 Q 1000.00 572.00 1000.00 579.00 L 1000.00 592.00 Q 1000.00 600.00 992.00 600.00 L 976.00 600.00 Q 968.00 600.00 968.00 608.00 L 968.00 614.20 Q 968.00 620.00 973.80 620.00 L 982.50 620.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path class="specdraw-pulse" data-edge-pulse="mermaid_import-&gt;wasm_playground" data-from="mermaid_import" data-to="wasm_playground" data-flow="off" data-flow-explicit="false" d="M 982.50 572.00 L 993.00 572.00 Q 1000.00 572.00 1000.00 579.00 L 1000.00 592.00 Q 1000.00 600.00 992.00 600.00 L 976.00 600.00 Q 968.00 600.00 968.00 608.00 L 968.00 614.20 Q 968.00 620.00 973.80 620.00 L 982.50 620.00" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="specdraw-edge-hit" data-edge="mermaid_import-&gt;wasm_playground" data-from="mermaid_import" data-to="wasm_playground" d="M 982.50 572.00 L 993.00 572.00 Q 1000.00 572.00 1000.00 579.00 L 1000.00 592.00 Q 1000.00 600.00 992.00 600.00 L 976.00 600.00 Q 968.00 600.00 968.00 608.00 L 968.00 614.20 Q 968.00 620.00 973.80 620.00 L 982.50 620.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path class="specdraw-edge" data-edge="m_beta-&gt;m_ga" data-from="m_beta" data-to="m_ga" data-from-side="right" data-to-side="left" data-dashed="false" data-flow="off" data-flow-explicit="false" data-edge-points="974.0,364.0;992.0,364.0;992.0,368.0;1176.0,368.0;1176.0,648.0;1120.0,648.0;1120.0,668.0;1139.5,668.0" d="M 974.00 364.00 L 990.40 364.00 Q 992.00 364.00 992.00 365.60 L 992.00 366.40 Q 992.00 368.00 993.60 368.00 L 1168.00 368.00 Q 1176.00 368.00 1176.00 376.00 L 1176.00 640.00 Q 1176.00 648.00 1168.00 648.00 L 1154.50 648.00 A 5.0 5.0 0 0 0 1144.50 648.00 L 1128.00 648.00 Q 1120.00 648.00 1120.00 656.00 L 1120.00 660.20 Q 1120.00 668.00 1127.80 668.00 L 1139.50 668.00" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-normal)"/>
+    <path class="specdraw-pulse" data-edge-pulse="m_beta-&gt;m_ga" data-from="m_beta" data-to="m_ga" data-flow="off" data-flow-explicit="false" d="M 974.00 364.00 L 990.40 364.00 Q 992.00 364.00 992.00 365.60 L 992.00 366.40 Q 992.00 368.00 993.60 368.00 L 1168.00 368.00 Q 1176.00 368.00 1176.00 376.00 L 1176.00 640.00 Q 1176.00 648.00 1168.00 648.00 L 1154.50 648.00 A 5.0 5.0 0 0 0 1144.50 648.00 L 1128.00 648.00 Q 1120.00 648.00 1120.00 656.00 L 1120.00 660.20 Q 1120.00 668.00 1127.80 668.00 L 1139.50 668.00" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="specdraw-edge-hit" data-edge="m_beta-&gt;m_ga" data-from="m_beta" data-to="m_ga" d="M 974.00 364.00 L 990.40 364.00 Q 992.00 364.00 992.00 365.60 L 992.00 366.40 Q 992.00 368.00 993.60 368.00 L 1168.00 368.00 Q 1176.00 368.00 1176.00 376.00 L 1176.00 640.00 Q 1176.00 648.00 1168.00 648.00 L 1154.50 648.00 A 5.0 5.0 0 0 0 1144.50 648.00 L 1128.00 648.00 Q 1120.00 648.00 1120.00 656.00 L 1120.00 660.20 Q 1120.00 668.00 1127.80 668.00 L 1139.50 668.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path data-edge-halo="d_crit_beta" data-from="timeline_engine" data-to="m_beta" d="M 964.00 316.00 L 976.00 316.00 Q 984.00 316.00 984.00 324.00 L 984.00 328.00 Q 984.00 336.00 976.00 336.00 L 971.20 336.00 Q 964.00 336.00 964.00 343.20 L 964.00 354.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path class="specdraw-edge" data-edge="d_crit_beta" data-from="timeline_engine" data-to="m_beta" data-from-side="right" data-to-side="top" data-dashed="false" data-flow="off" data-flow-explicit="false" data-edge-points="964.0,316.0;984.0,316.0;984.0,336.0;964.0,336.0;964.0,354.0" d="M 964.00 316.00 L 976.00 316.00 Q 984.00 316.00 984.00 324.00 L 984.00 328.00 Q 984.00 336.00 976.00 336.00 L 971.20 336.00 Q 964.00 336.00 964.00 343.20 L 964.00 354.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path class="specdraw-pulse" data-edge-pulse="d_crit_beta" data-from="timeline_engine" data-to="m_beta" data-flow="off" data-flow-explicit="false" d="M 964.00 316.00 L 976.00 316.00 Q 984.00 316.00 984.00 324.00 L 984.00 328.00 Q 984.00 336.00 976.00 336.00 L 971.20 336.00 Q 964.00 336.00 964.00 343.20 L 964.00 354.00" fill="none" stroke="#EA580C" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="specdraw-edge-hit" data-edge="d_crit_beta" data-from="timeline_engine" data-to="m_beta" d="M 964.00 316.00 L 976.00 316.00 Q 984.00 316.00 984.00 324.00 L 984.00 328.00 Q 984.00 336.00 976.00 336.00 L 971.20 336.00 Q 964.00 336.00 964.00 343.20 L 964.00 354.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+    <path data-edge-halo="d_crit_launch" data-from="wasm_playground" data-to="m_ga" d="M 1149.50 620.00 L 1160.60 620.00 Q 1168.00 620.00 1168.00 627.40 L 1168.00 632.60 Q 1168.00 640.00 1160.60 640.00 L 1156.70 640.00 Q 1149.50 640.00 1149.50 647.20 L 1149.50 658.00" fill="none" stroke="#FAFBFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path class="specdraw-edge" data-edge="d_crit_launch" data-from="wasm_playground" data-to="m_ga" data-from-side="right" data-to-side="top" data-dashed="false" data-flow="off" data-flow-explicit="false" data-edge-points="1149.5,620.0;1168.0,620.0;1168.0,640.0;1149.5,640.0;1149.5,658.0" d="M 1149.50 620.00 L 1160.60 620.00 Q 1168.00 620.00 1168.00 627.40 L 1168.00 632.60 Q 1168.00 640.00 1160.60 640.00 L 1156.70 640.00 Q 1149.50 640.00 1149.50 647.20 L 1149.50 658.00" fill="none" stroke="#EA580C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-main)"/>
+    <path class="specdraw-pulse" data-edge-pulse="d_crit_launch" data-from="wasm_playground" data-to="m_ga" data-flow="off" data-flow-explicit="false" d="M 1149.50 620.00 L 1160.60 620.00 Q 1168.00 620.00 1168.00 627.40 L 1168.00 632.60 Q 1168.00 640.00 1160.60 640.00 L 1156.70 640.00 Q 1149.50 640.00 1149.50 647.20 L 1149.50 658.00" fill="none" stroke="#EA580C" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>
+    <path class="specdraw-edge-hit" data-edge="d_crit_launch" data-from="wasm_playground" data-to="m_ga" d="M 1149.50 620.00 L 1160.60 620.00 Q 1168.00 620.00 1168.00 627.40 L 1168.00 632.60 Q 1168.00 640.00 1160.60 640.00 L 1156.70 640.00 Q 1149.50 640.00 1149.50 647.20 L 1149.50 658.00" fill="none" stroke="transparent" stroke-width="12" pointer-events="stroke"/>
+  </g>
+  <g class="edge-labels">
+  </g>
+  <g class="gantt-tasks">
+    <g data-node="ir_spec" data-gantt-status="done">
+      <rect x="286.5" y="207.0" width="195.0" height="26.0" rx="6" fill="#EFF6FF" filter="url(#card-shadow)"/>
+      <rect x="286.5" y="207.0" width="195.0" height="26.0" rx="6" fill="#DBEAFE"/>
+      <rect x="289.5" y="228.8" width="189.0" height="3.2" rx="1.6" fill="#2563EB"/>
+      <rect x="286.5" y="207.0" width="195.0" height="26.0" rx="6" fill="none" stroke="#93C5FD" stroke-width="1.2"/>
+      <path d="M 294.0 220.2 L 296.5 222.8 L 301.3 217.4" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="354.30" y="222.82" font-size="10.5" font-weight="700" fill="#1E3A8A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">100% · @core</tspan></text>
+    </g>
+    <g data-node="astar_router" data-gantt-status="done">
+      <rect x="481.5" y="255.0" width="222.5" height="26.0" rx="6" fill="#EFF6FF" filter="url(#card-shadow)"/>
+      <rect x="481.5" y="255.0" width="222.5" height="26.0" rx="6" fill="#DBEAFE"/>
+      <rect x="484.5" y="276.8" width="216.5" height="3.2" rx="1.6" fill="#2563EB"/>
+      <rect x="481.5" y="255.0" width="222.5" height="26.0" rx="6" fill="none" stroke="#93C5FD" stroke-width="1.2"/>
+      <path d="M 489.0 268.2 L 491.5 270.8 L 496.3 265.4" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="563.05" y="270.82" font-size="10.5" font-weight="700" fill="#1E3A8A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">100% · @core</tspan></text>
+    </g>
+    <g data-node="timeline_engine" data-gantt-status="active">
+      <rect x="704.0" y="303.0" width="260.0" height="26.0" rx="6" fill="#EFF6FF" filter="url(#card-shadow)"/>
+      <rect x="704.0" y="303.0" width="187.2" height="26.0" rx="6" fill="#DBEAFE"/>
+      <rect x="707.0" y="324.8" width="181.2" height="3.2" rx="1.6" fill="#2563EB"/>
+      <rect x="706.0" y="307.0" width="3.5" height="18.0" rx="1.75" fill="#2563EB"/>
+      <rect x="704.0" y="303.0" width="260.0" height="26.0" rx="6" fill="none" stroke="#2563EB" stroke-width="1.6"/>
+<text x="796.88" y="318.82" font-size="10.5" font-weight="700" fill="#1E3A8A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">72% · @layout</tspan></text>
+    </g>
+    <g data-node="m_beta" data-gantt-status="milestone">
+      <polygon points="964.0,354.0 974.0,364.0 964.0,374.0 954.0,364.0" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.0" filter="url(#card-shadow)"/>
+      <polygon points="964.0,354.0 974.0,364.0 964.0,374.0 954.0,364.0" fill="none" stroke="#93C5FD" stroke-width="1.0"/>
+<text x="876.25" y="367.82" font-size="10.5" font-weight="700" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Mar 26 · Beta</tspan></text>
+    </g>
+    <g data-node="studio_viewport" data-gantt-status="done">
+      <rect x="546.5" y="431.0" width="278.5" height="26.0" rx="6" fill="#F0FDFA" filter="url(#card-shadow)"/>
+      <rect x="546.5" y="431.0" width="278.5" height="26.0" rx="6" fill="#CCFBF1"/>
+      <rect x="549.5" y="452.8" width="272.5" height="3.2" rx="1.6" fill="#0D9488"/>
+      <rect x="546.5" y="431.0" width="278.5" height="26.0" rx="6" fill="none" stroke="#5EEAD4" stroke-width="1.2"/>
+      <path d="M 554.0 444.2 L 556.5 446.8 L 561.3 441.4" fill="none" stroke="#0D9488" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="651.42" y="446.82" font-size="10.5" font-weight="700" fill="#134E4A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">100% · @studio</tspan></text>
+    </g>
+    <g data-node="studio_inspector" data-gantt-status="active">
+      <rect x="825.0" y="479.0" width="232.0" height="26.0" rx="6" fill="#F0FDFA" filter="url(#card-shadow)"/>
+      <rect x="825.0" y="479.0" width="150.8" height="26.0" rx="6" fill="#CCFBF1"/>
+      <rect x="828.0" y="500.8" width="144.8" height="3.2" rx="1.6" fill="#0D9488"/>
+      <rect x="827.0" y="483.0" width="3.5" height="18.0" rx="1.75" fill="#0D9488"/>
+      <rect x="825.0" y="479.0" width="232.0" height="26.0" rx="6" fill="none" stroke="#0D9488" stroke-width="1.6"/>
+<text x="903.33" y="494.82" font-size="10.5" font-weight="700" fill="#134E4A" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">65% · @studio</tspan></text>
+    </g>
+    <g data-node="mermaid_import" data-gantt-status="critical">
+      <rect x="741.5" y="559.0" width="241.0" height="26.0" rx="6" fill="#FEF2F2" filter="url(#card-shadow)"/>
+      <rect x="741.5" y="559.0" width="132.6" height="26.0" rx="6" fill="#FEE2E2"/>
+      <rect x="744.5" y="580.8" width="126.6" height="3.2" rx="1.6" fill="#DC2626"/>
+      <rect x="743.5" y="563.0" width="3.5" height="18.0" rx="1.75" fill="#DC2626"/>
+      <rect x="741.5" y="559.0" width="241.0" height="26.0" rx="6" fill="none" stroke="#DC2626" stroke-width="1.6"/>
+<text x="831.13" y="574.82" font-size="10.5" font-weight="700" fill="#7F1D1D" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">55% · @eco</tspan></text>
+    </g>
+    <g data-node="wasm_playground" data-gantt-status="planned">
+      <rect x="982.5" y="607.0" width="167.0" height="26.0" rx="6" fill="#F5F3FF" filter="url(#card-shadow)"/>
+      <rect x="982.5" y="607.0" width="167.0" height="26.0" rx="6" fill="none" stroke="#C4B5FD" stroke-width="1.2" stroke-dasharray="4 2"/>
+<text x="1051.23" y="622.82" font-size="10.5" font-weight="700" fill="#4C1D95" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">@eco</tspan></text>
+    </g>
+    <g data-node="m_ga" data-gantt-status="milestone">
+      <polygon points="1149.5,658.0 1159.5,668.0 1149.5,678.0 1139.5,668.0" fill="#DC2626" stroke="#FFFFFF" stroke-width="2.0" filter="url(#card-shadow)"/>
+      <polygon points="1149.5,658.0 1159.5,668.0 1149.5,678.0 1139.5,668.0" fill="none" stroke="#FCA5A5" stroke-width="1.0"/>
+<text x="1169.50" y="671.82" font-size="10.5" font-weight="700" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Apr 15 · GA</tspan></text>
+    </g>
+  </g>
+  <g class="gantt-legend">
+    <rect x="783.3" y="706.0" width="524.7" height="26.0" rx="13" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <rect x="797.3" y="715.0" width="12" height="8" rx="2.5" fill="#D1FAE5" stroke="#059669" stroke-width="1.3"/>
+<text x="814.27" y="722.82" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Done</tspan></text>
+    <rect x="861.5" y="715.0" width="12" height="8" rx="2.5" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.3"/>
+<text x="878.47" y="722.82" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Active</tspan></text>
+    <rect x="930.5" y="715.0" width="12" height="8" rx="2.5" fill="#E2E8F0" stroke="#475569" stroke-width="1.3" stroke-dasharray="3 1.5"/>
+<text x="947.51" y="722.82" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Planned</tspan></text>
+    <rect x="1008.6" y="715.0" width="12" height="8" rx="2.5" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.3"/>
+<text x="1025.61" y="722.82" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Critical</tspan></text>
+    <polygon points="1087.4,714.0 1092.4,719.0 1087.4,724.0 1082.4,719.0" fill="#7C3AED"/>
+<text x="1098.40" y="722.82" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Milestone</tspan></text>
+    <line x1="1173.6" y1="713.0" x2="1173.6" y2="725.0" stroke="#EA580C" stroke-width="1.8" stroke-dasharray="3 2"/>
+<text x="1184.58" y="722.82" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start" xml:space="preserve"><tspan font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">Today (2026-03-18)</tspan></text>
+  </g>
+  <rect x="36.0" y="112.0" width="1272.0" height="580.0" rx="10" fill="none" stroke="#CBD5E1" stroke-width="1.2"/>
+</svg>

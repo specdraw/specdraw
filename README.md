@@ -15,7 +15,7 @@
 
 **AI-Native Declarative Engineering Diagram Engine (Pure Rust) + Single-Binary CLI & MCP Server + Native Dioxus 0.7 Desktop App + Zero-Backend WASM Playground**
 
-Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` — never compute pixel coordinates by hand. **SpecDraw** compiles declarative IR into publication-grade **SVG, 2× PNG, and vector PDF** diagrams across **7 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **8 deterministic geometric lint gates** so AI Agents self-heal diagrams to zero overlaps in 1–2 turns (via `specdraw` CLI / `specdraw mcp` + Skill) and humans can refine node layouts and edge waypoints in the native **SpecDraw** desktop app without ever colliding with semantic edits.
+Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` — never compute pixel coordinates by hand. **SpecDraw** compiles declarative IR into publication-grade **SVG, 2× PNG, and vector PDF** diagrams across **9 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **8 deterministic geometric lint gates** so AI Agents self-heal diagrams to zero overlaps in 1–2 turns (via `specdraw` CLI / `specdraw mcp` + Skill) and humans can refine node layouts and edge waypoints in the native **SpecDraw** desktop app without ever colliding with semantic edits.
 
 ![SpecDraw Architecture Diagram in Blueprint Theme](docs/showcase/svg/arch-engine.blueprint.svg)
 
@@ -23,30 +23,36 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` �
 | :---: | :---: | :---: |
 | ![Flowchart](docs/showcase/svg/mermaid-imported-flow.light.svg) | ![Class](docs/showcase/svg/class-order-domain.academic.svg) | ![Mindmap](docs/showcase/svg/mindmap-roadmap.sketch.svg) |
 
+| C4 Container Model (Light) | Gantt Release Roadmap (Light) |
+| :---: | :---: |
+| ![C4 Container](docs/showcase/svg/c4-ecommerce-containers.light.svg) | ![Gantt Roadmap](docs/showcase/svg/gantt-release-roadmap.light.svg) |
+
 ---
 
 ## Highlights
 
 - **Single Source of Truth (IR v0.1)**: Lossless YAML (`.specdraw.yaml`) & JSON (`.specdraw.json`) dual encoding with strict `deny_unknown_fields`, Draft 2020-12 JSON Schema export (`schemars`), and physical separation between semantic topology (`diagram`) and interactive visual tweaks (`overrides`).
-- **7 Core Engineering Diagram Kinds**:
-  - `arch` — 12-column layered architecture swimlanes with semantic shapes (`card`, `queue`, `macro`, `kernel`, `database`, `container`) & hot-path highlighting
+- **9 Core Engineering Diagram Kinds**:
+  - `arch` — 12-column layered architecture swimlanes with 10 semantic shapes (`card`, `queue`, `macro`, `kernel`, `database`, `container`, `cloud`, `gateway`, `cache`, `user`) & hot-path highlighting
+  - `c4` — C4 software architecture models (Context / Container / Component) with person, external/internal system, container, database & queue shapes, dashed boundaries, technology badges & protocol-labeled relations
+  - `gantt` — Publication-grade Gantt / engineering roadmaps with grouped section lanes, calendar timeline headers, progress fills, diamond milestones, dependency arrows & today markers
   - `mindmap` — Balanced bi-directional Tidy Tree with tapered Bezier ribbons, `+N` collapse badges & cross-branch A* links
   - `sequence` — UML lifelines, activation bars, self-calls, nested `alt`/`opt`/`loop`/`par`/`critical`/`break` fragments, notes & phase dividers
-  - `flowchart` — Compound `dagre` nested subgraphs + cycles + 8 semantic shapes + 8px-grid A* orthogonal routing
+  - `flowchart` — Compound `dagre` nested subgraphs + cycles + 12 semantic shapes (including cloud-native `cloud`, `gateway`, `cache`, `user`) + 8px-grid A* orthogonal routing
   - `class` — Compartmentalized UML class/trait/interface/enum cards, tabbed packages & authentic UML relationship markers
   - `er` — Database table cards (`PK`/`FK`/`UK` badges, zebra rows) & Crow's-Foot cardinality markers (`||`, `o|`, `|<`, `o<`)
   - `state` — Finite state machines with initial dots (`●`), final bullseyes (`◉`), choice diamonds (`◇`), composite regions & right-side self-loops
 - **5 WCAG-AA Verified Visual Themes**: `editorial-light`, `editorial-dark`, `blueprint`, `academic`, and `sketch` — mathematically verified for contrast across all 8 semantic tones and 4 edge styles.
 - **Zero `<foreignObject>` Pixel Parity**: Bundles 5 SIL OFL 1.1 fonts (`Inter`, `JetBrains Mono`, GB2312-subset `Noto Sans SC`) shaped by `cosmic-text`, achieving `<= 1.06px` parity across CLI `resvg` PNG, `svg2pdf` vector PDF, browsers, and macOS `WKWebView`.
 - **8px-Grid A* Orthogonal Router & 8 Geometric Lint Gates**: Automatic port spreading, rounded corners, semicircular line-jump bridges, collision-free pill labels, custom multi-leg edge waypoints, and machine-readable diagnostics (`TEXT_OVERFLOW`, `NODE_OVERLAP`, `EDGE_THROUGH_NODE`, `LABEL_COLLISION`, `SUBGRAPH_BOUNDARY_VIOLATION`, `FORBIDDEN_TOKEN`, `ASPECT_RATIO_OUT_OF_RANGE`, `ROUTING_FALLBACK`).
-- **One-Way Mermaid Import (`import --from mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle` stroke/width/dasharray & lossless connector markers), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, and `stateDiagram-v2` sources directly into `.specdraw.yaml`, with optional `--enhance` semantic styling and deterministic `--as-arch` / `specdraw convert --to arch` upgrade into 12-column layered architecture diagrams.
+- **One-Way Mermaid Import (`import --from mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle` stroke/width/dasharray, lossless connector markers & Mermaid v11 `@{ shape: ... }` cloud shapes), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`, and `gantt` sources directly into `.specdraw.yaml`, with optional `--enhance` semantic styling and deterministic `--as-arch` / `specdraw convert --to arch` upgrade (preserving cloud-native shapes 1:1) into 12-column layered architecture diagrams.
 - **Visual Styling, Directional Flow, Spatial Pinning & Interactive Waypoints**:
   - Customize any edge's `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), semantic `tone`, or `#RRGGBB` `color` — written cleanly inline in IR (`override > inline > semantic default`).
   - Visualize dependency flow with animated SVG pulses (defaulting to `Hover` in Desktop Studio and `Auto` in Playground, toggleable via `Hover / Auto / All / Marked / Off`, respecting `prefers-reduced-motion` and staying 100% static in PNG/PDF exports).
   - Topology edits (adding/deleting edges or nodes) automatically freeze existing node coordinates via backward-compatible `overrides.nodes.<id>.{x, y}` for `0px` jump stability, paired with one-click `Auto-Layout` and 60fps interactive edge waypoints (`overrides.edges[*].waypoints`).
 - **Native Dioxus 0.7 Desktop App & Zero-Backend WASM Playground**:
   - **SpecDraw Desktop** (`crates/specdraw-studio`, built with Dioxus 0.7 & [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)) delivers a native bilingual (**English / 简体中文**) 3-pane workbench with `Settings (⌘,)` (locale, chrome appearance decoupling, bundled `Maple Mono CN` / custom code font & size, defaults), collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, syntax-highlighted IR & Mermaid editors with Canvas ↔ IR line sync & debounced Auto-Apply, 4-way node port drag-to-connect & edge endpoint reconnect/disconnect, SVG visual connector builder, 5 compact context menus, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, macOS trackpad 2-finger pan & pinch/`⌘+wheel` zoom, toggleable pure-SVG Minimap (`M`), non-blocking background **Copy 2× PNG** (`⇧⌘C`) & multi-theme **Export Bundle**, OS **Copy SVG** (`⌥⌘C`) / **Copy IR**, native Save As (SVG / PNG / PDF), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
-  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`4.5 MiB` optimized, zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/) with pan/zoom/fit preview, Flow mode switcher, hover dependency focus, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
+  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`4.84 MiB` optimized, `< 5 MiB` budget, zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/) with all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
 
 ---
 
@@ -57,7 +63,7 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` �
 ```bash
 cargo build --release -p specdraw-cli
 
-# Generate a starter template (arch | mindmap | sequence | flowchart | class | er | state)
+# Generate a starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
 ./target/release/specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
 # Run layout + A* routing + all 8 deterministic geometric lint gates (supports batch multi-file input)
@@ -126,17 +132,19 @@ python3 -m http.server 8080 --directory playground
 
 ## Showcase & Release Benchmarks
 
-Measured with release `specdraw` (~14 MB stripped self-contained single binary; zero Node.js / Chromium):
+Measured with release `specdraw` (~15 MB stripped self-contained single binary; zero Node.js / Chromium):
 
 | Kind | Golden Fixture | Size | Crossings | Lint | SVG Time | 2× PNG + PDF |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `arch` | [arch-engine.specdraw.yaml](fixtures/arch-engine.specdraw.yaml) | 1440×876 | 0 | 0 err / 0 warn | **2.92 ms** | 159.81 ms |
-| `mindmap` | [mindmap-roadmap.specdraw.yaml](fixtures/mindmap-roadmap.specdraw.yaml) | 1394×727 | 0 | 0 err / 0 warn | **5.45 ms** | 57.91 ms |
-| `sequence` | [sequence-self-heal.specdraw.yaml](fixtures/sequence-self-heal.specdraw.yaml) | 1461×1208 | 0 | 0 err / 0 warn | **2.04 ms** | 77.36 ms |
-| `flowchart` | [flowchart-ecommerce.specdraw.yaml](fixtures/flowchart-ecommerce.specdraw.yaml) | 1408×1972 | 0 | 0 err / 0 warn | **14.93 ms** | 140.07 ms |
-| `class` | [class-order-domain.specdraw.yaml](fixtures/class-order-domain.specdraw.yaml) | 1321×998 | 0 | 0 err / 0 warn | **5.69 ms** | 153.52 ms |
-| `er` | [er-saas-billing.specdraw.yaml](fixtures/er-saas-billing.specdraw.yaml) | 770×1342 | 0 | 0 err / 0 warn | **3.65 ms** | 132.03 ms |
-| `state` | [state-order-lifecycle.specdraw.yaml](fixtures/state-order-lifecycle.specdraw.yaml) | 929×1228 | 0 | 0 err / 0 warn | **3.88 ms** | 69.29 ms |
+| `arch` | [arch-engine.specdraw.yaml](fixtures/arch-engine.specdraw.yaml) | 1440×876 | 0 | 0 err / 0 warn | **2.72 ms** | 114.28 ms |
+| `c4` | [c4-ecommerce-containers.specdraw.yaml](fixtures/c4-ecommerce-containers.specdraw.yaml) | 1173×1380 | 0 | 0 err / 0 warn | **3.98 ms** | 144.08 ms |
+| `gantt` | [gantt-release-roadmap.specdraw.yaml](fixtures/gantt-release-roadmap.specdraw.yaml) | 1344×776 | 1 | 0 err / 0 warn | **2.04 ms** | 493.21 ms |
+| `mindmap` | [mindmap-roadmap.specdraw.yaml](fixtures/mindmap-roadmap.specdraw.yaml) | 1394×727 | 0 | 0 err / 0 warn | **4.05 ms** | 53.44 ms |
+| `sequence` | [sequence-self-heal.specdraw.yaml](fixtures/sequence-self-heal.specdraw.yaml) | 1461×1208 | 0 | 0 err / 0 warn | **1.59 ms** | 71.20 ms |
+| `flowchart` | [flowchart-ecommerce.specdraw.yaml](fixtures/flowchart-ecommerce.specdraw.yaml) | 1408×1972 | 0 | 0 err / 0 warn | **13.93 ms** | 138.00 ms |
+| `class` | [class-order-domain.specdraw.yaml](fixtures/class-order-domain.specdraw.yaml) | 1321×998 | 0 | 0 err / 0 warn | **3.72 ms** | 146.95 ms |
+| `er` | [er-saas-billing.specdraw.yaml](fixtures/er-saas-billing.specdraw.yaml) | 770×1342 | 0 | 0 err / 0 warn | **2.90 ms** | 127.99 ms |
+| `state` | [state-order-lifecycle.specdraw.yaml](fixtures/state-order-lifecycle.specdraw.yaml) | 929×1228 | 0 | 0 err / 0 warn | **3.68 ms** | 66.42 ms |
 
 Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-node / 320-edge flowchart renders pure SVG in **118.3 ms** (`0` errors). See [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md) for side-by-side Mermaid migration examples and visual theme previews.
 
@@ -146,11 +154,11 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 
 | Crate / Path | Role | Boundary |
 | :--- | :--- | :--- |
-| `crates/specdraw-core` | IR v0.1, Mermaid importer, `cosmic-text` shaper, 7 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
+| `crates/specdraw-core` | IR v0.1, Mermaid importer, `cosmic-text` shaper, 9 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
 | `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`render`/`schema`) & 7-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
 | `crates/specdraw-studio` | Native bilingual **SpecDraw** Desktop App (Dioxus 0.7 + `dioxus-shadcn`) with `Settings (⌘,)`, live watching, background PNG/PDF export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
-| `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 7 zero-lint examples) | Strictly synced with `specdraw-core` schema |
-| `playground/` | Zero-backend WASM browser playground (all 7 kinds, 5 themes, Mermaid import + enhance/arch upgrade, font-consistent 2× PNG download) | Strict no-`'unsafe-eval'` CSP |
+| `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 9 zero-lint examples) | Strictly synced with `specdraw-core` schema |
+| `playground/` | Zero-backend WASM browser playground (all 9 kinds, 5 themes, Mermaid import + enhance/arch upgrade, font-consistent 2× PNG download) | Strict no-`'unsafe-eval'` CSP |
 
 ---
 

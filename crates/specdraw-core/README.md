@@ -2,7 +2,7 @@
 
 Pure-Rust declarative engineering diagram engine for **[SpecDraw](https://github.com/specdraw/specdraw)**.
 
-Compile a single semantic IR (`.specdraw.yaml` / `.specdraw.json`) into publication-grade **SVG, 2× PNG, RGBA, and vector PDF** diagrams across **7 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **`cosmic-text`** typography, an **8px-grid A\* orthogonal obstacle-avoiding router**, and **8 deterministic geometric lint gates**.
+Compile a single semantic IR (`.specdraw.yaml` / `.specdraw.json`) into publication-grade **SVG, 2× PNG, RGBA, and vector PDF** diagrams across **9 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **`cosmic-text`** typography, an **8px-grid A\* orthogonal obstacle-avoiding router**, and **8 deterministic geometric lint gates**.
 
 Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknown` compatibility (zero host imports, zero `'unsafe-eval'`).
 
@@ -10,14 +10,14 @@ Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknow
 
 ```toml
 [dependencies]
-specdraw-core = "0.6"
+specdraw-core = "0.7"
 ```
 
 For minimal WASM or custom-font builds without PNG/PDF exporters or bundled fonts:
 
 ```toml
 [dependencies]
-specdraw-core = { version = "0.6", default-features = false }
+specdraw-core = { version = "0.7", default-features = false }
 ```
 
 ## Quick Example
@@ -59,12 +59,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Key Capabilities
 
-- **7 Diagram Kinds**: `arch`, `mindmap`, `sequence`, `flowchart`, `class`, `er`, `state`
+- **9 Diagram Kinds**: `arch`, `c4`, `gantt`, `mindmap`, `sequence`, `flowchart`, `class`, `er`, `state`
+- **Cloud-Native Semantic Shapes**: Built-in `cloud`, `gateway`, `cache`, and `user` pure-SVG shapes across `arch` (10 explicit shapes) and `flowchart` (12 shapes), preserved 1:1 during `flowchart → arch` conversion
 - **5 WCAG-AA Themes**: `editorial-light`, `editorial-dark`, `blueprint`, `academic`, `sketch`
-- **Unified Edge Visual Styling**: Inline `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), custom `tone` / `#RRGGBB` `color`, and `override > inline > semantic default` resolution across all 7 kinds
+- **Unified Edge Visual Styling**: Inline `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), custom `tone` / `#RRGGBB` `color`, and `override > inline > semantic default` resolution across connector-based kinds
 - **Spatial Stability & Conversion**: Backward-compatible absolute node pinning (`overrides.nodes.<id>.{x, y}`), deterministic Flowchart → Layered Architecture upgrade (`convert::convert_flowchart_to_arch`), and bounded IR numerics with cross-edge A\* scratch reuse
 - **On-Demand Rendering Targets**: `Engine::render_with_target` (`RenderTarget::{LintOnly, BrowserOnly, UsvgOnly, Dual}`) skips unused SVG serialization during `validate` and live interactive previews
-- **Mermaid One-Way Importer**: `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle`, lossless connectors/markers & optional `MermaidImportOptions { enhance: true }`), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`
+- **Mermaid One-Way Importer**: `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle`, lossless connectors/markers, Mermaid v11 `@{ shape: ... }` cloud shapes & optional `MermaidImportOptions { enhance: true }`), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`, and `gantt`
 - **WASM Bridge (`--features wasm`)**: Exposes `wasm_render`, `wasm_import_mermaid`, `wasm_import_mermaid_opts` (`enhance` / `as_arch`), and `wasm_convert_to_arch` with zero host imports and zero `'unsafe-eval'`
 
 ## Bundled Fonts & License

@@ -13,4 +13,4 @@ icon = [
   "assets/icons/app-icon.ico",
 ]
 short_description = "Declarative engineering diagram desktop app powered by SpecDraw IR"
-long_description = "Pure-Rust declarative engineering diagram desktop app supporting architecture, flowchart, sequence, mindmap, class, ER, and state diagrams with deterministic geometric lint and headless SVG/PNG/PDF export."
+long_description = "Pure-Rust declarative engineering diagram desktop app supporting architecture, C4, Gantt, flowchart, sequence, mindmap, class, ER, and state diagrams with deterministic geometric lint and headless SVG/PNG/PDF export."

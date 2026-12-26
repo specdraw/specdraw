@@ -15,10 +15,10 @@ Prebuilt single-binary archives for macOS, Linux, and Windows are also published
 ## CLI Usage
 
 ```bash
-# 1. Generate a zero-lint starter template (arch | mindmap | sequence | flowchart | class | er | state)
+# 1. Generate a zero-lint starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
 specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
-# 2. Import existing Mermaid diagrams (with optional --enhance and --as-arch upgrade)
+# 2. Import existing Mermaid diagrams (flowchart/sequence/mindmap/class/er/state/C4/gantt, with optional --enhance and --as-arch upgrade)
 specdraw import flow.mmd --from mermaid --enhance --out flow.specdraw.yaml --strict
 
 # 3. Upgrade an existing IR flowchart into a 12-column layered architecture diagram
