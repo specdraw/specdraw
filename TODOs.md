@@ -173,3 +173,27 @@
   - 扩展 `crates/specdraw-studio/src/app.rs` SSR 回归测试覆盖实时 SVG 预览条、线型/开始箭头/结束箭头图形网格、互换端头及图形化边右键菜单，确保 CSS utility 守卫通过
   - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新编译打包并 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
 
+---
+
+## Stage 10 — IR 内联连线样式（方案 A）、Mermaid 无损导入增强与 Flowchart 升格分层架构图
+
+- [ ] **S10.1**: 在 `specdraw-core` 为全 7 类图种边结构新增可选内联 `line_style` / `start_marker` / `end_marker`（方案 A），并在 7 套布局引擎落地 `override > inline > semantic default` 优先级与单测
+  - 在 `crates/specdraw-core/src/ir/mod.rs` 为 `ArchEdge` / `MindmapRelation` / `SeqMessage` / `FlowEdge` / `ClassRelation` / `ErRelation` / `StateTransition` 显式声明 3 个可选字段（保持 `#[serde(deny_unknown_fields)]` 与精确 JSON Schema，不使用 `flatten`）
+  - 同步更新 7 套布局器（`arch`/`flowchart`/`class`/`er`/`state`/`mindmap`/`sequence`）按 `override > inline > semantic default` 解析线型与起终点箭头，补齐 YAML/JSON 往返、未知字段拒绝与优先级单测
+- [ ] **S10.2**: 升级 Mermaid 导入器为无损连线/端头与 `linkStyle` 线型解析，并落地可选「SpecDraw 美学自动强化」（`--enhance`）
+  - 升级 `flowchart.rs` 无损保留 `---`/`===`/`-.-`（`end_marker: none`）、`--o`/`o--o`（`dot`）、`--x`/`x--x`/`-.-x`（`cross` + `kind: error` + 精确线型）及 `linkStyle` 的 `stroke-dasharray`/`stroke-width`
+  - 升级 `class.rs`（`<-->`/`<..>`/`*--*`/`o--o` 0 告警无损双向符号、`A .. B` 无损虚线无箭头）与 `sequence.rs`（`<<->>`/`<<-->>` 0 告警无损双箭头）
+  - 新增 `MermaidImportOptions.enhance`（默认 `false`），按节点形态/角色语义自动补齐缺失 `tone` 并为主链路开启 `animated: true`（不覆盖已有 `classDef`/`style`/`linkStyle`）；接入 CLI `--enhance` 与 MCP `specdraw_import.enhance`
+- [ ] **S10.3**: 在 `specdraw-core` 实现确定性 `convert_flowchart_to_arch` 升格引擎并接入 CLI (`--as-arch`) 与 MCP (`target_kind`)
+  - 将 `flowchart` 的 `subgraph` 拓扑排序映射为 12 列泳道 `ArchLayer`（无分组时按无环拓扑层级智能分泳道），每行限宽自动分排并保留节点形态/连线样式/主链路步骤徽章与图例，验证多组样例转换后 8 项几何质检全绿
+  - 在 CLI `specdraw import` 新增 `--as-arch` 标志，在 MCP `specdraw_import` 新增可选 `target_kind: "arch"` 参数并补齐回归测试
+- [ ] **S10.4**: 在 `specdraw-studio` (`state.rs`) 落地选项 A 内联回写、`import_mermaid_source_with_options` 与可单步 Undo 的 `convert_flowchart_to_arch`
+  - `edge_visual_style` 按 `override > inline > semantic default` 解析；`set_edge_visual_style` 将非标准连线样式直写边内联字段并清理 `overrides.edges.<key>` 冗余视觉项，确保 `Reset Overrides` 保留内联样式
+  - 同步全部语义预设修改器、`reverse_edge` 与 `insert_node_on_edge` 维护内联样式字段，补齐全 7 图种单测与 Undo/Redo 往返测试
+- [ ] **S10.5**: 升级 Studio UI (`app.rs`)：Mermaid 导入弹窗加入「SpecDraw Auto-Enhance」开关，Flowchart Document 面板加入显式「Upgrade to Layered Arch」按钮并补齐 `dioxus-ssr` 回归测试
+  - 复用 `dioxus-shadcn` `Switch` / `Button` 控件，零 `backdrop-filter`、严格保持 CSS utility 守卫与 IME/快捷键隔离
+- [ ] **S10.6**: 同步 AI Skill 速查卡与 IR 规范文档，跑通全仓 6 项强制门禁并重编签名本地 `dist/SpecDraw.app`
+  - 更新 `skills/specdraw/references/ir-quickref.md` 与 `docs/ir-spec-v0.1.md` 记录内联连线字段、`--enhance` 与 `--as-arch`
+  - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新打包并通过 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
+
+
