@@ -193,6 +193,10 @@ pub(crate) fn apply_specdraw_enhancement(doc: &mut Document) {
           FlowShape::Queue => Some(Tone::Teal),
           FlowShape::Subroutine => Some(Tone::Purple),
           FlowShape::Io => Some(Tone::Blue),
+          FlowShape::Cloud => Some(Tone::Blue),
+          FlowShape::Gateway => Some(Tone::Teal),
+          FlowShape::Cache => Some(Tone::Amber),
+          FlowShape::User => Some(Tone::Blue),
           FlowShape::Process => node.group.is_none().then_some(Tone::Blue),
         };
       }
@@ -2706,5 +2710,49 @@ gantt
       import_mermaid("gantt\n  %% empty", &MermaidImportOptions::default()),
       Err(ImportError::ParseError { .. })
     ));
+  }
+
+  #[test]
+  fn imports_mermaid_v11_cloud_native_shapes_with_enhance() {
+    let mmd = r#"flowchart LR
+  u@{ shape: user, label: "Browser Client" } --> gw@{ shape: gateway, label: "Edge API Gateway" }
+  gw --> rc@{ shape: cache, label: "Redis Cluster" }
+  gw --> cdn@{ shape: cloud, label: "Multi-Region CDN" }
+  rc --> db@{ shape: cyl, label: "PostgreSQL" }
+"#;
+    let res = import_mermaid(
+      mmd,
+      &MermaidImportOptions {
+        enhance: true,
+        ..MermaidImportOptions::default()
+      },
+    )
+    .expect("import mermaid v11 cloud-native shapes");
+    let Diagram::Flowchart(flow) = &res.document.diagram else {
+      panic!("expected flowchart");
+    };
+    let find = |id: &str| flow.nodes.iter().find(|n| n.id == id).expect("node");
+    assert_eq!(find("u").shape, FlowShape::User);
+    assert_eq!(find("u").label, "Browser Client");
+    assert_eq!(find("u").tone, Some(Tone::Blue));
+    assert_eq!(find("gw").shape, FlowShape::Gateway);
+    assert_eq!(find("gw").tone, Some(Tone::Teal));
+    assert_eq!(find("rc").shape, FlowShape::Cache);
+    assert_eq!(find("rc").tone, Some(Tone::Amber));
+    assert_eq!(find("cdn").shape, FlowShape::Cloud);
+    assert_eq!(find("cdn").tone, Some(Tone::Blue));
+    assert_eq!(find("db").shape, FlowShape::Database);
+    assert!(res.document.validate().ok);
+
+    #[cfg(feature = "bundled-fonts")]
+    {
+      let mut engine = Engine::bundled();
+      let rendered = engine.render(&res.document).expect("render v11 flow");
+      assert!(
+        rendered.report.ok,
+        "v11 cloud-native flow lint errors: {:?}",
+        rendered.report.diagnostics
+      );
+    }
   }
 }

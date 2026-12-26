@@ -601,6 +601,10 @@ pub const fn arch_shape_label(locale: UiLocale, shape: ArchShape) -> &'static st
     (UiLocale::En, ArchShape::Kernel) => "Kernel",
     (UiLocale::En, ArchShape::Database) => "Database",
     (UiLocale::En, ArchShape::Container) => "Container",
+    (UiLocale::En, ArchShape::Cloud) => "Cloud",
+    (UiLocale::En, ArchShape::Gateway) => "Gateway",
+    (UiLocale::En, ArchShape::Cache) => "Cache",
+    (UiLocale::En, ArchShape::User) => "User",
     (UiLocale::ZhCn, ArchShape::Auto) => "自动",
     (UiLocale::ZhCn, ArchShape::Card) => "卡片",
     (UiLocale::ZhCn, ArchShape::Queue) => "队列",
@@ -608,6 +612,10 @@ pub const fn arch_shape_label(locale: UiLocale, shape: ArchShape) -> &'static st
     (UiLocale::ZhCn, ArchShape::Kernel) => "内核",
     (UiLocale::ZhCn, ArchShape::Database) => "数据库",
     (UiLocale::ZhCn, ArchShape::Container) => "容器",
+    (UiLocale::ZhCn, ArchShape::Cloud) => "云服务",
+    (UiLocale::ZhCn, ArchShape::Gateway) => "网关",
+    (UiLocale::ZhCn, ArchShape::Cache) => "缓存",
+    (UiLocale::ZhCn, ArchShape::User) => "用户",
   }
 }
 
@@ -622,6 +630,10 @@ pub const fn flow_shape_label(locale: UiLocale, shape: FlowShape) -> &'static st
     (UiLocale::En, FlowShape::Database) => "Database",
     (UiLocale::En, FlowShape::Queue) => "Queue",
     (UiLocale::En, FlowShape::Subroutine) => "Subroutine",
+    (UiLocale::En, FlowShape::Cloud) => "Cloud",
+    (UiLocale::En, FlowShape::Gateway) => "Gateway",
+    (UiLocale::En, FlowShape::Cache) => "Cache",
+    (UiLocale::En, FlowShape::User) => "User",
     (UiLocale::ZhCn, FlowShape::Start) => "开始",
     (UiLocale::ZhCn, FlowShape::End) => "结束",
     (UiLocale::ZhCn, FlowShape::Process) => "处理步骤",
@@ -630,6 +642,10 @@ pub const fn flow_shape_label(locale: UiLocale, shape: FlowShape) -> &'static st
     (UiLocale::ZhCn, FlowShape::Database) => "数据库",
     (UiLocale::ZhCn, FlowShape::Queue) => "消息队列",
     (UiLocale::ZhCn, FlowShape::Subroutine) => "子流程",
+    (UiLocale::ZhCn, FlowShape::Cloud) => "云服务",
+    (UiLocale::ZhCn, FlowShape::Gateway) => "网关",
+    (UiLocale::ZhCn, FlowShape::Cache) => "缓存",
+    (UiLocale::ZhCn, FlowShape::User) => "用户",
   }
 }
 

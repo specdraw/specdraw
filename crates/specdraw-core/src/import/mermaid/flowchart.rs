@@ -883,6 +883,18 @@ fn parse_node_ref(s: &str, start: usize) -> Option<(ParsedNodeRef, usize)> {
 
 fn parse_node_shape(s: &str, pos: usize) -> Option<(FlowShape, String, bool, usize)> {
   let rest = &s[pos..];
+
+  // Mermaid v11 expanded shape syntax: `id@{ shape: cloud, label: "Cloud CDN" }`.
+  if let Some(after_at) = rest.strip_prefix("@{")
+    && let Some(close_idx) = find_closing_delim(after_at, "}")
+  {
+    let inner = &after_at[..close_idx];
+    let (shape, label) = parse_mermaid_v11_shape_attrs(inner);
+    let consumed = pos + 2 + close_idx + 1;
+    let is_term = matches!(shape, FlowShape::Start | FlowShape::End);
+    return Some((shape, label, is_term, consumed));
+  }
+
   let patterns: &[(&str, &str, FlowShape, bool)] = &[
     ("(((", ")))", FlowShape::End, true),
     ("((", "))", FlowShape::Start, true),
@@ -910,6 +922,63 @@ fn parse_node_shape(s: &str, pos: usize) -> Option<(FlowShape, String, bool, usi
     }
   }
   None
+}
+
+/// Parses Mermaid v11 `@{ shape: ..., label: "..." }` node attributes into a [`FlowShape`]
+/// and display label, supporting SpecDraw's cloud-native shapes (`cloud`, `gateway`, `cache`,
+/// `user`) alongside standard Mermaid v11 shape aliases.
+fn parse_mermaid_v11_shape_attrs(inner: &str) -> (FlowShape, String) {
+  let mut shape = FlowShape::Process;
+  let mut label = String::new();
+
+  // Split comma-separated key: value pairs while respecting quoted strings.
+  let mut parts = Vec::new();
+  let mut start = 0usize;
+  let mut quote: Option<char> = None;
+  for (idx, ch) in inner.char_indices() {
+    match quote {
+      Some(q) if ch == q => quote = None,
+      None if ch == '"' || ch == '\'' => quote = Some(ch),
+      None if ch == ',' => {
+        parts.push(&inner[start..idx]);
+        start = idx + 1;
+      }
+      _ => {}
+    }
+  }
+  parts.push(&inner[start..]);
+
+  for part in parts {
+    let Some((k, v)) = part.split_once(':') else {
+      continue;
+    };
+    let key = k.trim().to_ascii_lowercase();
+    let val = super::unquote_label(v.trim());
+    match key.as_str() {
+      "shape" => {
+        shape = match val.trim().to_ascii_lowercase().as_str() {
+          "cloud" | "aws-cloud" | "saas" => FlowShape::Cloud,
+          "gateway" | "api-gateway" | "lb" | "router" | "hex" | "hexagon" => FlowShape::Gateway,
+          "cache" | "redis" | "kv" | "bolt" | "lin-cyl" => FlowShape::Cache,
+          "user" | "actor" | "person" | "client" => FlowShape::User,
+          "cyl" | "cylinder" | "db" | "database" => FlowShape::Database,
+          "h-cyl" | "das" | "queue" | "flag" => FlowShape::Queue,
+          "diam" | "diamond" | "decision" => FlowShape::Decision,
+          "subproc" | "subprocess" | "subroutine" | "fr-rect" => FlowShape::Subroutine,
+          "lean-r" | "lean-l" | "io" | "trap-t" | "trap-b" => FlowShape::Io,
+          "stadium" | "circ" | "circle" | "start" => FlowShape::Start,
+          "dbl-circ" | "framed-circle" | "stop" | "end" => FlowShape::End,
+          _ => FlowShape::Process,
+        };
+      }
+      "label" => {
+        label = val;
+      }
+      _ => {}
+    }
+  }
+
+  (shape, label)
 }
 
 fn parse_edge_connector(s: &str, start: usize) -> Option<(FlowEdgeToken, usize)> {

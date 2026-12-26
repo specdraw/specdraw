@@ -43,7 +43,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 
 ### `kind: "arch"` (12-Column Layered Swimlanes)
 - `layers[]`: `{ id, name, tone, height_weight?: 1.0, nodes[] }`
-  - `nodes[]`: `{ id, title, subtitle?, shape?: auto|card|queue|macro|kernel|database|container, row?: 0, col?: 0..12, span?: 1.2..12, featured?: false, dashed?: false, enclose?: [] }`
+  - `nodes[]`: `{ id, title, subtitle?, shape?: auto|card|queue|macro|kernel|database|container|cloud|gateway|cache|user, row?: 0, col?: 0..12, span?: 1.2..12, featured?: false, dashed?: false, enclose?: [] }`
 - `edges[]`: `{ id?, from, to, label?, kind?, step?: 1..20, bidirectional?: false, via?, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }` (`from`/`to` accept node ID or `"layer:<layer_id>"`)
 - `legend[]`: `{ kind, label }`
 
@@ -64,7 +64,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 ### `kind: "flowchart"` (Nested Subgraphs + Cycles + 8px A* Routing)
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `groups[]`: `{ id, title, parent?, tone? }` (must form an acyclic forest; IDs must not collide with node IDs)
-- `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine, group?, tone? }`
+- `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine|cloud|gateway|cache|user, group?, tone? }`
 - `edges[]`: `{ id?, from, to, label?, kind?, bidirectional?: false, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }`
 
 ### `kind: "class"` (UML Class & Package Diagram)

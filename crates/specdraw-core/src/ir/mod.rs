@@ -1249,11 +1249,15 @@ pub enum ArchShape {
   Kernel,
   Database,
   Container,
+  Cloud,
+  Gateway,
+  Cache,
+  User,
 }
 
 impl ArchShape {
   /// All architecture node shapes in canonical display order.
-  pub const ALL: [Self; 7] = [
+  pub const ALL: [Self; 11] = [
     Self::Auto,
     Self::Card,
     Self::Queue,
@@ -1261,6 +1265,10 @@ impl ArchShape {
     Self::Kernel,
     Self::Database,
     Self::Container,
+    Self::Cloud,
+    Self::Gateway,
+    Self::Cache,
+    Self::User,
   ];
 
   #[must_use]
@@ -1273,6 +1281,10 @@ impl ArchShape {
       Self::Kernel => "kernel",
       Self::Database => "database",
       Self::Container => "container",
+      Self::Cloud => "cloud",
+      Self::Gateway => "gateway",
+      Self::Cache => "cache",
+      Self::User => "user",
     }
   }
 
@@ -1286,6 +1298,10 @@ impl ArchShape {
       Self::Kernel => "Kernel",
       Self::Database => "Database",
       Self::Container => "Container",
+      Self::Cloud => "Cloud",
+      Self::Gateway => "Gateway",
+      Self::Cache => "Cache",
+      Self::User => "User",
     }
   }
 
@@ -1299,6 +1315,10 @@ impl ArchShape {
       "kernel" => Some(Self::Kernel),
       "database" => Some(Self::Database),
       "container" => Some(Self::Container),
+      "cloud" => Some(Self::Cloud),
+      "gateway" => Some(Self::Gateway),
+      "cache" => Some(Self::Cache),
+      "user" => Some(Self::User),
       _ => None,
     }
   }
@@ -1877,11 +1897,15 @@ pub enum FlowShape {
   Database,
   Queue,
   Subroutine,
+  Cloud,
+  Gateway,
+  Cache,
+  User,
 }
 
 impl FlowShape {
   /// All flowchart node shapes in canonical display order.
-  pub const ALL: [Self; 8] = [
+  pub const ALL: [Self; 12] = [
     Self::Start,
     Self::Process,
     Self::Decision,
@@ -1889,6 +1913,10 @@ impl FlowShape {
     Self::Database,
     Self::Queue,
     Self::Subroutine,
+    Self::Cloud,
+    Self::Gateway,
+    Self::Cache,
+    Self::User,
     Self::End,
   ];
 
@@ -1903,6 +1931,10 @@ impl FlowShape {
       Self::Database => "database",
       Self::Queue => "queue",
       Self::Subroutine => "subroutine",
+      Self::Cloud => "cloud",
+      Self::Gateway => "gateway",
+      Self::Cache => "cache",
+      Self::User => "user",
     }
   }
 
@@ -1917,6 +1949,10 @@ impl FlowShape {
       Self::Database => "Database",
       Self::Queue => "Queue",
       Self::Subroutine => "Subroutine",
+      Self::Cloud => "Cloud",
+      Self::Gateway => "Gateway",
+      Self::Cache => "Cache",
+      Self::User => "User",
     }
   }
 
@@ -1931,6 +1967,10 @@ impl FlowShape {
       "database" => Some(Self::Database),
       "queue" => Some(Self::Queue),
       "subroutine" => Some(Self::Subroutine),
+      "cloud" => Some(Self::Cloud),
+      "gateway" => Some(Self::Gateway),
+      "cache" => Some(Self::Cache),
+      "user" => Some(Self::User),
       _ => None,
     }
   }

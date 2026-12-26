@@ -1973,15 +1973,22 @@ fn stage9_edge_and_node_semantics_members_columns_and_layout_direction_across_al
       bidirectional: true,
     })
   );
-  flow_ws
-    .set_flow_node_shape(&fl_node, FlowShape::Database)
-    .expect("flow shape db");
-  assert_eq!(
-    flow_ws.node_semantics(&fl_node),
-    Some(NodeSemantics::Flowchart {
-      shape: FlowShape::Database,
-    })
-  );
+  for shape in [
+    FlowShape::Database,
+    FlowShape::Cloud,
+    FlowShape::Gateway,
+    FlowShape::Cache,
+    FlowShape::User,
+  ] {
+    flow_ws
+      .set_flow_node_shape(&fl_node, shape)
+      .expect("flow cloud-native shape");
+    assert_eq!(
+      flow_ws.node_semantics(&fl_node),
+      Some(NodeSemantics::Flowchart { shape })
+    );
+    assert_eq!(flow_ws.rendered.report.error_count, 0);
+  }
   flow_ws
     .set_diagram_direction(FlowDirection::Lr)
     .expect("flow LR");
@@ -2008,17 +2015,26 @@ fn stage9_edge_and_node_semantics_members_columns_and_layout_direction_across_al
       step: Some(7),
     })
   );
-  arch_ws
-    .set_arch_node_style(&ar_node, ArchShape::Database, true, true)
-    .expect("arch node style");
-  assert_eq!(
-    arch_ws.node_semantics(&ar_node),
-    Some(NodeSemantics::Arch {
-      shape: ArchShape::Database,
-      featured: true,
-      dashed: true,
-    })
-  );
+  for shape in [
+    ArchShape::Database,
+    ArchShape::Cloud,
+    ArchShape::Gateway,
+    ArchShape::Cache,
+    ArchShape::User,
+  ] {
+    arch_ws
+      .set_arch_node_style(&ar_node, shape, true, true)
+      .expect("arch cloud-native node style");
+    assert_eq!(
+      arch_ws.node_semantics(&ar_node),
+      Some(NodeSemantics::Arch {
+        shape,
+        featured: true,
+        dashed: true,
+      })
+    );
+    assert_eq!(arch_ws.rendered.report.error_count, 0);
+  }
 
   // 6. State Machine: transition kind + action + state kind & entry/exit actions.
   let mut state_ws = StudioWorkspace::from_sample(BuiltInSample::State).expect("load state");

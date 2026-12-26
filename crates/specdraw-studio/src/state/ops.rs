@@ -1650,6 +1650,7 @@ impl StudioWorkspace {
       DiagramKind::Flowchart => match shape_hint.unwrap_or(FlowShape::Process) {
         FlowShape::Decision => (168.0, 56.0),
         FlowShape::Database => (152.0, 64.0),
+        FlowShape::Cloud | FlowShape::Gateway | FlowShape::Cache | FlowShape::User => (168.0, 52.0),
         _ => (144.0, 48.0),
       },
       DiagramKind::Class => (184.0, 108.0),
@@ -1929,6 +1930,10 @@ impl StudioWorkspace {
           FlowShape::Start => format!("Start {ordinal}"),
           FlowShape::End => format!("End {ordinal}"),
           FlowShape::Io => format!("Data {ordinal}"),
+          FlowShape::Cloud => format!("Cloud {ordinal}"),
+          FlowShape::Gateway => format!("Gateway {ordinal}"),
+          FlowShape::Cache => format!("Cache {ordinal}"),
+          FlowShape::User => format!("User {ordinal}"),
           _ => format!("Step {ordinal}"),
         };
         flow.nodes.push(FlowNode {
