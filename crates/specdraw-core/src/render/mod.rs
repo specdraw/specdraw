@@ -952,4 +952,352 @@ mod tests {
         .any(|d| d.message.contains("non-finite x/y position"))
     );
   }
+
+  #[test]
+  fn stage9_edge_semantics_link_bidirectional_mindmap_kind_and_mermaid_parity() {
+    use crate::import::{MermaidImportOptions, import_mermaid};
+    use crate::ir::{
+      ArchShape, Cardinality, ClassRelationKind, ClassStereotype, Diagram, Document, EdgeKind,
+      ErKeyKind, FlowDirection, FlowShape, MessageKind, MindmapLayout, ParticipantKind, StateKind,
+      Visibility,
+    };
+
+    // 1. Verify single-source-of-truth enum metadata round-trips.
+    for v in EdgeKind::ALL {
+      assert_eq!(EdgeKind::parse(v.as_str()), Some(v));
+      assert!(!v.label().is_empty() && !v.symbol().is_empty());
+    }
+    for v in ClassRelationKind::ALL {
+      assert_eq!(ClassRelationKind::parse(v.as_str()), Some(v));
+      assert!(!v.label().is_empty() && !v.symbol().is_empty());
+    }
+    for v in Cardinality::ALL {
+      assert_eq!(Cardinality::parse(v.as_str()), Some(v));
+      assert!(!v.crow_symbol().is_empty());
+    }
+    for v in MessageKind::ALL {
+      assert_eq!(MessageKind::parse(v.as_str()), Some(v));
+    }
+    for v in FlowDirection::ALL {
+      assert_eq!(FlowDirection::parse(v.as_str()), Some(v));
+    }
+    for v in MindmapLayout::ALL {
+      assert_eq!(MindmapLayout::parse(v.as_str()), Some(v));
+    }
+    for v in ArchShape::ALL {
+      assert_eq!(ArchShape::parse(v.as_str()), Some(v));
+    }
+    for v in FlowShape::ALL {
+      assert_eq!(FlowShape::parse(v.as_str()), Some(v));
+    }
+    for v in ClassStereotype::ALL {
+      assert_eq!(ClassStereotype::parse(v.as_str()), Some(v));
+    }
+    for v in Visibility::ALL {
+      assert_eq!(Visibility::parse(v.as_str()), Some(v));
+    }
+    for v in ErKeyKind::ALL {
+      assert_eq!(ErKeyKind::parse(v.as_str()), Some(v));
+    }
+    for v in ParticipantKind::ALL {
+      assert_eq!(ParticipantKind::parse(v.as_str()), Some(v));
+    }
+    for v in StateKind::ALL {
+      assert_eq!(StateKind::parse(v.as_str()), Some(v));
+    }
+
+    let mut engine = Engine::bundled();
+
+    // 2. UML Class `link` renders solid undirected edge (no markers, not dashed) and round-trips YAML.
+    let mut class_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/class-order-domain.specdraw.yaml"
+    ))
+    .expect("parse class fixture");
+    if let Diagram::Class(ref mut cd) = class_doc.diagram {
+      cd.relations[0].kind = ClassRelationKind::Link;
+    }
+    let class_yaml = class_doc.to_yaml().expect("class to yaml");
+    assert!(class_yaml.contains("kind: link"));
+    assert_eq!(
+      Document::from_yaml(&class_yaml).expect("class reparse"),
+      class_doc
+    );
+    let class_rendered = engine.render(&class_doc).expect("render class with link");
+    assert!(class_rendered.report.ok);
+    let first_edge_line = class_rendered
+      .svg
+      .lines()
+      .find(|line| line.contains(r#"class="specdraw-edge""#))
+      .expect("class edge path");
+    assert!(first_edge_line.contains(r#"data-dashed="false""#));
+    assert!(!first_edge_line.contains("marker-start="));
+    assert!(!first_edge_line.contains("marker-end="));
+
+    // 3. Flowchart `bidirectional: true` renders start & end markers; `false` omits field in YAML.
+    let mut flow_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/flowchart-ecommerce.specdraw.yaml"
+    ))
+    .expect("parse flow fixture");
+    let default_flow_yaml = flow_doc.to_yaml().expect("default flow yaml");
+    assert!(!default_flow_yaml.contains("bidirectional:"));
+    if let Diagram::Flowchart(ref mut flow) = flow_doc.diagram {
+      flow.edges[0].bidirectional = true;
+    }
+    let bidir_yaml = flow_doc.to_yaml().expect("bidir flow yaml");
+    assert!(bidir_yaml.contains("bidirectional: true"));
+    let flow_rendered = engine.render(&flow_doc).expect("render bidir flow");
+    assert!(flow_rendered.report.ok);
+    assert!(
+      flow_rendered
+        .svg
+        .lines()
+        .any(|line| line.contains(r#"class="specdraw-edge""#)
+          && line.contains("marker-start=")
+          && line.contains("marker-end="))
+    );
+
+    // 4. MindmapRelation `kind` defaults to `dashed` (omitted in YAML) and supports `main` / `normal` / `error`.
+    let mut mm_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/mindmap-roadmap.specdraw.yaml"
+    ))
+    .expect("parse mindmap fixture");
+    let default_mm_yaml = mm_doc.to_yaml().expect("default mm yaml");
+    assert!(!default_mm_yaml.contains("kind: dashed"));
+    if let Diagram::Mindmap(ref mut mm) = mm_doc.diagram {
+      assert!(!mm.relations.is_empty());
+      assert_eq!(mm.relations[0].kind, EdgeKind::Dashed);
+      mm.relations[0].kind = EdgeKind::Main;
+    }
+    let main_mm_yaml = mm_doc.to_yaml().expect("main mm yaml");
+    assert!(main_mm_yaml.contains("kind: main"));
+    let mm_rendered = engine.render(&mm_doc).expect("render main mm relation");
+    assert!(mm_rendered.report.ok);
+    assert!(mm_rendered.svg.contains("url(#arrow-main)"));
+
+    // 5. Mermaid parity: flowchart `<-->` sets `bidirectional: true` without warning; class `--` sets `Link`.
+    let mmd_flow = import_mermaid(
+      "flowchart LR\n  A[Client] <--> B[Server]",
+      &MermaidImportOptions::default(),
+    )
+    .expect("import bidir mermaid flow");
+    assert!(
+      !mmd_flow
+        .warnings
+        .iter()
+        .any(|w| w.code == "BIDIRECTIONAL_FLOW_EDGE")
+    );
+    match &mmd_flow.document.diagram {
+      Diagram::Flowchart(flow) => assert!(flow.edges[0].bidirectional),
+      other => panic!("expected flowchart, got {other:?}"),
+    }
+
+    let mmd_class = import_mermaid(
+      "classDiagram\n  User -- Profile : owns",
+      &MermaidImportOptions::default(),
+    )
+    .expect("import solid link mermaid class");
+    match &mmd_class.document.diagram {
+      Diagram::Class(cd) => assert_eq!(cd.relations[0].kind, ClassRelationKind::Link),
+      other => panic!("expected class diagram, got {other:?}"),
+    }
+  }
+
+  #[test]
+  fn stage9_6_unified_edge_line_style_and_symmetric_markers_across_all_seven_kinds() {
+    use crate::ir::{
+      Cardinality, EdgeLineStyle, EdgeMarker, EdgeOverride, MessageKind, Overrides, SeqEvent,
+    };
+
+    // 1. Metadata round-trips for EdgeLineStyle & EdgeMarker.
+    for ls in EdgeLineStyle::ALL {
+      assert_eq!(EdgeLineStyle::parse(ls.as_str()), Some(ls));
+      assert!(!ls.label().is_empty());
+    }
+    for mk in EdgeMarker::ALL {
+      assert_eq!(EdgeMarker::parse(mk.as_str()), Some(mk));
+      assert!(!mk.label().is_empty());
+      assert!(!mk.short_label().is_empty());
+    }
+    for card in Cardinality::ALL {
+      let mk = EdgeMarker::from_cardinality(card);
+      assert_eq!(mk.to_cardinality(), Some(card));
+    }
+
+    let mut engine = Engine::bundled();
+
+    // 2. UML Class: symmetric reversed hollow triangle on start, filled diamond on end, dotted stroke.
+    let mut class_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/class-order-domain.specdraw.yaml"
+    ))
+    .expect("parse class fixture");
+    let first_class_key = {
+      let base = engine.render(&class_doc).expect("render base class");
+      assert!(base.svg.contains(r#"id="uml-filled-diamond""#));
+      assert!(
+        base
+          .svg
+          .contains(r#"id="uml-filled-diamond" viewBox="0 0 14 10" refX="13" refY="5" markerWidth="12" markerHeight="9" orient="auto-start-reverse""#),
+        "filled diamond must use symmetric auto-start-reverse"
+      );
+      assert!(
+        base
+          .svg
+          .contains(r#"id="uml-hollow-diamond" viewBox="0 0 14 10" refX="13" refY="5" markerWidth="12" markerHeight="9" orient="auto-start-reverse""#),
+        "hollow diamond must use symmetric auto-start-reverse"
+      );
+      base.scene.edges[0].key.clone()
+    };
+    let mut incoming = Overrides::default();
+    incoming.edges.insert(
+      first_class_key.clone(),
+      EdgeOverride {
+        line_style: Some(EdgeLineStyle::Dotted),
+        start_marker: Some(EdgeMarker::HollowTriangle),
+        end_marker: Some(EdgeMarker::FilledDiamond),
+        ..EdgeOverride::default()
+      },
+    );
+    assert!(class_doc.merge_overrides(incoming).is_empty());
+    let yaml_round = class_doc.to_yaml().expect("class override yaml");
+    assert!(yaml_round.contains("line_style: dotted"));
+    assert!(yaml_round.contains("start_marker: hollow_triangle"));
+    assert!(yaml_round.contains("end_marker: filled_diamond"));
+    assert_eq!(
+      Document::from_yaml(&yaml_round).expect("class override reparse"),
+      class_doc
+    );
+    let class_rendered = engine.render(&class_doc).expect("render class override");
+    let first_class_key_esc = crate::text::xml_escape(&first_class_key);
+    let class_line = class_rendered
+      .svg
+      .lines()
+      .find(|l| {
+        l.contains(&format!(r#"data-edge="{first_class_key_esc}""#)) && l.contains("specdraw-edge")
+      })
+      .expect("overridden class edge");
+    assert!(class_line.contains(r#"stroke-dasharray="2 4""#));
+    assert!(class_line.contains("marker-start=\"url(#uml-hollow-triangle"));
+    assert!(class_line.contains("marker-end=\"url(#uml-filled-diamond"));
+
+    // 3. Sequence diagram: uses unified SVG markers, Error defaults to Cross, and custom start/end markers work.
+    let mut seq_doc = Document::from_yaml(include_str!(
+      "../../../../fixtures/sequence-self-heal.specdraw.yaml"
+    ))
+    .expect("parse seq fixture");
+    if let Diagram::Sequence(ref mut seq) = seq_doc.diagram
+      && let Some(SeqEvent::Message(first_msg)) = seq.events.first_mut()
+    {
+      first_msg.kind = MessageKind::Error;
+    }
+    let seq_err_rendered = engine.render(&seq_doc).expect("render seq error");
+    assert!(
+      seq_err_rendered.svg.contains("marker-cross"),
+      "sequence MessageKind::Error should render a cross marker"
+    );
+    let first_seq_key = match &seq_doc.diagram {
+      Diagram::Sequence(seq) => match seq.events.first() {
+        Some(SeqEvent::Message(m)) => m
+          .id
+          .clone()
+          .unwrap_or_else(|| format!("{}->{}", m.from, m.to)),
+        _ => panic!("expected message"),
+      },
+      _ => unreachable!(),
+    };
+    seq_doc.overrides.edges.insert(
+      first_seq_key.clone(),
+      EdgeOverride {
+        line_style: Some(EdgeLineStyle::Thick),
+        start_marker: Some(EdgeMarker::Dot),
+        end_marker: Some(EdgeMarker::HollowTriangle),
+        ..EdgeOverride::default()
+      },
+    );
+    let seq_custom = engine.render(&seq_doc).expect("render seq custom");
+    let first_seq_key_esc = crate::text::xml_escape(&first_seq_key);
+    let seq_line = seq_custom
+      .svg
+      .lines()
+      .find(|l| {
+        l.contains(&format!(r#"data-edge="{first_seq_key_esc}""#)) && l.contains("specdraw-edge")
+      })
+      .expect("overridden seq msg");
+    assert!(seq_line.contains(r#"stroke-width="2.8""#));
+    assert!(seq_line.contains("marker-start=\"url(#marker-dot"));
+    assert!(seq_line.contains("marker-end=\"url(#uml-hollow-triangle"));
+    // Verify resvg rasterizes unified markers cleanly to PNG.
+    let png = engine
+      .export_png(&seq_custom, 1.0)
+      .expect("rasterize sequence with custom markers to PNG");
+    assert!(!png.is_empty());
+
+    // 4. ER, Flowchart, Arch, State, Mindmap all honor line_style / start_marker / end_marker overrides.
+    let others: [(&str, &str); 5] = [
+      (
+        "er",
+        include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
+      ),
+      (
+        "flowchart",
+        include_str!("../../../../fixtures/flowchart-ecommerce.specdraw.yaml"),
+      ),
+      (
+        "arch",
+        include_str!("../../../../fixtures/arch-engine.specdraw.yaml"),
+      ),
+      (
+        "state",
+        include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml"),
+      ),
+      (
+        "mindmap",
+        include_str!("../../../../fixtures/mindmap-roadmap.specdraw.yaml"),
+      ),
+    ];
+    for (name, yaml) in others {
+      let mut doc = Document::from_yaml(yaml).expect("parse fixture");
+      let key = {
+        let base = engine.render(&doc).expect("render base");
+        base
+          .scene
+          .edges
+          .iter()
+          .find(|e| {
+            let esc = crate::text::xml_escape(&e.key);
+            base.svg.contains(&format!(r#"data-edge="{esc}""#))
+          })
+          .unwrap_or_else(|| panic!("{name}: expected routed edge"))
+          .key
+          .clone()
+      };
+      doc.overrides.edges.insert(
+        key.clone(),
+        EdgeOverride {
+          line_style: Some(EdgeLineStyle::Dotted),
+          start_marker: Some(EdgeMarker::Dot),
+          end_marker: Some(EdgeMarker::Cross),
+          ..EdgeOverride::default()
+        },
+      );
+      let rendered = engine.render(&doc).expect("render with custom markers");
+      let key_esc = crate::text::xml_escape(&key);
+      let edge_line = rendered
+        .svg
+        .lines()
+        .find(|l| l.contains(&format!(r#"data-edge="{key_esc}""#)) && l.contains("specdraw-edge"))
+        .unwrap_or_else(|| panic!("{name}: missing edge path for {key}"));
+      assert!(
+        edge_line.contains(r#"stroke-dasharray="2 4""#),
+        "{name}: expected dotted dasharray"
+      );
+      assert!(
+        edge_line.contains("marker-start=\"url(#marker-dot"),
+        "{name}: expected dot start marker"
+      );
+      assert!(
+        edge_line.contains("marker-end=\"url(#marker-cross"),
+        "{name}: expected cross end marker"
+      );
+    }
+  }
 }

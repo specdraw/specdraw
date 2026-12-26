@@ -593,10 +593,13 @@ pub fn render_flowchart(
       kind: edge.kind,
       label: edge.label.as_deref().filter(|s| !s.trim().is_empty()),
       step: None,
-      bidirectional: false,
+      bidirectional: edge.bidirectional,
       tone,
       color,
       flow,
+      line_style_override: edge_ov.and_then(|o| o.line_style),
+      start_marker_override: edge_ov.and_then(|o| o.start_marker),
+      end_marker_override: edge_ov.and_then(|o| o.end_marker),
     });
   }
 

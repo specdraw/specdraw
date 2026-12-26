@@ -37,7 +37,10 @@ use dioxus_shadcn::{
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
 use specdraw_core::ir::{
-  Corridor, DiagramKind, EdgeKind, FlowShape, Side, ThemeConfig, ThemePreset, Tone,
+  ArchShape, Cardinality, ClassMember, ClassRelationKind, ClassStereotype, Corridor, DiagramKind,
+  EdgeKind, EdgeLineStyle, EdgeMarker, ErColumn, ErKeyKind, FlowDirection, FlowShape, MessageKind,
+  MindmapLayout, MindmapSide, ParticipantKind, Side, StateKind, ThemeConfig, ThemePreset, Tone,
+  Visibility,
 };
 use specdraw_core::theme::ResolvedTheme;
 
@@ -49,9 +52,10 @@ use crate::recent::{
   format_recent_label, load_recent_files_from, record_recent_file, remove_recent_file,
 };
 use crate::state::{
-  BuiltInSample, CommandAction, EntityKind, EntitySelection, ExportArtifact, ExportOptions,
-  ExportThemeMode, FlowPreviewMode, NodeAlignKind, NodeDistributeAxis, NoticeLevel, OutlineEntry,
-  ReloadOutcome, SingleExportFormat, SourceFormat, StudioNotice, StudioWorkspace, ThemeTokenField,
+  BuiltInSample, ClassMemberSlot, CommandAction, DiagramLayoutConfig, EdgeSemantics, EntityKind,
+  EntitySelection, ExportArtifact, ExportOptions, ExportThemeMode, FlowPreviewMode, NewEdgeStyle,
+  NodeAlignKind, NodeDistributeAxis, NodeSemantics, NoticeLevel, OutlineEntry, ReloadOutcome,
+  SingleExportFormat, SourceFormat, StudioNotice, StudioWorkspace, ThemeTokenField,
   default_expanded_outline_ids, filter_outline, find_outline_entity, kind_badge_label,
   rank_command_actions,
 };
@@ -196,6 +200,82 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mut auto_apply_seq = use_signal(|| 0_u64);
   let mut connect_target = use_signal(String::new);
   let mut connect_label = use_signal(String::new);
+  let mut connect_style = use_signal(String::new);
+
+  // IME-safe Inspector drafts for edge-specific semantic text fields (UML multiplicity, State action).
+  let (init_from_card, init_to_card, init_state_action) = {
+    let ws = workspace.read();
+    match ws
+      .selected
+      .as_ref()
+      .filter(|s| s.kind == EntityKind::Edge)
+      .and_then(|s| ws.edge_semantics(&s.id))
+    {
+      Some(EdgeSemantics::Class {
+        from_cardinality,
+        to_cardinality,
+        ..
+      }) => (
+        from_cardinality.unwrap_or_default(),
+        to_cardinality.unwrap_or_default(),
+        String::new(),
+      ),
+      Some(EdgeSemantics::State { action, .. }) => {
+        (String::new(), String::new(), action.unwrap_or_default())
+      }
+      _ => (String::new(), String::new(), String::new()),
+    }
+  };
+  let mut edge_from_card_draft = use_signal(move || init_from_card);
+  let mut edge_to_card_draft = use_signal(move || init_to_card);
+  let mut edge_state_action_draft = use_signal(move || init_state_action);
+  let mut last_synced_edge_extra = use_signal(|| {
+    let ws = workspace.read();
+    ws.selected
+      .as_ref()
+      .filter(|s| s.kind == EntityKind::Edge)
+      .and_then(|s| {
+        ws.edge_semantics(&s.id)
+          .map(|sem| (s.id.clone(), edge_extra_text_tuple(&sem)))
+      })
+  });
+
+  // IME-safe Inspector drafts for node-specific text fields (State entry/exit, Mindmap badge)
+  // plus quick-add row drafts for UML class attributes/methods and ER table columns.
+  let (init_state_entry, init_state_exit, init_mm_badge) = {
+    let ws = workspace.read();
+    match ws
+      .selected
+      .as_ref()
+      .filter(|s| s.kind == EntityKind::Node)
+      .and_then(|s| ws.node_semantics(&s.id))
+    {
+      Some(sem) => node_extra_text_tuple(&sem),
+      None => (String::new(), String::new(), String::new()),
+    }
+  };
+  let mut node_state_entry_draft = use_signal(move || init_state_entry);
+  let mut node_state_exit_draft = use_signal(move || init_state_exit);
+  let mut node_mm_badge_draft = use_signal(move || init_mm_badge);
+  let mut last_synced_node_extra = use_signal(|| {
+    let ws = workspace.read();
+    ws.selected
+      .as_ref()
+      .filter(|s| s.kind == EntityKind::Node)
+      .and_then(|s| {
+        ws.node_semantics(&s.id)
+          .map(|sem| (s.id.clone(), node_extra_text_tuple(&sem)))
+      })
+  });
+  let mut new_attr_vis = use_signal(|| Visibility::Private);
+  let mut new_attr_name = use_signal(String::new);
+  let mut new_method_vis = use_signal(|| Visibility::Public);
+  let mut new_method_name = use_signal(String::new);
+  let mut new_er_col_key = use_signal(|| Option::<ErKeyKind>::None);
+  let mut new_er_col_name = use_signal(String::new);
+  let mut new_er_col_type = use_signal(|| "varchar".to_owned());
+  let mut show_more_start_markers = use_signal(|| false);
+  let mut show_more_end_markers = use_signal(|| false);
 
   // IME-safe Inspector rename drafts for Document Title and Selected Entity Label/Subtitle.
   let mut doc_title_draft = use_signal(move || workspace.read().doc.meta.title.clone());
@@ -724,6 +804,48 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
       }
       last_synced_entity_text.set(latest_entity);
     }
+
+    let latest_edge_extra = ws
+      .selected
+      .as_ref()
+      .filter(|s| s.kind == EntityKind::Edge)
+      .and_then(|s| {
+        ws.edge_semantics(&s.id)
+          .map(|sem| (s.id.clone(), edge_extra_text_tuple(&sem)))
+      });
+    if latest_edge_extra != *last_synced_edge_extra.peek() {
+      if let Some((_, (ref fc, ref tc, ref act))) = latest_edge_extra {
+        edge_from_card_draft.set(fc.clone());
+        edge_to_card_draft.set(tc.clone());
+        edge_state_action_draft.set(act.clone());
+      } else {
+        edge_from_card_draft.set(String::new());
+        edge_to_card_draft.set(String::new());
+        edge_state_action_draft.set(String::new());
+      }
+      last_synced_edge_extra.set(latest_edge_extra);
+    }
+
+    let latest_node_extra = ws
+      .selected
+      .as_ref()
+      .filter(|s| s.kind == EntityKind::Node)
+      .and_then(|s| {
+        ws.node_semantics(&s.id)
+          .map(|sem| (s.id.clone(), node_extra_text_tuple(&sem)))
+      });
+    if latest_node_extra != *last_synced_node_extra.peek() {
+      if let Some((_, (ref ent, ref ext, ref badge))) = latest_node_extra {
+        node_state_entry_draft.set(ent.clone());
+        node_state_exit_draft.set(ext.clone());
+        node_mm_badge_draft.set(badge.clone());
+      } else {
+        node_state_entry_draft.set(String::new());
+        node_state_exit_draft.set(String::new());
+        node_mm_badge_draft.set(String::new());
+      }
+      last_synced_node_extra.set(latest_node_extra);
+    }
   });
 
   // Event-driven filesystem watcher (0 polling timers, cancels cleanly on file switch).
@@ -843,6 +965,19 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
         .cloned()
         .unwrap_or_default()
     });
+  let selected_edge_semantics = selected_entity
+    .as_ref()
+    .filter(|s| s.kind == EntityKind::Edge)
+    .and_then(|s| ws_read.edge_semantics(&s.id));
+  let selected_edge_visual = selected_entity
+    .as_ref()
+    .filter(|s| s.kind == EntityKind::Edge)
+    .and_then(|s| ws_read.edge_visual_style(&s.id));
+  let selected_node_semantics = selected_entity
+    .as_ref()
+    .filter(|s| s.kind == EntityKind::Node)
+    .and_then(|s| ws_read.node_semantics(&s.id));
+  let diagram_layout_cfg = ws_read.diagram_layout_config();
   let report = ws_read.effective_report();
   let error_count = report.error_count;
   let warning_count = report.warning_count;
@@ -1601,25 +1736,97 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   };
 
-  let mut do_connect_nodes = move |from_id: String, to_id: String, label: Option<String>| {
-    let res = workspace
-      .write()
-      .add_edge(&from_id, &to_id, label, EdgeKind::Normal);
+  let mut do_connect_nodes =
+    move |from_id: String, to_id: String, label: Option<String>, style: NewEdgeStyle| {
+      let res = workspace
+        .write()
+        .add_edge_styled(&from_id, &to_id, label, style, None, None);
+      match res {
+        Ok(edge_id) => {
+          connect_label.set(String::new());
+          let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
+          expanded_outline.set(next_expanded);
+          sync_peers_to_js(&workspace.read());
+          let sel = workspace.read().selected.clone();
+          sync_selection_to_js(sel.as_ref());
+          push_notice(
+            "Connected",
+            format!("Created edge '{edge_id}' ({from_id} → {to_id})."),
+            NoticeLevel::Success,
+          );
+        }
+        Err(err) => push_notice("Connect Failed", err, NoticeLevel::Warning),
+      }
+    };
+
+  let mut do_commit_class_cards = move |edge_key: String| {
+    let fc = edge_from_card_draft();
+    let tc = edge_to_card_draft();
+    let res = workspace.write().set_class_relation_cardinalities(
+      &edge_key,
+      (!fc.trim().is_empty()).then_some(fc.as_str()),
+      (!tc.trim().is_empty()).then_some(tc.as_str()),
+    );
     match res {
-      Ok(edge_id) => {
-        connect_label.set(String::new());
-        let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
-        expanded_outline.set(next_expanded);
+      Ok(true) => {
         sync_peers_to_js(&workspace.read());
-        let sel = workspace.read().selected.clone();
-        sync_selection_to_js(sel.as_ref());
         push_notice(
-          "Connected",
-          format!("Created edge '{edge_id}' ({from_id} → {to_id})."),
-          NoticeLevel::Success,
+          "Multiplicity Updated",
+          format!("Updated multiplicity on {edge_key}."),
+          NoticeLevel::Info,
         );
       }
-      Err(err) => push_notice("Connect Failed", err, NoticeLevel::Warning),
+      Ok(false) => {}
+      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_commit_state_action = move |edge_key: String| {
+    let act = edge_state_action_draft();
+    let res = workspace
+      .write()
+      .set_state_transition_action(&edge_key, (!act.trim().is_empty()).then_some(act.as_str()));
+    match res {
+      Ok(true) => {
+        sync_peers_to_js(&workspace.read());
+        push_notice(
+          "Transition Updated",
+          format!("Updated action on {edge_key}."),
+          NoticeLevel::Info,
+        );
+      }
+      Ok(false) => {}
+      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_commit_state_node_actions = move |node_id: String, kind: StateKind| {
+    let entry = node_state_entry_draft();
+    let exit = node_state_exit_draft();
+    let res = workspace.write().set_state_node_semantics(
+      &node_id,
+      kind,
+      (!entry.trim().is_empty()).then_some(entry.as_str()),
+      (!exit.trim().is_empty()).then_some(exit.as_str()),
+    );
+    match res {
+      Ok(true) => sync_peers_to_js(&workspace.read()),
+      Ok(false) => {}
+      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
+    }
+  };
+
+  let mut do_commit_mindmap_badge = move |node_id: String, side: Option<MindmapSide>| {
+    let badge = node_mm_badge_draft();
+    let res = workspace.write().set_mindmap_node_meta(
+      &node_id,
+      side,
+      (!badge.trim().is_empty()).then_some(badge.as_str()),
+    );
+    match res {
+      Ok(true) => sync_peers_to_js(&workspace.read()),
+      Ok(false) => {}
+      Err(err) => push_notice("Update Failed", err, NoticeLevel::Warning),
     }
   };
 
@@ -3614,6 +3821,90 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                         },
                       }
                     }
+                    match diagram_layout_cfg {
+                      DiagramLayoutConfig::Direction(cur_dir) => rsx! {
+                        div {
+                          class: "studio-field-row",
+                          "data-testid": "doc-layout-direction",
+                          span { class: "studio-kv-label", "Layout Direction" }
+                          div {
+                            class: "studio-segmented",
+                            role: "group",
+                            "aria-label": "Diagram layout direction",
+                            for dir in FlowDirection::ALL {
+                              button {
+                                key: "doc-dir-{dir.as_str()}",
+                                r#type: "button",
+                                class: if cur_dir == dir {
+                                  "studio-segmented-btn is-active"
+                                } else {
+                                  "studio-segmented-btn"
+                                },
+                                "aria-pressed": (cur_dir == dir).to_string(),
+                                "data-testid": "doc-dir-{dir.as_str()}",
+                                title: "{dir.label()}",
+                                onclick: move |_| {
+                                  if workspace.write().set_diagram_direction(dir).unwrap_or(false) {
+                                    sync_peers_to_js(&workspace.read());
+                                  }
+                                },
+                                "{dir.short_label()}"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      DiagramLayoutConfig::MindmapLayout(cur_layout) => rsx! {
+                        div {
+                          class: "studio-field-row",
+                          "data-testid": "doc-mindmap-layout",
+                          span { class: "studio-kv-label", "Tree Layout" }
+                          div {
+                            class: "studio-segmented",
+                            role: "group",
+                            "aria-label": "Mindmap growth layout",
+                            for lay in MindmapLayout::ALL {
+                              button {
+                                key: "doc-mm-{lay.as_str()}",
+                                r#type: "button",
+                                class: if cur_layout == lay {
+                                  "studio-segmented-btn is-active"
+                                } else {
+                                  "studio-segmented-btn"
+                                },
+                                "aria-pressed": (cur_layout == lay).to_string(),
+                                "data-testid": "doc-mm-layout-{lay.as_str()}",
+                                onclick: move |_| {
+                                  if workspace.write().set_mindmap_layout(lay).unwrap_or(false) {
+                                    sync_peers_to_js(&workspace.read());
+                                  }
+                                },
+                                "{lay.label()}"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      DiagramLayoutConfig::SequenceAutonumber(auto_on) => rsx! {
+                        div {
+                          class: "studio-field-row",
+                          "data-testid": "doc-seq-autonumber-row",
+                          span { class: "text-xs", "Autonumber Messages" }
+                          Switch {
+                            checked: auto_on,
+                            size: SwitchSize::Sm,
+                            "aria-label": "Autonumber sequence messages",
+                            "data-testid": "doc-seq-autonumber",
+                            on_checked_change: move |next| {
+                              if workspace.write().set_sequence_autonumber(next).unwrap_or(false) {
+                                sync_peers_to_js(&workspace.read());
+                              }
+                            },
+                          }
+                        }
+                      },
+                      DiagramLayoutConfig::ArchFixed => rsx! {},
+                    }
                     div {
                       class: "studio-field-grid",
                       div {
@@ -3981,7 +4272,920 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                 selected_bounds.map_or(160.0, |r| r.w)
                               });
                               let is_collapsed = node_ov.collapsed.unwrap_or(false);
+                              let node_sem_snapshot = selected_node_semantics.clone();
                               rsx! {
+                                if let Some(nsem) = node_sem_snapshot {
+                                  div {
+                                    class: "studio-section-card",
+                                    "data-testid": "node-semantics-card",
+                                    match nsem {
+                                      NodeSemantics::Flowchart { shape } => {
+                                        let id_sh = sel_id.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "Node Shape" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "Flowchart node shape",
+                                            "data-testid": "node-flow-shape",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_sh) = FlowShape::parse(&v)
+                                                && workspace
+                                                  .write()
+                                                  .set_flow_node_shape(&id_sh, next_sh)
+                                                  .unwrap_or(false)
+                                              {
+                                                sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
+                                            for sh in FlowShape::ALL {
+                                              NativeSelectOption {
+                                                key: "fl-sh-{sh.as_str()}",
+                                                value: sh.as_str().to_owned(),
+                                                selected: shape == sh,
+                                                "{sh.label()}"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Arch { shape, featured, dashed } => {
+                                        let id_sh = sel_id.clone();
+                                        let id_feat = sel_id.clone();
+                                        let id_dash = sel_id.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "Component Shape" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "Architecture component shape",
+                                            "data-testid": "node-arch-shape",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_sh) = ArchShape::parse(&v)
+                                                && workspace
+                                                  .write()
+                                                  .set_arch_node_style(&id_sh, next_sh, featured, dashed)
+                                                  .unwrap_or(false)
+                                              {
+                                                sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
+                                            for sh in ArchShape::ALL {
+                                              NativeSelectOption {
+                                                key: "ar-sh-{sh.as_str()}",
+                                                value: sh.as_str().to_owned(),
+                                                selected: shape == sh,
+                                                "{sh.label()}"
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-field-row",
+                                            span { class: "text-xs", "Featured Highlight" }
+                                            Switch {
+                                              checked: featured,
+                                              size: SwitchSize::Sm,
+                                              "aria-label": "Featured architecture node",
+                                              "data-testid": "node-arch-featured",
+                                              on_checked_change: move |next| {
+                                                if workspace
+                                                  .write()
+                                                  .set_arch_node_style(&id_feat, shape, next, dashed)
+                                                  .unwrap_or(false)
+                                                {
+                                                  sync_peers_to_js(&workspace.read());
+                                                }
+                                              },
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-field-row",
+                                            span { class: "text-xs", "Dashed Outline" }
+                                            Switch {
+                                              checked: dashed,
+                                              size: SwitchSize::Sm,
+                                              "aria-label": "Dashed architecture node border",
+                                              "data-testid": "node-arch-dashed",
+                                              on_checked_change: move |next| {
+                                                if workspace
+                                                  .write()
+                                                  .set_arch_node_style(&id_dash, shape, featured, next)
+                                                  .unwrap_or(false)
+                                                {
+                                                  sync_peers_to_js(&workspace.read());
+                                                }
+                                              },
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Sequence { kind } => {
+                                        let id_pk = sel_id.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "Participant Role" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "Sequence participant role",
+                                            "data-testid": "node-seq-kind",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_k) = ParticipantKind::parse(&v)
+                                                && workspace
+                                                  .write()
+                                                  .set_participant_kind(&id_pk, next_k)
+                                                  .unwrap_or(false)
+                                              {
+                                                sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
+                                            for pk in ParticipantKind::ALL {
+                                              NativeSelectOption {
+                                                key: "seq-pk-{pk.as_str()}",
+                                                value: pk.as_str().to_owned(),
+                                                selected: kind == pk,
+                                                "{pk.label()}"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::State { kind, entry_action, exit_action } => {
+                                        let id_sk = sel_id.clone();
+                                        let id_en_blur = sel_id.clone();
+                                        let id_en_enter = sel_id.clone();
+                                        let id_ex_blur = sel_id.clone();
+                                        let id_ex_enter = sel_id.clone();
+                                        let orig_entry = entry_action.unwrap_or_default();
+                                        let orig_exit = exit_action.unwrap_or_default();
+                                        let orig_entry_esc = orig_entry.clone();
+                                        let orig_exit_esc = orig_exit.clone();
+                                        let orig_entry_esc2 = orig_entry.clone();
+                                        let orig_exit_esc2 = orig_exit.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "State Kind" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "UML state node kind",
+                                            "data-testid": "node-state-kind",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_k) = StateKind::parse(&v) {
+                                                let en = node_state_entry_draft();
+                                                let ex = node_state_exit_draft();
+                                                if workspace
+                                                  .write()
+                                                  .set_state_node_semantics(
+                                                    &id_sk,
+                                                    next_k,
+                                                    (!en.trim().is_empty()).then_some(en.as_str()),
+                                                    (!ex.trim().is_empty()).then_some(ex.as_str()),
+                                                  )
+                                                  .unwrap_or(false)
+                                                {
+                                                  sync_peers_to_js(&workspace.read());
+                                                }
+                                              }
+                                            },
+                                            for sk in StateKind::ALL {
+                                              NativeSelectOption {
+                                                key: "st-k-{sk.as_str()}",
+                                                value: sk.as_str().to_owned(),
+                                                selected: kind == sk,
+                                                "{sk.label()}"
+                                              }
+                                            }
+                                          }
+                                          if kind == StateKind::Normal {
+                                            div {
+                                              class: "studio-field-grid",
+                                              div {
+                                                label { class: "studio-kv-label", "Entry Action" }
+                                                Input {
+                                                  value: node_state_entry_draft(),
+                                                  placeholder: "entry / ...".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "State entry action",
+                                                  "data-testid": "node-state-entry",
+                                                  on_value_change: move |v| node_state_entry_draft.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onblur: move |_| do_commit_state_node_actions(id_en_blur.clone(), kind),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      do_commit_state_node_actions(id_en_enter.clone(), kind);
+                                                      return;
+                                                    }
+                                                    if e.key() == Key::Escape {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      node_state_entry_draft.set(orig_entry_esc.clone());
+                                                      node_state_exit_draft.set(orig_exit_esc.clone());
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                              div {
+                                                label { class: "studio-kv-label", "Exit Action" }
+                                                Input {
+                                                  value: node_state_exit_draft(),
+                                                  placeholder: "exit / ...".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "State exit action",
+                                                  "data-testid": "node-state-exit",
+                                                  on_value_change: move |v| node_state_exit_draft.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onblur: move |_| do_commit_state_node_actions(id_ex_blur.clone(), kind),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      do_commit_state_node_actions(id_ex_enter.clone(), kind);
+                                                      return;
+                                                    }
+                                                    if e.key() == Key::Escape {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      node_state_entry_draft.set(orig_entry_esc2.clone());
+                                                      node_state_exit_draft.set(orig_exit_esc2.clone());
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Mindmap { is_top_level, side, badge } => {
+                                        let id_b_blur = sel_id.clone();
+                                        let id_b_enter = sel_id.clone();
+                                        let orig_badge = badge.unwrap_or_default();
+                                        rsx! {
+                                          if is_top_level {
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "studio-kv-label", "Branch Side" }
+                                              div {
+                                                class: "studio-segmented",
+                                                role: "group",
+                                                "aria-label": "Mindmap branch side",
+                                                for (s_key, s_label, s_val) in [
+                                                  ("auto", "Auto", None),
+                                                  ("left", "Left", Some(MindmapSide::Left)),
+                                                  ("right", "Right", Some(MindmapSide::Right)),
+                                                ] {
+                                                  {
+                                                    let id_s = sel_id.clone();
+                                                    let active = side == s_val;
+                                                    rsx! {
+                                                      button {
+                                                        key: "mm-side-{s_key}",
+                                                        r#type: "button",
+                                                        class: if active {
+                                                          "studio-segmented-btn is-active"
+                                                        } else {
+                                                          "studio-segmented-btn"
+                                                        },
+                                                        "data-testid": "node-mm-side-{s_key}",
+                                                        onclick: move |_| {
+                                                          let b = node_mm_badge_draft();
+                                                          if workspace
+                                                            .write()
+                                                            .set_mindmap_node_meta(
+                                                              &id_s,
+                                                              s_val,
+                                                              (!b.trim().is_empty()).then_some(b.as_str()),
+                                                            )
+                                                            .unwrap_or(false)
+                                                          {
+                                                            sync_peers_to_js(&workspace.read());
+                                                          }
+                                                        },
+                                                        "{s_label}"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            label { class: "studio-kv-label", "Micro Badge" }
+                                            Input {
+                                              value: node_mm_badge_draft(),
+                                              placeholder: "Optional badge (e.g. P0, v1)".to_owned(),
+                                              size: InputSize::Sm,
+                                              "aria-label": "Mindmap node micro badge",
+                                              "data-testid": "node-mm-badge",
+                                              on_value_change: move |v| node_mm_badge_draft.set(v),
+                                              oncompositionstart: move |_| ime_composing.set(true),
+                                              oncompositionend: move |_| ime_composing.set(false),
+                                              onblur: move |_| do_commit_mindmap_badge(id_b_blur.clone(), side),
+                                              onkeydown: move |e: KeyboardEvent| {
+                                                if e.key() == Key::Enter && !ime_composing() {
+                                                  e.prevent_default();
+                                                  e.stop_propagation();
+                                                  do_commit_mindmap_badge(id_b_enter.clone(), side);
+                                                  return;
+                                                }
+                                                if e.key() == Key::Escape {
+                                                  e.prevent_default();
+                                                  e.stop_propagation();
+                                                  node_mm_badge_draft.set(orig_badge.clone());
+                                                  return;
+                                                }
+                                                stop_text_input_shortcut_bubble(&e);
+                                              },
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Class { stereotype, attributes, methods } => {
+                                        let id_st = sel_id.clone();
+                                        let id_add_attr = sel_id.clone();
+                                        let id_add_attr_enter = sel_id.clone();
+                                        let id_add_meth = sel_id.clone();
+                                        let id_add_meth_enter = sel_id.clone();
+                                        rsx! {
+                                          label { class: "studio-kv-label", "UML Stereotype" }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "UML class stereotype",
+                                            "data-testid": "node-class-stereotype",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_st) = ClassStereotype::parse(&v)
+                                                && workspace
+                                                  .write()
+                                                  .set_class_stereotype(&id_st, next_st)
+                                                  .unwrap_or(false)
+                                              {
+                                                sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
+                                            for st in ClassStereotype::ALL {
+                                              NativeSelectOption {
+                                                key: "cls-st-{st.as_str()}",
+                                                value: st.as_str().to_owned(),
+                                                selected: stereotype == st,
+                                                "{st.label()}"
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-member-list mt-1",
+                                            "data-testid": "class-attributes-editor",
+                                            div { class: "studio-field-label", "Attributes ({attributes.len()})" }
+                                            for (idx, attr) in attributes.iter().enumerate() {
+                                              {
+                                                let id_vis = sel_id.clone();
+                                                let id_edit = sel_id.clone();
+                                                let id_stat = sel_id.clone();
+                                                let id_del = sel_id.clone();
+                                                let attr_vis = attr.clone();
+                                                let attr_edit = attr.clone();
+                                                let attr_stat = attr.clone();
+                                                rsx! {
+                                                  div {
+                                                    key: "cls-attr-{idx}-{attr.name}",
+                                                    class: "studio-member-row",
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-member-badge-btn",
+                                                      title: "Cycle visibility (+ public / - private / # protected / ~ package)",
+                                                      onclick: move |_| {
+                                                        let mut next = attr_vis.clone();
+                                                        next.visibility = next_visibility(next.visibility);
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_vis, ClassMemberSlot::Attribute, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "{attr.visibility.symbol()}"
+                                                    }
+                                                    input {
+                                                      class: "studio-inline-edit",
+                                                      value: "{attr.name}",
+                                                      "aria-label": "Attribute {idx}",
+                                                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                      onchange: move |e: FormEvent| {
+                                                        let mut next = attr_edit.clone();
+                                                        next.name = e.value();
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_edit, ClassMemberSlot::Attribute, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: if attr.is_static {
+                                                        "studio-member-badge-btn is-active"
+                                                      } else {
+                                                        "studio-member-badge-btn"
+                                                      },
+                                                      title: "Toggle static underline",
+                                                      onclick: move |_| {
+                                                        let mut next = attr_stat.clone();
+                                                        next.is_static = !next.is_static;
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_stat, ClassMemberSlot::Attribute, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "S"
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-incident-icon-btn is-danger",
+                                                      title: "Remove attribute",
+                                                      "aria-label": "Remove attribute {idx}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .remove_class_member(&id_del, ClassMemberSlot::Attribute, idx)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "×"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-member-add-row",
+                                              button {
+                                                r#type: "button",
+                                                class: "studio-member-badge-btn",
+                                                title: "New attribute visibility",
+                                                onclick: move |_| new_attr_vis.set(next_visibility(new_attr_vis())),
+                                                "{new_attr_vis().symbol()}"
+                                              }
+                                              div {
+                                                class: "flex-1 min-w-0",
+                                                Input {
+                                                  value: new_attr_name(),
+                                                  placeholder: "field: Type".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "New attribute signature",
+                                                  "data-testid": "class-add-attr-input",
+                                                  on_value_change: move |v| new_attr_name.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      let name = new_attr_name();
+                                                      if workspace
+                                                        .write()
+                                                        .add_class_member(
+                                                          &id_add_attr_enter,
+                                                          ClassMemberSlot::Attribute,
+                                                          ClassMember {
+                                                            visibility: new_attr_vis(),
+                                                            name,
+                                                            is_static: false,
+                                                          },
+                                                        )
+                                                        .unwrap_or(false)
+                                                      {
+                                                        new_attr_name.set(String::new());
+                                                        sync_peers_to_js(&workspace.read());
+                                                      }
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                              Button {
+                                                variant: ButtonVariant::Outline,
+                                                size: ButtonSize::Xs,
+                                                "data-testid": "class-add-attr-btn",
+                                                onclick: move |_| {
+                                                  let name = new_attr_name();
+                                                  if workspace
+                                                    .write()
+                                                    .add_class_member(
+                                                      &id_add_attr,
+                                                      ClassMemberSlot::Attribute,
+                                                      ClassMember {
+                                                        visibility: new_attr_vis(),
+                                                        name,
+                                                        is_static: false,
+                                                      },
+                                                    )
+                                                    .unwrap_or(false)
+                                                  {
+                                                    new_attr_name.set(String::new());
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                                "+"
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-member-list mt-1",
+                                            "data-testid": "class-methods-editor",
+                                            div { class: "studio-field-label", "Methods ({methods.len()})" }
+                                            for (idx, meth) in methods.iter().enumerate() {
+                                              {
+                                                let id_vis = sel_id.clone();
+                                                let id_edit = sel_id.clone();
+                                                let id_stat = sel_id.clone();
+                                                let id_del = sel_id.clone();
+                                                let meth_vis = meth.clone();
+                                                let meth_edit = meth.clone();
+                                                let meth_stat = meth.clone();
+                                                rsx! {
+                                                  div {
+                                                    key: "cls-meth-{idx}-{meth.name}",
+                                                    class: "studio-member-row",
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-member-badge-btn",
+                                                      title: "Cycle visibility (+ public / - private / # protected / ~ package)",
+                                                      onclick: move |_| {
+                                                        let mut next = meth_vis.clone();
+                                                        next.visibility = next_visibility(next.visibility);
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_vis, ClassMemberSlot::Method, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "{meth.visibility.symbol()}"
+                                                    }
+                                                    input {
+                                                      class: "studio-inline-edit",
+                                                      value: "{meth.name}",
+                                                      "aria-label": "Method {idx}",
+                                                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                      onchange: move |e: FormEvent| {
+                                                        let mut next = meth_edit.clone();
+                                                        next.name = e.value();
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_edit, ClassMemberSlot::Method, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: if meth.is_static {
+                                                        "studio-member-badge-btn is-active"
+                                                      } else {
+                                                        "studio-member-badge-btn"
+                                                      },
+                                                      title: "Toggle static underline",
+                                                      onclick: move |_| {
+                                                        let mut next = meth_stat.clone();
+                                                        next.is_static = !next.is_static;
+                                                        if workspace
+                                                          .write()
+                                                          .update_class_member(&id_stat, ClassMemberSlot::Method, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "S"
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-incident-icon-btn is-danger",
+                                                      title: "Remove method",
+                                                      "aria-label": "Remove method {idx}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .remove_class_member(&id_del, ClassMemberSlot::Method, idx)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "×"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-member-add-row",
+                                              button {
+                                                r#type: "button",
+                                                class: "studio-member-badge-btn",
+                                                title: "New method visibility",
+                                                onclick: move |_| new_method_vis.set(next_visibility(new_method_vis())),
+                                                "{new_method_vis().symbol()}"
+                                              }
+                                              div {
+                                                class: "flex-1 min-w-0",
+                                                Input {
+                                                  value: new_method_name(),
+                                                  placeholder: "method() Ret".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "New method signature",
+                                                  "data-testid": "class-add-method-input",
+                                                  on_value_change: move |v| new_method_name.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      let name = new_method_name();
+                                                      if workspace
+                                                        .write()
+                                                        .add_class_member(
+                                                          &id_add_meth_enter,
+                                                          ClassMemberSlot::Method,
+                                                          ClassMember {
+                                                            visibility: new_method_vis(),
+                                                            name,
+                                                            is_static: false,
+                                                          },
+                                                        )
+                                                        .unwrap_or(false)
+                                                      {
+                                                        new_method_name.set(String::new());
+                                                        sync_peers_to_js(&workspace.read());
+                                                      }
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                              Button {
+                                                variant: ButtonVariant::Outline,
+                                                size: ButtonSize::Xs,
+                                                "data-testid": "class-add-method-btn",
+                                                onclick: move |_| {
+                                                  let name = new_method_name();
+                                                  if workspace
+                                                    .write()
+                                                    .add_class_member(
+                                                      &id_add_meth,
+                                                      ClassMemberSlot::Method,
+                                                      ClassMember {
+                                                        visibility: new_method_vis(),
+                                                        name,
+                                                        is_static: false,
+                                                      },
+                                                    )
+                                                    .unwrap_or(false)
+                                                  {
+                                                    new_method_name.set(String::new());
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                                "+"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Er { columns } => {
+                                        let id_add_col = sel_id.clone();
+                                        let id_add_col_enter = sel_id.clone();
+                                        rsx! {
+                                          div {
+                                            class: "studio-member-list",
+                                            "data-testid": "er-columns-editor",
+                                            div { class: "studio-field-label", "Table Columns ({columns.len()})" }
+                                            for (idx, col) in columns.iter().enumerate() {
+                                              {
+                                                let id_key = sel_id.clone();
+                                                let id_name = sel_id.clone();
+                                                let id_type = sel_id.clone();
+                                                let id_null = sel_id.clone();
+                                                let id_del = sel_id.clone();
+                                                let col_key = col.clone();
+                                                let col_name = col.clone();
+                                                let col_type = col.clone();
+                                                let col_null = col.clone();
+                                                let key_lbl = col.key.map_or("·", ErKeyKind::badge);
+                                                rsx! {
+                                                  div {
+                                                    key: "er-col-{idx}-{col.name}",
+                                                    class: "studio-member-row",
+                                                    button {
+                                                      r#type: "button",
+                                                      class: if col.key.is_some() {
+                                                        "studio-member-badge-btn is-active"
+                                                      } else {
+                                                        "studio-member-badge-btn"
+                                                      },
+                                                      title: "Cycle key constraint (None / PK / FK / UK)",
+                                                      onclick: move |_| {
+                                                        let mut next = col_key.clone();
+                                                        next.key = next_er_key(next.key);
+                                                        if workspace
+                                                          .write()
+                                                          .update_er_column(&id_key, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "{key_lbl}"
+                                                    }
+                                                    input {
+                                                      class: "studio-inline-edit",
+                                                      value: "{col.name}",
+                                                      "aria-label": "Column {idx} name",
+                                                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                      onchange: move |e: FormEvent| {
+                                                        let mut next = col_name.clone();
+                                                        next.name = e.value();
+                                                        if workspace
+                                                          .write()
+                                                          .update_er_column(&id_name, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                    }
+                                                    input {
+                                                      class: "studio-inline-edit is-type",
+                                                      value: "{col.data_type}",
+                                                      "aria-label": "Column {idx} data type",
+                                                      onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                      onchange: move |e: FormEvent| {
+                                                        let mut next = col_type.clone();
+                                                        next.data_type = e.value();
+                                                        if workspace
+                                                          .write()
+                                                          .update_er_column(&id_type, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: if col.nullable {
+                                                        "studio-member-badge-btn is-active"
+                                                      } else {
+                                                        "studio-member-badge-btn"
+                                                      },
+                                                      title: "Toggle nullable (?)",
+                                                      onclick: move |_| {
+                                                        let mut next = col_null.clone();
+                                                        next.nullable = !next.nullable;
+                                                        if workspace
+                                                          .write()
+                                                          .update_er_column(&id_null, idx, next)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "?"
+                                                    }
+                                                    button {
+                                                      r#type: "button",
+                                                      class: "studio-incident-icon-btn is-danger",
+                                                      title: "Remove column",
+                                                      "aria-label": "Remove column {idx}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .remove_er_column(&id_del, idx)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "×"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-member-add-row",
+                                              button {
+                                                r#type: "button",
+                                                class: if new_er_col_key().is_some() {
+                                                  "studio-member-badge-btn is-active"
+                                                } else {
+                                                  "studio-member-badge-btn"
+                                                },
+                                                title: "New column key constraint",
+                                                onclick: move |_| new_er_col_key.set(next_er_key(new_er_col_key())),
+                                                "{new_er_col_key().map_or(\"·\", ErKeyKind::badge)}"
+                                              }
+                                              div {
+                                                class: "flex-1 min-w-0",
+                                                Input {
+                                                  value: new_er_col_name(),
+                                                  placeholder: "column".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "New column name",
+                                                  "data-testid": "er-add-col-name",
+                                                  on_value_change: move |v| new_er_col_name.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      let cname = new_er_col_name();
+                                                      let ctype = new_er_col_type();
+                                                      if workspace
+                                                        .write()
+                                                        .add_er_column(
+                                                          &id_add_col_enter,
+                                                          ErColumn {
+                                                            name: cname,
+                                                            data_type: ctype,
+                                                            key: new_er_col_key(),
+                                                            nullable: false,
+                                                            note: None,
+                                                          },
+                                                        )
+                                                        .unwrap_or(false)
+                                                      {
+                                                        new_er_col_name.set(String::new());
+                                                        sync_peers_to_js(&workspace.read());
+                                                      }
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                              div {
+                                                class: "flex-1 min-w-0",
+                                                Input {
+                                                  value: new_er_col_type(),
+                                                  placeholder: "type".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "New column data type",
+                                                  "data-testid": "er-add-col-type",
+                                                  on_value_change: move |v| new_er_col_type.set(v),
+                                                  onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                                }
+                                              }
+                                              Button {
+                                                variant: ButtonVariant::Outline,
+                                                size: ButtonSize::Xs,
+                                                "data-testid": "er-add-col-btn",
+                                                onclick: move |_| {
+                                                  let cname = new_er_col_name();
+                                                  let ctype = new_er_col_type();
+                                                  if workspace
+                                                    .write()
+                                                    .add_er_column(
+                                                      &id_add_col,
+                                                      ErColumn {
+                                                        name: cname,
+                                                        data_type: ctype,
+                                                        key: new_er_col_key(),
+                                                        nullable: false,
+                                                        note: None,
+                                                      },
+                                                    )
+                                                    .unwrap_or(false)
+                                                  {
+                                                    new_er_col_name.set(String::new());
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                                "+"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
                                 div {
                                   class: "studio-field-grid",
                                   onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
@@ -4228,6 +5432,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                   };
                                   let connect_to_now = resolved_target.clone();
                                   let connect_from_now = from_node.clone();
+                                  let style_options = quick_connect_style_options(doc_kind_enum);
+                                  let cur_style = connect_style();
+                                  let resolved_style_key = if style_options
+                                    .iter()
+                                    .any(|(k, _)| *k == cur_style.as_str())
+                                  {
+                                    cur_style
+                                  } else {
+                                    style_options
+                                      .first()
+                                      .map(|(k, _)| (*k).to_owned())
+                                      .unwrap_or_default()
+                                  };
+                                  let resolved_style_for_btn = resolved_style_key.clone();
                                   rsx! {
                                     div {
                                       class: "studio-section-card mt-1",
@@ -4255,6 +5473,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                               }
                                             }
                                           }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": "New connection line type",
+                                            "data-testid": "inspector-connect-style",
+                                            on_value_change: move |v: String| connect_style.set(v),
+                                            for (skey, slabel) in &style_options {
+                                              NativeSelectOption {
+                                                key: "{skey}",
+                                                value: (*skey).to_owned(),
+                                                selected: resolved_style_key == *skey,
+                                                "{slabel}"
+                                              }
+                                            }
+                                          }
                                           div {
                                             class: "flex items-center gap-1.5",
                                             div {
@@ -4278,10 +5510,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                               onclick: move |_| {
                                                 let lbl = connect_label();
                                                 let lbl_opt = (!lbl.trim().is_empty()).then_some(lbl);
+                                                let edge_style = parse_quick_connect_style(
+                                                  doc_kind_enum,
+                                                  &resolved_style_for_btn,
+                                                );
                                                 do_connect_nodes(
                                                   connect_from_now.clone(),
                                                   connect_to_now.clone(),
                                                   lbl_opt,
+                                                  edge_style,
                                                 );
                                               },
                                               "Connect"
@@ -4428,59 +5665,1150 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                               let ov_from = edge_ov.clone();
                               let ov_to = edge_ov.clone();
                               let ov_cor = edge_ov.clone();
+                              let sem_snapshot = selected_edge_semantics.clone();
+                              let vis_snapshot = selected_edge_visual.clone();
+                              let is_seq_edge = doc_kind_enum == DiagramKind::Sequence;
                               rsx! {
-                                div {
-                                  class: "studio-field-grid",
+                                if let Some(sem) = sem_snapshot {
                                   div {
-                                    label { class: "studio-kv-label", "From Side" }
-                                    NativeSelect {
-                                      size: NativeSelectSize::Sm,
-                                      "aria-label": "Edge source port side",
-                                      on_value_change: move |v: String| {
-                                        let mut updated = ov_from.clone();
-                                        updated.from_side = parse_side_opt(&v);
-                                        let _ = workspace.write().set_edge_override(&id_from, updated, true);
-                                      },
-                                      NativeSelectOption { value: "auto".to_owned(), selected: edge_ov.from_side.is_none(), "Auto" }
-                                      NativeSelectOption { value: "top".to_owned(), selected: edge_ov.from_side == Some(Side::Top), "Top" }
-                                      NativeSelectOption { value: "bottom".to_owned(), selected: edge_ov.from_side == Some(Side::Bottom), "Bottom" }
-                                      NativeSelectOption { value: "left".to_owned(), selected: edge_ov.from_side == Some(Side::Left), "Left" }
-                                      NativeSelectOption { value: "right".to_owned(), selected: edge_ov.from_side == Some(Side::Right), "Right" }
+                                    class: "studio-section-card",
+                                    "data-testid": "edge-semantics-card",
+                                    if let Some(vis) = vis_snapshot {
+                                      {
+                                        let from_display = strip_display_backticks(&vis.from_label);
+                                        let to_display = strip_display_backticks(&vis.to_label);
+                                        let id_swap = sel_id.clone();
+                                        let can_swap = vis.start_marker != vis.end_marker;
+                                        let (primary_markers, extra_markers): (&[EdgeMarker], &[EdgeMarker]) =
+                                          match doc_kind_enum {
+                                            DiagramKind::Er => (&EdgeMarker::ER_PRIMARY, &EdgeMarker::ER_EXTRA),
+                                            DiagramKind::Class => (&EdgeMarker::UML, &[]),
+                                            DiagramKind::Sequence => {
+                                              (&EdgeMarker::SEQUENCE_PRIMARY, &EdgeMarker::SEQUENCE_EXTRA)
+                                            }
+                                            _ => (&EdgeMarker::GENERAL, &[]),
+                                          };
+                                        let start_in_extra = extra_markers.contains(&vis.start_marker);
+                                        let end_in_extra = extra_markers.contains(&vis.end_marker);
+                                        let show_start_extra =
+                                          !extra_markers.is_empty() && (show_more_start_markers() || start_in_extra);
+                                        let show_end_extra =
+                                          !extra_markers.is_empty() && (show_more_end_markers() || end_in_extra);
+                                        let primary_grid_class = if primary_markers.len() == 5 {
+                                          "studio-marker-grid is-er-5"
+                                        } else {
+                                          "studio-marker-grid"
+                                        };
+                                        rsx! {
+                                          div {
+                                            class: "studio-connector-preview",
+                                            "data-testid": "edge-visual-preview",
+                                            div {
+                                              class: "studio-connector-endpoints",
+                                              span {
+                                                class: "studio-section-title",
+                                                "Connector Preview"
+                                              }
+                                              span {
+                                                class: "studio-connector-badge",
+                                                "data-testid": "edge-visual-badge",
+                                                "{vis.semantic_badge}"
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-connector-ends-bar",
+                                              div {
+                                                class: "studio-connector-end-chip",
+                                                title: "Start (From): {from_display}",
+                                                span { class: "studio-connector-dir-tag", "Start" }
+                                                span { class: "studio-connector-node-name", "{from_display}" }
+                                              }
+                                              div {
+                                                class: "studio-connector-end-chip is-end",
+                                                title: "End (To): {to_display}",
+                                                span { class: "studio-connector-node-name", "{to_display}" }
+                                                span { class: "studio-connector-dir-tag", "End" }
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-connector-stage",
+                                              div {
+                                                class: "studio-connector-svg-box",
+                                                EdgeConnectorMiniSvg {
+                                                  line_style: vis.line_style,
+                                                  start: vis.start_marker,
+                                                  end: vis.end_marker,
+                                                  wide: true,
+                                                }
+                                              }
+                                              button {
+                                                r#type: "button",
+                                                class: "studio-swap-btn",
+                                                disabled: !can_swap,
+                                                title: "Swap Start and End arrows (keeps From/To unchanged)",
+                                                "aria-label": "Swap start and end arrows",
+                                                "data-testid": "btn-swap-edge-markers",
+                                                onclick: move |_| {
+                                                  if workspace
+                                                    .write()
+                                                    .swap_edge_markers(&id_swap)
+                                                    .unwrap_or(false)
+                                                  {
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                                "⇄"
+                                              }
+                                            }
+                                          }
+
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              div {
+                                                class: "studio-connector-group-lead",
+                                                span { class: "studio-step-pill", "aria-hidden": "true", "1" }
+                                                span { class: "studio-connector-group-title", "Line Style" }
+                                              }
+                                              span {
+                                                class: "studio-connector-value-pill",
+                                                "{vis.line_style.label()}"
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-line-style-grid",
+                                              role: "group",
+                                              "aria-label": "Connector line style",
+                                              "data-testid": "edge-line-style-grid",
+                                              for ls in EdgeLineStyle::ALL {
+                                                {
+                                                  let id_ls = sel_id.clone();
+                                                  let active = vis.line_style == ls;
+                                                  rsx! {
+                                                    button {
+                                                      key: "ls-{ls.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-line-style-btn is-active"
+                                                      } else {
+                                                        "studio-line-style-btn"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-line-style-{ls.as_str()}",
+                                                      title: "{ls.label()} line",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_line_style(&id_ls, ls)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeLineStyleIcon { style: ls }
+                                                      span { "{ls.label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              div {
+                                                class: "studio-connector-group-lead",
+                                                span { class: "studio-step-pill", "aria-hidden": "true", "2" }
+                                                span { class: "studio-connector-group-title", "Start Arrow" }
+                                                span { class: "studio-connector-dir-tag", "← From" }
+                                              }
+                                              span {
+                                                class: "studio-connector-value-pill",
+                                                title: "Start arrow: {vis.start_marker.label()}",
+                                                "{vis.start_marker.label()}"
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-connector-group-sub",
+                                              span {
+                                                class: "studio-connector-hint",
+                                                title: "Endpoint at source: {from_display}",
+                                                "At start: {from_display}"
+                                              }
+                                              if !extra_markers.is_empty() {
+                                                button {
+                                                  r#type: "button",
+                                                  class: "studio-marker-more-btn",
+                                                  "data-testid": "btn-toggle-more-start-markers",
+                                                  onclick: move |_| {
+                                                    show_more_start_markers.set(!show_more_start_markers());
+                                                  },
+                                                  if show_start_extra { "Less" } else { "+ Arrows" }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "{primary_grid_class}",
+                                              role: "group",
+                                              "aria-label": "Start endpoint arrow",
+                                              "data-testid": "edge-start-marker-grid",
+                                              for mk in primary_markers.iter().copied() {
+                                                {
+                                                  let id_sm = sel_id.clone();
+                                                  let active = vis.start_marker == mk;
+                                                  rsx! {
+                                                    button {
+                                                      key: "sm-{mk.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-marker-btn is-active"
+                                                      } else {
+                                                        "studio-marker-btn"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-start-marker-{mk.as_str()}",
+                                                      title: "Start: {mk.label()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_start_marker(&id_sm, mk)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeMarkerEndpointSvg { marker: mk, at_start: true }
+                                                      span { class: "studio-marker-btn-label", "{mk.short_label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            if show_start_extra {
+                                              div {
+                                                class: "studio-marker-grid",
+                                                role: "group",
+                                                "aria-label": "More start endpoint arrows",
+                                                for mk in extra_markers.iter().copied() {
+                                                  {
+                                                    let id_sm = sel_id.clone();
+                                                    let active = vis.start_marker == mk;
+                                                    rsx! {
+                                                      button {
+                                                        key: "sm-ex-{mk.as_str()}",
+                                                        r#type: "button",
+                                                        class: if active {
+                                                          "studio-marker-btn is-active"
+                                                        } else {
+                                                          "studio-marker-btn"
+                                                        },
+                                                        "aria-pressed": active.to_string(),
+                                                        "data-testid": "edge-start-marker-{mk.as_str()}",
+                                                        title: "Start: {mk.label()}",
+                                                        onclick: move |_| {
+                                                          if workspace
+                                                            .write()
+                                                            .set_edge_start_marker(&id_sm, mk)
+                                                            .unwrap_or(false)
+                                                          {
+                                                            sync_peers_to_js(&workspace.read());
+                                                          }
+                                                        },
+                                                        EdgeMarkerEndpointSvg { marker: mk, at_start: true }
+                                                        span { class: "studio-marker-btn-label", "{mk.short_label()}" }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              div {
+                                                class: "studio-connector-group-lead",
+                                                span { class: "studio-step-pill", "aria-hidden": "true", "3" }
+                                                span { class: "studio-connector-group-title", "End Arrow" }
+                                                span { class: "studio-connector-dir-tag", "To →" }
+                                              }
+                                              span {
+                                                class: "studio-connector-value-pill",
+                                                title: "End arrow: {vis.end_marker.label()}",
+                                                "{vis.end_marker.label()}"
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-connector-group-sub",
+                                              span {
+                                                class: "studio-connector-hint",
+                                                title: "Endpoint at target: {to_display}",
+                                                "At end: {to_display}"
+                                              }
+                                              if !extra_markers.is_empty() {
+                                                button {
+                                                  r#type: "button",
+                                                  class: "studio-marker-more-btn",
+                                                  "data-testid": "btn-toggle-more-end-markers",
+                                                  onclick: move |_| {
+                                                    show_more_end_markers.set(!show_more_end_markers());
+                                                  },
+                                                  if show_end_extra { "Less" } else { "+ Arrows" }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "{primary_grid_class}",
+                                              role: "group",
+                                              "aria-label": "End endpoint arrow",
+                                              "data-testid": "edge-end-marker-grid",
+                                              for mk in primary_markers.iter().copied() {
+                                                {
+                                                  let id_em = sel_id.clone();
+                                                  let active = vis.end_marker == mk;
+                                                  rsx! {
+                                                    button {
+                                                      key: "em-{mk.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-marker-btn is-active"
+                                                      } else {
+                                                        "studio-marker-btn"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-end-marker-{mk.as_str()}",
+                                                      title: "End: {mk.label()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_end_marker(&id_em, mk)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeMarkerEndpointSvg { marker: mk, at_start: false }
+                                                      span { class: "studio-marker-btn-label", "{mk.short_label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            if show_end_extra {
+                                              div {
+                                                class: "studio-marker-grid",
+                                                role: "group",
+                                                "aria-label": "More end endpoint arrows",
+                                                for mk in extra_markers.iter().copied() {
+                                                  {
+                                                    let id_em = sel_id.clone();
+                                                    let active = vis.end_marker == mk;
+                                                    rsx! {
+                                                      button {
+                                                        key: "em-ex-{mk.as_str()}",
+                                                        r#type: "button",
+                                                        class: if active {
+                                                          "studio-marker-btn is-active"
+                                                        } else {
+                                                          "studio-marker-btn"
+                                                        },
+                                                        "aria-pressed": active.to_string(),
+                                                        "data-testid": "edge-end-marker-{mk.as_str()}",
+                                                        title: "End: {mk.label()}",
+                                                        onclick: move |_| {
+                                                          if workspace
+                                                            .write()
+                                                            .set_edge_end_marker(&id_em, mk)
+                                                            .unwrap_or(false)
+                                                          {
+                                                            sync_peers_to_js(&workspace.read());
+                                                          }
+                                                        },
+                                                        EdgeMarkerEndpointSvg { marker: mk, at_start: false }
+                                                        span { class: "studio-marker-btn-label", "{mk.short_label()}" }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
                                     }
-                                  }
-                                  div {
-                                    label { class: "studio-kv-label", "To Side" }
-                                    NativeSelect {
-                                      size: NativeSelectSize::Sm,
-                                      "aria-label": "Edge target port side",
-                                      on_value_change: move |v: String| {
-                                        let mut updated = ov_to.clone();
-                                        updated.to_side = parse_side_opt(&v);
-                                        let _ = workspace.write().set_edge_override(&id_to, updated, true);
-                                      },
-                                      NativeSelectOption { value: "auto".to_owned(), selected: edge_ov.to_side.is_none(), "Auto" }
-                                      NativeSelectOption { value: "top".to_owned(), selected: edge_ov.to_side == Some(Side::Top), "Top" }
-                                      NativeSelectOption { value: "bottom".to_owned(), selected: edge_ov.to_side == Some(Side::Bottom), "Bottom" }
-                                      NativeSelectOption { value: "left".to_owned(), selected: edge_ov.to_side == Some(Side::Left), "Left" }
-                                      NativeSelectOption { value: "right".to_owned(), selected: edge_ov.to_side == Some(Side::Right), "Right" }
+                                    match sem {
+                                      EdgeSemantics::Class { kind, from_cardinality, to_cardinality } => {
+                                        let id_fc_blur = sel_id.clone();
+                                        let id_fc_enter = sel_id.clone();
+                                        let id_tc_blur = sel_id.clone();
+                                        let id_tc_enter = sel_id.clone();
+                                        let orig_fc = from_cardinality.unwrap_or_default();
+                                        let orig_tc = to_cardinality.unwrap_or_default();
+                                        let orig_fc_esc = orig_fc.clone();
+                                        let orig_tc_esc = orig_tc.clone();
+                                        let orig_fc_esc2 = orig_fc.clone();
+                                        let orig_tc_esc2 = orig_tc.clone();
+                                        let class_mult_presets = [
+                                          ("1:1", Some("1"), Some("1")),
+                                          ("1:0..1", Some("1"), Some("0..1")),
+                                          ("1:1..*", Some("1"), Some("1..*")),
+                                          ("1:0..*", Some("1"), Some("0..*")),
+                                          ("*:*", Some("*"), Some("*")),
+                                          ("Clear", None, None),
+                                        ];
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
+                                        rsx! {
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              span { class: "studio-connector-group-title", "UML Quick Presets" }
+                                              span { class: "studio-connector-hint", "1-click style" }
+                                            }
+                                            div {
+                                              class: "studio-edge-type-grid",
+                                              role: "group",
+                                              "aria-label": "UML class relationship presets",
+                                              for rk in ClassRelationKind::ALL {
+                                                {
+                                                  let id_k = sel_id.clone();
+                                                  let active = kind == rk && !has_ov;
+                                                  let (pls, pstart, pend) = class_preset_visual_tuple(rk);
+                                                  rsx! {
+                                                    button {
+                                                      key: "cls-rel-{rk.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-edge-type-chip is-active"
+                                                      } else {
+                                                        "studio-edge-type-chip"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-class-kind-{rk.as_str()}",
+                                                      title: "{rk.label()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_class_relation_kind(&id_k, rk)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeConnectorMiniSvg {
+                                                        line_style: pls,
+                                                        start: pstart,
+                                                        end: pend,
+                                                        wide: false,
+                                                      }
+                                                      span { class: "truncate", "{rk.label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-connector-group",
+                                            div { class: "studio-connector-group-title", "Multiplicity" }
+                                            div {
+                                              class: "studio-preset-strip",
+                                              for (plabel, pfrom, pto) in class_mult_presets {
+                                                {
+                                                  let id_p = sel_id.clone();
+                                                  let active = pfrom.is_some()
+                                                    && orig_fc.as_str() == pfrom.unwrap_or("")
+                                                    && orig_tc.as_str() == pto.unwrap_or("");
+                                                  rsx! {
+                                                    button {
+                                                      key: "cls-mult-{plabel}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-preset-chip is-active"
+                                                      } else {
+                                                        "studio-preset-chip"
+                                                      },
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_class_relation_cardinalities(&id_p, pfrom, pto)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      "{plabel}"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-field-grid",
+                                              div {
+                                                label { class: "studio-kv-label", "From Mult." }
+                                                Input {
+                                                  value: edge_from_card_draft(),
+                                                  placeholder: "e.g. 1".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "From multiplicity",
+                                                  "data-testid": "class-from-card-input",
+                                                  on_value_change: move |v| edge_from_card_draft.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onblur: move |_| do_commit_class_cards(id_fc_blur.clone()),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      do_commit_class_cards(id_fc_enter.clone());
+                                                      return;
+                                                    }
+                                                    if e.key() == Key::Escape {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      edge_from_card_draft.set(orig_fc_esc.clone());
+                                                      edge_to_card_draft.set(orig_tc_esc.clone());
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                              div {
+                                                label { class: "studio-kv-label", "To Mult." }
+                                                Input {
+                                                  value: edge_to_card_draft(),
+                                                  placeholder: "e.g. 0..*".to_owned(),
+                                                  size: InputSize::Sm,
+                                                  "aria-label": "To multiplicity",
+                                                  "data-testid": "class-to-card-input",
+                                                  on_value_change: move |v| edge_to_card_draft.set(v),
+                                                  oncompositionstart: move |_| ime_composing.set(true),
+                                                  oncompositionend: move |_| ime_composing.set(false),
+                                                  onblur: move |_| do_commit_class_cards(id_tc_blur.clone()),
+                                                  onkeydown: move |e: KeyboardEvent| {
+                                                    if e.key() == Key::Enter && !ime_composing() {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      do_commit_class_cards(id_tc_enter.clone());
+                                                      return;
+                                                    }
+                                                    if e.key() == Key::Escape {
+                                                      e.prevent_default();
+                                                      e.stop_propagation();
+                                                      edge_from_card_draft.set(orig_fc_esc2.clone());
+                                                      edge_to_card_draft.set(orig_tc_esc2.clone());
+                                                      return;
+                                                    }
+                                                    stop_text_input_shortcut_bubble(&e);
+                                                  },
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      EdgeSemantics::Er { from_card, to_card, identifying } => {
+                                        let id_ident = sel_id.clone();
+                                        let er_presets = [
+                                          ("1:1", Cardinality::One, Cardinality::One),
+                                          ("1:0..1", Cardinality::One, Cardinality::ZeroOrOne),
+                                          ("1:1..*", Cardinality::One, Cardinality::OneOrMore),
+                                          ("1:0..*", Cardinality::One, Cardinality::ZeroOrMore),
+                                          ("N:M", Cardinality::ZeroOrMore, Cardinality::ZeroOrMore),
+                                        ];
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
+                                        rsx! {
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              span { class: "studio-connector-group-title", "ER Cardinality Presets" }
+                                              span { class: "studio-connector-hint", "1-click style" }
+                                            }
+                                            div {
+                                              class: "studio-edge-type-grid",
+                                              for (plabel, fc, tc) in er_presets {
+                                                {
+                                                  let id_p = sel_id.clone();
+                                                  let active = from_card == fc && to_card == tc && !has_ov;
+                                                  let line_style = if identifying {
+                                                    EdgeLineStyle::Solid
+                                                  } else {
+                                                    EdgeLineStyle::Dashed
+                                                  };
+                                                  rsx! {
+                                                    button {
+                                                      key: "er-preset-{plabel}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-edge-type-chip is-active"
+                                                      } else {
+                                                        "studio-edge-type-chip"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "er-preset-{plabel}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_er_relation_cardinalities(&id_p, fc, tc)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeConnectorMiniSvg {
+                                                        line_style,
+                                                        start: EdgeMarker::from_cardinality(fc),
+                                                        end: EdgeMarker::from_cardinality(tc),
+                                                        wide: false,
+                                                      }
+                                                      span { class: "truncate", "{plabel}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "text-xs font-medium", "Identifying (Solid Line)" }
+                                              Switch {
+                                                checked: identifying,
+                                                size: SwitchSize::Sm,
+                                                "aria-label": "Identifying solid ER relationship",
+                                                "data-testid": "er-identifying-switch",
+                                                on_checked_change: move |next| {
+                                                  if workspace
+                                                    .write()
+                                                    .set_er_relation_identifying(&id_ident, next)
+                                                    .unwrap_or(false)
+                                                  {
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      EdgeSemantics::Sequence { kind, activate, deactivate } => {
+                                        let id_act = sel_id.clone();
+                                        let id_deact = sel_id.clone();
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
+                                        rsx! {
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              span { class: "studio-connector-group-title", "Sequence Message Presets" }
+                                              span { class: "studio-connector-hint", "1-click style" }
+                                            }
+                                            div {
+                                              class: "studio-edge-type-grid",
+                                              role: "group",
+                                              "aria-label": "Sequence message arrow presets",
+                                              for mk in MessageKind::ALL {
+                                                {
+                                                  let id_m = sel_id.clone();
+                                                  let active = kind == mk && !has_ov;
+                                                  let (pls, pstart, pend) = seq_preset_visual_tuple(mk);
+                                                  rsx! {
+                                                    button {
+                                                      key: "seq-msg-{mk.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-edge-type-chip is-active"
+                                                      } else {
+                                                        "studio-edge-type-chip"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-seq-kind-{mk.as_str()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_seq_message_kind(&id_m, mk)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeConnectorMiniSvg {
+                                                        line_style: pls,
+                                                        start: pstart,
+                                                        end: pend,
+                                                        wide: false,
+                                                      }
+                                                      span { class: "truncate", "{mk.label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "text-xs font-medium", "Activate Target" }
+                                              Switch {
+                                                checked: activate,
+                                                size: SwitchSize::Sm,
+                                                "aria-label": "Activate target lifeline",
+                                                "data-testid": "seq-activate-switch",
+                                                on_checked_change: move |next| {
+                                                  if workspace
+                                                    .write()
+                                                    .set_seq_message_activation(&id_act, next, deactivate)
+                                                    .unwrap_or(false)
+                                                  {
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                              }
+                                            }
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "text-xs font-medium", "Deactivate Source" }
+                                              Switch {
+                                                checked: deactivate,
+                                                size: SwitchSize::Sm,
+                                                "aria-label": "Deactivate source lifeline",
+                                                "data-testid": "seq-deactivate-switch",
+                                                on_checked_change: move |next| {
+                                                  if workspace
+                                                    .write()
+                                                    .set_seq_message_activation(&id_deact, activate, next)
+                                                    .unwrap_or(false)
+                                                  {
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      EdgeSemantics::Flowchart { kind, bidirectional } => {
+                                        let id_bi = sel_id.clone();
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
+                                        rsx! {
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              span { class: "studio-connector-group-title", "Semantic Presets" }
+                                              span { class: "studio-connector-hint", "1-click style" }
+                                            }
+                                            div {
+                                              class: "studio-edge-type-grid",
+                                              role: "group",
+                                              "aria-label": "Flowchart edge presets",
+                                              for ek in EdgeKind::ALL {
+                                                {
+                                                  let id_k = sel_id.clone();
+                                                  let active = kind == ek && !has_ov;
+                                                  let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, bidirectional);
+                                                  rsx! {
+                                                    button {
+                                                      key: "flow-ek-{ek.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-edge-type-chip is-active"
+                                                      } else {
+                                                        "studio-edge-type-chip"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-kind-{ek.as_str()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_kind(&id_k, ek)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeConnectorMiniSvg {
+                                                        line_style: pls,
+                                                        start: pstart,
+                                                        end: pend,
+                                                        wide: false,
+                                                      }
+                                                      span { class: "truncate", "{ek.label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "text-xs font-medium", "Bidirectional" }
+                                              Switch {
+                                                checked: bidirectional,
+                                                size: SwitchSize::Sm,
+                                                "aria-label": "Bidirectional arrows",
+                                                "data-testid": "edge-bidirectional-switch",
+                                                on_checked_change: move |next| {
+                                                  if workspace
+                                                    .write()
+                                                    .set_edge_bidirectional(&id_bi, next)
+                                                    .unwrap_or(false)
+                                                  {
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      EdgeSemantics::Arch { kind, bidirectional, step } => {
+                                        let id_bi = sel_id.clone();
+                                        let id_step_commit = sel_id.clone();
+                                        let id_step_clear = sel_id.clone();
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
+                                        rsx! {
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              span { class: "studio-connector-group-title", "Semantic Presets" }
+                                              span { class: "studio-connector-hint", "1-click style" }
+                                            }
+                                            div {
+                                              class: "studio-edge-type-grid",
+                                              role: "group",
+                                              "aria-label": "Architecture edge presets",
+                                              for ek in EdgeKind::ALL {
+                                                {
+                                                  let id_k = sel_id.clone();
+                                                  let active = kind == ek && !has_ov;
+                                                  let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, bidirectional);
+                                                  rsx! {
+                                                    button {
+                                                      key: "arch-ek-{ek.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-edge-type-chip is-active"
+                                                      } else {
+                                                        "studio-edge-type-chip"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-kind-{ek.as_str()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_kind(&id_k, ek)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeConnectorMiniSvg {
+                                                        line_style: pls,
+                                                        start: pstart,
+                                                        end: pend,
+                                                        wide: false,
+                                                      }
+                                                      span { class: "truncate", "{ek.label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "text-xs font-medium", "Bidirectional" }
+                                              Switch {
+                                                checked: bidirectional,
+                                                size: SwitchSize::Sm,
+                                                "aria-label": "Bidirectional arrows",
+                                                "data-testid": "edge-bidirectional-switch",
+                                                on_checked_change: move |next| {
+                                                  if workspace
+                                                    .write()
+                                                    .set_edge_bidirectional(&id_bi, next)
+                                                    .unwrap_or(false)
+                                                  {
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                              }
+                                            }
+                                            div {
+                                              class: "flex flex-col gap-1.5",
+                                              onkeydown: move |e: KeyboardEvent| stop_text_input_shortcut_bubble(&e),
+                                              div {
+                                                class: "studio-field-row",
+                                                span { class: "studio-field-label", "Step Badge (0 = Off, 1–20)" }
+                                                if step.is_some() {
+                                                  Button {
+                                                    variant: ButtonVariant::Ghost,
+                                                    size: ButtonSize::Xs,
+                                                    onclick: move |_| {
+                                                      if workspace
+                                                        .write()
+                                                        .set_arch_edge_step(&id_step_clear, None)
+                                                        .unwrap_or(false)
+                                                      {
+                                                        sync_peers_to_js(&workspace.read());
+                                                      }
+                                                    },
+                                                    "Clear"
+                                                  }
+                                                }
+                                              }
+                                              NumberInput {
+                                                value: f64::from(step.unwrap_or(0)),
+                                                min: Some(0.0),
+                                                max: Some(20.0),
+                                                step: 1.0,
+                                                size: NumberInputSize::Sm,
+                                                "aria-label": "Architecture edge step badge",
+                                                "data-testid": "arch-edge-step",
+                                                on_value_commit: move |v: f64| {
+                                                  let rounded = v.round().clamp(0.0, 20.0) as u8;
+                                                  let next = (rounded > 0).then_some(rounded);
+                                                  if workspace
+                                                    .write()
+                                                    .set_arch_edge_step(&id_step_commit, next)
+                                                    .unwrap_or(false)
+                                                  {
+                                                    sync_peers_to_js(&workspace.read());
+                                                  }
+                                                },
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      EdgeSemantics::State { kind, action } => {
+                                        let id_act_blur = sel_id.clone();
+                                        let id_act_enter = sel_id.clone();
+                                        let orig_act = action.unwrap_or_default();
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
+                                        rsx! {
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              span { class: "studio-connector-group-title", "Semantic Presets" }
+                                              span { class: "studio-connector-hint", "1-click style" }
+                                            }
+                                            div {
+                                              class: "studio-edge-type-grid",
+                                              role: "group",
+                                              "aria-label": "State transition presets",
+                                              for ek in EdgeKind::ALL {
+                                                {
+                                                  let id_k = sel_id.clone();
+                                                  let active = kind == ek && !has_ov;
+                                                  let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, false);
+                                                  rsx! {
+                                                    button {
+                                                      key: "state-ek-{ek.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-edge-type-chip is-active"
+                                                      } else {
+                                                        "studio-edge-type-chip"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-kind-{ek.as_str()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_kind(&id_k, ek)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeConnectorMiniSvg {
+                                                        line_style: pls,
+                                                        start: pstart,
+                                                        end: pend,
+                                                        wide: false,
+                                                      }
+                                                      span { class: "truncate", "{ek.label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-connector-group",
+                                            label { class: "studio-field-label", "Action (/ ...)" }
+                                            Input {
+                                              value: edge_state_action_draft(),
+                                              placeholder: "Optional transition action...".to_owned(),
+                                              size: InputSize::Sm,
+                                              "aria-label": "State transition action",
+                                              "data-testid": "state-transition-action-input",
+                                              on_value_change: move |v| edge_state_action_draft.set(v),
+                                              oncompositionstart: move |_| ime_composing.set(true),
+                                              oncompositionend: move |_| ime_composing.set(false),
+                                              onblur: move |_| do_commit_state_action(id_act_blur.clone()),
+                                              onkeydown: move |e: KeyboardEvent| {
+                                                if e.key() == Key::Enter && !ime_composing() {
+                                                  e.prevent_default();
+                                                  e.stop_propagation();
+                                                  do_commit_state_action(id_act_enter.clone());
+                                                  return;
+                                                }
+                                                if e.key() == Key::Escape {
+                                                  e.prevent_default();
+                                                  e.stop_propagation();
+                                                  edge_state_action_draft.set(orig_act.clone());
+                                                  return;
+                                                }
+                                                stop_text_input_shortcut_bubble(&e);
+                                              },
+                                            }
+                                          }
+                                        }
+                                      }
+                                      EdgeSemantics::Mindmap { kind } => {
+                                        let has_ov = selected_edge_visual
+                                          .as_ref()
+                                          .is_some_and(|v| v.has_visual_override);
+                                        rsx! {
+                                          div {
+                                            class: "studio-connector-group",
+                                            div {
+                                              class: "studio-connector-group-head",
+                                              span { class: "studio-connector-group-title", "Semantic Presets" }
+                                              span { class: "studio-connector-hint", "1-click style" }
+                                            }
+                                            div {
+                                              class: "studio-edge-type-grid",
+                                              role: "group",
+                                              "aria-label": "Mindmap relation presets",
+                                              for ek in EdgeKind::ALL {
+                                                {
+                                                  let id_k = sel_id.clone();
+                                                  let active = kind == ek && !has_ov;
+                                                  let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, false);
+                                                  rsx! {
+                                                    button {
+                                                      key: "mm-ek-{ek.as_str()}",
+                                                      r#type: "button",
+                                                      class: if active {
+                                                        "studio-edge-type-chip is-active"
+                                                      } else {
+                                                        "studio-edge-type-chip"
+                                                      },
+                                                      "aria-pressed": active.to_string(),
+                                                      "data-testid": "edge-kind-{ek.as_str()}",
+                                                      onclick: move |_| {
+                                                        if workspace
+                                                          .write()
+                                                          .set_edge_kind(&id_k, ek)
+                                                          .unwrap_or(false)
+                                                        {
+                                                          sync_peers_to_js(&workspace.read());
+                                                        }
+                                                      },
+                                                      EdgeConnectorMiniSvg {
+                                                        line_style: pls,
+                                                        start: pstart,
+                                                        end: pend,
+                                                        wide: false,
+                                                      }
+                                                      span { class: "truncate", "{ek.label()}" }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
                                     }
                                   }
                                 }
-                                div {
-                                  label { class: "studio-kv-label", "Outer Corridor" }
-                                  NativeSelect {
-                                    size: NativeSelectSize::Sm,
-                                    "aria-label": "Edge outer routing corridor",
-                                    on_value_change: move |v: String| {
-                                      let mut updated = ov_cor.clone();
-                                      updated.corridor = parse_corridor_opt(&v);
-                                      let _ = workspace.write().set_edge_override(&id_cor, updated, true);
-                                    },
-                                    NativeSelectOption { value: "auto".to_owned(), selected: edge_ov.corridor.is_none(), "Auto" }
-                                    NativeSelectOption { value: "left".to_owned(), selected: edge_ov.corridor == Some(Corridor::Left), "Left" }
-                                    NativeSelectOption { value: "right".to_owned(), selected: edge_ov.corridor == Some(Corridor::Right), "Right" }
-                                    NativeSelectOption { value: "top".to_owned(), selected: edge_ov.corridor == Some(Corridor::Top), "Top" }
-                                    NativeSelectOption { value: "bottom".to_owned(), selected: edge_ov.corridor == Some(Corridor::Bottom), "Bottom" }
+                                if !is_seq_edge {
+                                  div {
+                                    class: "studio-field-grid",
+                                    div {
+                                      label { class: "studio-kv-label", "From Side" }
+                                      NativeSelect {
+                                        size: NativeSelectSize::Sm,
+                                        "aria-label": "Edge source port side",
+                                        on_value_change: move |v: String| {
+                                          let mut updated = ov_from.clone();
+                                          updated.from_side = parse_side_opt(&v);
+                                          let _ = workspace.write().set_edge_override(&id_from, updated, true);
+                                        },
+                                        NativeSelectOption { value: "auto".to_owned(), selected: edge_ov.from_side.is_none(), "Auto" }
+                                        NativeSelectOption { value: "top".to_owned(), selected: edge_ov.from_side == Some(Side::Top), "Top" }
+                                        NativeSelectOption { value: "bottom".to_owned(), selected: edge_ov.from_side == Some(Side::Bottom), "Bottom" }
+                                        NativeSelectOption { value: "left".to_owned(), selected: edge_ov.from_side == Some(Side::Left), "Left" }
+                                        NativeSelectOption { value: "right".to_owned(), selected: edge_ov.from_side == Some(Side::Right), "Right" }
+                                      }
+                                    }
+                                    div {
+                                      label { class: "studio-kv-label", "To Side" }
+                                      NativeSelect {
+                                        size: NativeSelectSize::Sm,
+                                        "aria-label": "Edge target port side",
+                                        on_value_change: move |v: String| {
+                                          let mut updated = ov_to.clone();
+                                          updated.to_side = parse_side_opt(&v);
+                                          let _ = workspace.write().set_edge_override(&id_to, updated, true);
+                                        },
+                                        NativeSelectOption { value: "auto".to_owned(), selected: edge_ov.to_side.is_none(), "Auto" }
+                                        NativeSelectOption { value: "top".to_owned(), selected: edge_ov.to_side == Some(Side::Top), "Top" }
+                                        NativeSelectOption { value: "bottom".to_owned(), selected: edge_ov.to_side == Some(Side::Bottom), "Bottom" }
+                                        NativeSelectOption { value: "left".to_owned(), selected: edge_ov.to_side == Some(Side::Left), "Left" }
+                                        NativeSelectOption { value: "right".to_owned(), selected: edge_ov.to_side == Some(Side::Right), "Right" }
+                                      }
+                                    }
+                                  }
+                                  div {
+                                    label { class: "studio-kv-label", "Outer Corridor" }
+                                    NativeSelect {
+                                      size: NativeSelectSize::Sm,
+                                      "aria-label": "Edge outer routing corridor",
+                                      on_value_change: move |v: String| {
+                                        let mut updated = ov_cor.clone();
+                                        updated.corridor = parse_corridor_opt(&v);
+                                        let _ = workspace.write().set_edge_override(&id_cor, updated, true);
+                                      },
+                                      NativeSelectOption { value: "auto".to_owned(), selected: edge_ov.corridor.is_none(), "Auto" }
+                                      NativeSelectOption { value: "left".to_owned(), selected: edge_ov.corridor == Some(Corridor::Left), "Left" }
+                                      NativeSelectOption { value: "right".to_owned(), selected: edge_ov.corridor == Some(Corridor::Right), "Right" }
+                                      NativeSelectOption { value: "top".to_owned(), selected: edge_ov.corridor == Some(Corridor::Top), "Top" }
+                                      NativeSelectOption { value: "bottom".to_owned(), selected: edge_ov.corridor == Some(Corridor::Bottom), "Bottom" }
+                                    }
                                   }
                                 }
                                 div {
@@ -4666,33 +6994,35 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                                     }
                                   }
                                 }
-                                {
-                                  let id_wp_clear = sel_id.clone();
-                                  let wp_count = edge_ov.waypoints.len();
-                                  rsx! {
-                                    div {
-                                      class: "studio-kv",
+                                if !is_seq_edge {
+                                  {
+                                    let id_wp_clear = sel_id.clone();
+                                    let wp_count = edge_ov.waypoints.len();
+                                    rsx! {
                                       div {
-                                        class: "studio-field-row",
-                                        span { class: "studio-kv-label", "Manual Bend Waypoints: {wp_count}" }
-                                        if wp_count > 0 {
-                                          Button {
-                                            variant: ButtonVariant::Ghost,
-                                            size: ButtonSize::Xs,
-                                            "data-testid": "btn-clear-waypoints",
-                                            onclick: move |_| {
-                                              if workspace.write().clear_edge_waypoints(&id_wp_clear).unwrap_or(false) {
-                                                sync_peers_to_js(&workspace.read());
-                                                push_notice("Waypoints Cleared", format!("Restored automatic routing for {id_wp_clear}."), NoticeLevel::Info);
-                                              }
-                                            },
-                                            "Clear"
+                                        class: "studio-kv",
+                                        div {
+                                          class: "studio-field-row",
+                                          span { class: "studio-kv-label", "Manual Bend Waypoints: {wp_count}" }
+                                          if wp_count > 0 {
+                                            Button {
+                                              variant: ButtonVariant::Ghost,
+                                              size: ButtonSize::Xs,
+                                              "data-testid": "btn-clear-waypoints",
+                                              onclick: move |_| {
+                                                if workspace.write().clear_edge_waypoints(&id_wp_clear).unwrap_or(false) {
+                                                  sync_peers_to_js(&workspace.read());
+                                                  push_notice("Waypoints Cleared", format!("Restored automatic routing for {id_wp_clear}."), NoticeLevel::Info);
+                                                }
+                                              },
+                                              "Clear"
+                                            }
                                           }
                                         }
-                                      }
-                                      span {
-                                        class: "studio-kv-label",
-                                        "Drag any dashed segment midpoint on canvas to bend; double-click a solid handle to delete."
+                                        span {
+                                          class: "studio-kv-label",
+                                          "Drag any dashed segment midpoint on canvas to bend; double-click a solid handle to delete."
+                                        }
                                       }
                                     }
                                   }
@@ -5490,9 +7820,237 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                   .edges
                   .get(&sel_id)
                   .is_some_and(|o| !o.waypoints.is_empty());
+                let ctx_edge_sem = workspace.read().edge_semantics(&sel_id);
+                let is_seq_ctx = doc_kind_enum == DiagramKind::Sequence;
                 let click_svg_pos = ctx_svg_x.zip(ctx_svg_y);
                 rsx! {
                   ContextMenuLabel { "Edge: {sel_id}" }
+                  if let Some(sem) = ctx_edge_sem {
+                    div {
+                      class: "studio-ctx-type-wrap",
+                      "data-testid": "ctx-edge-type-switcher",
+                      match sem {
+                        EdgeSemantics::Class { kind, .. } => rsx! {
+                          div {
+                            class: "studio-ctx-type-grid",
+                            for rk in ClassRelationKind::ALL {
+                              {
+                                let id_k = sel_id.clone();
+                                let active = kind == rk;
+                                let (pls, pstart, pend) = class_preset_visual_tuple(rk);
+                                rsx! {
+                                  button {
+                                    key: "ctx-cls-{rk.as_str()}",
+                                    r#type: "button",
+                                    class: if active {
+                                      "studio-ctx-type-btn is-active"
+                                    } else {
+                                      "studio-ctx-type-btn"
+                                    },
+                                    "data-testid": "ctx-edge-type-{rk.as_str()}",
+                                    onclick: move |_| {
+                                      ctx_opened_at.set(None);
+                                      context_menu.set(None);
+                                      if workspace
+                                        .write()
+                                        .set_class_relation_kind(&id_k, rk)
+                                        .unwrap_or(false)
+                                      {
+                                        sync_peers_to_js(&workspace.read());
+                                      }
+                                    },
+                                    EdgeConnectorMiniSvg {
+                                      line_style: pls,
+                                      start: pstart,
+                                      end: pend,
+                                      wide: false,
+                                      compact_ctx: true,
+                                    }
+                                    span { class: "truncate", "{rk.label()}" }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        EdgeSemantics::Er { from_card, to_card, identifying } => {
+                          let id_ident = sel_id.clone();
+                          let er_ctx_presets = [
+                            ("1:1", Cardinality::One, Cardinality::One),
+                            ("1:0..1", Cardinality::One, Cardinality::ZeroOrOne),
+                            ("1:1..*", Cardinality::One, Cardinality::OneOrMore),
+                            ("1:0..*", Cardinality::One, Cardinality::ZeroOrMore),
+                            ("N:M", Cardinality::ZeroOrMore, Cardinality::ZeroOrMore),
+                          ];
+                          let cur_ls = if identifying {
+                            EdgeLineStyle::Solid
+                          } else {
+                            EdgeLineStyle::Dashed
+                          };
+                          rsx! {
+                            div {
+                              class: "studio-ctx-type-grid",
+                              for (plabel, fc, tc) in er_ctx_presets {
+                                {
+                                  let id_p = sel_id.clone();
+                                  let active = from_card == fc && to_card == tc;
+                                  rsx! {
+                                    button {
+                                      key: "ctx-er-{plabel}",
+                                      r#type: "button",
+                                      class: if active {
+                                        "studio-ctx-type-btn is-active"
+                                      } else {
+                                        "studio-ctx-type-btn"
+                                      },
+                                      "data-testid": "ctx-edge-type-{plabel}",
+                                      onclick: move |_| {
+                                        ctx_opened_at.set(None);
+                                        context_menu.set(None);
+                                        if workspace
+                                          .write()
+                                          .set_er_relation_cardinalities(&id_p, fc, tc)
+                                          .unwrap_or(false)
+                                        {
+                                          sync_peers_to_js(&workspace.read());
+                                        }
+                                      },
+                                      EdgeConnectorMiniSvg {
+                                        line_style: cur_ls,
+                                        start: EdgeMarker::from_cardinality(fc),
+                                        end: EdgeMarker::from_cardinality(tc),
+                                        wide: false,
+                                        compact_ctx: true,
+                                      }
+                                      span { class: "truncate", "{plabel}" }
+                                    }
+                                  }
+                                }
+                              }
+                              button {
+                                r#type: "button",
+                                class: if identifying {
+                                  "studio-ctx-type-btn is-active"
+                                } else {
+                                  "studio-ctx-type-btn"
+                                },
+                                "data-testid": "ctx-edge-type-identifying",
+                                onclick: move |_| {
+                                  ctx_opened_at.set(None);
+                                  context_menu.set(None);
+                                  if workspace
+                                    .write()
+                                    .set_er_relation_identifying(&id_ident, !identifying)
+                                    .unwrap_or(false)
+                                  {
+                                    sync_peers_to_js(&workspace.read());
+                                  }
+                                },
+                                EdgeConnectorMiniSvg {
+                                  line_style: cur_ls,
+                                  start: EdgeMarker::None,
+                                  end: EdgeMarker::None,
+                                  wide: false,
+                                  compact_ctx: true,
+                                }
+                                span { class: "truncate", if identifying { "Solid" } else { "Dashed" } }
+                              }
+                            }
+                          }
+                        }
+                        EdgeSemantics::Sequence { kind, .. } => rsx! {
+                          div {
+                            class: "studio-ctx-type-grid",
+                            for mk in MessageKind::ALL {
+                              {
+                                let id_m = sel_id.clone();
+                                let active = kind == mk;
+                                let (pls, pstart, pend) = seq_preset_visual_tuple(mk);
+                                rsx! {
+                                  button {
+                                    key: "ctx-seq-{mk.as_str()}",
+                                    r#type: "button",
+                                    class: if active {
+                                      "studio-ctx-type-btn is-active"
+                                    } else {
+                                      "studio-ctx-type-btn"
+                                    },
+                                    "data-testid": "ctx-edge-type-{mk.as_str()}",
+                                    onclick: move |_| {
+                                      ctx_opened_at.set(None);
+                                      context_menu.set(None);
+                                      if workspace
+                                        .write()
+                                        .set_seq_message_kind(&id_m, mk)
+                                        .unwrap_or(false)
+                                      {
+                                        sync_peers_to_js(&workspace.read());
+                                      }
+                                    },
+                                    EdgeConnectorMiniSvg {
+                                      line_style: pls,
+                                      start: pstart,
+                                      end: pend,
+                                      wide: false,
+                                      compact_ctx: true,
+                                    }
+                                    span { class: "truncate", "{mk.label()}" }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        EdgeSemantics::Flowchart { kind, .. }
+                        | EdgeSemantics::Arch { kind, .. }
+                        | EdgeSemantics::State { kind, .. }
+                        | EdgeSemantics::Mindmap { kind } => rsx! {
+                          div {
+                            class: "studio-ctx-type-grid",
+                            for ek in EdgeKind::ALL {
+                              {
+                                let id_k = sel_id.clone();
+                                let active = kind == ek;
+                                let (pls, pstart, pend) = edge_kind_preset_visual_tuple(ek, false);
+                                rsx! {
+                                  button {
+                                    key: "ctx-ek-{ek.as_str()}",
+                                    r#type: "button",
+                                    class: if active {
+                                      "studio-ctx-type-btn is-active"
+                                    } else {
+                                      "studio-ctx-type-btn"
+                                    },
+                                    "data-testid": "ctx-edge-type-{ek.as_str()}",
+                                    onclick: move |_| {
+                                      ctx_opened_at.set(None);
+                                      context_menu.set(None);
+                                      if workspace
+                                        .write()
+                                        .set_edge_kind(&id_k, ek)
+                                        .unwrap_or(false)
+                                      {
+                                        sync_peers_to_js(&workspace.read());
+                                      }
+                                    },
+                                    EdgeConnectorMiniSvg {
+                                      line_style: pls,
+                                      start: pstart,
+                                      end: pend,
+                                      wide: false,
+                                      compact_ctx: true,
+                                    }
+                                    span { class: "truncate", "{ek.label()}" }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                      }
+                    }
+                    ContextMenuSeparator {}
+                  }
                   ContextMenuItem {
                     "data-testid": "ctx-insert-node",
                     onclick: move |_| {
@@ -5542,58 +8100,60 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
                     },
                     "Toggle Flow Animation"
                   }
-                  ContextMenuItem {
-                    "data-testid": "ctx-corridor-right",
-                    onclick: move |_| {
-                      ctx_opened_at.set(None);
-                      context_menu.set(None);
-                      let mut ov = {
-                        workspace
-                          .read()
-                          .doc
-                          .overrides
-                          .edges
-                          .get(&id_cor_r)
-                          .cloned()
-                          .unwrap_or_default()
-                      };
-                      ov.corridor = Some(Corridor::Right);
-                      let _ = workspace.write().set_edge_override(&id_cor_r, ov, true);
-                    },
-                    "Route via Right Corridor"
-                  }
-                  ContextMenuItem {
-                    "data-testid": "ctx-corridor-left",
-                    onclick: move |_| {
-                      ctx_opened_at.set(None);
-                      context_menu.set(None);
-                      let mut ov = {
-                        workspace
-                          .read()
-                          .doc
-                          .overrides
-                          .edges
-                          .get(&id_cor_l)
-                          .cloned()
-                          .unwrap_or_default()
-                      };
-                      ov.corridor = Some(Corridor::Left);
-                      let _ = workspace.write().set_edge_override(&id_cor_l, ov, true);
-                    },
-                    "Route via Left Corridor"
-                  }
-                  ContextMenuItem {
-                    disabled: !has_wps,
-                    "data-testid": "ctx-clear-waypoints",
-                    onclick: move |_| {
-                      ctx_opened_at.set(None);
-                      context_menu.set(None);
-                      if workspace.write().clear_edge_waypoints(&id_wp_clr).unwrap_or(false) {
-                        sync_peers_to_js(&workspace.read());
-                        push_notice("Waypoints Cleared", format!("Restored auto routing for {id_wp_clr}."), NoticeLevel::Info);
-                      }
-                    },
-                    "Clear Manual Waypoints"
+                  if !is_seq_ctx {
+                    ContextMenuItem {
+                      "data-testid": "ctx-corridor-right",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        let mut ov = {
+                          workspace
+                            .read()
+                            .doc
+                            .overrides
+                            .edges
+                            .get(&id_cor_r)
+                            .cloned()
+                            .unwrap_or_default()
+                        };
+                        ov.corridor = Some(Corridor::Right);
+                        let _ = workspace.write().set_edge_override(&id_cor_r, ov, true);
+                      },
+                      "Route via Right Corridor"
+                    }
+                    ContextMenuItem {
+                      "data-testid": "ctx-corridor-left",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        let mut ov = {
+                          workspace
+                            .read()
+                            .doc
+                            .overrides
+                            .edges
+                            .get(&id_cor_l)
+                            .cloned()
+                            .unwrap_or_default()
+                        };
+                        ov.corridor = Some(Corridor::Left);
+                        let _ = workspace.write().set_edge_override(&id_cor_l, ov, true);
+                      },
+                      "Route via Left Corridor"
+                    }
+                    ContextMenuItem {
+                      disabled: !has_wps,
+                      "data-testid": "ctx-clear-waypoints",
+                      onclick: move |_| {
+                        ctx_opened_at.set(None);
+                        context_menu.set(None);
+                        if workspace.write().clear_edge_waypoints(&id_wp_clr).unwrap_or(false) {
+                          sync_peers_to_js(&workspace.read());
+                          push_notice("Waypoints Cleared", format!("Restored auto routing for {id_wp_clr}."), NoticeLevel::Info);
+                        }
+                      },
+                      "Clear Manual Waypoints"
+                    }
                   }
                   ContextMenuItem {
                     "data-testid": "ctx-view-ir",
@@ -6480,6 +9040,643 @@ fn stop_text_input_shortcut_bubble(event: &KeyboardEvent) {
   }
 }
 
+fn node_extra_text_tuple(sem: &NodeSemantics) -> (String, String, String) {
+  match sem {
+    NodeSemantics::State {
+      entry_action,
+      exit_action,
+      ..
+    } => (
+      entry_action.clone().unwrap_or_default(),
+      exit_action.clone().unwrap_or_default(),
+      String::new(),
+    ),
+    NodeSemantics::Mindmap { badge, .. } => (
+      String::new(),
+      String::new(),
+      badge.clone().unwrap_or_default(),
+    ),
+    _ => (String::new(), String::new(), String::new()),
+  }
+}
+
+const fn next_visibility(cur: Visibility) -> Visibility {
+  match cur {
+    Visibility::Public => Visibility::Private,
+    Visibility::Private => Visibility::Protected,
+    Visibility::Protected => Visibility::Package,
+    Visibility::Package => Visibility::Public,
+  }
+}
+
+const fn next_er_key(cur: Option<ErKeyKind>) -> Option<ErKeyKind> {
+  match cur {
+    None => Some(ErKeyKind::Pk),
+    Some(ErKeyKind::Pk) => Some(ErKeyKind::Fk),
+    Some(ErKeyKind::Fk) => Some(ErKeyKind::Uk),
+    Some(ErKeyKind::Uk) => None,
+  }
+}
+
+const fn class_preset_visual_tuple(
+  kind: ClassRelationKind,
+) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  match kind {
+    ClassRelationKind::Inheritance => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::None,
+      EdgeMarker::HollowTriangle,
+    ),
+    ClassRelationKind::Realization => (
+      EdgeLineStyle::Dashed,
+      EdgeMarker::None,
+      EdgeMarker::HollowTriangle,
+    ),
+    ClassRelationKind::Composition => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::FilledDiamond,
+      EdgeMarker::OpenArrow,
+    ),
+    ClassRelationKind::Aggregation => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::HollowDiamond,
+      EdgeMarker::OpenArrow,
+    ),
+    ClassRelationKind::Association => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::None,
+      EdgeMarker::OpenArrow,
+    ),
+    ClassRelationKind::Link => (EdgeLineStyle::Solid, EdgeMarker::None, EdgeMarker::None),
+    ClassRelationKind::Dependency => (
+      EdgeLineStyle::Dashed,
+      EdgeMarker::None,
+      EdgeMarker::OpenArrow,
+    ),
+  }
+}
+
+const fn seq_preset_visual_tuple(kind: MessageKind) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  match kind {
+    MessageKind::Sync => (EdgeLineStyle::Solid, EdgeMarker::None, EdgeMarker::Arrow),
+    MessageKind::Async => (
+      EdgeLineStyle::Solid,
+      EdgeMarker::None,
+      EdgeMarker::OpenArrow,
+    ),
+    MessageKind::Return => (EdgeLineStyle::Dashed, EdgeMarker::None, EdgeMarker::Arrow),
+    MessageKind::Error => (EdgeLineStyle::Dashed, EdgeMarker::None, EdgeMarker::Cross),
+  }
+}
+
+const fn edge_kind_preset_visual_tuple(
+  kind: EdgeKind,
+  bidirectional: bool,
+) -> (EdgeLineStyle, EdgeMarker, EdgeMarker) {
+  let ls = match kind {
+    EdgeKind::Main => EdgeLineStyle::Thick,
+    EdgeKind::Normal => EdgeLineStyle::Solid,
+    EdgeKind::Dashed | EdgeKind::Error => EdgeLineStyle::Dashed,
+  };
+  let start = if bidirectional {
+    EdgeMarker::Arrow
+  } else {
+    EdgeMarker::None
+  };
+  (ls, start, EdgeMarker::Arrow)
+}
+
+const fn line_style_svg_attrs(style: EdgeLineStyle) -> (&'static str, Option<&'static str>) {
+  match style {
+    EdgeLineStyle::Solid => ("1.8", None),
+    EdgeLineStyle::Dashed => ("1.8", Some("5 3.5")),
+    EdgeLineStyle::Dotted => ("2.1", Some("1.6 3.8")),
+    EdgeLineStyle::Thick => ("3.0", None),
+  }
+}
+
+/// Inline vector stroke icon for Line Style buttons (`Solid` / `Dashed` / `Dotted` / `Thick`).
+#[component]
+fn EdgeLineStyleIcon(style: EdgeLineStyle) -> Element {
+  let (sw, dash) = line_style_svg_attrs(style);
+  let dash_str = dash.unwrap_or("");
+  rsx! {
+    svg {
+      width: "36",
+      height: "12",
+      view_box: "0 0 36 12",
+      fill: "none",
+      "aria-hidden": "true",
+      line {
+        x1: "3",
+        y1: "6",
+        x2: "33",
+        y2: "6",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+    }
+  }
+}
+
+/// Renders a single endpoint marker shape in right-pointing local coordinates (`x ∈ [0..16], y ∈ [0..18]`, tip at `x = 16, y = 9`).
+/// Callers place it at any `(tx, ty)` and optionally mirror horizontally via `scale(-1 1)` for left/start endpoints.
+#[component]
+fn EndpointShapeGlyph(
+  marker: EdgeMarker,
+  #[props(default = EdgeLineStyle::Solid)] line_style: EdgeLineStyle,
+) -> Element {
+  let (sw, dash) = line_style_svg_attrs(line_style);
+  let dash_str = dash.unwrap_or("");
+  match marker {
+    EdgeMarker::None => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+    },
+    EdgeMarker::Arrow => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "7",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      polygon {
+        points: "6,3.5 16,9 6,14.5",
+        fill: "currentColor",
+      }
+    },
+    EdgeMarker::OpenArrow => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "14.2",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      path {
+        d: "M 6.5 3.8 L 15.2 9 L 6.5 14.2",
+        fill: "none",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::HollowTriangle => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      polygon {
+        points: "5,3.2 15.5,9 5,14.8",
+        fill: "var(--studio-surface-elevated)",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::FilledDiamond => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "2",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_linecap: "round",
+      }
+      polygon {
+        points: "2,9 9,3.6 16,9 9,14.4",
+        fill: "currentColor",
+        stroke: "currentColor",
+        stroke_width: "1.2",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::HollowDiamond => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "2",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_linecap: "round",
+      }
+      polygon {
+        points: "2,9 9,3.6 16,9 9,14.4",
+        fill: "var(--studio-surface-elevated)",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::Cross => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "10",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      path {
+        d: "M 6.5 4.2 L 15 13.8 M 15 4.2 L 6.5 13.8",
+        fill: "none",
+        stroke: "currentColor",
+        stroke_width: "1.8",
+        stroke_linecap: "round",
+      }
+    },
+    EdgeMarker::Dot => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "9",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "{sw}",
+        stroke_dasharray: "{dash_str}",
+        stroke_linecap: "round",
+      }
+      circle {
+        cx: "12",
+        cy: "9",
+        r: "3.8",
+        fill: "currentColor",
+      }
+    },
+    EdgeMarker::ErOne => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15.5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+      }
+      line {
+        x1: "7.5",
+        y1: "3.2",
+        x2: "7.5",
+        y2: "14.8",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+      }
+      line {
+        x1: "12.5",
+        y1: "3.2",
+        x2: "12.5",
+        y2: "14.8",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+      }
+    },
+    EdgeMarker::ErZeroOne => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15.5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+      }
+      circle {
+        cx: "5.2",
+        cy: "9",
+        r: "3.3",
+        fill: "var(--studio-surface-elevated)",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+      }
+      line {
+        x1: "12.5",
+        y1: "3.2",
+        x2: "12.5",
+        y2: "14.8",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+      }
+    },
+    EdgeMarker::ErOneMore => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15.5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+      }
+      line {
+        x1: "4",
+        y1: "3.2",
+        x2: "4",
+        y2: "14.8",
+        stroke: "currentColor",
+        stroke_width: "1.7",
+        stroke_linecap: "round",
+      }
+      path {
+        d: "M 15.5 3.2 L 7.2 9 L 15.5 14.8",
+        fill: "none",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+        stroke_linejoin: "round",
+      }
+    },
+    EdgeMarker::ErZeroMore => rsx! {
+      line {
+        x1: "0",
+        y1: "9",
+        x2: "15.5",
+        y2: "9",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+      }
+      circle {
+        cx: "4",
+        cy: "9",
+        r: "3.2",
+        fill: "var(--studio-surface-elevated)",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+      }
+      path {
+        d: "M 15.5 3.2 L 8.2 9 L 15.5 14.8",
+        fill: "none",
+        stroke: "currentColor",
+        stroke_width: "1.6",
+        stroke_linecap: "round",
+        stroke_linejoin: "round",
+      }
+    },
+  }
+}
+
+/// Crisp vector icon showing a single Start (left-oriented) or End (right-oriented) endpoint shape.
+#[component]
+fn EdgeMarkerEndpointSvg(marker: EdgeMarker, at_start: bool) -> Element {
+  let group_tf = if at_start {
+    "translate(38 0) scale(-1 1)"
+  } else {
+    ""
+  };
+  rsx! {
+    svg {
+      width: "36",
+      height: "18",
+      view_box: "0 0 38 18",
+      fill: "none",
+      "aria-hidden": "true",
+      g {
+        transform: "{group_tf}",
+        line {
+          x1: "2",
+          y1: "9",
+          x2: "20.5",
+          y2: "9",
+          stroke: "currentColor",
+          stroke_width: "1.7",
+          stroke_linecap: "round",
+        }
+        g {
+          transform: "translate(20 0)",
+          EndpointShapeGlyph { marker }
+        }
+      }
+    }
+  }
+}
+
+/// Complete inline SVG visual preview of `[Start Marker] ──[Line Style]── [End Marker]`.
+/// Used for the wide live preview strip, Inspector preset buttons, and Edge Context Menu items.
+#[component]
+fn EdgeConnectorMiniSvg(
+  line_style: EdgeLineStyle,
+  start: EdgeMarker,
+  end: EdgeMarker,
+  wide: bool,
+  #[props(default = false)] compact_ctx: bool,
+) -> Element {
+  let (sw, dash) = line_style_svg_attrs(line_style);
+  let dash_str = dash.unwrap_or("");
+  if wide {
+    let x1 = if start == EdgeMarker::None { "4" } else { "20" };
+    let x2 = if end == EdgeMarker::None {
+      "144"
+    } else {
+      "128"
+    };
+    // Wide 148x22 live connector preview inside the Edge Inspector preview bar.
+    rsx! {
+      svg {
+        width: "100%",
+        height: "22",
+        view_box: "0 0 148 18",
+        fill: "none",
+        "aria-hidden": "true",
+        line {
+          x1: "{x1}",
+          y1: "9",
+          x2: "{x2}",
+          y2: "9",
+          stroke: "currentColor",
+          stroke_width: "{sw}",
+          stroke_dasharray: "{dash_str}",
+          stroke_linecap: "round",
+        }
+        if start != EdgeMarker::None {
+          g {
+            transform: "translate(20 0) scale(-1 1)",
+            EndpointShapeGlyph { marker: start, line_style }
+          }
+        }
+        if end != EdgeMarker::None {
+          g {
+            transform: "translate(128 0)",
+            EndpointShapeGlyph { marker: end, line_style }
+          }
+        }
+      }
+    }
+  } else {
+    let cls = if compact_ctx {
+      "studio-ctx-mini-svg"
+    } else {
+      "studio-mini-svg"
+    };
+    let x1 = if start == EdgeMarker::None { "2" } else { "18" };
+    let x2 = if end == EdgeMarker::None { "54" } else { "38" };
+    // Compact 56x18 connector graphic scaled neatly into preset chips & context menu items.
+    rsx! {
+      svg {
+        class: "{cls}",
+        view_box: "0 0 56 18",
+        fill: "none",
+        "aria-hidden": "true",
+        line {
+          x1: "{x1}",
+          y1: "9",
+          x2: "{x2}",
+          y2: "9",
+          stroke: "currentColor",
+          stroke_width: "{sw}",
+          stroke_dasharray: "{dash_str}",
+          stroke_linecap: "round",
+        }
+        if start != EdgeMarker::None {
+          g {
+            transform: "translate(18 0) scale(-1 1)",
+            EndpointShapeGlyph { marker: start, line_style }
+          }
+        }
+        if end != EdgeMarker::None {
+          g {
+            transform: "translate(38 0)",
+            EndpointShapeGlyph { marker: end, line_style }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn edge_extra_text_tuple(sem: &EdgeSemantics) -> (String, String, String) {
+  match sem {
+    EdgeSemantics::Class {
+      from_cardinality,
+      to_cardinality,
+      ..
+    } => (
+      from_cardinality.clone().unwrap_or_default(),
+      to_cardinality.clone().unwrap_or_default(),
+      String::new(),
+    ),
+    EdgeSemantics::State { action, .. } => (
+      String::new(),
+      String::new(),
+      action.clone().unwrap_or_default(),
+    ),
+    _ => (String::new(), String::new(), String::new()),
+  }
+}
+
+fn quick_connect_style_options(kind: DiagramKind) -> Vec<(&'static str, &'static str)> {
+  match kind {
+    DiagramKind::Class => vec![
+      ("association", "──>  Association"),
+      ("link", "───  Solid Link"),
+      ("inheritance", "──▷  Inheritance"),
+      ("realization", "- -▷  Realization"),
+      ("composition", "◆──>  Composition"),
+      ("aggregation", "◇──>  Aggregation"),
+      ("dependency", "- ->  Dependency"),
+    ],
+    DiagramKind::Er => vec![
+      ("er_1_0m", "|| : o<  1 : 0..* (Solid)"),
+      ("er_1_1m", "|| : |<  1 : 1..* (Solid)"),
+      ("er_1_1", "|| : ||  1 : 1 (Solid)"),
+      ("er_1_01", "|| : o|  1 : 0..1 (Solid)"),
+      ("er_nm_dashed", "o< : o<  0..* : 0..* (Dashed)"),
+    ],
+    DiagramKind::Sequence => vec![
+      ("sync", "──▶  Sync Call"),
+      ("async", "──>  Async Msg"),
+      ("return", "- -▶  Return"),
+      ("error", "- -×  Error"),
+    ],
+    DiagramKind::Mindmap => vec![
+      ("dashed", "- -▶  Dashed"),
+      ("normal", "──▶  Normal"),
+      ("main", "━━▶  Main Path"),
+      ("error", "- -×  Error"),
+    ],
+    DiagramKind::Arch | DiagramKind::Flowchart | DiagramKind::State => vec![
+      ("normal", "──▶  Normal"),
+      ("main", "━━▶  Main Path"),
+      ("dashed", "- -▶  Dashed"),
+      ("error", "- -×  Error"),
+    ],
+  }
+}
+
+fn parse_quick_connect_style(kind: DiagramKind, key: &str) -> NewEdgeStyle {
+  match kind {
+    DiagramKind::Class => {
+      NewEdgeStyle::Class(ClassRelationKind::parse(key).unwrap_or(ClassRelationKind::Association))
+    }
+    DiagramKind::Er => match key {
+      "er_1_1" => NewEdgeStyle::Er {
+        from_card: Cardinality::One,
+        to_card: Cardinality::One,
+        identifying: true,
+      },
+      "er_1_01" => NewEdgeStyle::Er {
+        from_card: Cardinality::One,
+        to_card: Cardinality::ZeroOrOne,
+        identifying: true,
+      },
+      "er_1_1m" => NewEdgeStyle::Er {
+        from_card: Cardinality::One,
+        to_card: Cardinality::OneOrMore,
+        identifying: true,
+      },
+      "er_nm_dashed" => NewEdgeStyle::Er {
+        from_card: Cardinality::ZeroOrMore,
+        to_card: Cardinality::ZeroOrMore,
+        identifying: false,
+      },
+      _ => NewEdgeStyle::Er {
+        from_card: Cardinality::One,
+        to_card: Cardinality::ZeroOrMore,
+        identifying: true,
+      },
+    },
+    DiagramKind::Sequence => {
+      NewEdgeStyle::Sequence(MessageKind::parse(key).unwrap_or(MessageKind::Sync))
+    }
+    DiagramKind::Mindmap => {
+      NewEdgeStyle::EdgeKind(EdgeKind::parse(key).unwrap_or(EdgeKind::Dashed))
+    }
+    DiagramKind::Arch | DiagramKind::Flowchart | DiagramKind::State => {
+      NewEdgeStyle::EdgeKind(EdgeKind::parse(key).unwrap_or(EdgeKind::Normal))
+    }
+  }
+}
+
 fn parse_side_opt(raw: &str) -> Option<Side> {
   match raw {
     "top" => Some(Side::Top),
@@ -6967,6 +10164,61 @@ mod tests {
         initial_new_dialog_open: true,
         ..StudioLaunchConfig::default()
       }),
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Class,
+        initial_selected: Some(EntitySelection {
+          id: "order".to_owned(),
+          kind: EntityKind::Node,
+        }),
+        ..StudioLaunchConfig::default()
+      }),
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Er,
+        initial_selected: Some(EntitySelection {
+          id: "users".to_owned(),
+          kind: EntityKind::Node,
+        }),
+        ..StudioLaunchConfig::default()
+      }),
+      {
+        let cls_ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
+        let cls_edge = cls_ws.rendered.scene.edges[0].key.clone();
+        render_with_config(StudioLaunchConfig {
+          initial_sample: BuiltInSample::Class,
+          initial_selected: Some(EntitySelection {
+            id: cls_edge.clone(),
+            kind: EntityKind::Edge,
+          }),
+          initial_context_menu: Some(CanvasContextMenuState {
+            client_x: 240.0,
+            client_y: 220.0,
+            svg_x: Some(240.0),
+            svg_y: Some(220.0),
+            entity: Some(EntitySelection {
+              id: cls_edge,
+              kind: EntityKind::Edge,
+            }),
+          }),
+          ..StudioLaunchConfig::default()
+        })
+      },
+      {
+        let er_ws = StudioWorkspace::from_sample(BuiltInSample::Er).expect("load er");
+        let er_edge = er_ws.rendered.scene.edges[0].key.clone();
+        render_with_config(StudioLaunchConfig {
+          initial_sample: BuiltInSample::Er,
+          initial_selected: Some(EntitySelection {
+            id: er_edge,
+            kind: EntityKind::Edge,
+          }),
+          ..StudioLaunchConfig::default()
+        })
+      },
+      render_with_config(StudioLaunchConfig {
+        initial_sample: BuiltInSample::Arch,
+        initial_multi_selected: vec!["ai_skill".to_owned(), "cli_mcp".to_owned()],
+        ..StudioLaunchConfig::default()
+      }),
     ];
 
     let mut emitted = BTreeSet::new();
@@ -6993,10 +10245,9 @@ mod tests {
         let after = &rest[idx + 7..];
         let Some(end) = after.find('"') else { break };
         for tok in after[..end].split_whitespace() {
-          // Ignore custom `.studio-*` classes and vertical-only / arbitrary-selector variants
-          // already covered by explicit attribute selectors in studio.css.
-          if tok.starts_with("studio-")
-            || tok.starts_with("data-[orientation=vertical]:")
+          // Verify BOTH Tailwind utilities AND custom `.studio-*` classes are backed by studio.css.
+          // Skip only vertical-only / arbitrary-selector variants handled via attribute selectors.
+          if tok.starts_with("data-[orientation=vertical]:")
             || tok.starts_with("after:[mask:")
             || tok.starts_with("[[")
           {
@@ -7660,5 +10911,391 @@ mod tests {
       !open_html.to_ascii_lowercase().contains("<foreignobject"),
       "minimap must remain pure SVG with zero foreignObject"
     );
+  }
+
+  #[test]
+  fn ssr_renders_stage9_edge_and_node_semantics_members_columns_and_layout_controls() {
+    // 1. UML Class: all 7 relationship chips (including `link`), multiplicity, context switcher,
+    //    Quick Connect style, stereotype + attributes/methods editors, and Document Direction.
+    let class_ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
+    let class_edge = class_ws.rendered.scene.edges[0].key.clone();
+    let class_node = class_ws.connectable_node_options()[0].0.clone();
+
+    let class_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Class,
+      initial_selected: Some(EntitySelection {
+        id: class_edge.clone(),
+        kind: EntityKind::Edge,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 260.0,
+        client_y: 220.0,
+        svg_x: Some(260.0),
+        svg_y: Some(220.0),
+        entity: Some(EntitySelection {
+          id: class_edge,
+          kind: EntityKind::Edge,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(class_edge_html.contains(r#"data-testid="doc-layout-direction""#));
+    assert!(class_edge_html.contains(r#"data-testid="doc-dir-lr""#));
+    assert!(class_edge_html.contains(r#"data-testid="edge-semantics-card""#));
+    for rk in ClassRelationKind::ALL {
+      assert!(
+        class_edge_html.contains(&format!(r#"data-testid="edge-class-kind-{}""#, rk.as_str())),
+        "missing class relation chip for {}",
+        rk.as_str()
+      );
+      assert!(
+        class_edge_html.contains(&format!(r#"data-testid="ctx-edge-type-{}""#, rk.as_str())),
+        "missing class relation context menu button for {}",
+        rk.as_str()
+      );
+    }
+    assert!(class_edge_html.contains(r#"data-testid="class-from-card-input""#));
+    assert!(class_edge_html.contains(r#"data-testid="class-to-card-input""#));
+
+    let class_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Class,
+      initial_selected: Some(EntitySelection {
+        id: class_node,
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(class_node_html.contains(r#"data-testid="node-class-stereotype""#));
+    assert!(class_node_html.contains(r#"data-testid="class-attributes-editor""#));
+    assert!(class_node_html.contains(r#"data-testid="class-methods-editor""#));
+    assert!(class_node_html.contains(r#"data-testid="class-add-attr-input""#));
+    assert!(class_node_html.contains(r#"data-testid="class-add-method-input""#));
+    assert!(class_node_html.contains(r#"data-testid="inspector-connect-style""#));
+
+    // 2. ER Schema: Crow's-Foot presets, from/to selects, identifying toggle, context switcher, and columns CRUD.
+    let er_ws = StudioWorkspace::from_sample(BuiltInSample::Er).expect("load er");
+    let er_edge = er_ws.rendered.scene.edges[0].key.clone();
+    let er_node = er_ws.connectable_node_options()[0].0.clone();
+
+    let er_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Er,
+      initial_selected: Some(EntitySelection {
+        id: er_edge.clone(),
+        kind: EntityKind::Edge,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 260.0,
+        client_y: 220.0,
+        svg_x: Some(260.0),
+        svg_y: Some(220.0),
+        entity: Some(EntitySelection {
+          id: er_edge,
+          kind: EntityKind::Edge,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(er_edge_html.contains(r#"data-testid="er-preset-1:1""#));
+    assert!(er_edge_html.contains(r#"data-testid="er-preset-1:0..*""#));
+    assert!(er_edge_html.contains(r#"data-testid="edge-visual-preview""#));
+    assert!(er_edge_html.contains(r#"data-testid="edge-line-style-solid""#));
+    assert!(er_edge_html.contains(r#"data-testid="edge-start-marker-er_one""#));
+    assert!(er_edge_html.contains(r#"data-testid="edge-end-marker-er_zero_more""#));
+    assert!(er_edge_html.contains(r#"data-testid="btn-toggle-more-start-markers""#));
+    assert!(er_edge_html.contains(r#"data-testid="er-identifying-switch""#));
+    assert!(er_edge_html.contains(r#"data-testid="ctx-edge-type-identifying""#));
+
+    let er_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Er,
+      initial_selected: Some(EntitySelection {
+        id: er_node,
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(er_node_html.contains(r#"data-testid="er-columns-editor""#));
+    assert!(er_node_html.contains(r#"data-testid="er-add-col-name""#));
+    assert!(er_node_html.contains(r#"data-testid="er-add-col-type""#));
+
+    // 3. UML Sequence: message kinds, activate/deactivate, autonumber, participant kind,
+    //    AND hides inapplicable A* routing options (From Side, Outer Corridor, Waypoints).
+    let seq_ws = StudioWorkspace::from_sample(BuiltInSample::Sequence).expect("load seq");
+    let seq_edge = seq_ws.rendered.scene.labels[0].target_id.clone();
+    let seq_node = seq_ws.connectable_node_options()[0].0.clone();
+
+    let seq_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Sequence,
+      initial_selected: Some(EntitySelection {
+        id: seq_edge.clone(),
+        kind: EntityKind::Edge,
+      }),
+      initial_context_menu: Some(CanvasContextMenuState {
+        client_x: 260.0,
+        client_y: 220.0,
+        svg_x: Some(260.0),
+        svg_y: Some(220.0),
+        entity: Some(EntitySelection {
+          id: seq_edge,
+          kind: EntityKind::Edge,
+        }),
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(seq_edge_html.contains(r#"data-testid="doc-seq-autonumber""#));
+    assert!(seq_edge_html.contains(r#"data-testid="edge-seq-kind-sync""#));
+    assert!(seq_edge_html.contains(r#"data-testid="edge-seq-kind-async""#));
+    assert!(seq_edge_html.contains(r#"data-testid="seq-activate-switch""#));
+    assert!(seq_edge_html.contains(r#"data-testid="seq-deactivate-switch""#));
+    assert!(!seq_edge_html.contains("Outer Corridor"));
+    assert!(!seq_edge_html.contains("Manual Bend Waypoints"));
+    assert!(!seq_edge_html.contains(r#"data-testid="ctx-corridor-right""#));
+
+    let seq_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Sequence,
+      initial_selected: Some(EntitySelection {
+        id: seq_node,
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(seq_node_html.contains(r#"data-testid="node-seq-kind""#));
+
+    // 4. Flowchart, Arch, State, Mindmap semantic controls spot checks.
+    let flow_ws = StudioWorkspace::from_sample(BuiltInSample::Flowchart).expect("load flow");
+    let flow_edge = flow_ws.rendered.scene.edges[0].key.clone();
+    let flow_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Flowchart,
+      initial_selected: Some(EntitySelection {
+        id: flow_edge,
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(flow_html.contains(r#"data-testid="edge-kind-main""#));
+    assert!(flow_html.contains(r#"data-testid="edge-bidirectional-switch""#));
+
+    let arch_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Arch,
+      initial_selected: Some(EntitySelection {
+        id: "e1".to_owned(),
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(arch_edge_html.contains(r#"data-testid="arch-edge-step""#));
+
+    let state_ws = StudioWorkspace::from_sample(BuiltInSample::State).expect("load state");
+    let state_edge = state_ws.rendered.scene.edges[0].key.clone();
+    let state_node = state_ws.connectable_node_options()[1].0.clone();
+    let state_edge_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::State,
+      initial_selected: Some(EntitySelection {
+        id: state_edge,
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(state_edge_html.contains(r#"data-testid="state-transition-action-input""#));
+    let state_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::State,
+      initial_selected: Some(EntitySelection {
+        id: state_node,
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(state_node_html.contains(r#"data-testid="node-state-kind""#));
+    assert!(state_node_html.contains(r#"data-testid="node-state-entry""#));
+
+    let mm_node_html = render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Mindmap,
+      initial_selected: Some(EntitySelection {
+        id: "b_ir".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    });
+    assert!(mm_node_html.contains(r#"data-testid="doc-mindmap-layout""#));
+    assert!(mm_node_html.contains(r#"data-testid="node-mm-side-left""#));
+    assert!(mm_node_html.contains(r#"data-testid="node-mm-badge""#));
+  }
+
+  #[test]
+  fn ssr_renders_visual_svg_connector_builder_and_svg_context_menu_across_all_seven_kinds() {
+    let cases: Vec<(BuiltInSample, String, &[EdgeMarker], bool)> = vec![
+      (
+        BuiltInSample::Class,
+        StudioWorkspace::from_sample(BuiltInSample::Class)
+          .expect("class")
+          .rendered
+          .scene
+          .edges[0]
+          .key
+          .clone(),
+        &EdgeMarker::UML,
+        false,
+      ),
+      (
+        BuiltInSample::Er,
+        StudioWorkspace::from_sample(BuiltInSample::Er)
+          .expect("er")
+          .rendered
+          .scene
+          .edges[0]
+          .key
+          .clone(),
+        &EdgeMarker::ER_PRIMARY,
+        true,
+      ),
+      (
+        BuiltInSample::Sequence,
+        StudioWorkspace::from_sample(BuiltInSample::Sequence)
+          .expect("seq")
+          .rendered
+          .scene
+          .labels[0]
+          .target_id
+          .clone(),
+        &EdgeMarker::SEQUENCE_PRIMARY,
+        true,
+      ),
+      (
+        BuiltInSample::Flowchart,
+        StudioWorkspace::from_sample(BuiltInSample::Flowchart)
+          .expect("flow")
+          .rendered
+          .scene
+          .edges[0]
+          .key
+          .clone(),
+        &EdgeMarker::GENERAL,
+        false,
+      ),
+      (
+        BuiltInSample::Arch,
+        "e1".to_owned(),
+        &EdgeMarker::GENERAL,
+        false,
+      ),
+      (
+        BuiltInSample::State,
+        StudioWorkspace::from_sample(BuiltInSample::State)
+          .expect("state")
+          .rendered
+          .scene
+          .edges[0]
+          .key
+          .clone(),
+        &EdgeMarker::GENERAL,
+        false,
+      ),
+      (
+        BuiltInSample::Mindmap,
+        {
+          let ws = StudioWorkspace::from_sample(BuiltInSample::Mindmap).expect("mm");
+          match &ws.doc.diagram {
+            specdraw_core::ir::Diagram::Mindmap(mm) => specdraw_core::ir::deterministic_edge_key(
+              mm.relations[0].id.as_deref(),
+              &mm.relations[0].from,
+              &mm.relations[0].to,
+              0,
+            ),
+            _ => unreachable!(),
+          }
+        },
+        &EdgeMarker::GENERAL,
+        false,
+      ),
+    ];
+
+    for (sample, edge_key, primary_markers, has_more_toggle) in cases {
+      let html = render_with_config(StudioLaunchConfig {
+        initial_sample: sample,
+        initial_selected: Some(EntitySelection {
+          id: edge_key.clone(),
+          kind: EntityKind::Edge,
+        }),
+        initial_context_menu: Some(CanvasContextMenuState {
+          client_x: 260.0,
+          client_y: 220.0,
+          svg_x: Some(260.0),
+          svg_y: Some(220.0),
+          entity: Some(EntitySelection {
+            id: edge_key.clone(),
+            kind: EntityKind::Edge,
+          }),
+        }),
+        ..StudioLaunchConfig::default()
+      });
+      let kind_name = sample.id();
+      assert!(
+        html.contains(r#"data-testid="edge-visual-preview""#),
+        "{kind_name}: missing live SVG connector preview"
+      );
+      assert!(
+        html.contains(r#"data-testid="edge-visual-badge""#),
+        "{kind_name}: missing semantic visual badge"
+      );
+      assert!(
+        html.contains(r#"data-testid="btn-swap-edge-markers""#),
+        "{kind_name}: missing swap start/end markers button"
+      );
+      for ls in EdgeLineStyle::ALL {
+        assert!(
+          html.contains(&format!(r#"data-testid="edge-line-style-{}""#, ls.as_str())),
+          "{kind_name}: missing SVG line style button {}",
+          ls.as_str()
+        );
+      }
+      for mk in primary_markers {
+        assert!(
+          html.contains(&format!(
+            r#"data-testid="edge-start-marker-{}""#,
+            mk.as_str()
+          )),
+          "{kind_name}: missing start SVG marker button {}",
+          mk.as_str()
+        );
+        assert!(
+          html.contains(&format!(r#"data-testid="edge-end-marker-{}""#, mk.as_str())),
+          "{kind_name}: missing end SVG marker button {}",
+          mk.as_str()
+        );
+      }
+      assert_eq!(
+        html.contains(r#"data-testid="btn-toggle-more-start-markers""#),
+        has_more_toggle,
+        "{kind_name}: unexpected +Arrows toggle presence"
+      );
+      // Verify mirrored left-side SVG orientation on Start buttons & inline SVG context menu icons.
+      assert!(
+        html.contains(r#"class="studio-connector-group""#),
+        "{kind_name}: missing grouped connector sections"
+      );
+      assert!(
+        html.contains(r#"class="studio-step-pill""#)
+          && html.contains(r#"class="studio-connector-value-pill""#)
+          && html.contains(r#"class="studio-connector-ends-bar""#)
+          && html.contains("At start:")
+          && html.contains("At end:"),
+        "{kind_name}: missing high-visibility step/value/endpoint prompts"
+      );
+      assert!(
+        html.contains("translate(38 0) scale(-1 1)"),
+        "{kind_name}: start marker icons must be horizontally mirrored to point left"
+      );
+      assert!(
+        html.contains(r#"class="studio-ctx-mini-svg""#),
+        "{kind_name}: edge context menu must render inline SVG mini connectors"
+      );
+      assert!(
+        !html.contains(r#"class="studio-edge-glyph""#),
+        "{kind_name}: edge presets/menu should no longer use text-only Unicode glyphs"
+      );
+      assert!(
+        !html.to_ascii_lowercase().contains("<foreignobject"),
+        "{kind_name}: must remain pure SVG with zero foreignObject"
+      );
+    }
   }
 }

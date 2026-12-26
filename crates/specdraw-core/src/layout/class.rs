@@ -17,7 +17,7 @@ use crate::layout::layered::{
   build_layered_lint_scene, solve_layered_layout,
 };
 use crate::lint::{LintScene, TextBoxCheck};
-use crate::render::svg::{CustomEdgeVisual, EdgeFlowState, SvgCanvas};
+use crate::render::svg::{CustomEdgeVisual, EdgeFlowState, SvgCanvas, marker_template_for_edge};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
 };
@@ -355,7 +355,7 @@ fn render_class_svg(
     .iter()
     .enumerate()
     .map(|(i, rel)| {
-      let (start_marker, end_marker, dashed) = match rel.kind {
+      let (default_start, default_end, dashed) = match rel.kind {
         ClassRelationKind::Inheritance => (None, Some("uml-hollow-triangle"), false),
         ClassRelationKind::Realization => (None, Some("uml-hollow-triangle"), true),
         ClassRelationKind::Composition => {
@@ -365,12 +365,22 @@ fn render_class_svg(
           (Some("uml-hollow-diamond"), Some("uml-open-arrow"), false)
         }
         ClassRelationKind::Association => (None, Some("uml-open-arrow"), false),
+        ClassRelationKind::Link => (None, None, false),
         ClassRelationKind::Dependency => (None, Some("uml-open-arrow"), true),
       };
       let edge_ov = layout
         .routed_edges
         .get(i)
         .and_then(|re| overrides.edges.get(&re.key));
+      let edge_kind = relation_edge_kind(rel.kind);
+      let start_marker = match edge_ov.and_then(|o| o.start_marker) {
+        Some(m) => marker_template_for_edge(m, edge_kind),
+        None => default_start,
+      };
+      let end_marker = match edge_ov.and_then(|o| o.end_marker) {
+        Some(m) => marker_template_for_edge(m, edge_kind),
+        None => default_end,
+      };
       let tone = edge_ov.and_then(|o| o.tone).or(rel.tone);
       let color = edge_ov
         .and_then(|o| o.color.as_deref())
@@ -381,7 +391,7 @@ fn render_class_svg(
         DiagramKind::Class.default_flow_animated(),
       );
       CustomEdgeVisual {
-        kind: relation_edge_kind(rel.kind),
+        kind: edge_kind,
         label: formatted_labels[i].as_deref(),
         step: None,
         start_marker,
@@ -389,6 +399,7 @@ fn render_class_svg(
         tone,
         color,
         dashed_override: Some(dashed),
+        line_style_override: edge_ov.and_then(|o| o.line_style),
         flow,
       }
     })
@@ -582,7 +593,8 @@ fn relation_edge_kind(kind: ClassRelationKind) -> EdgeKind {
     ClassRelationKind::Realization | ClassRelationKind::Dependency => EdgeKind::Dashed,
     ClassRelationKind::Inheritance
     | ClassRelationKind::Aggregation
-    | ClassRelationKind::Association => EdgeKind::Normal,
+    | ClassRelationKind::Association
+    | ClassRelationKind::Link => EdgeKind::Normal,
   }
 }
 

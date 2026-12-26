@@ -140,3 +140,36 @@
   - 升级 `app.rs` 与 `studio.css`（零 `backdrop-filter`、全部 Overlay 置于 `ResizablePanelGroup`/Transform 外部、全量补齐 SSR utility 守卫），接入空白画布/单节点/多节点/连线/左侧大纲树 5 类紧凑（`<= 12` 项 + 可滚动）右键菜单、快捷键 `C`、顶栏/菜单/`⌘K` `Auto-Layout` 及 Inspector `Connected Edges` 反向/断线列表
   - 同步右键选中逻辑（保留多选成员不丢多选），在 `docs/DIOXUS_UI_FEEDBACK.md` 登记 `FB-diagram-008`（`anchored_overlay` 纵向 `y` 钳制与右键外部关闭竞态）
   - 补齐 `dioxus-ssr` 回归测试，跑通全仓 6 项强制门禁并重编打包本地 `dist/SpecDraw.app` 完成端到端验收
+
+## Stage 9: 全图种连线语义类型、节点形态/成员编辑与布局细节打磨 (v0.5.2)
+
+- [x] **S9.1** *(DONE)*: 在 `specdraw-core` 向后兼容补齐连线语义类型并同步渲染器、Mermaid 导入与 AI Skill — 为 `ClassRelationKind` 新增无箭头实线关联 `link`、为 `FlowEdge` 新增 `bidirectional`、为 `MindmapRelation` 新增可选 `kind`（默认 `dashed`），统一补充全图种枚举元数据辅助方法（提交 `c909637`；全 7 类图种向后兼容序列化、UML `link` 无箭头、流程图双向与 Mermaid 导入对齐，全仓 139 项测试与 6 项门禁全绿）
+  - 在 `crates/specdraw-core/src/ir/mod.rs` 新增 `ClassRelationKind::Link`、`FlowEdge.bidirectional`、`MindmapRelation.kind`（100% 向后兼容旧 YAML/JSON），并为跨端共用的枚举补齐 `ALL`/`as_str`/`label`/`symbol` 单一真相源方法
+  - 同步 `layout/{class,flowchart,mindmap}.rs`、`import/mermaid/{class,flowchart}.rs`（消除 `--` 与 `<-->` 导入降级）及 `skills/specdraw/references/ir-quickref.md`，补齐内核单测并通过全仓 6 项门禁
+- [x] **S9.2** *(DONE)*: 在 `specdraw-studio` (`state.rs`) 落地全 7 类图种连线语义、节点形态/类成员/ER 表列与图级布局参数编辑原语 — 全部操作支持单步原子 Undo 与节点 0px 零漂移（提交 `4a9ceff`；落地 `EdgeSemantics`/`NewEdgeStyle`/`NodeSemantics`/`DiagramLayoutConfig` 与全 7 类图种连线/节点/类成员/ER 列/方向编辑接口及回归测试，全仓 140 项测试与 6 项门禁全绿）
+  - 新增 `EdgeSemantics` 强类型快照与编辑接口：UML 类图 7 种关系及两端多重性、ER 双向乌鸦脚基数与 `identifying` 实/虚线及常用预设、时序 4 种消息类型与 `activate`/`deactivate` 激活条、流程图与架构图线型/双向/步骤徽章、状态机线型与 `action`、导图关联线型，并扩展 Quick Connect 建边预设
+  - 新增 `NodeSemantics` 与图级布局接口：全 7 类图种节点形状/构造型/角色/状态类型、状态机 `entry`/`exit`、架构 `featured`/`dashed`、导图分支方向/徽标、UML 类属性/方法 CRUD、ER 表列 CRUD 及图级 `direction`/`layout`/`autonumber` 切换，补齐全 7 类图种单测与 Undo/Redo 往返测试
+- [x] **S9.3** *(DONE)*: 升级 Studio Edge Inspector、边右键菜单连线类型快切与 Quick Connect 选型（P0 UI） — 按 7 类图种精准呈现专业连线控件并隐藏不适用项（提交 `fdc4bb9`；落地全 7 图种连线语义卡片、边右键紧凑类型快切、时序图隐藏无效 A* 项与 Quick Connect 预设线型，全仓 140 项测试与 6 项门禁全绿）
+  - 在 Edge Inspector 顶部新增按图种定制的「Relationship / Line Type」卡片：UML 7 种符号芯片与两端多重性、ER 4×4 乌鸦脚与 `1:1`/`1:0..1`/`1:1..*`/`1:0..*`/`N:M` 一键预设及 Identifying 开关、时序 4 种箭头芯片与 Activate/Deactivate（同时隐藏时序图无效的 A* 端口/走廊/拐点项）、流程图/架构/状态/导图 4 种线型与双向/步骤徽章/Action 输入
+  - 在边右键菜单新增当前图种常用连线类型快切（保持紧凑可滚动与 Transform 外部挂载），并在节点 Inspector「Quick Connect」增加建边线型预设
+- [x] **S9.4** *(DONE)*: 升级 Studio Node Inspector（全图种形态、UML 类成员与 ER 表列可视化轻编辑）与 Document 布局方向面板（P1 UI） — 让画布编图不切 YAML 即可完成完整模型定义（提交 `d5bda69`；接入 7 图种节点形态、UML 属性/方法与 ER 表列行内 CRUD 及图级方向/导图布局/时序自动编号，全仓 140 项测试与 6 项门禁全绿）
+  - 在 Document 面板增加 `Direction`（`TB`/`LR`/`BT`/`RL`）、导图布局（`Balanced`/`Right`/`Left`）与时序 `Autonumber` 开关
+  - 在 Node Inspector 增加全 7 类图种语义形态切换、State `entry`/`exit` 动作、Arch `featured`/`dashed`、UML 类属性/方法行内 CRUD 卡片与 ER 表列行内 CRUD 卡片（全部严格隔离 IME 与全局快捷键，零 `backdrop-filter`）
+- [x] **S9.5** *(DONE)*: 补齐 `dioxus-ssr` 回归测试、登记中英文 UI 切换 Backlog、跑通全仓 6 项强制门禁并重编验收本地 `dist/SpecDraw.app`（提交 `02152a0`；新增全 7 图种 Stage 9 SSR 回归测试与 CSS utility 守卫扩展，全仓 141 项测试、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 编译签名与 `codesign --verify --deep --strict` 通过）
+  - 在 `crates/specdraw-studio/src/app.rs` 补齐覆盖全 7 图种 Edge/Node Inspector、边右键快切、类成员/ER 列与图级方向的 `dioxus-ssr` 回归测试，保证 CSS utility 守卫 100% 通过
+  - 在 `docs/vision-and-roadmap.md` 记录中英文 UI 切换（`en`/`zh-CN`）与主题微调至后续演进 Backlog；跑通全仓 6 项门禁并重编签名本地 `dist/SpecDraw.app`
+- [x] **S9.6** *(DONE)*: 在 `specdraw-core` 实现全 7 图种统一的线型（`EdgeLineStyle`）与对称起终点箭头（`EdgeMarker`）SVG 渲染内核 — 支持任意方向自由组合并确保 CLI 导出与 Studio 像素一致（提交 `ab94fbf`；在 `EdgeOverride` 扩展 `line_style`/`start_marker`/`end_marker`，修复双菱形对称 `auto-start-reverse`，补齐 `marker-cross`/`marker-dot` 与按线色自动生成 `<marker>`，接入含 `sequence.rs` 在内的全 7 类图种与 `viewport.js`，全仓 142 项测试与 6 项门禁全绿）
+  - 在 `crates/specdraw-core/src/ir/mod.rs` 新增 `EdgeLineStyle`（`solid`/`dashed`/`dotted`/`thick`）与 `EdgeMarker`（`none`/`arrow`/`open_arrow`/`hollow_triangle`/`filled_diamond`/`hollow_diamond`/`cross`/`dot`/`er_one`/`er_zero_one`/`er_one_more`/`er_zero_more`），以可选字段挂入 `EdgeOverride`（向后兼容且支持 `merge_overrides`），同步 `skills/specdraw/references/ir-quickref.md`
+  - 升级 `crates/specdraw-core/src/render/svg.rs`：修复 `uml-filled-diamond`/`uml-hollow-diamond` 为 `refX="13" orient="auto-start-reverse"` 使其起终点对称贴边；补齐 `marker-cross`/`marker-dot`；改进 `ensure_colored_marker` 按实际线条色值自动匹配或按需生成对应色值 `<marker>`
+  - 接入全部 7 类布局渲染器（`arch`/`flowchart`/`class`/`er`/`state`/`mindmap`/`sequence`），将 `sequence.rs` 升级为统一 `marker-start`/`marker-end` 管线（`MessageKind::Error` 默认绘制真实 `×` 端头），兼容 `viewport.js` 60fps 拖拽拉伸，补齐内核单测并通过全仓 6 项门禁
+- [x] **S9.7** *(DONE)*: 在 `specdraw-studio` (`state.rs`) 落地可视化连线样式解析、智能语义回写与所见即所得端头互换原语 — 保持 `From`/`To` 稳定不乱跳且全部单步原子 Undo（提交 `4c7de01`；新增 `EdgeVisualStyle`、`set_edge_visual_style`/`set_edge_line_style`/`set_edge_start_marker`/`set_edge_end_marker`/`swap_edge_markers`，语义预设自动清旧 override，`reverse_edge`/`insert_node_on_edge` 同步迁移，全仓 143 项测试与 6 项门禁全绿）
+  - 新增 `EdgeVisualStyle` 解析快照（返回当前生效的 `line_style`、`start_marker`、`end_marker`、`from_label`、`to_label` 及语义识别标签）与 `set_edge_line_style`、`set_edge_start_marker`、`set_edge_end_marker`、`swap_edge_markers`
+  - 实现智能语义回写：命中当前图种标准语义（UML 7 种正向关系、ER 4×4 乌鸦脚 + 实虚线、时序 4 种消息、流程/架构/状态/导图标准线型与双向）时直写干净语义字段并清理冗余 override；反向或自由组合按所见即所得落盘 `overrides.edges.<key>`，保持 `From`/`To` 与节点位置 0px 零漂移
+  - 同步 `reverse_edge`、`insert_node_on_edge` 与 `is_empty_edge_override`，补齐全 7 图种单测与 Undo/Redo 往返测试
+- [x] **S9.8** *(DONE)*: 升级 Studio Edge Inspector 与边右键菜单为「真实 SVG 图形化连线构建器」 — 全面消除看不懂的文本符号与纯文本下拉框（提交 `f3f287b`；在 Edge Inspector 顶部打造实时 SVG 预览条与 `⇄` 互换端头、平铺 4 种 SVG 线型与朝左/朝右真实起终点箭头网格，并将预设与边右键菜单全面升级为 inline SVG 微型连线图示，零 `backdrop-filter`，全仓 143 项测试与 6 项门禁全绿）
+  - 在 Edge Inspector 顶部打造实时 SVG 预览条（显示真实节点名、当前线型与起终点矢量箭头、语义徽标与一键 `⇄ 互换端头` 按钮），下方平铺紧凑的「① 线型」4 项 SVG 线条网格与「② 开始箭头（朝左绘制）/ ③ 结束箭头（朝右绘制）」真实矢量箭头网格（按 ER / UML / Sequence / 通用图种智能排序并支持展开更多端头）
+  - 将下方 UML / ER / Sequence 快捷语义预设与**边右键菜单快切器**中的 Unicode/ASCII 文本符号全部替换为清晰的 inline SVG 微型连线图示（零 `backdrop-filter`、零 `ResizablePanel` 裁剪风险）
+- [x] **S9.9** *(DONE)*: 补齐全 7 图种可视化连线构建器 `dioxus-ssr` 回归测试、跑通全仓 6 项强制门禁并重编签名本地 `dist/SpecDraw.app`（提交 `9f864ae`；新增全 7 图种 SVG 连线构建器与图形化右键菜单 SSR 回归及 CSS utility 守卫，全仓 144 项测试、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 打包签名与 `codesign --verify --deep --strict` 通过）
+  - 扩展 `crates/specdraw-studio/src/app.rs` SSR 回归测试覆盖实时 SVG 预览条、线型/开始箭头/结束箭头图形网格、互换端头及图形化边右键菜单，确保 CSS utility 守卫通过
+  - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新编译打包并 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
+
