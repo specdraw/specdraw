@@ -1764,6 +1764,7 @@ diagram:
         color: Some("#7C3AED".to_owned()),
         animated: Some(true),
         waypoints: vec![crate::ir::Waypoint { x: 320.0, y: 180.0 }],
+        ..EdgeOverride::default()
       },
     );
     // Implicit deterministic edge key override (`from->to`)

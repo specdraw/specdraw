@@ -572,11 +572,12 @@ export async function run(dioxus) {
         }
         if (!msg.origLine) continue;
         const origDir = msg.origLine.x2 >= msg.origLine.x1 ? 1 : -1;
-        const origTipX = msg.origLine.x2 + origDir * 3.0;
+        const inset = msg.arrows.length > 0 ? 3.0 : 0.0;
+        const origTipX = msg.origLine.x2 + origDir * inset;
         const newX1 = msg.fromId === drag.nodeId ? msg.origLine.x1 + dx : msg.origLine.x1;
         const newTipX = msg.toId === drag.nodeId ? origTipX + dx : origTipX;
         const dir = newTipX >= newX1 ? 1 : -1;
-        const newLineX2 = newTipX - dir * 3.0;
+        const newLineX2 = newTipX - dir * inset;
         const y = msg.origLine.y;
         const newD = `M ${newX1.toFixed(1)} ${y.toFixed(1)} L ${newLineX2.toFixed(1)} ${y.toFixed(1)}`;
         for (const p of msg.paths) p.el.setAttribute("d", newD);

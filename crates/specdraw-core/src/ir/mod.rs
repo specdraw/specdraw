@@ -146,6 +146,15 @@ impl Document {
       if ov.animated.is_some() {
         entry.animated = ov.animated;
       }
+      if ov.line_style.is_some() {
+        entry.line_style = ov.line_style;
+      }
+      if ov.start_marker.is_some() {
+        entry.start_marker = ov.start_marker;
+      }
+      if ov.end_marker.is_some() {
+        entry.end_marker = ov.end_marker;
+      }
       if !ov.waypoints.is_empty() {
         entry.waypoints = ov.waypoints;
       }
@@ -682,6 +691,263 @@ fn is_dashed_edge_kind(k: &EdgeKind) -> bool {
   *k == EdgeKind::Dashed
 }
 
+/// Explicit connector stroke style usable across all 7 diagram kinds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeLineStyle {
+  #[default]
+  Solid,
+  Dashed,
+  Dotted,
+  Thick,
+}
+
+impl EdgeLineStyle {
+  /// All connector stroke styles in Studio display order.
+  pub const ALL: [Self; 4] = [Self::Solid, Self::Dashed, Self::Dotted, Self::Thick];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Solid => "solid",
+      Self::Dashed => "dashed",
+      Self::Dotted => "dotted",
+      Self::Thick => "thick",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Solid => "Solid",
+      Self::Dashed => "Dashed",
+      Self::Dotted => "Dotted",
+      Self::Thick => "Thick",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "solid" => Some(Self::Solid),
+      "dashed" => Some(Self::Dashed),
+      "dotted" => Some(Self::Dotted),
+      "thick" => Some(Self::Thick),
+      _ => None,
+    }
+  }
+}
+
+/// Explicit connector endpoint marker usable symmetrically on both start and end
+/// of any edge across all 7 diagram kinds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeMarker {
+  #[default]
+  None,
+  Arrow,
+  OpenArrow,
+  HollowTriangle,
+  FilledDiamond,
+  HollowDiamond,
+  Cross,
+  Dot,
+  ErOne,
+  ErZeroOne,
+  ErOneMore,
+  ErZeroMore,
+}
+
+impl EdgeMarker {
+  /// All 12 endpoint markers.
+  pub const ALL: [Self; 12] = [
+    Self::None,
+    Self::Arrow,
+    Self::OpenArrow,
+    Self::HollowTriangle,
+    Self::FilledDiamond,
+    Self::HollowDiamond,
+    Self::Cross,
+    Self::Dot,
+    Self::ErOne,
+    Self::ErZeroOne,
+    Self::ErOneMore,
+    Self::ErZeroMore,
+  ];
+
+  /// 8 general-purpose arrow & UML endpoint markers (Flowchart / Arch / State / Mindmap).
+  pub const GENERAL: [Self; 8] = [
+    Self::None,
+    Self::Arrow,
+    Self::OpenArrow,
+    Self::HollowTriangle,
+    Self::FilledDiamond,
+    Self::HollowDiamond,
+    Self::Dot,
+    Self::Cross,
+  ];
+
+  /// 8 endpoint markers ordered for UML Class diagrams.
+  pub const UML: [Self; 8] = [
+    Self::None,
+    Self::OpenArrow,
+    Self::HollowTriangle,
+    Self::FilledDiamond,
+    Self::HollowDiamond,
+    Self::Arrow,
+    Self::Dot,
+    Self::Cross,
+  ];
+
+  /// 4 primary endpoint markers for UML Sequence diagrams.
+  pub const SEQUENCE_PRIMARY: [Self; 4] = [Self::None, Self::Arrow, Self::OpenArrow, Self::Cross];
+
+  /// 4 secondary endpoint markers expandable on UML Sequence diagrams.
+  pub const SEQUENCE_EXTRA: [Self; 4] = [
+    Self::HollowTriangle,
+    Self::FilledDiamond,
+    Self::HollowDiamond,
+    Self::Dot,
+  ];
+
+  /// 4 Crow's-Foot cardinality markers + plain None for ER diagrams.
+  pub const ER_PRIMARY: [Self; 5] = [
+    Self::ErOne,
+    Self::ErZeroOne,
+    Self::ErOneMore,
+    Self::ErZeroMore,
+    Self::None,
+  ];
+
+  /// 7 general arrow markers expandable on ER diagrams.
+  pub const ER_EXTRA: [Self; 7] = [
+    Self::Arrow,
+    Self::OpenArrow,
+    Self::HollowTriangle,
+    Self::FilledDiamond,
+    Self::HollowDiamond,
+    Self::Dot,
+    Self::Cross,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::None => "none",
+      Self::Arrow => "arrow",
+      Self::OpenArrow => "open_arrow",
+      Self::HollowTriangle => "hollow_triangle",
+      Self::FilledDiamond => "filled_diamond",
+      Self::HollowDiamond => "hollow_diamond",
+      Self::Cross => "cross",
+      Self::Dot => "dot",
+      Self::ErOne => "er_one",
+      Self::ErZeroOne => "er_zero_one",
+      Self::ErOneMore => "er_one_more",
+      Self::ErZeroMore => "er_zero_more",
+    }
+  }
+
+  /// Human-readable full name for tooltips and accessible labels.
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::None => "None",
+      Self::Arrow => "Filled Arrow",
+      Self::OpenArrow => "Open Arrow",
+      Self::HollowTriangle => "Hollow Triangle",
+      Self::FilledDiamond => "Filled Diamond",
+      Self::HollowDiamond => "Hollow Diamond",
+      Self::Cross => "Cross",
+      Self::Dot => "Dot",
+      Self::ErOne => "Exactly One (1)",
+      Self::ErZeroOne => "Zero or One (0..1)",
+      Self::ErOneMore => "One or More (1..*)",
+      Self::ErZeroMore => "Zero or More (0..*)",
+    }
+  }
+
+  /// Concise caption shown below vector SVG icon buttons.
+  #[must_use]
+  pub const fn short_label(self) -> &'static str {
+    match self {
+      Self::None => "None",
+      Self::Arrow => "Filled",
+      Self::OpenArrow => "Open",
+      Self::HollowTriangle => "Inherit",
+      Self::FilledDiamond => "Comp",
+      Self::HollowDiamond => "Aggr",
+      Self::Cross => "Cross",
+      Self::Dot => "Dot",
+      Self::ErOne => "1",
+      Self::ErZeroOne => "0..1",
+      Self::ErOneMore => "1..*",
+      Self::ErZeroMore => "0..*",
+    }
+  }
+
+  /// Canonical SVG `<marker>` template ID in `SvgCanvas`, or `None` for plain endpoints.
+  #[must_use]
+  pub const fn svg_marker_template(self) -> Option<&'static str> {
+    match self {
+      Self::None => None,
+      Self::Arrow => Some("arrow-normal"),
+      Self::OpenArrow => Some("uml-open-arrow"),
+      Self::HollowTriangle => Some("uml-hollow-triangle"),
+      Self::FilledDiamond => Some("uml-filled-diamond"),
+      Self::HollowDiamond => Some("uml-hollow-diamond"),
+      Self::Cross => Some("marker-cross"),
+      Self::Dot => Some("marker-dot"),
+      Self::ErOne => Some("er-one"),
+      Self::ErZeroOne => Some("er-zero-one"),
+      Self::ErOneMore => Some("er-one-more"),
+      Self::ErZeroMore => Some("er-zero-more"),
+    }
+  }
+
+  /// Converts an ER Crow's-Foot marker to its semantic [`Cardinality`], if applicable.
+  #[must_use]
+  pub const fn to_cardinality(self) -> Option<Cardinality> {
+    match self {
+      Self::ErOne => Some(Cardinality::One),
+      Self::ErZeroOne => Some(Cardinality::ZeroOrOne),
+      Self::ErOneMore => Some(Cardinality::OneOrMore),
+      Self::ErZeroMore => Some(Cardinality::ZeroOrMore),
+      _ => None,
+    }
+  }
+
+  /// Converts a semantic ER [`Cardinality`] to its corresponding Crow's-Foot marker.
+  #[must_use]
+  pub const fn from_cardinality(card: Cardinality) -> Self {
+    match card {
+      Cardinality::One => Self::ErOne,
+      Cardinality::ZeroOrOne => Self::ErZeroOne,
+      Cardinality::OneOrMore => Self::ErOneMore,
+      Cardinality::ZeroOrMore => Self::ErZeroMore,
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "none" => Some(Self::None),
+      "arrow" => Some(Self::Arrow),
+      "open_arrow" => Some(Self::OpenArrow),
+      "hollow_triangle" => Some(Self::HollowTriangle),
+      "filled_diamond" => Some(Self::FilledDiamond),
+      "hollow_diamond" => Some(Self::HollowDiamond),
+      "cross" => Some(Self::Cross),
+      "dot" => Some(Self::Dot),
+      "er_one" => Some(Self::ErOne),
+      "er_zero_one" => Some(Self::ErZeroOne),
+      "er_one_more" => Some(Self::ErOneMore),
+      "er_zero_more" => Some(Self::ErZeroMore),
+      _ => None,
+    }
+  }
+}
+
 /// Node attachment port side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -772,6 +1038,12 @@ pub struct EdgeOverride {
   pub color: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub waypoints: Vec<Waypoint>,
 }

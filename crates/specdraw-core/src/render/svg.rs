@@ -4,10 +4,13 @@
 //! `<circle>`, `<polygon>`, `<ellipse>`, `<text>`, `<tspan>`) — **never**
 //! `<foreignObject>`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::geometry::Rect;
-use crate::ir::{DiagramKind, EdgeKind, LegendItem, Meta, Side, Tone, normalize_hex_color};
+use crate::ir::{
+  DiagramKind, EdgeKind, EdgeLineStyle, EdgeMarker, LegendItem, Meta, Side, Tone,
+  normalize_hex_color,
+};
 use crate::routing::RoutedEdge;
 use crate::text::{FontWeight, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape};
 use crate::theme::{CanvasStyle, ResolvedTheme};
@@ -173,6 +176,9 @@ pub struct EdgeVisual<'a> {
   pub tone: Option<Tone>,
   pub color: Option<&'a str>,
   pub flow: EdgeFlowState,
+  pub line_style_override: Option<EdgeLineStyle>,
+  pub start_marker_override: Option<EdgeMarker>,
+  pub end_marker_override: Option<EdgeMarker>,
 }
 
 /// Extended edge visual supporting custom UML / ER start and end SVG marker IDs.
@@ -186,7 +192,18 @@ pub struct CustomEdgeVisual<'a> {
   pub tone: Option<Tone>,
   pub color: Option<&'a str>,
   pub dashed_override: Option<bool>,
+  pub line_style_override: Option<EdgeLineStyle>,
   pub flow: EdgeFlowState,
+}
+
+/// Resolves an explicit [`EdgeMarker`] to its base SVG `<marker>` template ID,
+/// preserving theme-matched `arrow-*` IDs for standard filled arrows.
+#[must_use]
+pub const fn marker_template_for_edge(marker: EdgeMarker, kind: EdgeKind) -> Option<&'static str> {
+  match marker {
+    EdgeMarker::Arrow => Some(edge_marker_id(kind)),
+    other => other.svg_marker_template(),
+  }
 }
 
 /// Shared pure-SVG builder with pre-registered shadow filters, on-demand colored
@@ -194,6 +211,7 @@ pub struct CustomEdgeVisual<'a> {
 pub struct SvgCanvas {
   head_buf: String,
   extra_defs: String,
+  base_marker_colors: HashMap<&'static str, String>,
   registered_markers: HashSet<String>,
   body_buf: String,
   mode: TextRenderMode,
@@ -324,6 +342,8 @@ impl SvgCanvas {
       }
     }
 
+    let mut base_marker_colors: HashMap<&'static str, String> = HashMap::new();
+
     for (id, edge_kind) in [
       ("arrow-main", EdgeKind::Main),
       ("arrow-normal", EdgeKind::Normal),
@@ -331,6 +351,7 @@ impl SvgCanvas {
       ("arrow-error", EdgeKind::Error),
     ] {
       let color = &theme.edge(edge_kind).stroke;
+      base_marker_colors.insert(id, color.clone());
       head_buf.push_str(&format_marker_def(id, id, color, &theme.bg));
     }
 
@@ -342,11 +363,14 @@ impl SvgCanvas {
       ("uml-filled-diamond", accent_stroke.as_str()),
       ("uml-hollow-diamond", uml_stroke.as_str()),
       ("uml-open-arrow", uml_stroke.as_str()),
+      ("marker-cross", uml_stroke.as_str()),
+      ("marker-dot", uml_stroke.as_str()),
       ("er-one", uml_stroke.as_str()),
       ("er-zero-one", uml_stroke.as_str()),
       ("er-one-more", uml_stroke.as_str()),
       ("er-zero-more", uml_stroke.as_str()),
     ] {
+      base_marker_colors.insert(id, color.to_owned());
       head_buf.push_str(&format_marker_def(id, id, color, uml_fill));
     }
 
@@ -396,6 +420,7 @@ impl SvgCanvas {
     Self {
       head_buf,
       extra_defs: String::new(),
+      base_marker_colors,
       registered_markers: HashSet::new(),
       body_buf,
       mode,
@@ -406,9 +431,10 @@ impl SvgCanvas {
 
   /// Ensures a colored variant of `base_marker` exists in `<defs>` and returns its ID.
   ///
-  /// Explicitly instantiates per-color `<marker>` definitions instead of relying on
-  /// SVG 2 `context-stroke`, guaranteeing 100% identical markers across browsers,
-  /// `WKWebView`, `resvg` PNG, and `svg2pdf` PDF exports.
+  /// Explicitly instantiates per-color `<marker>` definitions whenever the edge uses
+  /// a custom color or its resolved stroke differs from the base marker's default
+  /// theme color — avoiding SVG 2 `context-stroke` and guaranteeing 100% identical
+  /// markers across browsers, `WKWebView`, `resvg` PNG, and `svg2pdf` PDF exports.
   pub fn ensure_colored_marker(
     &mut self,
     base_marker: &str,
@@ -416,7 +442,12 @@ impl SvgCanvas {
     bg_fill: &str,
     is_custom_color: bool,
   ) -> String {
-    if !is_custom_color {
+    if !is_custom_color
+      && self
+        .base_marker_colors
+        .get(base_marker)
+        .is_some_and(|base| base.eq_ignore_ascii_case(color))
+    {
       return base_marker.to_owned();
     }
     let suffix = sanitize_color_suffix(color);
@@ -514,16 +545,25 @@ impl SvgCanvas {
     let custom: Vec<CustomEdgeVisual<'_>> = visuals
       .iter()
       .map(|v| {
-        let marker = edge_marker_id(v.kind);
+        let default_marker = edge_marker_id(v.kind);
+        let start_marker = match v.start_marker_override {
+          Some(m) => marker_template_for_edge(m, v.kind),
+          None => v.bidirectional.then_some(default_marker),
+        };
+        let end_marker = match v.end_marker_override {
+          Some(m) => marker_template_for_edge(m, v.kind),
+          None => Some(default_marker),
+        };
         CustomEdgeVisual {
           kind: v.kind,
           label: v.label,
           step: v.step,
-          start_marker: v.bidirectional.then_some(marker),
-          end_marker: Some(marker),
+          start_marker,
+          end_marker,
           tone: v.tone,
           color: v.color,
           dashed_override: None,
+          line_style_override: v.line_style_override,
           flow: v.flow,
         }
       })
@@ -565,10 +605,23 @@ impl SvgCanvas {
         continue;
       };
       let stroke = paint.stroke.as_str();
-      let dash_opt = match vis.dashed_override {
-        Some(true) => Some("6 4"),
-        Some(false) => None,
-        None => paint.dash_array,
+      let (stroke_width, dash_opt, draw_halo) = match vis.line_style_override {
+        Some(EdgeLineStyle::Solid) => (theme.edge(EdgeKind::Normal).stroke_width, None, false),
+        Some(EdgeLineStyle::Dashed) => (
+          theme.edge(EdgeKind::Normal).stroke_width,
+          Some("6 4"),
+          false,
+        ),
+        Some(EdgeLineStyle::Dotted) => (1.9, Some("2 4"), false),
+        Some(EdgeLineStyle::Thick) => (theme.edge(EdgeKind::Main).stroke_width, None, true),
+        None => {
+          let dash = match vis.dashed_override {
+            Some(true) => Some("6 4"),
+            Some(false) => None,
+            None => paint.dash_array,
+          };
+          (paint.stroke_width, dash, vis.kind == EdgeKind::Main)
+        }
       };
       let is_dashed = dash_opt.is_some();
       let dash_attr = dash_opt
@@ -616,13 +669,13 @@ impl SvgCanvas {
         String::new()
       };
 
-      // Subtle halo behind main edges so crossings read unmistakably cleanly.
-      if vis.kind == EdgeKind::Main {
+      // Subtle halo behind main/thick edges so crossings read unmistakably cleanly.
+      if draw_halo {
         self.body_buf.push_str(&format!(
           r#"    <path data-edge-halo="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" d="{}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>"#,
           edge.svg_path,
           theme.bg,
-          paint.stroke_width + 3.0
+          stroke_width + 3.0
         ));
         buf_nl(&mut self.body_buf);
       }
@@ -630,7 +683,7 @@ impl SvgCanvas {
       self.body_buf.push_str(&format!(
         r#"    <path class="specdraw-edge" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-from-side="{from_side_str}" data-to-side="{to_side_str}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}"{points_attr} d="{}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round"{dash_attr}{period_style}{start_marker}{end_marker}/>"#,
         edge.svg_path,
-        paint.stroke_width
+        stroke_width
       ));
       buf_nl(&mut self.body_buf);
 
@@ -640,7 +693,7 @@ impl SvgCanvas {
           self.body_buf.push_str(&format!(
             r#"    <path class="specdraw-pulse" data-edge-pulse="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="14 42"/>"#,
             edge.svg_path,
-            paint.stroke_width + 0.85
+            stroke_width + 0.85
           ));
           buf_nl(&mut self.body_buf);
         }
@@ -907,13 +960,13 @@ fn format_marker_def(id: &str, template: &str, color: &str, bg_fill: &str) -> St
 "#
     ),
     "uml-filled-diamond" => format!(
-      r#"    <marker id="{id}" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      r#"    <marker id="{id}" viewBox="0 0 14 10" refX="13" refY="5" markerWidth="12" markerHeight="9" orient="auto-start-reverse">
       <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="{color}" stroke="{color}" stroke-width="1.2" stroke-linejoin="round"/>
     </marker>
 "#
     ),
     "uml-hollow-diamond" => format!(
-      r#"    <marker id="{id}" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="12" markerHeight="9" orient="auto">
+      r#"    <marker id="{id}" viewBox="0 0 14 10" refX="13" refY="5" markerWidth="12" markerHeight="9" orient="auto-start-reverse">
       <path d="M 1 5 L 7 1.2 L 13 5 L 7 8.8 Z" fill="{bg_fill}" stroke="{color}" stroke-width="1.3" stroke-linejoin="round"/>
     </marker>
 "#
@@ -921,6 +974,18 @@ fn format_marker_def(id: &str, template: &str, color: &str, bg_fill: &str) -> St
     "uml-open-arrow" => format!(
       r#"    <marker id="{id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M 1.5 1.8 L 8.8 5 L 1.5 8.2" fill="none" stroke="{color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+"#
+    ),
+    "marker-cross" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 2.5 2.5 L 9.5 9.5 M 9.5 2.5 L 2.5 9.5" fill="none" stroke="{color}" stroke-width="1.7" stroke-linecap="round"/>
+    </marker>
+"#
+    ),
+    "marker-dot" => format!(
+      r#"    <marker id="{id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <circle cx="5" cy="5" r="3.2" fill="{color}"/>
     </marker>
 "#
     ),

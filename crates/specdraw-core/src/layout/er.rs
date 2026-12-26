@@ -16,7 +16,7 @@ use crate::layout::layered::{
   build_layered_lint_scene, solve_layered_layout,
 };
 use crate::lint::{LintScene, TextBoxCheck};
-use crate::render::svg::{CustomEdgeVisual, EdgeFlowState, SvgCanvas};
+use crate::render::svg::{CustomEdgeVisual, EdgeFlowState, SvgCanvas, marker_template_for_edge};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
 };
@@ -351,19 +351,29 @@ fn render_er_svg(
         rel.animated,
         DiagramKind::Er.default_flow_animated(),
       );
+      let edge_kind = if rel.identifying {
+        EdgeKind::Normal
+      } else {
+        EdgeKind::Dashed
+      };
+      let start_marker = match edge_ov.and_then(|o| o.start_marker) {
+        Some(m) => marker_template_for_edge(m, edge_kind),
+        None => Some(cardinality_marker(rel.from_card)),
+      };
+      let end_marker = match edge_ov.and_then(|o| o.end_marker) {
+        Some(m) => marker_template_for_edge(m, edge_kind),
+        None => Some(cardinality_marker(rel.to_card)),
+      };
       CustomEdgeVisual {
-        kind: if rel.identifying {
-          EdgeKind::Normal
-        } else {
-          EdgeKind::Dashed
-        },
+        kind: edge_kind,
         label: formatted_labels[i].as_deref(),
         step: None,
-        start_marker: Some(cardinality_marker(rel.from_card)),
-        end_marker: Some(cardinality_marker(rel.to_card)),
+        start_marker,
+        end_marker,
         tone,
         color,
         dashed_override: Some(!rel.identifying),
+        line_style_override: edge_ov.and_then(|o| o.line_style),
         flow,
       }
     })

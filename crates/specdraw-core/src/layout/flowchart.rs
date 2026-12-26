@@ -597,6 +597,9 @@ pub fn render_flowchart(
       tone,
       color,
       flow,
+      line_style_override: edge_ov.and_then(|o| o.line_style),
+      start_marker_override: edge_ov.and_then(|o| o.start_marker),
+      end_marker_override: edge_ov.and_then(|o| o.end_marker),
     });
   }
 

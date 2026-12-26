@@ -8,14 +8,16 @@
 
 use std::collections::HashMap;
 
-use crate::geometry::{Point, Rect, snap_to_grid};
+use crate::geometry::{Rect, snap_to_grid};
 use crate::ir::{
-  DiagramKind, Document, EdgeKind, MessageKind, NotePosition, Participant, ParticipantKind,
-  ResolvedOverrides, SeqEvent, SeqGroup, SeqGroupKind, SequenceDiagram, Tone,
-  deterministic_edge_key,
+  DiagramKind, Document, EdgeKind, EdgeLineStyle, EdgeMarker, MessageKind, NotePosition,
+  Participant, ParticipantKind, ResolvedOverrides, SeqEvent, SeqGroup, SeqGroupKind,
+  SequenceDiagram, Tone, deterministic_edge_key,
 };
 use crate::lint::{LintLabel, LintNode, LintScene, TextBoxCheck};
-use crate::render::svg::{EdgeFlowState, SvgCanvas, measure_header_height, resolve_edge_paint};
+use crate::render::svg::{
+  EdgeFlowState, SvgCanvas, marker_template_for_edge, measure_header_height, resolve_edge_paint,
+};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
 };
@@ -72,6 +74,9 @@ struct PlacedMessage {
   tone: Option<Tone>,
   color: Option<String>,
   flow: EdgeFlowState,
+  line_style_override: Option<EdgeLineStyle>,
+  start_marker_override: Option<EdgeMarker>,
+  end_marker_override: Option<EdgeMarker>,
 }
 
 struct PlacedGroup {
@@ -718,6 +723,9 @@ fn layout_events(
           tone,
           color,
           flow,
+          line_style_override: edge_ov.and_then(|o| o.line_style),
+          start_marker_override: edge_ov.and_then(|o| o.start_marker),
+          end_marker_override: edge_ov.and_then(|o| o.end_marker),
         });
 
         acc.cursor_y += if is_self { SELF_MSG_ROW_H } else { MSG_ROW_H };
@@ -1228,17 +1236,10 @@ fn emit_sequence_svg(
       None
     };
 
-    let (stroke, dash, is_dashed, pill_bg, pill_border, pill_ink, badge_bg, badge_ink) =
+    let (stroke, pill_bg, pill_border, pill_ink, badge_bg, badge_ink) =
       if let Some(cp) = &custom_paint {
-        let (dash_str, dashed_flag) = match msg.kind {
-          MessageKind::Return => (r#" stroke-dasharray="6 4""#, true),
-          MessageKind::Error => (r#" stroke-dasharray="5 3""#, true),
-          _ => ("", false),
-        };
         (
           cp.stroke.as_str(),
-          dash_str,
-          dashed_flag,
           cp.pill_bg.as_str(),
           cp.pill_border.as_str(),
           cp.pill_ink.as_str(),
@@ -1251,8 +1252,6 @@ fn emit_sequence_svg(
             let p = theme.tone(Tone::Blue);
             (
               p.accent.as_str(),
-              "",
-              false,
               theme.surface.as_str(),
               theme.border_subtle.as_str(),
               theme.ink.as_str(),
@@ -1264,8 +1263,6 @@ fn emit_sequence_svg(
             let p = theme.tone(Tone::Teal);
             (
               p.accent.as_str(),
-              "",
-              false,
               theme.surface.as_str(),
               p.border.as_str(),
               theme.ink.as_str(),
@@ -1277,8 +1274,6 @@ fn emit_sequence_svg(
             let es = theme.edge(EdgeKind::Dashed);
             (
               es.stroke.as_str(),
-              r#" stroke-dasharray="6 4""#,
-              true,
               es.pill_bg.as_str(),
               es.pill_border.as_str(),
               es.pill_ink.as_str(),
@@ -1290,8 +1285,6 @@ fn emit_sequence_svg(
             let es = theme.edge(EdgeKind::Error);
             (
               es.stroke.as_str(),
-              r#" stroke-dasharray="5 3""#,
-              true,
               es.pill_bg.as_str(),
               es.pill_border.as_str(),
               es.pill_ink.as_str(),
@@ -1301,6 +1294,38 @@ fn emit_sequence_svg(
           }
         }
       };
+
+    let (stroke_width, dash_opt) = match msg.line_style_override {
+      Some(EdgeLineStyle::Solid) => (1.8_f32, None),
+      Some(EdgeLineStyle::Dashed) => (1.8_f32, Some("6 4")),
+      Some(EdgeLineStyle::Dotted) => (2.0_f32, Some("2 4")),
+      Some(EdgeLineStyle::Thick) => (2.8_f32, None),
+      None => match msg.kind {
+        MessageKind::Return => (1.8_f32, Some("6 4")),
+        MessageKind::Error => (1.8_f32, Some("5 3")),
+        MessageKind::Sync | MessageKind::Async => (1.8_f32, None),
+      },
+    };
+    let is_dashed = dash_opt.is_some();
+    let dash = dash_opt
+      .map(|d| format!(r#" stroke-dasharray="{d}""#))
+      .unwrap_or_default();
+
+    let default_end = match msg.kind {
+      MessageKind::Sync | MessageKind::Return => EdgeMarker::Arrow,
+      MessageKind::Async => EdgeMarker::OpenArrow,
+      MessageKind::Error => EdgeMarker::Cross,
+    };
+    let eff_start = msg.start_marker_override.unwrap_or(EdgeMarker::None);
+    let eff_end = msg.end_marker_override.unwrap_or(default_end);
+    let start_marker_attr = marker_template_for_edge(eff_start, base_kind)
+      .map(|tmpl| canvas.ensure_colored_marker(tmpl, stroke, &theme.bg, custom_paint.is_some()))
+      .map(|id| format!(r#" marker-start="url(#{id})""#))
+      .unwrap_or_default();
+    let end_marker_attr = marker_template_for_edge(eff_end, base_kind)
+      .map(|tmpl| canvas.ensure_colored_marker(tmpl, stroke, &theme.bg, custom_paint.is_some()))
+      .map(|id| format!(r#" marker-end="url(#{id})""#))
+      .unwrap_or_default();
 
     let key_esc = xml_escape(&msg.key);
     let from_esc = xml_escape(&msg.from_id);
@@ -1315,21 +1340,21 @@ fn emit_sequence_svg(
       let y1 = y0 + SELF_LOOP_H;
       let r = 6.0;
       let d = format!(
-        "M {x0:.1} {y0:.1} L {:.1} {y0:.1} Q {x_out:.1} {y0:.1} {x_out:.1} {:.1} L {x_out:.1} {:.1} Q {x_out:.1} {y1:.1} {:.1} {y1:.1} L {:.1} {y1:.1}",
+        "M {x0:.1} {y0:.1} L {:.1} {y0:.1} Q {x_out:.1} {y0:.1} {x_out:.1} {:.1} L {x_out:.1} {:.1} Q {x_out:.1} {y1:.1} {:.1} {y1:.1} L {x0:.1} {y1:.1}",
         x_out - r,
         y0 + r,
         y1 - r,
         x_out - r,
-        x0 + 3.0,
       );
       canvas.push_raw(&format!(
-        r#"    <path class="specdraw-edge" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="1.8"{dash}/>"#
+        r#"    <path class="specdraw-edge" data-edge="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="{stroke_width:.1}" stroke-linecap="round"{dash}{start_marker_attr}{end_marker_attr}/>"#
       ));
       canvas.push_raw("\n");
       if mode == TextRenderMode::BrowserClean {
         if !is_dashed {
           canvas.push_raw(&format!(
-            r#"    <path class="specdraw-pulse" data-edge-pulse="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 42"/>"#
+            r#"    <path class="specdraw-pulse" data-edge-pulse="{key_esc}" data-from="{from_esc}" data-to="{to_esc}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-dasharray="14 42"/>"#,
+            stroke_width + 0.8
           ));
           canvas.push_raw("\n");
         }
@@ -1338,29 +1363,20 @@ fn emit_sequence_svg(
         ));
         canvas.push_raw("\n");
       }
-      draw_arrowhead(
-        &mut canvas,
-        Point::new(x0 + 1.0, y1),
-        -1.0,
-        stroke,
-        msg.kind == MessageKind::Async,
-        Some((&key_esc, &from_esc, &to_esc)),
-      );
     } else {
-      let dir = if msg.x_end >= msg.x_start { 1.0 } else { -1.0 };
-      let line_end_x = msg.x_end - dir * 3.0;
       let d = format!(
-        "M {:.1} {:.1} L {line_end_x:.1} {:.1}",
-        msg.x_start, msg.y, msg.y
+        "M {:.1} {:.1} L {:.1} {:.1}",
+        msg.x_start, msg.y, msg.x_end, msg.y
       );
       canvas.push_raw(&format!(
-        r#"    <path class="specdraw-edge" data-edge="{key_esc}" data-seq-msg="true" data-from="{from_esc}" data-to="{to_esc}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="1.8"{dash}/>"#
+        r#"    <path class="specdraw-edge" data-edge="{key_esc}" data-seq-msg="true" data-from="{from_esc}" data-to="{to_esc}" data-dashed="{is_dashed}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="{stroke_width:.1}" stroke-linecap="round"{dash}{start_marker_attr}{end_marker_attr}/>"#
       ));
       canvas.push_raw("\n");
       if mode == TextRenderMode::BrowserClean {
         if !is_dashed {
           canvas.push_raw(&format!(
-            r#"    <path class="specdraw-pulse" data-edge-pulse="{key_esc}" data-seq-msg="true" data-from="{from_esc}" data-to="{to_esc}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="14 42"/>"#
+            r#"    <path class="specdraw-pulse" data-edge-pulse="{key_esc}" data-seq-msg="true" data-from="{from_esc}" data-to="{to_esc}" data-flow="{flow_attr}" data-flow-explicit="{explicit_attr}" d="{d}" fill="none" stroke="{stroke}" stroke-width="{:.1}" stroke-linecap="round" stroke-dasharray="14 42"/>"#,
+            stroke_width + 0.8
           ));
           canvas.push_raw("\n");
         }
@@ -1369,14 +1385,6 @@ fn emit_sequence_svg(
         ));
         canvas.push_raw("\n");
       }
-      draw_arrowhead(
-        &mut canvas,
-        Point::new(msg.x_end, msg.y),
-        dir,
-        stroke,
-        msg.kind == MessageKind::Async,
-        Some((&key_esc, &from_esc, &to_esc)),
-      );
     }
 
     // Crisp message pill label with optional autonumber badge.
@@ -1474,38 +1482,6 @@ fn emit_sequence_svg(
   canvas.push_raw("  </g>\n");
 
   canvas.finish()
-}
-
-fn draw_arrowhead(
-  canvas: &mut SvgCanvas,
-  tip: Point,
-  dir: f64,
-  color: &str,
-  open_chevron: bool,
-  meta: Option<(&str, &str, &str)>,
-) {
-  let bx = tip.x - dir * 9.0;
-  let data_attrs = meta
-    .map(|(k, f, t)| format!(r#" data-seq-arrow="{k}" data-from="{f}" data-to="{t}""#))
-    .unwrap_or_default();
-  if open_chevron {
-    canvas.push_raw(&format!(
-      r#"    <polyline{data_attrs} points="{bx:.1},{:.1} {:.1},{:.1} {bx:.1},{:.1}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#,
-      tip.y - 4.5,
-      tip.x,
-      tip.y,
-      tip.y + 4.5,
-    ));
-  } else {
-    canvas.push_raw(&format!(
-      r#"    <polygon{data_attrs} points="{:.1},{:.1} {bx:.1},{:.1} {bx:.1},{:.1}" fill="{color}"/>"#,
-      tip.x,
-      tip.y,
-      tip.y - 4.5,
-      tip.y + 4.5,
-    ));
-  }
-  canvas.push_raw("\n");
 }
 
 fn render_participant_box(
