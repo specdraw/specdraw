@@ -1,15 +1,17 @@
 //! Minimal zero-dependency stdio JSON-RPC 2.0 MCP Server (`specdraw mcp`).
 //!
-//! Exposes 5 tools reusing a single long-lived [`Engine`]:
+//! Exposes 7 tools reusing a single long-lived [`Engine`]:
 //! - `specdraw_schema`: export IR v0.1 JSON Schema (full document or specific diagram kind)
 //! - `specdraw_init`: generate a valid 0-lint starter `.specdraw.yaml` / `.specdraw.json`
 //! - `specdraw_import`: convert external syntax (e.g., Mermaid) into canonical IR + auto-lint
+//! - `specdraw_convert`: upgrade canonical IR diagrams (e.g., `flowchart` -> `arch`) + auto-lint
+//! - `specdraw_format`: canonicalize YAML/JSON IR formatting and optionally prune orphan overrides
 //! - `specdraw_validate`: parse, layout, A* route, and run all 8 deterministic geometric lint gates
-//! - `specdraw_render`: render SVG / PNG / PDF (inline SVG and/or written to `out_dir`)
+//! - `specdraw_render`: render SVG / PNG / PDF (inline SVG, files, and optional Base64 PNG preview)
 
 use std::fs;
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -23,6 +25,7 @@ use specdraw_core::ir::{
 use specdraw_core::render::{Engine, RenderTarget};
 
 use crate::templates::starter_content;
+use crate::{resolve_theme_variants, validate_export_scale};
 
 const SERVER_NAME: &str = "specdraw";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -184,17 +187,26 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_validate",
-      "description": "Validate a .specdraw.yaml/.specdraw.json string or JSON Document object through IR checks, layout, 8px A* orthogonal routing, and all 8 deterministic geometric quality gates.",
+      "description": "Validate a .specdraw.yaml/.specdraw.json file (`path`), raw text (`source`), or JSON Document (`document`) through IR checks, layout, 8px A* orthogonal routing, and all 8 deterministic geometric quality gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "path": {
+            "type": "string",
+            "description": "Local path to a .specdraw.yaml or .specdraw.json file (saves context tokens)."
+          },
           "source": {
             "type": "string",
             "description": "Raw .specdraw.yaml or .specdraw.json document text."
           },
           "document": {
             "type": "object",
-            "description": "Structured IR v0.1 Document JSON object (alternative to `source`)."
+            "description": "Structured IR v0.1 Document JSON object (alternative to `path`/`source`)."
+          },
+          "strict": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, treat warnings (such as ASPECT_RATIO_OUT_OF_RANGE or ORPHAN_OVERRIDE) as errors."
           }
         },
         "additionalProperties": false
@@ -202,17 +214,21 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_render",
-      "description": "Render an IR v0.1 diagram to SVG, PNG, and/or PDF in light, dark, or both themes, returning validation metrics, file paths, and optional inline SVG.",
+      "description": "Render an IR v0.1 diagram from `path`, `source`, or `document` to SVG, PNG, and/or PDF across themes, returning validation metrics, file paths, optional inline SVG, and optional Base64 PNG `image` content blocks for multimodal visual self-checking.",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "path": {
+            "type": "string",
+            "description": "Local path to a .specdraw.yaml or .specdraw.json file (saves context tokens)."
+          },
           "source": {
             "type": "string",
             "description": "Raw .specdraw.yaml or .specdraw.json document text."
           },
           "document": {
             "type": "object",
-            "description": "Structured IR v0.1 Document JSON object (alternative to `source`)."
+            "description": "Structured IR v0.1 Document JSON object (alternative to `path`/`source`)."
           },
           "out_dir": {
             "type": "string",
@@ -234,11 +250,18 @@ fn tool_definitions() -> Value {
           },
           "scale": {
             "type": "number",
+            "minimum": 0.25,
+            "maximum": 8.0,
             "default": 2.0
           },
           "include_svg": {
             "type": "boolean",
-            "description": "Include raw SVG text in tool response (defaults to true when out_dir is omitted)."
+            "description": "Include raw SVG text in tool response (defaults to true when out_dir is omitted and include_png_preview is false)."
+          },
+          "include_png_preview": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, also emit standard MCP `image` (`image/png`, Base64) content block(s) for multimodal visual inspection."
           }
         },
         "additionalProperties": false
@@ -246,7 +269,7 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert a Mermaid diagram (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, or stateDiagram-v2) into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
+      "description": "Convert a Mermaid diagram from `path` or `source` (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, or stateDiagram-v2) into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -254,6 +277,10 @@ fn tool_definitions() -> Value {
             "type": "string",
             "enum": ["mermaid"],
             "default": "mermaid"
+          },
+          "path": {
+            "type": "string",
+            "description": "Local path to a Mermaid .mmd file (alternative to `source`)."
           },
           "source": {
             "type": "string",
@@ -266,6 +293,12 @@ fn tool_definitions() -> Value {
           },
           "title": { "type": "string" },
           "slug": { "type": "string" },
+          "theme": {
+            "type": "string",
+            "enum": ["light", "dark", "editorial-light", "editorial-dark", "blueprint", "academic", "sketch"],
+            "default": "editorial-light",
+            "description": "Target theme preset applied to the imported IR document."
+          },
           "enhance": {
             "type": "boolean",
             "default": false,
@@ -278,7 +311,84 @@ fn tool_definitions() -> Value {
             "description": "Optional target IR kind. Set `arch` to upgrade a Mermaid flowchart into a 12-column layered architecture diagram."
           }
         },
-        "required": ["source"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "specdraw_convert",
+      "description": "Transform a canonical IR v0.1 diagram (e.g. upgrade `flowchart` to a 12-column layered `arch` diagram) and immediately validate through all 8 geometric lint gates.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Local path to a .specdraw.yaml or .specdraw.json file."
+          },
+          "source": {
+            "type": "string",
+            "description": "Raw .specdraw.yaml or .specdraw.json document text."
+          },
+          "document": {
+            "type": "object",
+            "description": "Structured IR v0.1 Document JSON object."
+          },
+          "to": {
+            "type": "string",
+            "enum": ["arch"],
+            "default": "arch",
+            "description": "Target diagram kind (currently `arch`)."
+          },
+          "format": {
+            "type": "string",
+            "enum": ["yaml", "json"],
+            "default": "yaml"
+          },
+          "out_path": {
+            "type": "string",
+            "description": "Optional local path where the converted IR file will be written."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "specdraw_format",
+      "description": "Canonicalize a .specdraw.yaml/.specdraw.json document (convert YAML <-> JSON and optionally prune stale `overrides` entries via `prune_overrides`).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Local path to a .specdraw.yaml or .specdraw.json file."
+          },
+          "source": {
+            "type": "string",
+            "description": "Raw .specdraw.yaml or .specdraw.json document text."
+          },
+          "document": {
+            "type": "object",
+            "description": "Structured IR v0.1 Document JSON object."
+          },
+          "format": {
+            "type": "string",
+            "enum": ["yaml", "json"],
+            "description": "Output serialization format (defaults to detected input format or yaml)."
+          },
+          "prune_overrides": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, remove orphan entries from `overrides.nodes` and `overrides.edges`."
+          },
+          "in_place": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, overwrite `path` in place."
+          },
+          "out_path": {
+            "type": "string",
+            "description": "Optional destination path to write the formatted document."
+          }
+        },
         "additionalProperties": false
       }
     }
@@ -328,11 +438,12 @@ fn handle_tool_call(engine: &mut Engine, id: Value, params: &Value) -> JsonRpcRe
       }
     }
     "specdraw_validate" => {
+      let strict = args.get("strict").and_then(Value::as_bool).unwrap_or(false);
       let report = match extract_document(&args) {
         Ok(doc) => engine.validate(&doc),
         Err(syntax_report) => syntax_report,
       };
-      let is_err = !report.ok;
+      let is_err = !report.ok || (strict && report.warning_count > 0);
       match serde_json::to_string_pretty(&report) {
         Ok(text) => tool_text(id, text, is_err),
         Err(e) => tool_error(id, e.to_string()),
@@ -340,6 +451,8 @@ fn handle_tool_call(engine: &mut Engine, id: Value, params: &Value) -> JsonRpcRe
     }
     "specdraw_render" => handle_render_tool(engine, id, &args),
     "specdraw_import" => handle_import_tool(engine, id, &args),
+    "specdraw_convert" => handle_convert_tool(engine, id, &args),
+    "specdraw_format" => handle_format_tool(id, &args),
     _ => err_resp(id, -32602, format!("Unknown tool: {name}")),
   }
 }
@@ -355,13 +468,29 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
       format!("Unsupported import source '{from}'; expected 'mermaid'."),
     );
   }
-  let Some(source) = args.get("source").and_then(Value::as_str) else {
-    return tool_error(id, "Missing required string field `source`.".into());
+  let source = match extract_raw_source(args) {
+    Ok(s) => s,
+    Err(msg) => return tool_error(id, msg),
   };
-  let as_json = args
-    .get("format")
-    .and_then(Value::as_str)
-    .is_some_and(|f| f.eq_ignore_ascii_case("json"));
+  let as_json = match parse_optional_format_arg(args) {
+    Ok(Some(v)) => v,
+    Ok(None) => false,
+    Err(msg) => return tool_error(id, msg),
+  };
+  let theme = match args.get("theme").and_then(Value::as_str) {
+    None => ThemePreset::EditorialLight,
+    Some(raw_theme) => match ThemePreset::parse(raw_theme) {
+      Some(preset) => preset,
+      None => {
+        return tool_error(
+          id,
+          format!(
+            "Invalid theme '{raw_theme}'; expected light, dark, blueprint, academic, or sketch."
+          ),
+        );
+      }
+    },
+  };
   let opts = MermaidImportOptions {
     title: args
       .get("title")
@@ -371,13 +500,13 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
       .get("slug")
       .and_then(Value::as_str)
       .map(ToOwned::to_owned),
-    theme: ThemePreset::EditorialLight,
+    theme,
     enhance: args
       .get("enhance")
       .and_then(Value::as_bool)
       .unwrap_or(false),
   };
-  let mut imported = match import_mermaid(source, &opts) {
+  let mut imported = match import_mermaid(&source, &opts) {
     Ok(r) => r,
     Err(err) => return tool_error(id, err.to_string()),
   };
@@ -410,12 +539,215 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     "ok": report.ok,
     "source_kind": imported.source_kind,
     "format": if as_json { "json" } else { "yaml" },
+    "theme": imported.document.theme.preset.as_str(),
     "output": serialized,
     "warnings": imported.warnings,
     "report": report,
   });
   match serde_json::to_string_pretty(&payload) {
     Ok(text) => tool_text(id, text, !report.ok),
+    Err(e) => tool_error(id, e.to_string()),
+  }
+}
+
+fn handle_convert_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResponse {
+  let doc = match extract_document(args) {
+    Ok(d) => d,
+    Err(report) => {
+      let text = serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".into());
+      return tool_text(id, text, true);
+    }
+  };
+  let to = args.get("to").and_then(Value::as_str).unwrap_or("arch");
+  if !to.eq_ignore_ascii_case("arch") {
+    return tool_error(
+      id,
+      format!("Unsupported conversion target '{to}'; currently supported: 'arch'."),
+    );
+  }
+  let as_json = match parse_optional_format_arg(args) {
+    Ok(Some(v)) => v,
+    Ok(None) => false,
+    Err(msg) => return tool_error(id, msg),
+  };
+
+  let from_kind = doc.kind();
+  let converted = match convert_flowchart_to_arch(&doc) {
+    Ok(d) => d,
+    Err(err) => return tool_error(id, err),
+  };
+  let report = engine.validate(&converted);
+  let serialized = match if as_json {
+    converted.to_json_pretty()
+  } else {
+    converted.to_yaml()
+  } {
+    Ok(s) => s,
+    Err(e) => return tool_error(id, e.to_string()),
+  };
+
+  let out_path = args
+    .get("out_path")
+    .and_then(Value::as_str)
+    .map(PathBuf::from);
+  if let Some(path) = &out_path {
+    if let Some(parent) = path.parent()
+      && !parent.as_os_str().is_empty()
+      && let Err(e) = fs::create_dir_all(parent)
+    {
+      return tool_error(id, format!("Failed creating output directory: {e}"));
+    }
+    if let Err(e) = fs::write(path, &serialized) {
+      return tool_error(id, format!("Failed writing converted IR: {e}"));
+    }
+  }
+
+  let payload = json!({
+    "ok": report.ok,
+    "from_kind": from_kind,
+    "to_kind": converted.kind(),
+    "format": if as_json { "json" } else { "yaml" },
+    "path": out_path.as_ref().map(|p| p.display().to_string()),
+    "output": serialized,
+    "report": report,
+  });
+  match serde_json::to_string_pretty(&payload) {
+    Ok(text) => tool_text(id, text, !report.ok),
+    Err(e) => tool_error(id, e.to_string()),
+  }
+}
+
+fn handle_format_tool(id: Value, args: &Value) -> JsonRpcResponse {
+  let path_arg = args.get("path").and_then(Value::as_str);
+  let in_place = args
+    .get("in_place")
+    .and_then(Value::as_bool)
+    .unwrap_or(false);
+  let out_path = args
+    .get("out_path")
+    .and_then(Value::as_str)
+    .map(PathBuf::from);
+  if in_place && path_arg.is_none() {
+    return tool_error(id, "`in_place: true` requires `path`.".into());
+  }
+  if in_place && out_path.is_some() {
+    return tool_error(
+      id,
+      "Cannot combine `in_place: true` with `out_path`.".into(),
+    );
+  }
+
+  let format_override = match parse_optional_format_arg(args) {
+    Ok(v) => v,
+    Err(msg) => return tool_error(id, msg),
+  };
+  let prune_overrides = args
+    .get("prune_overrides")
+    .and_then(Value::as_bool)
+    .unwrap_or(false);
+
+  let (raw_before, mut doc, detected_json) = if let Some(path) = path_arg {
+    let raw = match fs::read_to_string(path) {
+      Ok(s) => s,
+      Err(e) => return tool_error(id, format!("Failed reading '{path}': {e}")),
+    };
+    let doc = match Document::parse(&raw) {
+      Ok(d) => d,
+      Err(e) => {
+        let rep = syntax_error_report(e.to_string());
+        let text = serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into());
+        return tool_text(id, text, true);
+      }
+    };
+    let is_json = Path::new(path)
+      .extension()
+      .and_then(|e| e.to_str())
+      .map_or_else(
+        || raw.trim_start().starts_with('{'),
+        |ext| ext.eq_ignore_ascii_case("json"),
+      );
+    (Some(raw), doc, is_json)
+  } else if let Some(src) = args.get("source").and_then(Value::as_str) {
+    let doc = match Document::parse(src) {
+      Ok(d) => d,
+      Err(e) => {
+        let rep = syntax_error_report(e.to_string());
+        let text = serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into());
+        return tool_text(id, text, true);
+      }
+    };
+    let is_json = src.trim_start().starts_with('{');
+    (Some(src.to_owned()), doc, is_json)
+  } else if let Some(doc_val) = args.get("document") {
+    let doc = match serde_json::from_value::<Document>(doc_val.clone()) {
+      Ok(d) => d,
+      Err(e) => {
+        let rep = syntax_error_report(e.to_string());
+        let text = serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into());
+        return tool_text(id, text, true);
+      }
+    };
+    (None, doc, false)
+  } else {
+    return tool_error(id, "Provide one of `path`, `source`, or `document`.".into());
+  };
+
+  let pruned = if prune_overrides {
+    doc.prune_orphan_overrides()
+  } else {
+    Vec::new()
+  };
+
+  let as_json = format_override.unwrap_or(detected_json);
+  let formatted = match if as_json {
+    doc.to_json_pretty().map(|mut s| {
+      if !s.ends_with('\n') {
+        s.push('\n');
+      }
+      s
+    })
+  } else {
+    doc.to_yaml()
+  } {
+    Ok(s) => s,
+    Err(e) => return tool_error(id, e.to_string()),
+  };
+
+  let changed = raw_before.as_deref().is_none_or(|orig| orig != formatted);
+  let written_path = if in_place {
+    if let Some(path) = path_arg {
+      if changed && let Err(e) = fs::write(path, &formatted) {
+        return tool_error(id, format!("Failed writing '{path}': {e}"));
+      }
+      Some(path.to_owned())
+    } else {
+      None
+    }
+  } else if let Some(path) = &out_path {
+    if let Some(parent) = path.parent()
+      && !parent.as_os_str().is_empty()
+      && let Err(e) = fs::create_dir_all(parent)
+    {
+      return tool_error(id, format!("Failed creating output directory: {e}"));
+    }
+    if let Err(e) = fs::write(path, &formatted) {
+      return tool_error(id, format!("Failed writing formatted IR: {e}"));
+    }
+    Some(path.display().to_string())
+  } else {
+    None
+  };
+
+  let payload = json!({
+    "ok": true,
+    "format": if as_json { "json" } else { "yaml" },
+    "path": written_path,
+    "changed": changed,
+    "pruned_overrides": pruned,
+    "output": formatted,
+  });
+  match serde_json::to_string_pretty(&payload) {
+    Ok(text) => tool_text(id, text, false),
     Err(e) => tool_error(id, e.to_string()),
   }
 }
@@ -439,58 +771,81 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     .get("out_dir")
     .and_then(Value::as_str)
     .map(PathBuf::from);
+  let stem = args
+    .get("stem")
+    .and_then(Value::as_str)
+    .filter(|s| !s.trim().is_empty())
+    .unwrap_or(doc.meta.slug.as_str());
+
+  let scale_raw = args.get("scale").and_then(Value::as_f64).unwrap_or(2.0) as f32;
+  let scale = match validate_export_scale(scale_raw) {
+    Ok(s) => s,
+    Err(msg) => return tool_error(id, msg),
+  };
+
+  let include_png_preview = args
+    .get("include_png_preview")
+    .and_then(Value::as_bool)
+    .unwrap_or(false);
+  let include_svg = args
+    .get("include_svg")
+    .and_then(Value::as_bool)
+    .unwrap_or(out_dir.is_none() && !include_png_preview);
+
+  let formats: Vec<String> = match args.get("formats") {
+    None => vec!["svg".to_owned()],
+    Some(val) => {
+      let Some(arr) = val.as_array() else {
+        return tool_error(
+          id,
+          "`formats` must be an array of strings (svg, png, pdf).".into(),
+        );
+      };
+      if arr.is_empty() {
+        return tool_error(
+          id,
+          "`formats` must include at least one of svg, png, pdf.".into(),
+        );
+      }
+      let mut parsed = Vec::with_capacity(arr.len());
+      for item in arr {
+        let Some(tok) = item.as_str() else {
+          return tool_error(id, "Every entry in `formats` must be a string.".into());
+        };
+        let norm = tok.trim().to_ascii_lowercase();
+        if !matches!(norm.as_str(), "svg" | "png" | "pdf") {
+          return tool_error(
+            id,
+            format!("Unsupported format '{tok}'; expected subset of svg, png, pdf."),
+          );
+        }
+        parsed.push(norm);
+      }
+      parsed
+    }
+  };
+  let want_svg = formats.iter().any(|f| f == "svg");
+  let want_png = formats.iter().any(|f| f == "png");
+  let want_pdf = formats.iter().any(|f| f == "pdf");
+
+  let themes_mode = args.get("themes").and_then(Value::as_str).unwrap_or("doc");
+  let variants = match resolve_theme_variants(themes_mode, doc.theme.preset) {
+    Ok(v) => v,
+    Err(msg) => return tool_error(id, msg),
+  };
+
   if let Some(dir) = &out_dir
     && let Err(e) = fs::create_dir_all(dir)
   {
     return tool_error(id, format!("Failed to create out_dir: {e}"));
   }
 
-  let stem = args
-    .get("stem")
-    .and_then(Value::as_str)
-    .filter(|s| !s.trim().is_empty())
-    .unwrap_or(doc.meta.slug.as_str());
-  let scale = args
-    .get("scale")
-    .and_then(Value::as_f64)
-    .map_or(2.0_f32, |s| s as f32);
-  let include_svg = args
-    .get("include_svg")
-    .and_then(Value::as_bool)
-    .unwrap_or(out_dir.is_none());
-
-  let formats: Vec<&str> = args
-    .get("formats")
-    .and_then(Value::as_array)
-    .map(|arr| arr.iter().filter_map(Value::as_str).collect())
-    .filter(|v: &Vec<&str>| !v.is_empty())
-    .unwrap_or_else(|| vec!["svg"]);
-  let want_svg = formats.contains(&"svg");
-  let want_png = formats.contains(&"png");
-  let want_pdf = formats.contains(&"pdf");
-
-  let themes_mode = args.get("themes").and_then(Value::as_str).unwrap_or("doc");
-  let variants: Vec<(Option<&str>, ThemePreset)> = match themes_mode {
-    "both" => vec![
-      (Some("light"), ThemePreset::EditorialLight),
-      (Some("dark"), ThemePreset::EditorialDark),
-    ],
-    "all" => ThemePreset::ALL
-      .iter()
-      .map(|&p| (Some(p.file_suffix()), p))
-      .collect(),
-    "doc" => vec![(None, doc.theme.preset)],
-    other => match ThemePreset::parse(other) {
-      Some(p) => vec![(Some(p.file_suffix()), p)],
-      None => vec![(None, doc.theme.preset)],
-    },
-  };
-
   let mut outputs = Vec::new();
+  let mut preview_images: Vec<String> = Vec::new();
   let mut all_ok = true;
 
   let need_browser = include_svg || (out_dir.is_some() && want_svg);
-  let need_usvg = out_dir.is_some() && (want_png || want_pdf);
+  let need_usvg = include_png_preview || (out_dir.is_some() && (want_png || want_pdf));
   let target = RenderTarget::from_outputs(need_browser, need_usvg);
 
   for (suffix, preset) in variants {
@@ -511,6 +866,29 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
       None => stem.to_owned(),
     };
 
+    let want_disk_png = out_dir.is_some() && want_png;
+    let want_disk_pdf = out_dir.is_some() && want_pdf;
+    let need_png_bytes = want_disk_png || include_png_preview;
+
+    let (png_bytes, pdf_bytes) = if need_png_bytes && want_disk_pdf {
+      match engine.export_png_and_pdf(&rendered, scale) {
+        Ok((png, pdf)) => (Some(png), Some(pdf)),
+        Err(e) => return tool_error(id, e.to_string()),
+      }
+    } else if need_png_bytes {
+      match engine.export_png(&rendered, scale) {
+        Ok(png) => (Some(png), None),
+        Err(e) => return tool_error(id, e.to_string()),
+      }
+    } else if want_disk_pdf {
+      match engine.export_pdf(&rendered) {
+        Ok(pdf) => (None, Some(pdf)),
+        Err(e) => return tool_error(id, e.to_string()),
+      }
+    } else {
+      (None, None)
+    };
+
     if let Some(dir) = &out_dir {
       if want_svg {
         let p = dir.join(format!("{base_name}.svg"));
@@ -519,42 +897,24 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
         }
         files.push(p.display().to_string());
       }
-      if want_png && want_pdf {
-        match engine.export_png_and_pdf(&rendered, scale) {
-          Ok((png, pdf)) => {
-            let pp = dir.join(format!("{base_name}.png"));
-            let pf = dir.join(format!("{base_name}.pdf"));
-            if let Err(e) = fs::write(&pp, png).and_then(|_| fs::write(&pf, pdf)) {
-              return tool_error(id, format!("Failed writing PNG/PDF: {e}"));
-            }
-            files.push(pp.display().to_string());
-            files.push(pf.display().to_string());
-          }
-          Err(e) => return tool_error(id, e.to_string()),
+      if want_disk_png && let Some(png) = &png_bytes {
+        let pp = dir.join(format!("{base_name}.png"));
+        if let Err(e) = fs::write(&pp, png) {
+          return tool_error(id, format!("Failed writing PNG: {e}"));
         }
-      } else if want_png {
-        match engine.export_png(&rendered, scale) {
-          Ok(png) => {
-            let pp = dir.join(format!("{base_name}.png"));
-            if let Err(e) = fs::write(&pp, png) {
-              return tool_error(id, format!("Failed writing PNG: {e}"));
-            }
-            files.push(pp.display().to_string());
-          }
-          Err(e) => return tool_error(id, e.to_string()),
-        }
-      } else if want_pdf {
-        match engine.export_pdf(&rendered) {
-          Ok(pdf) => {
-            let pf = dir.join(format!("{base_name}.pdf"));
-            if let Err(e) = fs::write(&pf, pdf) {
-              return tool_error(id, format!("Failed writing PDF: {e}"));
-            }
-            files.push(pf.display().to_string());
-          }
-          Err(e) => return tool_error(id, e.to_string()),
-        }
+        files.push(pp.display().to_string());
       }
+      if want_disk_pdf && let Some(pdf) = &pdf_bytes {
+        let pf = dir.join(format!("{base_name}.pdf"));
+        if let Err(e) = fs::write(&pf, pdf) {
+          return tool_error(id, format!("Failed writing PDF: {e}"));
+        }
+        files.push(pf.display().to_string());
+      }
+    }
+
+    if include_png_preview && let Some(png) = &png_bytes {
+      preview_images.push(encode_base64(png));
     }
 
     let mut entry = json!({
@@ -575,9 +935,48 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     "ok": all_ok,
     "outputs": outputs,
   });
-  match serde_json::to_string_pretty(&payload) {
-    Ok(text) => tool_text(id, text, !all_ok),
-    Err(e) => tool_error(id, e.to_string()),
+  let text = match serde_json::to_string_pretty(&payload) {
+    Ok(t) => t,
+    Err(e) => return tool_error(id, e.to_string()),
+  };
+  let mut content = Vec::with_capacity(1 + preview_images.len());
+  content.push(json!({ "type": "text", "text": text }));
+  for b64 in preview_images {
+    content.push(json!({
+      "type": "image",
+      "data": b64,
+      "mimeType": "image/png"
+    }));
+  }
+  ok_resp(
+    id,
+    json!({
+      "content": content,
+      "isError": !all_ok
+    }),
+  )
+}
+
+fn extract_raw_source(args: &Value) -> Result<String, String> {
+  if let Some(src) = args.get("source").and_then(Value::as_str) {
+    return Ok(src.to_owned());
+  }
+  if let Some(path) = args.get("path").and_then(Value::as_str) {
+    return fs::read_to_string(path).map_err(|e| format!("Failed reading '{path}': {e}"));
+  }
+  Err("Provide either `source` (raw text) or `path` (local file path).".into())
+}
+
+fn parse_optional_format_arg(args: &Value) -> Result<Option<bool>, String> {
+  match args.get("format").and_then(Value::as_str) {
+    None => Ok(None),
+    Some(val) => match val.trim().to_ascii_lowercase().as_str() {
+      "yaml" | "yml" => Ok(Some(false)),
+      "json" => Ok(Some(true)),
+      other => Err(format!(
+        "Invalid format '{other}'; expected 'yaml' or 'json'."
+      )),
+    },
   }
 }
 
@@ -585,13 +984,43 @@ fn extract_document(args: &Value) -> Result<Document, ValidationReport> {
   if let Some(src) = args.get("source").and_then(Value::as_str) {
     return Document::parse(src).map_err(|err| syntax_error_report(err.to_string()));
   }
+  if let Some(path) = args.get("path").and_then(Value::as_str) {
+    let raw = fs::read_to_string(path)
+      .map_err(|e| syntax_error_report(format!("Failed reading '{path}': {e}")))?;
+    return Document::parse(&raw).map_err(|err| syntax_error_report(err.to_string()));
+  }
   if let Some(doc_val) = args.get("document") {
     return serde_json::from_value::<Document>(doc_val.clone())
       .map_err(|err| syntax_error_report(err.to_string()));
   }
   Err(syntax_error_report(
-    "Provide either `source` (YAML/JSON string) or `document` (IR JSON object).".into(),
+    "Provide one of `path` (local file path), `source` (YAML/JSON string), or `document` (IR JSON object).".into(),
   ))
+}
+
+/// Minimal zero-dependency RFC 4648 standard Base64 encoder for MCP PNG image blocks.
+fn encode_base64(bytes: &[u8]) -> String {
+  const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+  for chunk in bytes.chunks(3) {
+    let b0 = u32::from(chunk[0]);
+    let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
+    let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
+    let triple = (b0 << 16) | (b1 << 8) | b2;
+    out.push(char::from(TABLE[((triple >> 18) & 0x3F) as usize]));
+    out.push(char::from(TABLE[((triple >> 12) & 0x3F) as usize]));
+    if chunk.len() > 1 {
+      out.push(char::from(TABLE[((triple >> 6) & 0x3F) as usize]));
+    } else {
+      out.push('=');
+    }
+    if chunk.len() > 2 {
+      out.push(char::from(TABLE[(triple & 0x3F) as usize]));
+    } else {
+      out.push('=');
+    }
+  }
+  out
 }
 
 /// Builds a structured `ValidationReport` wrapping a parse/syntax error.
@@ -698,7 +1127,7 @@ mod tests {
 
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "specdraw");
     let tools = lines[1]["result"]["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 5);
+    assert_eq!(tools.len(), 7);
 
     // Schema response contains properties.
     let schema_text = lines[2]["result"]["content"][0]["text"]
@@ -767,5 +1196,145 @@ mod tests {
       let imported_yaml = import_payload["output"].as_str().expect("imported yaml");
       assert!(Document::from_yaml(imported_yaml).is_ok());
     }
+  }
+
+  #[test]
+  fn mcp_path_inputs_png_preview_convert_format_and_strict_checks() {
+    // RFC 4648 Base64 vectors.
+    assert_eq!(encode_base64(b""), "");
+    assert_eq!(encode_base64(b"f"), "Zg==");
+    assert_eq!(encode_base64(b"fo"), "Zm8=");
+    assert_eq!(encode_base64(b"foo"), "Zm9v");
+    assert_eq!(encode_base64(b"foob"), "Zm9vYg==");
+    assert_eq!(encode_base64(b"fooba"), "Zm9vYmE=");
+    assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+
+    let tmp_dir = std::env::temp_dir().join(format!("specdraw-mcp-s12-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp_dir);
+    fs::create_dir_all(&tmp_dir).expect("create tmp dir");
+
+    let flow_path = tmp_dir.join("flow.specdraw.yaml");
+    let mmd_path = tmp_dir.join("order.mmd");
+    let dirty_path = tmp_dir.join("dirty.specdraw.yaml");
+    fs::write(
+      &flow_path,
+      include_str!("../../../fixtures/flowchart-ecommerce.specdraw.yaml"),
+    )
+    .expect("write flow");
+    fs::write(
+      &mmd_path,
+      include_str!("../../../fixtures/mermaid/order-flow.mmd"),
+    )
+    .expect("write mmd");
+    fs::write(
+      &dirty_path,
+      format!(
+        "{}\noverrides:\n  nodes:\n    stale_ghost: {{ dx: 16 }}\n    start: {{ dx: 8 }}\n",
+        include_str!("../../../fixtures/flowchart-ecommerce.specdraw.yaml")
+      ),
+    )
+    .expect("write dirty");
+
+    let requests = [
+      // 0: validate via `path`
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"specdraw_validate","arguments":{"path": flow_path.display().to_string(), "strict": true}}}),
+      // 1: render via `path` with multimodal `include_png_preview: true`
+      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"specdraw_render","arguments":{"path": flow_path.display().to_string(), "themes": "light", "scale": 1.0, "include_png_preview": true}}}),
+      // 2: render invalid theme -> isError=true
+      json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"specdraw_render","arguments":{"path": flow_path.display().to_string(), "themes": "neon"}}}),
+      // 3: render invalid scale -> isError=true
+      json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"specdraw_render","arguments":{"path": flow_path.display().to_string(), "scale": -2.0}}}),
+      // 4: import via `path` + `theme: "blueprint"` + `enhance: true`
+      json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"specdraw_import","arguments":{"path": mmd_path.display().to_string(), "theme": "blueprint", "enhance": true}}}),
+      // 5: convert flowchart -> arch via `path`
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"specdraw_convert","arguments":{"path": flow_path.display().to_string(), "to": "arch"}}}),
+      // 6: format + prune_overrides -> JSON
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"specdraw_format","arguments":{"path": dirty_path.display().to_string(), "format": "json", "prune_overrides": true}}}),
+    ];
+
+    let mut input = String::new();
+    for r in &requests {
+      input.push_str(&serde_json::to_string(r).expect("encode"));
+      input.push('\n');
+    }
+    let mut output = Vec::new();
+    serve_stdio(Cursor::new(input.as_bytes()), &mut output).expect("serve_stdio");
+    let lines: Vec<Value> = String::from_utf8(output)
+      .expect("utf8")
+      .lines()
+      .map(|l| serde_json::from_str(l).expect("json"))
+      .collect();
+    assert_eq!(lines.len(), 7);
+
+    // 0: path validate strict ok
+    assert_eq!(lines[0]["result"]["isError"], false);
+
+    // 1: render with include_png_preview returns text + image/png base64 block
+    assert_eq!(lines[1]["result"]["isError"], false);
+    let content1 = lines[1]["result"]["content"]
+      .as_array()
+      .expect("content array");
+    assert_eq!(content1.len(), 2);
+    assert_eq!(content1[0]["type"], "text");
+    assert_eq!(content1[1]["type"], "image");
+    assert_eq!(content1[1]["mimeType"], "image/png");
+    let b64 = content1[1]["data"].as_str().expect("base64 png");
+    // Base64 of PNG signature `\x89PNG\r\n\x1a\n` always starts with `iVBORw0KGgo`.
+    assert!(
+      b64.starts_with("iVBORw0KGgo"),
+      "expected PNG base64 header, got: {}",
+      &b64[..b64.len().min(20)]
+    );
+
+    // 2 & 3: invalid theme and invalid scale must fail fast with isError=true
+    assert_eq!(lines[2]["result"]["isError"], true);
+    assert_eq!(lines[3]["result"]["isError"], true);
+
+    // 4: import via path with blueprint theme
+    assert_eq!(lines[4]["result"]["isError"], false);
+    let imp_val: Value = serde_json::from_str(
+      lines[4]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("import text"),
+    )
+    .expect("parse import json");
+    assert_eq!(imp_val["theme"], "blueprint");
+    assert_eq!(imp_val["ok"], true);
+
+    // 5: convert flowchart -> arch
+    assert_eq!(lines[5]["result"]["isError"], false);
+    let conv_val: Value = serde_json::from_str(
+      lines[5]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("convert text"),
+    )
+    .expect("parse convert json");
+    assert_eq!(conv_val["ok"], true);
+    assert_eq!(conv_val["from_kind"], "flowchart");
+    assert_eq!(conv_val["to_kind"], "arch");
+    let conv_doc = Document::from_yaml(conv_val["output"].as_str().expect("yaml")).expect("parse");
+    assert_eq!(conv_doc.kind(), DiagramKind::Arch);
+
+    // 6: format + prune_overrides -> json
+    assert_eq!(lines[6]["result"]["isError"], false);
+    let fmt_val: Value = serde_json::from_str(
+      lines[6]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("fmt text"),
+    )
+    .expect("parse fmt json");
+    assert_eq!(fmt_val["format"], "json");
+    assert_eq!(
+      fmt_val["pruned_overrides"]
+        .as_array()
+        .expect("pruned")
+        .len(),
+      1
+    );
+    let fmt_doc = Document::from_json(fmt_val["output"].as_str().expect("json")).expect("parse");
+    assert!(fmt_doc.overrides.nodes.contains_key("start"));
+    assert!(!fmt_doc.overrides.nodes.contains_key("stale_ghost"));
+
+    let _ = fs::remove_dir_all(&tmp_dir);
   }
 }

@@ -20,12 +20,12 @@ theme:
   palette: "default"        # optional
   tokens: {}                # optional whitelist: bg, surface, border, ink, muted, accent
 canvas:
-  width: null               # optional u32 (arch defaults to 1440; others auto)
-  height: null              # optional u32 (auto)
-  padding: 36               # optional u32 (default 36)
+  width: null               # optional u32 (120..=32000; arch defaults to 1440; others auto)
+  height: null              # optional u32 (120..=32000; auto)
+  padding: 36               # optional u32 (0..=512; default 36)
 diagram:
   kind: "arch"              # "arch" | "mindmap" | "sequence" | "flowchart" | "class" | "er" | "state"
-overrides: {}               # optional desktop interactive tweaks (nodes / edges / viewport)
+overrides: {}               # optional desktop interactive tweaks (coords within ±32000, width <= 8000)
 ```
 
 - **`Tone`**: `blue | green | purple | amber | red | teal | slate | neutral`
@@ -104,4 +104,17 @@ overrides: {}               # optional desktop interactive tweaks (nodes / edges
 | `FORBIDDEN_TOKEN` | error | Remove or rephrase matched banned substring from `meta.forbidden`. |
 | `ASPECT_RATIO_OUT_OF_RANGE` | warning | Flip `direction` (`tb` ↔ `lr`), rebalance mindmap branches, or set `canvas.width: 1080` for compact 2–3 layer `arch` diagrams. |
 | `ROUTING_FALLBACK` | error | Add `corridor: "left"|"right"` or increase lane spacing (`height_weight`). |
-| `ORPHAN_OVERRIDE` | warning | Safe to ignore while editing; remove stale ID from `overrides` when finalizing. |
+| `ORPHAN_OVERRIDE` | warning | Safe to ignore while editing; clean with `specdraw fmt <file> --prune-overrides --in-place`. |
+
+---
+
+## 4. CLI Quick Reference
+
+- `specdraw init --kind <kind> [--format yaml|json] [--slug NAME] [--out PATH]`
+- `specdraw import <in.mmd|-> --from mermaid [--theme <preset>] [--enhance] [--as-arch] [--out PATH] [--strict]`
+- `specdraw convert <in.yaml|-> --to arch [--format yaml|json] [--out PATH] [--strict]`
+- `specdraw fmt <file...> [--format yaml|json] [--prune-overrides] [--in-place]`
+- `specdraw validate <file...> [--strict]` (reuses one engine across multiple files)
+- `specdraw render <file...> [--out-dir DIR] [--formats svg,png,pdf] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--stdout]`
+- `specdraw schema [--kind <kind>] [--out PATH]`
+- `specdraw mcp` (stdio JSON-RPC 2.0 MCP server)

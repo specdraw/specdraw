@@ -72,8 +72,8 @@ diagram:
       attributes:
         - { visibility: "public", name: "Pending | Paid | Fulfilled | Cancelled" }
   relations:
-    - { from: "stripe_adapter", to: "payment_gateway", kind: "realization", label: "implements" }
-    - { from: "order_service", to: "payment_gateway", kind: "dependency", label: "invokes" }
-    - { from: "order_service", to: "order", kind: "association", label: "manages", from_cardinality: "1", to_cardinality: "0..*" }
-    - { from: "order", to: "order_item", kind: "composition", label: "owns", from_cardinality: "1", to_cardinality: "1..*" }
-    - { from: "order", to: "order_status", kind: "aggregation", label: "tracks", from_cardinality: "1", to_cardinality: "1" }
+    - { from: "stripe_adapter", to: "payment_gateway", kind: "realization", label: "implements", tone: "purple" }
+    - { from: "order_service", to: "payment_gateway", kind: "dependency", label: "invokes", line_style: "dashed", end_marker: "open_arrow" }
+    - { from: "order_service", to: "order", kind: "association", label: "manages", from_cardinality: "1", to_cardinality: "0..*", tone: "blue" }
+    - { from: "order", to: "order_item", kind: "composition", label: "owns", from_cardinality: "1", to_cardinality: "1..*", start_marker: "filled_diamond", end_marker: "none" }
+    - { from: "order", to: "order_status", kind: "aggregation", label: "tracks", from_cardinality: "1", to_cardinality: "1", animated: false }

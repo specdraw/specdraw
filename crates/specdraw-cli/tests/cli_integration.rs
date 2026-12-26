@@ -261,3 +261,41 @@ fn cli_batch_validate_and_render_plus_stdout_and_strict_scale_validation() {
 
   let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn all_skill_examples_pass_batch_validate_strict() {
+  let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+  let examples_dir = manifest_dir
+    .join("..")
+    .join("..")
+    .join("skills")
+    .join("specdraw")
+    .join("examples");
+  let mut paths: Vec<String> = fs::read_dir(&examples_dir)
+    .expect("read skills/specdraw/examples")
+    .filter_map(|e| e.ok().map(|ent| ent.path()))
+    .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("yaml"))
+    .map(|p| p.display().to_string())
+    .collect();
+  paths.sort();
+  assert_eq!(paths.len(), 7, "expected all 7 skill example files");
+
+  let mut args = vec!["validate".to_owned()];
+  args.extend(paths);
+  args.push("--strict".to_owned());
+
+  let out = Command::new(BIN)
+    .args(&args)
+    .output()
+    .expect("run batch validate --strict on skill examples");
+  assert!(
+    out.status.success(),
+    "skill examples failed strict batch validation:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
+  let json: Value = serde_json::from_slice(&out.stdout).expect("parse batch json");
+  assert_eq!(json["ok"], true);
+  assert_eq!(json["total"], 7);
+  assert_eq!(json["passed"], 7);
+}
