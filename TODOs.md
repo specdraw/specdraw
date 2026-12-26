@@ -275,7 +275,7 @@
 - [x] **S13.2** *(DONE)*: 完成 `v0.6.0` 开源发版校验与发布（`crates.io` + GitHub Release 四端 CLI/桌面安装包）（PR #3 合入 `main` @ `23842e6`，已推送 annotated tag `v0.6.0` 触发全平台 GitHub Release 流水线，`specdraw-core 0.6.0` 与 `specdraw-cli 0.6.0` 已成功发布至 `crates.io`；全仓 180/180 测试、`RUSTDOCFLAGS="-D warnings" cargo doc`、14/14 `--strict` 及 6 项门禁全绿）
   - 升级工作区版本至 `0.6.0`，通过 `cargo publish --dry-run --locked -p specdraw-core -p specdraw-cli` 与 `RUSTDOCFLAGS="-D warnings" cargo doc`
   - 复核 `.github/workflows/{ci,release}.yml` 全平台构建与校验和，经用户确认后打 tag 触发发版与 `crates.io` 发布
-- [ ] **S13.3**: 扩展图种 8 — C4 软件架构模型 (`kind: "c4"`，Context / Container / Component) 并打通全端闭环
+- [x] **S13.3** *(DONE)*: 扩展图种 8 — C4 软件架构模型 (`kind: "c4"`，Context / Container / Component) 并打通全端闭环（提交 `c9dd617`；落地 `C4Diagram` IR 与 8 类元素、`layout::c4` 纯 SVG 轮廓渲染器、`import::mermaid::c4`（`C4Context`/`C4Container`/`C4Component`）、CLI/MCP/Skill/WASM Playground 与 Studio 双语检查器及 Mermaid 高亮，新增 `fixtures/c4-ecommerce-containers.specdraw.yaml`、`fixtures/mermaid/c4-containers.mmd` 与 `skills/specdraw/examples/c4.specdraw.yaml`，全 5 套主题 0 错误/0 告警/0 交叉且 2× PNG 视觉目检通过，全仓 184/184 测试与 6 项门禁全绿）
   - 在 `specdraw-core` 新增 `C4Diagram` IR（人物/外部系统/系统/容器/数据库/队列、技术栈标签、虚线系统边界容器、带协议标注的关系连线），复用 `layout::layered` + 8px A* 正交路由 + 8 项几何质检
   - 扩展 Mermaid 导入器支持 `C4Context` / `C4Container` / `C4Component`，同步 CLI / MCP / Skill / WASM Playground 与 Studio 模板/检查器/双语界面及零告警黄金样例
 - [ ] **S13.4**: 扩展图种 9 — 出版级甘特图 / 演进路线图 (`kind: "gantt"`) 并打通全端闭环
