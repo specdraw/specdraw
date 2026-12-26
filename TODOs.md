@@ -162,7 +162,7 @@
   - 在 `crates/specdraw-core/src/ir/mod.rs` 新增 `EdgeLineStyle`（`solid`/`dashed`/`dotted`/`thick`）与 `EdgeMarker`（`none`/`arrow`/`open_arrow`/`hollow_triangle`/`filled_diamond`/`hollow_diamond`/`cross`/`dot`/`er_one`/`er_zero_one`/`er_one_more`/`er_zero_more`），以可选字段挂入 `EdgeOverride`（向后兼容且支持 `merge_overrides`），同步 `skills/specdraw/references/ir-quickref.md`
   - 升级 `crates/specdraw-core/src/render/svg.rs`：修复 `uml-filled-diamond`/`uml-hollow-diamond` 为 `refX="13" orient="auto-start-reverse"` 使其起终点对称贴边；补齐 `marker-cross`/`marker-dot`；改进 `ensure_colored_marker` 按实际线条色值自动匹配或按需生成对应色值 `<marker>`
   - 接入全部 7 类布局渲染器（`arch`/`flowchart`/`class`/`er`/`state`/`mindmap`/`sequence`），将 `sequence.rs` 升级为统一 `marker-start`/`marker-end` 管线（`MessageKind::Error` 默认绘制真实 `×` 端头），兼容 `viewport.js` 60fps 拖拽拉伸，补齐内核单测并通过全仓 6 项门禁
-- [ ] **S9.7** *(TODO)*: 在 `specdraw-studio` (`state.rs`) 落地可视化连线样式解析、智能语义回写与所见即所得端头互换原语 — 保持 `From`/`To` 稳定不乱跳且全部单步原子 Undo
+- [x] **S9.7** *(DONE)*: 在 `specdraw-studio` (`state.rs`) 落地可视化连线样式解析、智能语义回写与所见即所得端头互换原语 — 保持 `From`/`To` 稳定不乱跳且全部单步原子 Undo（提交 `4c7de01`；新增 `EdgeVisualStyle`、`set_edge_visual_style`/`set_edge_line_style`/`set_edge_start_marker`/`set_edge_end_marker`/`swap_edge_markers`，语义预设自动清旧 override，`reverse_edge`/`insert_node_on_edge` 同步迁移，全仓 143 项测试与 6 项门禁全绿）
   - 新增 `EdgeVisualStyle` 解析快照（返回当前生效的 `line_style`、`start_marker`、`end_marker`、`from_label`、`to_label` 及语义识别标签）与 `set_edge_line_style`、`set_edge_start_marker`、`set_edge_end_marker`、`swap_edge_markers`
   - 实现智能语义回写：命中当前图种标准语义（UML 7 种正向关系、ER 4×4 乌鸦脚 + 实虚线、时序 4 种消息、流程/架构/状态/导图标准线型与双向）时直写干净语义字段并清理冗余 override；反向或自由组合按所见即所得落盘 `overrides.edges.<key>`，保持 `From`/`To` 与节点位置 0px 零漂移
   - 同步 `reverse_edge`、`insert_node_on_edge` 与 `is_empty_edge_override`，补齐全 7 图种单测与 Undo/Redo 往返测试
