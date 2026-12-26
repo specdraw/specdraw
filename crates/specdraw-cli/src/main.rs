@@ -18,6 +18,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use serde_json::json;
+use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
@@ -173,13 +174,15 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   let mut theme = ThemePreset::EditorialLight;
   let mut strict = false;
   let mut json_report = false;
+  let mut enhance = false;
+  let mut as_arch = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT.mmd|-> --from mermaid [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark] [--json] [--strict]"
+          "Usage: specdraw import <INPUT.mmd|-> --from mermaid [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--enhance] [--as-arch] [--json] [--strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -222,6 +225,8 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
       }
       "--strict" => strict = true,
       "--json" => json_report = true,
+      "--enhance" => enhance = true,
+      "--as-arch" => as_arch = true,
       val if val.starts_with('-') && val != "-" => {
         return Err(format!("unknown option '{val}' in `import`"));
       }
@@ -238,8 +243,16 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
 
   let input_arg = input.ok_or("missing input path (use `-` to read from stdin)")?;
   let raw = read_input(&input_arg)?;
-  let opts = MermaidImportOptions { title, slug, theme };
-  let imported = import_mermaid(&raw, &opts).map_err(|e| e.to_string())?;
+  let opts = MermaidImportOptions {
+    title,
+    slug,
+    theme,
+    enhance,
+  };
+  let mut imported = import_mermaid(&raw, &opts).map_err(|e| e.to_string())?;
+  if as_arch {
+    imported.document = convert_flowchart_to_arch(&imported.document)?;
+  }
 
   let mut engine = Engine::bundled();
   let report = engine.validate(&imported.document);
@@ -697,6 +710,25 @@ mod tests {
         rep.diagnostics
       );
     }
+
+    // Verify `--enhance --as-arch` upgrades a Mermaid flowchart into zero-lint layered `arch`.
+    let arch_out = tmp_dir.join("flow-as-arch.specdraw.yaml");
+    let arch_code = run(&[
+      "import".into(),
+      tmp_dir.join("flow.mmd").display().to_string(),
+      "--from".into(),
+      "mermaid".into(),
+      "--enhance".into(),
+      "--as-arch".into(),
+      "--out".into(),
+      arch_out.display().to_string(),
+    ])
+    .expect("cli import --enhance --as-arch succeeds");
+    assert_eq!(arch_code, ExitCode::SUCCESS);
+    let arch_doc =
+      Document::from_yaml(&fs::read_to_string(&arch_out).expect("read arch yaml")).expect("parse");
+    assert_eq!(arch_doc.kind(), DiagramKind::Arch);
+    assert!(engine.validate(&arch_doc).ok);
 
     // Unsupported source format returns an explicit error.
     let bad = run(&[

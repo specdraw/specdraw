@@ -922,11 +922,23 @@ impl StudioWorkspace {
   /// `mindmap`, `classDiagram`, `erDiagram`, or `stateDiagram-v2`) into the active
   /// workspace, preserving Undo history and returning any non-fatal warning count.
   pub fn import_mermaid_source(&mut self, mermaid_src: &str) -> Result<usize, String> {
+    self.import_mermaid_source_with_options(mermaid_src, false)
+  }
+
+  /// Imports a supported Mermaid diagram with optional SpecDraw aesthetic enhancement
+  /// (`enhance: true` fills missing semantic tones by shape/role and animates primary
+  /// paths without overriding explicit Mermaid colors), preserving Undo history.
+  pub fn import_mermaid_source_with_options(
+    &mut self,
+    mermaid_src: &str,
+    enhance: bool,
+  ) -> Result<usize, String> {
     self.flush_pending_history();
     let opts = MermaidImportOptions {
       title: None,
       slug: None,
       theme: self.doc.theme.preset,
+      enhance,
     };
     let imported = import_mermaid(mermaid_src, &opts).map_err(|e| e.to_string())?;
     let rendered = self
@@ -947,8 +959,36 @@ impl StudioWorkspace {
     self.last_saved_hash = None;
     self.selected = None;
     self.dirty = true;
-    self.history.push(before, "Import Mermaid");
+    let label = if enhance {
+      "Import Mermaid (Enhanced)"
+    } else {
+      "Import Mermaid"
+    };
+    self.history.push(before, label);
     Ok(warning_count)
+  }
+
+  /// Upgrades an active `flowchart` diagram into a 12-column layered architecture
+  /// (`arch`) diagram with single-step atomic Undo back to the original flowchart.
+  pub fn convert_flowchart_to_arch(&mut self) -> Result<(), String> {
+    self.flush_pending_history();
+    let converted = specdraw_core::convert_flowchart_to_arch(&self.doc)?;
+    let rendered = self.engine.render(&converted).map_err(|e| e.to_string())?;
+    let serialized = serialize_doc(&converted, self.format)?;
+
+    let before = self.doc.clone();
+    self.outline = build_outline(&converted);
+    self.doc = converted;
+    self.rendered = rendered;
+    self.raw_source = serialized;
+    self.parse_error = None;
+    self.active_sample = None;
+    self.set_single_selection(None);
+    self.dirty = true;
+    self
+      .history
+      .push(before, "Upgrade Flowchart to Layered Architecture");
+    Ok(())
   }
 
   /// Creates a fresh zero-lint starter diagram for `kind`, preserving the active
@@ -3062,6 +3102,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::Mindmap(mm) => {
@@ -3074,6 +3117,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::Sequence(seq) => {
@@ -3093,6 +3139,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         }));
       }
       Diagram::Flowchart(flow) => {
@@ -3109,6 +3158,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::Class(cd) => {
@@ -3131,6 +3183,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::Er(er) => {
@@ -3148,6 +3203,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::State(sd) => {
@@ -3165,6 +3223,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
     }
@@ -3633,6 +3694,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = ArchEdge {
             id: Some(id2.clone()),
@@ -3649,6 +3713,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           arch.edges.insert(idx, second);
           arch.edges.insert(idx, first);
@@ -3691,6 +3758,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = FlowEdge {
             id: Some(id2.clone()),
@@ -3705,6 +3775,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           flow.edges.insert(idx, second);
           flow.edges.insert(idx, first);
@@ -3732,6 +3805,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = ClassRelation {
             id: Some(id2.clone()),
@@ -3747,6 +3823,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           cd.relations.insert(idx, second);
           cd.relations.insert(idx, first);
@@ -3774,6 +3853,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = ErRelation {
             id: Some(id2.clone()),
@@ -3789,6 +3871,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           er.relations.insert(idx, second);
           er.relations.insert(idx, first);
@@ -3816,6 +3901,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = StateTransition {
             id: Some(id2.clone()),
@@ -3831,6 +3919,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           sd.transitions.insert(idx, second);
           sd.transitions.insert(idx, first);
@@ -4107,6 +4198,7 @@ impl StudioWorkspace {
         let e = &mut arch.edges[idx];
         std::mem::swap(&mut e.from, &mut e.to);
         std::mem::swap(&mut e.from_side, &mut e.to_side);
+        std::mem::swap(&mut e.start_marker, &mut e.end_marker);
         compute_edge_key_at(&arch.edges, idx, |item| {
           (item.id.as_deref(), item.from.as_str(), item.to.as_str())
         })
@@ -4117,6 +4209,7 @@ impl StudioWorkspace {
       .map(|idx| {
         let r = &mut mm.relations[idx];
         std::mem::swap(&mut r.from, &mut r.to);
+        std::mem::swap(&mut r.start_marker, &mut r.end_marker);
         compute_edge_key_at(&mm.relations, idx, |item| {
           (item.id.as_deref(), item.from.as_str(), item.to.as_str())
         })
@@ -4125,6 +4218,7 @@ impl StudioWorkspace {
         let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
         if let Some(msg) = find_seq_message_mut(&mut seq.events, key, &mut pair_counts) {
           std::mem::swap(&mut msg.from, &mut msg.to);
+          std::mem::swap(&mut msg.start_marker, &mut msg.end_marker);
           let explicit = msg.id.clone();
           let nf = msg.from.clone();
           let nt = msg.to.clone();
@@ -4140,6 +4234,7 @@ impl StudioWorkspace {
         let e = &mut flow.edges[idx];
         std::mem::swap(&mut e.from, &mut e.to);
         std::mem::swap(&mut e.from_side, &mut e.to_side);
+        std::mem::swap(&mut e.start_marker, &mut e.end_marker);
         compute_edge_key_at(&flow.edges, idx, |item| {
           (item.id.as_deref(), item.from.as_str(), item.to.as_str())
         })
@@ -4152,6 +4247,7 @@ impl StudioWorkspace {
         std::mem::swap(&mut r.from, &mut r.to);
         std::mem::swap(&mut r.from_side, &mut r.to_side);
         std::mem::swap(&mut r.from_cardinality, &mut r.to_cardinality);
+        std::mem::swap(&mut r.start_marker, &mut r.end_marker);
         compute_edge_key_at(&cd.relations, idx, |item| {
           (item.id.as_deref(), item.from.as_str(), item.to.as_str())
         })
@@ -4164,6 +4260,7 @@ impl StudioWorkspace {
         std::mem::swap(&mut r.from, &mut r.to);
         std::mem::swap(&mut r.from_side, &mut r.to_side);
         std::mem::swap(&mut r.from_card, &mut r.to_card);
+        std::mem::swap(&mut r.start_marker, &mut r.end_marker);
         compute_edge_key_at(&er.relations, idx, |item| {
           (item.id.as_deref(), item.from.as_str(), item.to.as_str())
         })
@@ -4175,6 +4272,7 @@ impl StudioWorkspace {
         let t = &mut sd.transitions[idx];
         std::mem::swap(&mut t.from, &mut t.to);
         std::mem::swap(&mut t.from_side, &mut t.to_side);
+        std::mem::swap(&mut t.start_marker, &mut t.end_marker);
         compute_edge_key_at(&sd.transitions, idx, |item| {
           (item.id.as_deref(), item.from.as_str(), item.to.as_str())
         })
@@ -5307,6 +5405,12 @@ impl StudioWorkspace {
         shortcut: None,
       },
       CommandAction {
+        id: "cmd:editor-font".to_owned(),
+        group: "Actions",
+        label: "Code Editor Font & Size…".to_owned(),
+        shortcut: None,
+      },
+      CommandAction {
         id: "cmd:undo".to_owned(),
         group: "Actions",
         label: "Undo Last Edit".to_owned(),
@@ -5532,8 +5636,52 @@ impl StudioWorkspace {
     }
   }
 
+  fn inline_edge_visual_fields(
+    &self,
+    key: &str,
+  ) -> Option<(
+    Option<EdgeLineStyle>,
+    Option<EdgeMarker>,
+    Option<EdgeMarker>,
+  )> {
+    match &self.doc.diagram {
+      Diagram::Arch(arch) => find_edge_by_key(&arch.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| (e.line_style, e.start_marker, e.end_marker)),
+      Diagram::Mindmap(mm) => find_edge_by_key(&mm.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| (r.line_style, r.start_marker, r.end_marker)),
+      Diagram::Sequence(seq) => {
+        let mut pair_counts: HashMap<(&str, &str), usize> = HashMap::new();
+        find_seq_message(&seq.events, key, &mut pair_counts)
+          .map(|m| (m.line_style, m.start_marker, m.end_marker))
+      }
+      Diagram::Flowchart(flow) => find_edge_by_key(&flow.edges, key, |e| {
+        (e.id.as_deref(), e.from.as_str(), e.to.as_str())
+      })
+      .map(|e| (e.line_style, e.start_marker, e.end_marker)),
+      Diagram::Class(cd) => find_edge_by_key(&cd.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| (r.line_style, r.start_marker, r.end_marker)),
+      Diagram::Er(er) => find_edge_by_key(&er.relations, key, |r| {
+        (r.id.as_deref(), r.from.as_str(), r.to.as_str())
+      })
+      .map(|r| (r.line_style, r.start_marker, r.end_marker)),
+      Diagram::State(sd) => find_edge_by_key(&sd.transitions, key, |t| {
+        (t.id.as_deref(), t.from.as_str(), t.to.as_str())
+      })
+      .map(|t| (t.line_style, t.start_marker, t.end_marker)),
+    }
+  }
+
   /// Resolves the effective WYSIWYG visual connector style (`line_style`, `start_marker`,
   /// `end_marker`, endpoint node titles, and semantic badge) for any edge across all 7 kinds.
+  ///
+  /// Visual precedence matches `specdraw-core` renderers:
+  /// `overrides.edges.<key> > inline edge fields > semantic defaults`.
   #[must_use]
   pub fn edge_visual_style(&self, edge_key: &str) -> Option<EdgeVisualStyle> {
     let key = edge_key.trim();
@@ -5550,13 +5698,24 @@ impl StudioWorkspace {
       .unwrap_or_else(|| to_id.clone());
 
     let (def_line, def_start, def_end) = semantic_edge_visual_defaults(&sem);
+    let (in_line, in_start, in_end) = self
+      .inline_edge_visual_fields(key)
+      .unwrap_or((None, None, None));
     let ov = self.doc.overrides.edges.get(key);
-    let line_style = ov.and_then(|o| o.line_style).unwrap_or(def_line);
-    let start_marker = ov.and_then(|o| o.start_marker).unwrap_or(def_start);
-    let end_marker = ov.and_then(|o| o.end_marker).unwrap_or(def_end);
+    let line_style = ov
+      .and_then(|o| o.line_style)
+      .or(in_line)
+      .unwrap_or(def_line);
+    let start_marker = ov
+      .and_then(|o| o.start_marker)
+      .or(in_start)
+      .unwrap_or(def_start);
+    let end_marker = ov.and_then(|o| o.end_marker).or(in_end).unwrap_or(def_end);
     let has_visual_override = ov.is_some_and(|o| {
       o.line_style.is_some() || o.start_marker.is_some() || o.end_marker.is_some()
-    });
+    }) || in_line.is_some()
+      || in_start.is_some()
+      || in_end.is_some();
     let semantic_badge = describe_edge_visual_badge(
       &sem,
       line_style,
@@ -5582,8 +5741,9 @@ impl StudioWorkspace {
   /// across all 7 diagram kinds while keeping `from`/`to` unchanged and nodes at 0px delta.
   ///
   /// When the chosen tuple matches a canonical semantic form for the active diagram kind,
-  /// writes directly to semantic `diagram.*` fields and clears redundant visual overrides;
-  /// otherwise persists the exact WYSIWYG choice in `overrides.edges.<key>`.
+  /// writes directly to canonical semantic `diagram.*` fields and clears custom inline visual
+  /// fields; otherwise writes exact `line_style` / `start_marker` / `end_marker` inline on the
+  /// semantic edge (Option A) and clears redundant visual entries in `overrides.edges.<key>`.
   pub fn set_edge_visual_style(
     &mut self,
     edge_key: &str,
@@ -5604,9 +5764,9 @@ impl StudioWorkspace {
     }
 
     let before = self.doc.clone();
-    let mut ov_line: Option<EdgeLineStyle> = None;
-    let mut ov_start: Option<EdgeMarker> = None;
-    let mut ov_end: Option<EdgeMarker> = None;
+    let mut in_line: Option<EdgeLineStyle> = None;
+    let mut in_start: Option<EdgeMarker> = None;
+    let mut in_end: Option<EdgeMarker> = None;
 
     match &mut self.doc.diagram {
       Diagram::Class(cd) => {
@@ -5620,10 +5780,13 @@ impl StudioWorkspace {
           r.kind = matched;
         } else {
           let (def_l, def_s, def_e) = class_relation_visual_defaults(r.kind);
-          ov_line = (line_style != def_l).then_some(line_style);
-          ov_start = (start_marker != def_s).then_some(start_marker);
-          ov_end = (end_marker != def_e).then_some(end_marker);
+          in_line = (line_style != def_l).then_some(line_style);
+          in_start = (start_marker != def_s).then_some(start_marker);
+          in_end = (end_marker != def_e).then_some(end_marker);
         }
+        r.line_style = in_line;
+        r.start_marker = in_start;
+        r.end_marker = in_end;
       }
       Diagram::Er(er) => {
         let next_fc = start_marker.to_cardinality();
@@ -5648,20 +5811,23 @@ impl StudioWorkspace {
         if let Some(fc) = next_fc {
           r.from_card = fc;
         } else {
-          ov_start = Some(start_marker);
+          in_start = Some(start_marker);
         }
         if let Some(tc) = next_tc {
           r.to_card = tc;
         } else {
-          ov_end = Some(end_marker);
+          in_end = Some(end_marker);
         }
         match line_style {
           EdgeLineStyle::Solid => r.identifying = true,
           EdgeLineStyle::Dashed => r.identifying = false,
           EdgeLineStyle::Dotted | EdgeLineStyle::Thick => {
-            ov_line = Some(line_style);
+            in_line = Some(line_style);
           }
         }
+        r.line_style = in_line;
+        r.start_marker = in_start;
+        r.end_marker = in_end;
       }
       Diagram::Sequence(seq) => {
         let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
@@ -5672,10 +5838,13 @@ impl StudioWorkspace {
           m.kind = matched;
         } else {
           let (def_l, def_s, def_e) = seq_message_visual_defaults(m.kind);
-          ov_line = (line_style != def_l).then_some(line_style);
-          ov_start = (start_marker != def_s).then_some(start_marker);
-          ov_end = (end_marker != def_e).then_some(end_marker);
+          in_line = (line_style != def_l).then_some(line_style);
+          in_start = (start_marker != def_s).then_some(start_marker);
+          in_end = (end_marker != def_e).then_some(end_marker);
         }
+        m.line_style = in_line;
+        m.start_marker = in_start;
+        m.end_marker = in_end;
       }
       Diagram::Flowchart(flow) => {
         let Some(e) = find_edge_by_key_mut(&mut flow.edges, key, |e| {
@@ -5689,10 +5858,13 @@ impl StudioWorkspace {
           line_style,
           start_marker,
           end_marker,
-          &mut ov_line,
-          &mut ov_start,
-          &mut ov_end,
+          &mut in_line,
+          &mut in_start,
+          &mut in_end,
         );
+        e.line_style = in_line;
+        e.start_marker = in_start;
+        e.end_marker = in_end;
       }
       Diagram::Arch(arch) => {
         let Some(e) = find_edge_by_key_mut(&mut arch.edges, key, |e| {
@@ -5706,10 +5878,13 @@ impl StudioWorkspace {
           line_style,
           start_marker,
           end_marker,
-          &mut ov_line,
-          &mut ov_start,
-          &mut ov_end,
+          &mut in_line,
+          &mut in_start,
+          &mut in_end,
         );
+        e.line_style = in_line;
+        e.start_marker = in_start;
+        e.end_marker = in_end;
       }
       Diagram::State(sd) => {
         let Some(t) = find_edge_by_key_mut(&mut sd.transitions, key, |t| {
@@ -5723,10 +5898,13 @@ impl StudioWorkspace {
           line_style,
           start_marker,
           end_marker,
-          &mut ov_line,
-          &mut ov_start,
-          &mut ov_end,
+          &mut in_line,
+          &mut in_start,
+          &mut in_end,
         );
+        t.line_style = in_line;
+        t.start_marker = in_start;
+        t.end_marker = in_end;
       }
       Diagram::Mindmap(mm) => {
         let Some(r) = find_edge_by_key_mut(&mut mm.relations, key, |r| {
@@ -5740,14 +5918,18 @@ impl StudioWorkspace {
           line_style,
           start_marker,
           end_marker,
-          &mut ov_line,
-          &mut ov_start,
-          &mut ov_end,
+          &mut in_line,
+          &mut in_start,
+          &mut in_end,
         );
+        r.line_style = in_line;
+        r.start_marker = in_start;
+        r.end_marker = in_end;
       }
     }
 
-    self.update_edge_visual_override_fields(key, Some(ov_line), Some(ov_start), Some(ov_end));
+    // Clear legacy visual entries in `overrides.edges.<key>` so inline edge fields stay single source of truth.
+    self.update_edge_visual_override_fields(key, Some(None), Some(None), Some(None));
 
     if let Err(err) = self.rerender_from_doc(true) {
       self.doc = before;
@@ -5853,32 +6035,36 @@ impl StudioWorkspace {
         (e.id.as_deref(), e.from.as_str(), e.to.as_str())
       })
       .map(|e| {
-        let changed = e.kind != kind || had_line_ov;
+        let changed = e.kind != kind || e.line_style.is_some() || had_line_ov;
         e.kind = kind;
+        e.line_style = None;
         changed
       }),
       Diagram::Flowchart(flow) => find_edge_by_key_mut(&mut flow.edges, key, |e| {
         (e.id.as_deref(), e.from.as_str(), e.to.as_str())
       })
       .map(|e| {
-        let changed = e.kind != kind || had_line_ov;
+        let changed = e.kind != kind || e.line_style.is_some() || had_line_ov;
         e.kind = kind;
+        e.line_style = None;
         changed
       }),
       Diagram::State(sd) => find_edge_by_key_mut(&mut sd.transitions, key, |t| {
         (t.id.as_deref(), t.from.as_str(), t.to.as_str())
       })
       .map(|t| {
-        let changed = t.kind != kind || had_line_ov;
+        let changed = t.kind != kind || t.line_style.is_some() || had_line_ov;
         t.kind = kind;
+        t.line_style = None;
         changed
       }),
       Diagram::Mindmap(mm) => find_edge_by_key_mut(&mut mm.relations, key, |r| {
         (r.id.as_deref(), r.from.as_str(), r.to.as_str())
       })
       .map(|r| {
-        let changed = r.kind != kind || had_line_ov;
+        let changed = r.kind != kind || r.line_style.is_some() || had_line_ov;
         r.kind = kind;
+        r.line_style = None;
         changed
       }),
       _ => return Err("EdgeKind is not used on this diagram kind.".to_owned()),
@@ -5921,16 +6107,26 @@ impl StudioWorkspace {
         (e.id.as_deref(), e.from.as_str(), e.to.as_str())
       })
       .map(|e| {
-        let changed = e.bidirectional != bidirectional || had_marker_ov;
+        let changed = e.bidirectional != bidirectional
+          || e.start_marker.is_some()
+          || e.end_marker.is_some()
+          || had_marker_ov;
         e.bidirectional = bidirectional;
+        e.start_marker = None;
+        e.end_marker = None;
         changed
       }),
       Diagram::Flowchart(flow) => find_edge_by_key_mut(&mut flow.edges, key, |e| {
         (e.id.as_deref(), e.from.as_str(), e.to.as_str())
       })
       .map(|e| {
-        let changed = e.bidirectional != bidirectional || had_marker_ov;
+        let changed = e.bidirectional != bidirectional
+          || e.start_marker.is_some()
+          || e.end_marker.is_some()
+          || had_marker_ov;
         e.bidirectional = bidirectional;
+        e.start_marker = None;
+        e.end_marker = None;
         changed
       }),
       _ => return Err("Bidirectional toggle is only supported on arch and flowchart.".to_owned()),
@@ -6015,8 +6211,15 @@ impl StudioWorkspace {
         (r.id.as_deref(), r.from.as_str(), r.to.as_str())
       })
       .map(|r| {
-        let changed = r.kind != kind || had_vis_ov;
+        let changed = r.kind != kind
+          || r.line_style.is_some()
+          || r.start_marker.is_some()
+          || r.end_marker.is_some()
+          || had_vis_ov;
         r.kind = kind;
+        r.line_style = None;
+        r.start_marker = None;
+        r.end_marker = None;
         changed
       }),
       _ => return Err("ClassRelationKind is only supported on UML class diagrams.".to_owned()),
@@ -6112,7 +6315,13 @@ impl StudioWorkspace {
         (r.id.as_deref(), r.from.as_str(), r.to.as_str())
       })
       .ok_or_else(|| format!("ER relation '{key}' was not found."))
-      .map(|r| r.from_card == from_card && r.to_card == to_card && !had_marker_ov)?,
+      .map(|r| {
+        r.from_card == from_card
+          && r.to_card == to_card
+          && r.start_marker.is_none()
+          && r.end_marker.is_none()
+          && !had_marker_ov
+      })?,
       _ => return Err("Crow's-Foot cardinality is only supported on ER diagrams.".to_owned()),
     };
     if unchanged {
@@ -6128,6 +6337,8 @@ impl StudioWorkspace {
     {
       r.from_card = from_card;
       r.to_card = to_card;
+      r.start_marker = None;
+      r.end_marker = None;
     }
     self.update_edge_visual_override_fields(key, None, Some(None), Some(None));
 
@@ -6167,8 +6378,9 @@ impl StudioWorkspace {
         (r.id.as_deref(), r.from.as_str(), r.to.as_str())
       })
       .map(|r| {
-        let changed = r.identifying != identifying || had_line_ov;
+        let changed = r.identifying != identifying || r.line_style.is_some() || had_line_ov;
         r.identifying = identifying;
+        r.line_style = None;
         changed
       }),
       _ => return Err("Identifying toggle is only supported on ER diagrams.".to_owned()),
@@ -6216,8 +6428,15 @@ impl StudioWorkspace {
       Diagram::Sequence(seq) => {
         let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
         find_seq_message_mut(&mut seq.events, key, &mut pair_counts).map(|m| {
-          let changed = m.kind != kind || had_vis_ov;
+          let changed = m.kind != kind
+            || m.line_style.is_some()
+            || m.start_marker.is_some()
+            || m.end_marker.is_some()
+            || had_vis_ov;
           m.kind = kind;
+          m.line_style = None;
+          m.start_marker = None;
+          m.end_marker = None;
           changed
         })
       }
@@ -7185,6 +7404,9 @@ fn split_seq_message_by_key(
             tone: m.tone,
             color: m.color.clone(),
             animated: m.animated,
+            line_style: m.line_style,
+            start_marker: m.start_marker,
+            end_marker: None,
           };
           let second = SeqMessage {
             id: Some(id2.to_owned()),
@@ -7197,6 +7419,9 @@ fn split_seq_message_by_key(
             tone: m.tone,
             color: m.color,
             animated: m.animated,
+            line_style: m.line_style,
+            start_marker: None,
+            end_marker: m.end_marker,
           };
           next.push(SeqEvent::Message(first));
           next.push(SeqEvent::Message(second));
@@ -8507,6 +8732,9 @@ pub fn build_stress_arch_document(node_count: usize) -> Document {
             tone: None,
             color: None,
             animated: None,
+            line_style: None,
+            start_marker: None,
+            end_marker: None,
           });
         }
         created += 1;
@@ -11073,5 +11301,119 @@ diagram:
       assert_eq!(rev.end_marker, EdgeMarker::HollowDiamond);
       assert_eq!(rev.line_style, EdgeLineStyle::Dotted);
     }
+  }
+
+  #[test]
+  fn stage10_inline_edge_writeback_survives_reset_overrides_and_supports_enhance_and_arch_upgrade()
+  {
+    // 1. Option A inline writeback across all 7 diagram kinds:
+    //    `set_edge_visual_style` writes directly into `diagram.*` inline fields,
+    //    leaves `overrides.edges` clean, and survives `reset_all_overrides()`.
+    for sample in BuiltInSample::ALL {
+      let mut ws = StudioWorkspace::from_sample(sample).expect("load sample");
+      let key = match &ws.doc.diagram {
+        Diagram::Sequence(seq) => match seq.events.first() {
+          Some(SeqEvent::Message(m)) => deterministic_edge_key(m.id.as_deref(), &m.from, &m.to, 0),
+          _ => panic!("expected first seq message"),
+        },
+        Diagram::Mindmap(mm) => deterministic_edge_key(
+          mm.relations[0].id.as_deref(),
+          &mm.relations[0].from,
+          &mm.relations[0].to,
+          0,
+        ),
+        _ => ws.rendered.scene.edges[0].key.clone(),
+      };
+
+      // Seed a legacy visual override first to verify precedence + cleanup on edit.
+      ws.doc.overrides.edges.insert(
+        key.clone(),
+        EdgeOverride {
+          line_style: Some(EdgeLineStyle::Thick),
+          ..EdgeOverride::default()
+        },
+      );
+      assert_eq!(
+        ws.edge_visual_style(&key)
+          .expect("legacy ov vis")
+          .line_style,
+        EdgeLineStyle::Thick
+      );
+
+      assert!(
+        ws.set_edge_visual_style(
+          &key,
+          EdgeLineStyle::Dotted,
+          EdgeMarker::Dot,
+          EdgeMarker::Cross,
+        )
+        .expect("write inline style")
+      );
+      assert!(
+        !ws.doc.overrides.edges.contains_key(&key),
+        "{sample:?}: custom visual style must write inline and clear overrides.edges"
+      );
+      assert!(
+        ws.raw_source.contains("line_style: dotted")
+          && ws.raw_source.contains("start_marker: dot")
+          && ws.raw_source.contains("end_marker: cross"),
+        "{sample:?}: YAML source should contain inline edge visual fields"
+      );
+
+      // Adding a positional node override then calling `reset_all_overrides()` must preserve inline edge style!
+      ws.pin_all_node_positions(false);
+      assert!(ws.reset_all_overrides().expect("reset overrides"));
+      let after_reset = ws.edge_visual_style(&key).expect("after reset vis");
+      assert_eq!(after_reset.line_style, EdgeLineStyle::Dotted);
+      assert_eq!(after_reset.start_marker, EdgeMarker::Dot);
+      assert_eq!(after_reset.end_marker, EdgeMarker::Cross);
+    }
+
+    // 2. Mermaid import with `enhance: true` vs `false` + single-step Undoable `convert_flowchart_to_arch`.
+    let mmd = r#"
+flowchart TB
+  start([Start Order]) ==> auth[API Auth]
+  auth -->|OK| risk{Risk Check}
+  risk -->|Low| db[(Orders DB)]
+  risk -.->|High| rev[/Manual Review/]
+  rev --> db
+  db --o done([Complete])
+"#;
+    let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+    ws.import_mermaid_source_with_options(mmd, true)
+      .expect("import enhanced");
+    assert_eq!(ws.doc.kind(), DiagramKind::Flowchart);
+    if let Diagram::Flowchart(fc) = &ws.doc.diagram {
+      assert_eq!(
+        fc.nodes.iter().find(|n| n.id == "start").unwrap().tone,
+        Some(Tone::Green)
+      );
+      assert_eq!(fc.edges[0].animated, Some(true));
+      assert_eq!(
+        fc.edges
+          .iter()
+          .find(|e| e.from == "db" && e.to == "done")
+          .unwrap()
+          .end_marker,
+        Some(EdgeMarker::Dot)
+      );
+    } else {
+      panic!("expected flowchart");
+    }
+
+    // Upgrade to Layered Architecture (`arch`), assert zero lint errors, and Undo back to exact Flowchart!
+    ws.convert_flowchart_to_arch()
+      .expect("convert flowchart to arch");
+    assert_eq!(ws.doc.kind(), DiagramKind::Arch);
+    assert!(
+      ws.rendered.report.ok,
+      "converted arch lint failed: {:?}",
+      ws.rendered.report.diagnostics
+    );
+    assert!(ws.raw_source.contains("end_marker: dot"));
+    assert!(ws.convert_flowchart_to_arch().is_err());
+
+    assert!(ws.undo().expect("undo arch upgrade").is_some());
+    assert_eq!(ws.doc.kind(), DiagramKind::Flowchart);
   }
 }

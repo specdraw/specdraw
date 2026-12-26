@@ -6,8 +6,27 @@
 
 @layer preflight, components, utilities;
 
+/* Register Tailwind-compatible translate custom properties as non-inheriting so
+ * centered dialogs (`-translate-x-1/2 -translate-y-1/2`) never leak `-50%` vertical
+ * offsets into descendant `Switch` thumbs or horizontally translated controls.
+ */
+@property --tw-translate-x {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --tw-translate-y {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0px;
+}
+
 :root {
   color-scheme: light;
+  --studio-code-font: 'Maple Mono CN', 'JetBrains Mono', 'Noto Sans SC', ui-monospace, monospace;
+  --studio-code-size: 12px;
+  --studio-code-line-height: 19px;
   --radius: 0.5rem;
   --background: oklch(0.992 0.002 264);
   --foreground: oklch(0.16 0.01 264);
@@ -149,6 +168,14 @@
   h6 {
     font-size: inherit;
     font-weight: inherit;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: inherit;
+    font-size: 1em;
   }
 
   ol,
@@ -443,6 +470,15 @@
   border-color: color-mix(in oklab, var(--destructive) 65%, transparent);
 }
 
+.studio-code-host.is-mermaid {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 248px;
+  min-height: 180px;
+  max-height: 48vh;
+  resize: vertical;
+}
+
 .studio-code-gutter {
   flex: 0 0 auto;
   min-width: 36px;
@@ -450,9 +486,9 @@
   border-right: 1px solid var(--border);
   background: var(--studio-surface-subtle);
   color: var(--muted-foreground);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px;
-  line-height: 18px;
+  font-family: var(--studio-code-font);
+  font-size: max(10px, calc(var(--studio-code-size) - 1px));
+  line-height: var(--studio-code-line-height);
   text-align: right;
   overflow: hidden;
   -webkit-user-select: none;
@@ -461,8 +497,8 @@
 }
 
 .hl-ln {
-  height: 18px;
-  line-height: 18px;
+  height: var(--studio-code-line-height);
+  line-height: var(--studio-code-line-height);
 }
 
 .hl-ln.is-selected {
@@ -495,13 +531,24 @@
   margin: 0;
   padding: 10px 12px;
   border: 0;
-  font-family: 'JetBrains Mono', 'Noto Sans SC', ui-monospace, monospace;
-  font-size: 11.5px;
-  line-height: 18px;
+  font-family: var(--studio-code-font);
+  font-size: var(--studio-code-size);
+  line-height: var(--studio-code-line-height);
   letter-spacing: 0;
+  font-kerning: none;
   font-variant-ligatures: none;
   white-space: pre;
   word-wrap: normal;
+  tab-size: 2;
+}
+
+.studio-code-pre code {
+  font-family: var(--studio-code-font);
+  font-size: var(--studio-code-size);
+  line-height: var(--studio-code-line-height);
+  letter-spacing: 0;
+  font-kerning: none;
+  font-variant-ligatures: none;
   tab-size: 2;
 }
 
@@ -526,6 +573,12 @@
 
 .studio-code-editor::selection {
   background: color-mix(in oklab, var(--info) 26%, transparent);
+}
+
+.studio-code-editor::placeholder {
+  color: var(--muted-foreground);
+  -webkit-text-fill-color: var(--muted-foreground);
+  opacity: 1;
 }
 
 .hl-line {
@@ -563,45 +616,71 @@
   line-height: 1.35;
 }
 
-.studio-mermaid-textarea {
-  width: 100%;
-  min-height: 210px;
-  resize: vertical;
-  padding: 10px 12px;
-  font-family: 'JetBrains Mono', 'Noto Sans SC', ui-monospace, monospace;
-  font-size: 12px;
-  line-height: 1.55;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--studio-surface-elevated);
-  color: var(--foreground);
-  outline: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+.studio-mermaid-enhance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
-.studio-mermaid-textarea:focus {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 25%, transparent);
+.studio-code-preview {
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--studio-surface-subtle);
+  color: var(--foreground);
+  font-family: var(--studio-code-font);
+  font-size: var(--studio-code-size);
+  line-height: var(--studio-code-line-height);
+  letter-spacing: 0;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.studio-font-size-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.studio-font-size-readout {
+  min-width: 44px;
+  text-align: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-inline-code {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  background: var(--studio-surface-subtle);
+  color: var(--foreground);
+  font-family: var(--studio-code-font);
+  font-size: 0.92em;
+  line-height: 1.35;
 }
 
 @supports not (scrollbar-color: auto) {
   .studio-pane-body,
-  .studio-code-editor,
-  .studio-mermaid-textarea {
+  .studio-code-editor {
     scrollbar-width: auto;
   }
 
   .studio-pane-body::-webkit-scrollbar,
-  .studio-code-editor::-webkit-scrollbar,
-  .studio-mermaid-textarea::-webkit-scrollbar {
+  .studio-code-editor::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
 
   .studio-pane-body::-webkit-scrollbar-thumb,
-  .studio-code-editor::-webkit-scrollbar-thumb,
-  .studio-mermaid-textarea::-webkit-scrollbar-thumb {
+  .studio-code-editor::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
     border-radius: 9999px;
     border: 2px solid transparent;
@@ -609,8 +688,7 @@
   }
 
   .studio-pane-body::-webkit-scrollbar-track,
-  .studio-code-editor::-webkit-scrollbar-track,
-  .studio-mermaid-textarea::-webkit-scrollbar-track {
+  .studio-code-editor::-webkit-scrollbar-track {
     background: var(--scrollbar-track);
   }
 }
@@ -1753,21 +1831,52 @@
 .studio-lint-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
   text-align: left;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--background);
   color: var(--foreground);
-  cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color 120ms ease;
 }
 
 .studio-lint-card:hover {
-  border-color: var(--ring);
-  background: var(--accent);
+  border-color: color-mix(in oklab, var(--ring) 65%, var(--border));
+}
+
+.studio-lint-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.studio-lint-focus-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--info);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.studio-lint-focus-btn:hover {
+  background: color-mix(in oklab, var(--info) 12%, transparent);
+  border-color: color-mix(in oklab, var(--info) 32%, transparent);
+}
+
+.studio-lint-focus-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 
 .studio-statusbar {
@@ -1847,6 +1956,7 @@
 .max-h-80 { max-height: 20rem; }
 .max-h-screen { max-height: 100vh; }
 .max-w-lg { max-width: 32rem; }
+.max-w-xl { max-width: 38rem; }
 .max-w-2xl { max-width: 42rem; }
 .min-h-7 { min-height: 1.75rem; }
 .min-h-8 { min-height: 2rem; }
@@ -1961,9 +2071,9 @@
 .opacity-70 { opacity: 0.7; }
 .hover\:opacity-100:hover { opacity: 1; }
 .rotate-90 { rotate: 90deg; }
-.translate-x-0 { --tw-translate-x: 0px; translate: var(--tw-translate-x, 0) var(--tw-translate-y, 0); }
-.translate-x-4 { --tw-translate-x: 1rem; translate: var(--tw-translate-x, 0) var(--tw-translate-y, 0); }
-.translate-x-5 { --tw-translate-x: 1.25rem; translate: var(--tw-translate-x, 0) var(--tw-translate-y, 0); }
+.translate-x-0 { --tw-translate-x: 0px; translate: var(--tw-translate-x, 0px) 0px; }
+.translate-x-4 { --tw-translate-x: 1rem; translate: var(--tw-translate-x, 0px) 0px; }
+.translate-x-5 { --tw-translate-x: 1.25rem; translate: var(--tw-translate-x, 0px) 0px; }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -2201,7 +2311,7 @@
 .after\:shrink-0::after { flex-shrink: 0; }
 .after\:bg-current::after { background-color: currentColor; }
 .rtl\:after\:rotate-180:dir(rtl)::after { rotate: 180deg; }
-[role="menuitem"][aria-haspopup="menu"]::after {
+[role="menuitem"][aria-haspopup="menu"]:not([data-dxui-menubar-trigger])::after {
   content: "";
   display: inline-block;
   margin-inline-start: auto;

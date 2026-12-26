@@ -373,11 +373,11 @@ fn render_class_svg(
         .get(i)
         .and_then(|re| overrides.edges.get(&re.key));
       let edge_kind = relation_edge_kind(rel.kind);
-      let start_marker = match edge_ov.and_then(|o| o.start_marker) {
+      let start_marker = match edge_ov.and_then(|o| o.start_marker).or(rel.start_marker) {
         Some(m) => marker_template_for_edge(m, edge_kind),
         None => default_start,
       };
-      let end_marker = match edge_ov.and_then(|o| o.end_marker) {
+      let end_marker = match edge_ov.and_then(|o| o.end_marker).or(rel.end_marker) {
         Some(m) => marker_template_for_edge(m, edge_kind),
         None => default_end,
       };
@@ -399,7 +399,7 @@ fn render_class_svg(
         tone,
         color,
         dashed_override: Some(dashed),
-        line_style_override: edge_ov.and_then(|o| o.line_style),
+        line_style_override: edge_ov.and_then(|o| o.line_style).or(rel.line_style),
         flow,
       }
     })

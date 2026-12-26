@@ -18,7 +18,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::ir::{Document, FlowDirection, ThemePreset, Tone};
+use crate::ir::{
+  ClassStereotype, Diagram, Document, EdgeKind, ErKeyKind, FlowDirection, FlowShape,
+  ParticipantKind, StateKind, ThemePreset, Tone,
+};
 
 /// Recognized Mermaid diagram family supported by the importer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -41,6 +44,10 @@ pub struct MermaidImportOptions {
   pub slug: Option<String>,
   /// Target theme preset for the imported document.
   pub theme: ThemePreset,
+  /// Opt-in SpecDraw visual polish: fills missing semantic node tones by shape/role
+  /// and enables animated flow highlights on primary (`main`) paths without overriding
+  /// explicit Mermaid `classDef`/`style`/`linkStyle` colors or altering topology.
+  pub enhance: bool,
 }
 
 /// Non-fatal import diagnostic for skipped directives or degraded Mermaid constructs.
@@ -114,7 +121,7 @@ pub fn import_mermaid(
   let header_lower = header_raw.to_ascii_lowercase();
   let body = &lines[first_idx + 1..];
 
-  if header_lower == "flowchart"
+  let mut result = if header_lower == "flowchart"
     || header_lower.starts_with("flowchart ")
     || header_lower == "graph"
     || header_lower.starts_with("graph ")
@@ -140,6 +147,133 @@ pub fn import_mermaid(
     state::parse_state(body, frontmatter_title, options)
   } else {
     Err(ImportError::UnsupportedDiagram(header_raw.to_owned()))
+  }?;
+
+  if options.enhance {
+    apply_specdraw_enhancement(&mut result.document);
+  }
+  Ok(result)
+}
+
+/// Applies deterministic, opt-in SpecDraw visual polish to an imported IR document:
+/// - Assigns WCAG-AA semantic `tone` by node shape, stereotype, participant role, or FK/PK structure
+///   only when no explicit tone came from Mermaid `classDef`/`style`.
+/// - Enables subtle `animated: true` on primary (`EdgeKind::Main`) flow/state edges unless already set.
+/// - Preserves graph topology, labels, connectors, and all explicit Mermaid colors verbatim.
+pub(crate) fn apply_specdraw_enhancement(doc: &mut Document) {
+  match &mut doc.diagram {
+    Diagram::Flowchart(flow) => {
+      for node in &mut flow.nodes {
+        if node.tone.is_some() {
+          continue;
+        }
+        node.tone = match node.shape {
+          FlowShape::Start => Some(Tone::Green),
+          FlowShape::End => Some(Tone::Slate),
+          FlowShape::Decision => Some(Tone::Amber),
+          FlowShape::Database => Some(Tone::Purple),
+          FlowShape::Queue => Some(Tone::Teal),
+          FlowShape::Subroutine => Some(Tone::Purple),
+          FlowShape::Io => Some(Tone::Blue),
+          FlowShape::Process => node.group.is_none().then_some(Tone::Blue),
+        };
+      }
+      for edge in &mut flow.edges {
+        if edge.kind == EdgeKind::Main && edge.animated.is_none() {
+          edge.animated = Some(true);
+        }
+      }
+    }
+    Diagram::Class(cd) => {
+      for cls in &mut cd.classes {
+        if cls.tone.is_some() {
+          continue;
+        }
+        cls.tone = match cls.stereotype {
+          ClassStereotype::Interface | ClassStereotype::Trait => Some(Tone::Teal),
+          ClassStereotype::Abstract => Some(Tone::Purple),
+          ClassStereotype::Enum => Some(Tone::Amber),
+          ClassStereotype::Service => Some(Tone::Green),
+          ClassStereotype::Struct => Some(Tone::Slate),
+          ClassStereotype::Class => cls.package.is_none().then_some(Tone::Blue),
+        };
+      }
+    }
+    Diagram::Er(er) => {
+      for entity in &mut er.entities {
+        if entity.tone.is_some() {
+          continue;
+        }
+        let fk_count = entity
+          .columns
+          .iter()
+          .filter(|c| c.key == Some(ErKeyKind::Fk))
+          .count();
+        entity.tone = Some(if fk_count >= 2 {
+          Tone::Amber
+        } else if fk_count == 1 {
+          Tone::Teal
+        } else {
+          Tone::Blue
+        });
+      }
+    }
+    Diagram::State(sd) => {
+      for st in &mut sd.states {
+        if st.tone.is_some() {
+          continue;
+        }
+        st.tone = match st.kind {
+          StateKind::Initial => Some(Tone::Green),
+          StateKind::Final => Some(Tone::Slate),
+          StateKind::Choice => Some(Tone::Amber),
+          StateKind::ForkJoin => Some(Tone::Purple),
+          StateKind::Normal => st.region.is_none().then_some(Tone::Blue),
+        };
+      }
+      for tr in &mut sd.transitions {
+        if tr.kind == EdgeKind::Main && tr.animated.is_none() {
+          tr.animated = Some(true);
+        }
+      }
+    }
+    Diagram::Sequence(seq) => {
+      const SERVICE_TONES: [Tone; 3] = [Tone::Blue, Tone::Green, Tone::Slate];
+      let mut svc_idx = 0usize;
+      for p in &mut seq.participants {
+        if p.tone.is_some() {
+          continue;
+        }
+        p.tone = Some(match p.kind {
+          ParticipantKind::Actor => Tone::Amber,
+          ParticipantKind::Client => Tone::Green,
+          ParticipantKind::Database => Tone::Purple,
+          ParticipantKind::Queue => Tone::Teal,
+          ParticipantKind::External => Tone::Slate,
+          ParticipantKind::Service => {
+            let t = SERVICE_TONES[svc_idx % SERVICE_TONES.len()];
+            svc_idx += 1;
+            t
+          }
+        });
+      }
+    }
+    Diagram::Mindmap(mm) => {
+      const BRANCH_TONES: [Tone; 6] = [
+        Tone::Blue,
+        Tone::Teal,
+        Tone::Purple,
+        Tone::Amber,
+        Tone::Green,
+        Tone::Slate,
+      ];
+      for (i, child) in mm.root.children.iter_mut().enumerate() {
+        if child.tone.is_none() {
+          child.tone = Some(BRANCH_TONES[i % BRANCH_TONES.len()]);
+        }
+      }
+    }
+    Diagram::Arch(_) => {}
   }
 }
 
@@ -926,8 +1060,9 @@ pub(super) fn split_single_colon(s: &str) -> Option<(&str, &str)> {
 mod tests {
   use super::*;
   use crate::ir::{
-    Cardinality, ClassRelationKind, ClassStereotype, Diagram, EdgeKind, ErKeyKind, FlowShape,
-    MessageKind, NotePosition, ParticipantKind, SeqEvent, SeqGroupKind, StateKind, Visibility,
+    Cardinality, ClassRelationKind, ClassStereotype, Diagram, EdgeKind, EdgeLineStyle, EdgeMarker,
+    ErKeyKind, FlowShape, MessageKind, NotePosition, ParticipantKind, SeqEvent, SeqGroupKind,
+    StateKind, Visibility,
   };
   #[cfg(feature = "bundled-fonts")]
   use crate::render::Engine;
@@ -1745,10 +1880,11 @@ classDiagram-v2
     let cls_res = import_mermaid(cls_mmd, &MermaidImportOptions::default()).expect("class v2 ok");
     assert_eq!(cls_res.source_kind, MermaidKind::Class);
     assert!(
-      cls_res
+      !cls_res
         .warnings
         .iter()
-        .any(|w| w.code == "BIDIRECTIONAL_CLASS_RELATION")
+        .any(|w| w.code == "BIDIRECTIONAL_CLASS_RELATION"),
+      "bidirectional class relation should now import losslessly with zero degradation warning"
     );
     assert!(cls_res.document.validate().ok);
     let Diagram::Class(cd) = &cls_res.document.diagram else {
@@ -1757,6 +1893,9 @@ classDiagram-v2
     assert_eq!(cd.classes[0].tone, Some(Tone::Green));
     assert_eq!(cd.classes[0].attributes.len(), 1);
     assert_eq!(cd.classes[0].methods.len(), 1);
+    assert_eq!(cd.relations[0].kind, ClassRelationKind::Association);
+    assert_eq!(cd.relations[0].start_marker, Some(EdgeMarker::OpenArrow));
+    assert_eq!(cd.relations[0].end_marker, None);
 
     // 2. erDiagram inline entity block + alias inside relationship + classDef tone.
     let er_mmd = r#"
@@ -1838,8 +1977,11 @@ flowchart LR
     };
     assert_eq!(fc.edges.len(), 3);
     assert_eq!(fc.edges[0].color.as_deref(), Some("#EC4899"));
+    assert_eq!(fc.edges[0].line_style, Some(EdgeLineStyle::Thick));
     assert_eq!(fc.edges[1].color.as_deref(), Some("#2563EB"));
+    assert_eq!(fc.edges[1].line_style, None);
     assert_eq!(fc.edges[2].color.as_deref(), Some("#EC4899"));
+    assert_eq!(fc.edges[2].line_style, Some(EdgeLineStyle::Thick));
     assert!(res.document.validate().ok);
   }
 
@@ -2042,5 +2184,264 @@ flowchart TB
     assert_eq!(mm_extra.root.children[0].title, "PeerAtRootIndent");
     assert_eq!(mm_extra.root.children[0].children.len(), 1);
     assert!(extra_root.document.validate().ok);
+  }
+
+  #[test]
+  fn imports_lossless_connectors_markers_and_linkstyle_line_styles_across_flow_class_and_seq() {
+    // 1. Flowchart lossless undirected, dot, cross, inline-labeled & linkStyle dash/width.
+    let flow_mmd = r#"
+flowchart TB
+  A[API] --- B[Cache]
+  B === C[Worker]
+  C -.- D[Audit]
+  A --o E[Metrics]
+  E o--o F[Collector]
+  C --x|denied| G[DeadLetter]
+  G x--x H[Quarantine]
+  D -.-x I[Alert]
+  A -- sync --- J[Peer]
+  B -. drop .-x K[Drop]
+  A --> L[DottedByLinkStyle]
+  L --> M[DashedByLinkStyle]
+  linkStyle 10 stroke-dasharray: 2 3
+  linkStyle 11 stroke-dasharray: 6 4,stroke:#0f766e
+"#;
+    let flow_res = import_mermaid(flow_mmd, &MermaidImportOptions::default()).expect("flow ok");
+    assert!(flow_res.document.validate().ok);
+    let Diagram::Flowchart(fc) = &flow_res.document.diagram else {
+      panic!("expected flowchart");
+    };
+    let find_e = |f: &str, t: &str| {
+      fc.edges
+        .iter()
+        .find(|e| e.from == f && e.to == t)
+        .unwrap_or_else(|| panic!("missing edge {f}->{t}"))
+    };
+    assert_eq!(find_e("A", "B").end_marker, Some(EdgeMarker::None));
+    assert_eq!(find_e("A", "B").line_style, None);
+    assert_eq!(find_e("B", "C").kind, EdgeKind::Main);
+    assert_eq!(find_e("B", "C").end_marker, Some(EdgeMarker::None));
+    assert_eq!(find_e("C", "D").kind, EdgeKind::Dashed);
+    assert_eq!(find_e("C", "D").end_marker, Some(EdgeMarker::None));
+    assert_eq!(find_e("A", "E").end_marker, Some(EdgeMarker::Dot));
+    assert_eq!(find_e("E", "F").start_marker, Some(EdgeMarker::Dot));
+    assert_eq!(find_e("E", "F").end_marker, Some(EdgeMarker::Dot));
+    assert!(!find_e("E", "F").bidirectional);
+    assert_eq!(find_e("C", "G").kind, EdgeKind::Error);
+    assert_eq!(find_e("C", "G").line_style, Some(EdgeLineStyle::Solid));
+    assert_eq!(find_e("C", "G").end_marker, Some(EdgeMarker::Cross));
+    assert_eq!(find_e("G", "H").kind, EdgeKind::Error);
+    assert_eq!(find_e("G", "H").line_style, Some(EdgeLineStyle::Solid));
+    assert_eq!(find_e("G", "H").start_marker, Some(EdgeMarker::Cross));
+    assert_eq!(find_e("G", "H").end_marker, Some(EdgeMarker::Cross));
+    assert_eq!(find_e("D", "I").kind, EdgeKind::Error);
+    assert_eq!(find_e("D", "I").line_style, None); // Error already defaults to dashed
+    assert_eq!(find_e("D", "I").end_marker, Some(EdgeMarker::Cross));
+    assert_eq!(find_e("A", "J").label.as_deref(), Some("sync"));
+    assert_eq!(find_e("A", "J").end_marker, Some(EdgeMarker::None));
+    assert_eq!(find_e("B", "K").label.as_deref(), Some("drop"));
+    assert_eq!(find_e("B", "K").kind, EdgeKind::Error);
+    assert_eq!(find_e("B", "K").end_marker, Some(EdgeMarker::Cross));
+    assert_eq!(find_e("A", "L").line_style, Some(EdgeLineStyle::Dotted));
+    assert_eq!(find_e("L", "M").line_style, Some(EdgeLineStyle::Dashed));
+    assert_eq!(find_e("L", "M").color.as_deref(), Some("#0F766E"));
+
+    // 2. Class diagram lossless bidirectional & plain dashed link (`A .. B`) with zero warnings.
+    let cls_mmd = r#"
+classDiagram
+  A <--> B : assoc
+  B <..> C : dep
+  C *--* D : comp
+  D o--o E : aggr
+  E .. F : dashed_link
+"#;
+    let cls_res = import_mermaid(cls_mmd, &MermaidImportOptions::default()).expect("class ok");
+    assert!(
+      cls_res.warnings.is_empty(),
+      "expected zero warnings, got {:?}",
+      cls_res.warnings
+    );
+    let Diagram::Class(cd) = &cls_res.document.diagram else {
+      panic!("expected class");
+    };
+    assert_eq!(cd.relations[0].kind, ClassRelationKind::Association);
+    assert_eq!(cd.relations[0].start_marker, Some(EdgeMarker::OpenArrow));
+    assert_eq!(cd.relations[1].kind, ClassRelationKind::Dependency);
+    assert_eq!(cd.relations[1].start_marker, Some(EdgeMarker::OpenArrow));
+    assert_eq!(cd.relations[2].kind, ClassRelationKind::Composition);
+    assert_eq!(cd.relations[2].end_marker, Some(EdgeMarker::FilledDiamond));
+    assert_eq!(cd.relations[3].kind, ClassRelationKind::Aggregation);
+    assert_eq!(cd.relations[3].end_marker, Some(EdgeMarker::HollowDiamond));
+    assert_eq!(cd.relations[4].kind, ClassRelationKind::Link);
+    assert_eq!(cd.relations[4].line_style, Some(EdgeLineStyle::Dashed));
+    assert_eq!(cd.relations[4].start_marker, None);
+    assert_eq!(cd.relations[4].end_marker, None);
+
+    // 3. Sequence diagram lossless `<<->>` and `<<-->>` with zero warnings.
+    let seq_mmd = r#"
+sequenceDiagram
+  Client <<->> Server : Sync handshake
+  Server <<-->> Worker : Async ack
+"#;
+    let seq_res = import_mermaid(seq_mmd, &MermaidImportOptions::default()).expect("seq ok");
+    assert!(
+      seq_res.warnings.is_empty(),
+      "expected zero sequence warnings, got {:?}",
+      seq_res.warnings
+    );
+    let Diagram::Sequence(seq) = &seq_res.document.diagram else {
+      panic!("expected sequence");
+    };
+    let SeqEvent::Message(m0) = &seq.events[0] else {
+      panic!("expected message 0");
+    };
+    let SeqEvent::Message(m1) = &seq.events[1] else {
+      panic!("expected message 1");
+    };
+    assert_eq!(m0.kind, MessageKind::Sync);
+    assert_eq!(m0.start_marker, Some(EdgeMarker::Arrow));
+    assert_eq!(m1.kind, MessageKind::Return);
+    assert_eq!(m1.start_marker, Some(EdgeMarker::Arrow));
+
+    #[cfg(feature = "bundled-fonts")]
+    {
+      let mut engine = Engine::bundled();
+      let rendered_flow = engine.render(&flow_res.document).expect("render flow");
+      assert!(rendered_flow.svg.contains("marker-dot"));
+      assert!(rendered_flow.svg.contains("marker-cross"));
+      assert!(rendered_flow.svg.contains(r#"stroke-dasharray="2 4""#));
+
+      let rendered_cls = engine.render(&cls_res.document).expect("render class");
+      assert!(
+        rendered_cls.report.ok,
+        "class lint: {:?}",
+        rendered_cls.report.diagnostics
+      );
+      assert!(
+        rendered_cls
+          .svg
+          .contains("marker-end=\"url(#uml-filled-diamond")
+      );
+      assert!(
+        rendered_cls
+          .svg
+          .contains("marker-end=\"url(#uml-hollow-diamond")
+      );
+
+      let rendered_seq = engine.render(&seq_res.document).expect("render seq");
+      assert!(
+        rendered_seq.report.ok,
+        "seq lint: {:?}",
+        rendered_seq.report.diagnostics
+      );
+      assert!(rendered_seq.svg.contains("marker-start=\"url(#arrow-"));
+    }
+  }
+
+  #[test]
+  fn enhance_option_polishes_tones_and_main_paths_without_clobbering_explicit_mermaid_colors() {
+    let flow_mmd = r#"
+flowchart TB
+  start([Start]) ==> check{Risk Check}
+  check -->|Low| db[(Orders DB)]
+  check -.->|High| q>Dead Letter]
+  db --> done([Finish])
+  style db fill:#fee2e2,stroke:#dc2626
+"#;
+    // Default (`enhance: false`) keeps unstyled nodes tone=None and animated=None.
+    let plain = import_mermaid(flow_mmd, &MermaidImportOptions::default()).expect("plain ok");
+    let Diagram::Flowchart(pfc) = &plain.document.diagram else {
+      panic!("expected flowchart");
+    };
+    assert_eq!(
+      pfc.nodes.iter().find(|n| n.id == "start").unwrap().tone,
+      None
+    );
+    assert_eq!(
+      pfc.nodes.iter().find(|n| n.id == "db").unwrap().tone,
+      Some(Tone::Red)
+    );
+    assert_eq!(pfc.edges[0].animated, None);
+
+    // Enhanced (`enhance: true`) assigns semantic tones by shape, animates `Main`, and preserves explicit `db` Red!
+    let enhanced = import_mermaid(
+      flow_mmd,
+      &MermaidImportOptions {
+        enhance: true,
+        ..MermaidImportOptions::default()
+      },
+    )
+    .expect("enhanced ok");
+    let Diagram::Flowchart(efc) = &enhanced.document.diagram else {
+      panic!("expected flowchart");
+    };
+    let tone_of = |id: &str| efc.nodes.iter().find(|n| n.id == id).unwrap().tone;
+    assert_eq!(tone_of("start"), Some(Tone::Green));
+    assert_eq!(tone_of("check"), Some(Tone::Amber));
+    assert_eq!(tone_of("db"), Some(Tone::Red)); // Explicit Mermaid style preserved!
+    assert_eq!(tone_of("q"), Some(Tone::Teal));
+    assert_eq!(tone_of("done"), Some(Tone::Slate));
+    assert_eq!(efc.edges[0].animated, Some(true)); // `==>` Main edge animated!
+    assert_eq!(efc.edges[1].animated, None); // Normal edge untouched.
+
+    // Sequence + ER + Class + Mindmap enhancement checks.
+    let er_mmd = r#"
+erDiagram
+  USER { int id PK }
+  ORDER { int id PK; int user_id FK }
+  ORDER_ITEM { int order_id FK; int product_id FK }
+  USER ||--o{ ORDER : places
+  ORDER ||--|{ ORDER_ITEM : contains
+"#;
+    let er_enh = import_mermaid(
+      er_mmd,
+      &MermaidImportOptions {
+        enhance: true,
+        ..MermaidImportOptions::default()
+      },
+    )
+    .expect("er enhanced ok");
+    let Diagram::Er(ed) = &er_enh.document.diagram else {
+      panic!("expected er");
+    };
+    assert_eq!(
+      ed.entities.iter().find(|e| e.id == "USER").unwrap().tone,
+      Some(Tone::Blue)
+    );
+    assert_eq!(
+      ed.entities.iter().find(|e| e.id == "ORDER").unwrap().tone,
+      Some(Tone::Teal)
+    );
+    assert_eq!(
+      ed.entities
+        .iter()
+        .find(|e| e.id == "ORDER_ITEM")
+        .unwrap()
+        .tone,
+      Some(Tone::Amber)
+    );
+
+    let seq_mmd = r#"
+sequenceDiagram
+  actor User
+  participant API
+  database DB
+  User ->> API : request
+  API ->> DB : query
+"#;
+    let seq_enh = import_mermaid(
+      seq_mmd,
+      &MermaidImportOptions {
+        enhance: true,
+        ..MermaidImportOptions::default()
+      },
+    )
+    .expect("seq enhanced ok");
+    let Diagram::Sequence(seq) = &seq_enh.document.diagram else {
+      panic!("expected seq");
+    };
+    assert_eq!(seq.participants[0].tone, Some(Tone::Amber));
+    assert_eq!(seq.participants[1].tone, Some(Tone::Blue));
+    assert_eq!(seq.participants[2].tone, Some(Tone::Purple));
   }
 }

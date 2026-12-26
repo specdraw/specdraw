@@ -173,3 +173,40 @@
   - 扩展 `crates/specdraw-studio/src/app.rs` SSR 回归测试覆盖实时 SVG 预览条、线型/开始箭头/结束箭头图形网格、互换端头及图形化边右键菜单，确保 CSS utility 守卫通过
   - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新编译打包并 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
 
+---
+
+## Stage 10 — IR 内联连线样式（方案 A）、Mermaid 无损导入增强与 Flowchart 升格分层架构图
+
+- [x] **S10.1** *(DONE)*: 在 `specdraw-core` 为全 7 类图种边结构新增可选内联 `line_style` / `start_marker` / `end_marker`（方案 A），并在 7 套布局引擎落地 `override > inline > semantic default` 优先级与单测（提交 `f302cfb`；全仓 145 项测试、`clippy -D warnings`、`fmt` 与双 `wasm32` 全绿）
+  - 在 `crates/specdraw-core/src/ir/mod.rs` 为 `ArchEdge` / `MindmapRelation` / `SeqMessage` / `FlowEdge` / `ClassRelation` / `ErRelation` / `StateTransition` 显式声明 3 个可选字段（保持 `#[serde(deny_unknown_fields)]` 与精确 JSON Schema，不使用 `flatten`）
+  - 同步更新 7 套布局器（`arch`/`flowchart`/`class`/`er`/`state`/`mindmap`/`sequence`）按 `override > inline > semantic default` 解析线型与起终点箭头，补齐 YAML/JSON 往返、未知字段拒绝与优先级单测
+- [x] **S10.2** *(DONE)*: 升级 Mermaid 导入器为无损连线/端头与 `linkStyle` 线型解析，并落地可选「SpecDraw 美学自动强化」（`--enhance`）（提交 `7ab04bf`；17 项 Mermaid 单测、CLI 测试、`clippy -D warnings`、`fmt` 与双 `wasm32` 全绿）
+  - 升级 `flowchart.rs` 无损保留 `---`/`===`/`-.-`（`end_marker: none`）、`--o`/`o--o`（`dot`）、`--x`/`x--x`/`-.-x`（`cross` + `kind: error` + 精确线型）及 `linkStyle` 的 `stroke-dasharray`/`stroke-width`
+  - 升级 `class.rs`（`<-->`/`<..>`/`*--*`/`o--o` 0 告警无损双向符号、`A .. B` 无损虚线无箭头）与 `sequence.rs`（`<<->>`/`<<-->>` 0 告警无损双箭头）
+  - 新增 `MermaidImportOptions.enhance`（默认 `false`），按节点形态/角色语义自动补齐缺失 `tone` 并为主链路开启 `animated: true`（不覆盖已有 `classDef`/`style`/`linkStyle`）；接入 CLI `--enhance` 与 MCP `specdraw_import.enhance`
+- [x] **S10.3** *(DONE)*: 在 `specdraw-core` 实现确定性 `convert_flowchart_to_arch` 升格引擎并接入 CLI (`--as-arch`) 与 MCP (`target_kind`)（提交 `0953eea`；平面与嵌套子图流程图全绿通过 8 项几何质检，CLI/MCP 测试、`clippy -D warnings`、`fmt` 与双 `wasm32` 全绿）
+  - 将 `flowchart` 的 `subgraph` 拓扑排序映射为 12 列泳道 `ArchLayer`（无分组时按无环拓扑层级智能分泳道），每行限宽自动分排并保留节点形态/连线样式/主链路步骤徽章与图例，验证多组样例转换后 8 项几何质检全绿
+  - 在 CLI `specdraw import` 新增 `--as-arch` 标志，在 MCP `specdraw_import` 新增可选 `target_kind: "arch"` 参数并补齐回归测试
+- [x] **S10.4** *(DONE)*: 在 `specdraw-studio` (`state.rs`) 落地选项 A 内联回写、`import_mermaid_source_with_options` 与可单步 Undo 的 `convert_flowchart_to_arch`（提交 `64c6cc9`；全 7 图种内联 YAML 写回、重置 overrides 保留、`enhance` 与 `arch` 升格/撤回单测及 `clippy -D warnings` 全绿）
+  - `edge_visual_style` 按 `override > inline > semantic default` 解析；`set_edge_visual_style` 将非标准连线样式直写边内联字段并清理 `overrides.edges.<key>` 冗余视觉项，确保 `Reset Overrides` 保留内联样式
+  - 同步全部语义预设修改器、`reverse_edge` 与 `insert_node_on_edge` 维护内联样式字段，补齐全 7 图种单测与 Undo/Redo 往返测试
+- [x] **S10.5** *(DONE)*: 升级 Studio UI (`app.rs`)：Mermaid 导入弹窗加入「SpecDraw Auto-Enhance」开关，Flowchart Document 面板加入显式「Upgrade to Layered Arch」按钮并补齐 `dioxus-ssr` 回归测试（提交 `cc99f59`；21 项 SSR 测试含 CSS utility 守卫与 `clippy -D warnings` 全绿）
+  - 复用 `dioxus-shadcn` `Switch` / `Button` 控件，零 `backdrop-filter`、严格保持 CSS utility 守卫与 IME/快捷键隔离
+- [x] **S10.6** *(DONE)*: 同步 AI Skill 速查卡与 IR 规范文档，跑通全仓 6 项强制门禁并重编签名本地 `dist/SpecDraw.app`（提交 `fd52fad`；全仓 150 项测试、`clippy -D warnings`、`fmt`、双 `wasm32`、`viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 打包签名与 `codesign --verify --deep --strict` 通过）
+  - 更新 `skills/specdraw/references/ir-quickref.md` 与 `docs/ir-spec-v0.1.md` 记录内联连线字段、`--enhance` 与 `--as-arch`
+  - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新打包并通过 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
+- [x] **S10.7** *(DONE)*: 在 `specdraw-studio` 内置子集化 SIL OFL 1.1 中英 1:2 等宽字体 (`Maple Mono CN`) 并落地持久化代码字体/字号配置模块 (`preferences.rs`)（提交 `f0422dd`；`MapleMonoCN-Regular.woff` 1.31 MiB 严格 `2.0000:1` 宽比验证通过，`fonts` 与 `preferences` 单测及 `clippy -D warnings` 全绿）
+  - 下载官方 `MapleMono-CN` (`v7.9`) 校验 SHA-256，使用 `hb-subset` 子集化（ASCII + Latin + 技术符号 + GB2312 常用汉字与全角标点）放入 `crates/specdraw-studio/assets/fonts/`，并在 `fonts.rs` 注入 `@font-face`（不改动 `specdraw-core` 的 5 套 SVG 字体）
+  - 新增 `crates/specdraw-studio/src/preferences.rs` 支持预设字体（内置 `Maple Mono CN` / `JetBrains Mono` / 系统 `Monaco` / `SF Mono` / `Menlo` / `Custom`）与字号（`10–20px`）校验、CSS 注入安全转义及原子落盘 `preferences.json`，补齐单测
+- [x] **S10.8** *(DONE)*: 修复弹窗 `Switch` 滑块错位与 `AspectRatioOutOfRange` 诊断交互，并在 Studio 接入代码字体/字号实时设置（IR + Mermaid 共用）（提交 `d9d08dc`；修复 `@property --tw-translate-*` 继承错位、Mermaid 弹窗 `max-w-xl` 与 `Tab` 缩进、`1 warning` 单复数、反引号 inline code、一键 `Switch to TB/LR` & `Upgrade to Arch` 快捷修复及 `Code Editor` 字体/字号实时配置，83 项 Studio 测试与 `clippy -D warnings` 全绿）
+  - 在 `studio.css` 为 `--tw-translate-x`/`--tw-translate-y` 补充 `@property { inherits: false; }` 与显式水平位移，修复弹窗内 `Switch` 滑块上漂；放宽 Mermaid 导入弹窗至 `max-w-xl`、防标题折行并优化开关间距
+  - 修复顶栏 `1 warning` 单复数、Lint 建议反引号改渲染为 inline code 胶囊，并为 `AspectRatioOutOfRange` 提供一键 `Switch to TB/LR` 与 `Upgrade to Arch` 快捷修复按钮（无嵌套 `<button>`）
+  - 在 `Theme` 面板与 IR 工具栏 / `View` 菜单 / `⌘K` 接入「Code Editor」字体预设、自定义字体名、字号步进器与中英混排实时预览；同步 `viewport.js` 动态行高滚动与 Mermaid 输入框 `Tab`/`Shift+Tab` 缩进
+- [x] **S10.9** *(DONE)*: 补齐 `dioxus-ssr` 与 `viewport_js_test.mjs` 回归测试，跑通全仓 6 项强制门禁并重编签名验证本地 `dist/SpecDraw.app`（提交 `b12cedf`；全仓 154 项测试 0 失败、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 打包签名与 `codesign --verify --deep --strict` 通过）
+  - 覆盖 `@property` 隔离、Mermaid 弹窗布局、`AspectRatioOutOfRange` 一键修复、单复数、代码字体/字号 CSS 变量与动态行高滚动测试
+  - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新打包并 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
+- [x] **S10.10** *(DONE)*: 修复代码字体在 IR 高亮层/Mermaid 弹窗生效与顶栏误显子菜单箭头，并为 Mermaid 导入弹窗落地纯 Rust 语法高亮与同步行号槽（提交 `bdcf4a3`、`fc67897`；全仓 155 项测试 0 失败、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿）
+  - 重置 UA `code` 默认字体并向 `:root` 注入响应式代码字体/字号 CSS 变量，确保 IR 高亮层与 `.studio-shell` 外的 Mermaid 弹窗实时同步生效；收窄子菜单箭头选择器避免污染顶栏 `File`/`Edit`/`View`/`Theme`
+  - 在 `highlight.rs` 新增零依赖 `highlight_mermaid_html`（覆盖全部 6 类 Mermaid 图种、YAML frontmatter、`%%` 注释、各类箭头/乌鸦脚、构造型与标签）并接入 `.studio-code-host` 行号槽、空态 placeholder 与零 IPC 滚动同步
+
+

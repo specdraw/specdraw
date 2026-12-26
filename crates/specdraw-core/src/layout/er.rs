@@ -356,11 +356,11 @@ fn render_er_svg(
       } else {
         EdgeKind::Dashed
       };
-      let start_marker = match edge_ov.and_then(|o| o.start_marker) {
+      let start_marker = match edge_ov.and_then(|o| o.start_marker).or(rel.start_marker) {
         Some(m) => marker_template_for_edge(m, edge_kind),
         None => Some(cardinality_marker(rel.from_card)),
       };
-      let end_marker = match edge_ov.and_then(|o| o.end_marker) {
+      let end_marker = match edge_ov.and_then(|o| o.end_marker).or(rel.end_marker) {
         Some(m) => marker_template_for_edge(m, edge_kind),
         None => Some(cardinality_marker(rel.to_card)),
       };
@@ -373,7 +373,7 @@ fn render_er_svg(
         tone,
         color,
         dashed_override: Some(!rel.identifying),
-        line_style_override: edge_ov.and_then(|o| o.line_style),
+        line_style_override: edge_ov.and_then(|o| o.line_style).or(rel.line_style),
         flow,
       }
     })

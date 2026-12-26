@@ -723,9 +723,9 @@ fn layout_events(
           tone,
           color,
           flow,
-          line_style_override: edge_ov.and_then(|o| o.line_style),
-          start_marker_override: edge_ov.and_then(|o| o.start_marker),
-          end_marker_override: edge_ov.and_then(|o| o.end_marker),
+          line_style_override: edge_ov.and_then(|o| o.line_style).or(msg.line_style),
+          start_marker_override: edge_ov.and_then(|o| o.start_marker).or(msg.start_marker),
+          end_marker_override: edge_ov.and_then(|o| o.end_marker).or(msg.end_marker),
         });
 
         acc.cursor_y += if is_self { SELF_MSG_ROW_H } else { MSG_ROW_H };

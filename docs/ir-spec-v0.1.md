@@ -58,6 +58,8 @@ overrides:                  # 可选，通常由 specdraw-studio 交互微调写
 | :--- | :--- | :--- |
 | `Tone` | `blue` \| `green` \| `purple` \| `amber` \| `red` \| `teal` \| `slate` \| `neutral` | 统一跨图种语义色板，自动映射到当前 Light/Dark 主题的 fill/border/ink token |
 | `EdgeKind` | `main` \| `normal` \| `dashed` \| `error` | `main`: 主链路高亮强调；`normal`: 常规实线；`dashed`: 虚线/异步/编译期依赖；`error`: 异常/重试/回滚红线 |
+| `EdgeLineStyle` | `solid` \| `dashed` \| `dotted` \| `thick` | 可选显式线型覆盖（支持写在 7 类图种边结构内联字段或 `overrides.edges`，优先级 `overrides > inline > semantic default`） |
+| `EdgeMarker` | `none` \| `arrow` \| `open_arrow` \| `hollow_triangle` \| `filled_diamond` \| `hollow_diamond` \| `cross` \| `dot` \| `er_one` \| `er_zero_one` \| `er_one_more` \| `er_zero_more` | 可选对称起终点端头（`start_marker` / `end_marker`），支持写在 7 类图种边结构内联字段或 `overrides.edges` |
 | `Side` | `top` \| `bottom` \| `left` \| `right` | 节点连接端口侧边 |
 | `Corridor` | `left` \| `right` \| `top` \| `bottom` | 长跨层/回环边外侧绕行走廊 |
 
@@ -113,7 +115,8 @@ overrides:
 - `enclose` (`string[]`, 默认 `[]`，容器节点视觉包裹的子节点 ID 列表)
 
 **`ArchEdge` 字段**：
-- `id` (`string?`), `from` (`string`), `to` (`string`), `label` (`string?`, 建议 ≤ 22 字), `kind` (`EdgeKind`, 默认 `"normal"`), `step` (`u8?`, `1..=20` 编号徽章), `bidirectional` (`bool`, 默认 `false`), `via` (`string?`, 中转节点 ID), `from_side` (`Side?`), `to_side` (`Side?`), `corridor` (`Corridor?`)。
+- `id` (`string?`), `from` (`string`), `to` (`string`), `label` (`string?`, 建议 ≤ 22 字), `kind` (`EdgeKind`, 默认 `"normal"`), `step` (`u8?`, `1..=20` 编号徽章), `bidirectional` (`bool`, 默认 `false`), `via` (`string?`, 中转节点 ID), `from_side` (`Side?`), `to_side` (`Side?`), `corridor` (`Corridor?`), `tone` (`Tone?`), `color` (`string?`, `#RRGGBB`), `animated` (`bool?`), `line_style` (`EdgeLineStyle?`), `start_marker` (`EdgeMarker?`), `end_marker` (`EdgeMarker?`)。
+- 全 7 类图种边结构（`ArchEdge`、`MindmapRelation`、`SeqMessage`、`FlowEdge`、`ClassRelation`、`ErRelation`、`StateTransition`）均统一支持上述可选内联 `tone`/`color`/`animated`/`line_style`/`start_marker`/`end_marker`，渲染按 `overrides.edges.<key> > inline > 语义默认` 解析。
 
 ---
 

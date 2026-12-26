@@ -878,20 +878,73 @@ assert.equal(codeTextarea.value, "meta:\ntitle: demo", "Shift+Tab must outdent 2
 assert.equal(codeTextarea.selectionStart, 6);
 assert.equal(inputEvents, 2);
 
+// Tab / Shift+Tab 2-space indent and synced scroll must also work in the highlighted Mermaid editor.
+const mmdHost = new MockElement("div", { "data-studio-code-host": "true" });
+const mmdGutter = new MockElement("div", { "data-studio-code-gutter": "true" });
+const mmdPre = new MockElement("pre", { "data-studio-code-pre": "true" });
+const mermaidTextarea = new MockElement("textarea", { "data-testid": "studio-mermaid-input" });
+mermaidTextarea.scrollTop = 96;
+mermaidTextarea.scrollLeft = 24;
+mermaidTextarea.value = "flowchart TB\nA --> B";
+mermaidTextarea.selectionStart = 13;
+mermaidTextarea.selectionEnd = 13;
+let mmdInputs = 0;
+mermaidTextarea.dispatchEvent = (ev) => {
+  if (ev && ev.type === "input") mmdInputs += 1;
+};
+mmdHost.appendChild(mmdGutter);
+mmdHost.appendChild(mmdPre);
+mmdHost.appendChild(mermaidTextarea);
+document.dispatch("scroll", { target: mermaidTextarea });
+assert.equal(mmdPre.scrollTop, 96, "Mermaid scroll must mirror scrollTop to syntax highlight pre");
+assert.equal(mmdPre.scrollLeft, 24, "Mermaid scroll must mirror scrollLeft to syntax highlight pre");
+assert.equal(mmdGutter.scrollTop, 96, "Mermaid scroll must mirror scrollTop to line-number gutter");
+document.dispatch("keydown", {
+  key: "Tab",
+  shiftKey: false,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  target: mermaidTextarea,
+  preventDefault() {},
+});
+assert.equal(mermaidTextarea.value, "flowchart TB\n  A --> B", "Tab in Mermaid textarea must insert 2 spaces");
+assert.equal(mmdInputs, 1);
+document.dispatch("keydown", {
+  key: "Tab",
+  shiftKey: true,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  target: mermaidTextarea,
+  preventDefault() {},
+});
+assert.equal(mermaidTextarea.value, "flowchart TB\nA --> B", "Shift+Tab in Mermaid textarea must outdent 2 spaces");
+assert.equal(mmdInputs, 2);
+
 // 11b. Discrete `scroll_ir_line` synchronizes textarea, pre, and gutter scrollTop with zero IPC,
-//      and `schedule_ir_auto_apply` coalesces rapid edits into a single debounced `ir_auto_apply_due`.
+//      reads computed line-height dynamically for custom font sizes, and `schedule_ir_auto_apply`
+//      coalesces rapid edits into a single debounced `ir_auto_apply_due`.
 codeTextarea.clientHeight = 200;
 const origDocQuery = document.querySelector;
+const origGetComputedStyle = window.getComputedStyle;
+window.getComputedStyle = (el) =>
+  el === codeTextarea ? { lineHeight: "25px" } : (origGetComputedStyle ? origGetComputedStyle(el) : {});
 document.querySelector = (sel) =>
   sel === '[data-testid="studio-ir-editor"]' ? codeTextarea : origDocQuery(sel);
 sent2.length = 0;
 pushCommand2({ type: "scroll_ir_line", line: 25 });
 await new Promise((r) => setTimeout(r, 10));
 flushRaf();
-assert.ok(codeTextarea.scrollTop > 0, "scroll_ir_line must scroll IR textarea toward target line");
+assert.equal(
+  codeTextarea.scrollTop,
+  Math.round((25 - 1) * 25 - 200 * 0.38),
+  "scroll_ir_line must honor computed CSS lineHeight for custom code font sizes"
+);
 assert.equal(codePre.scrollTop, codeTextarea.scrollTop, "scroll_ir_line must mirror scrollTop to pre");
 assert.equal(codeGutter.scrollTop, codeTextarea.scrollTop, "scroll_ir_line must mirror scrollTop to gutter");
 assert.equal(sent2.length, 0, "scroll_ir_line must emit zero IPC back to Rust");
+window.getComputedStyle = origGetComputedStyle;
 
 pushCommand2({ type: "schedule_ir_auto_apply", seq: 1, delay_ms: 60 });
 await new Promise((r) => setTimeout(r, 15));
