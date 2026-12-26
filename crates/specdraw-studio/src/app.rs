@@ -10056,6 +10056,40 @@ mod tests {
         }),
         ..StudioLaunchConfig::default()
       }),
+      {
+        let cls_ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
+        let cls_edge = cls_ws.rendered.scene.edges[0].key.clone();
+        render_with_config(StudioLaunchConfig {
+          initial_sample: BuiltInSample::Class,
+          initial_selected: Some(EntitySelection {
+            id: cls_edge.clone(),
+            kind: EntityKind::Edge,
+          }),
+          initial_context_menu: Some(CanvasContextMenuState {
+            client_x: 240.0,
+            client_y: 220.0,
+            svg_x: Some(240.0),
+            svg_y: Some(220.0),
+            entity: Some(EntitySelection {
+              id: cls_edge,
+              kind: EntityKind::Edge,
+            }),
+          }),
+          ..StudioLaunchConfig::default()
+        })
+      },
+      {
+        let er_ws = StudioWorkspace::from_sample(BuiltInSample::Er).expect("load er");
+        let er_edge = er_ws.rendered.scene.edges[0].key.clone();
+        render_with_config(StudioLaunchConfig {
+          initial_sample: BuiltInSample::Er,
+          initial_selected: Some(EntitySelection {
+            id: er_edge,
+            kind: EntityKind::Edge,
+          }),
+          ..StudioLaunchConfig::default()
+        })
+      },
     ];
 
     let mut emitted = BTreeSet::new();
@@ -10956,5 +10990,172 @@ mod tests {
     assert!(mm_node_html.contains(r#"data-testid="doc-mindmap-layout""#));
     assert!(mm_node_html.contains(r#"data-testid="node-mm-side-left""#));
     assert!(mm_node_html.contains(r#"data-testid="node-mm-badge""#));
+  }
+
+  #[test]
+  fn ssr_renders_visual_svg_connector_builder_and_svg_context_menu_across_all_seven_kinds() {
+    let cases: Vec<(BuiltInSample, String, &[EdgeMarker], bool)> = vec![
+      (
+        BuiltInSample::Class,
+        StudioWorkspace::from_sample(BuiltInSample::Class)
+          .expect("class")
+          .rendered
+          .scene
+          .edges[0]
+          .key
+          .clone(),
+        &EdgeMarker::UML,
+        false,
+      ),
+      (
+        BuiltInSample::Er,
+        StudioWorkspace::from_sample(BuiltInSample::Er)
+          .expect("er")
+          .rendered
+          .scene
+          .edges[0]
+          .key
+          .clone(),
+        &EdgeMarker::ER_PRIMARY,
+        true,
+      ),
+      (
+        BuiltInSample::Sequence,
+        StudioWorkspace::from_sample(BuiltInSample::Sequence)
+          .expect("seq")
+          .rendered
+          .scene
+          .labels[0]
+          .target_id
+          .clone(),
+        &EdgeMarker::SEQUENCE_PRIMARY,
+        true,
+      ),
+      (
+        BuiltInSample::Flowchart,
+        StudioWorkspace::from_sample(BuiltInSample::Flowchart)
+          .expect("flow")
+          .rendered
+          .scene
+          .edges[0]
+          .key
+          .clone(),
+        &EdgeMarker::GENERAL,
+        false,
+      ),
+      (
+        BuiltInSample::Arch,
+        "e1".to_owned(),
+        &EdgeMarker::GENERAL,
+        false,
+      ),
+      (
+        BuiltInSample::State,
+        StudioWorkspace::from_sample(BuiltInSample::State)
+          .expect("state")
+          .rendered
+          .scene
+          .edges[0]
+          .key
+          .clone(),
+        &EdgeMarker::GENERAL,
+        false,
+      ),
+      (
+        BuiltInSample::Mindmap,
+        {
+          let ws = StudioWorkspace::from_sample(BuiltInSample::Mindmap).expect("mm");
+          match &ws.doc.diagram {
+            specdraw_core::ir::Diagram::Mindmap(mm) => specdraw_core::ir::deterministic_edge_key(
+              mm.relations[0].id.as_deref(),
+              &mm.relations[0].from,
+              &mm.relations[0].to,
+              0,
+            ),
+            _ => unreachable!(),
+          }
+        },
+        &EdgeMarker::GENERAL,
+        false,
+      ),
+    ];
+
+    for (sample, edge_key, primary_markers, has_more_toggle) in cases {
+      let html = render_with_config(StudioLaunchConfig {
+        initial_sample: sample,
+        initial_selected: Some(EntitySelection {
+          id: edge_key.clone(),
+          kind: EntityKind::Edge,
+        }),
+        initial_context_menu: Some(CanvasContextMenuState {
+          client_x: 260.0,
+          client_y: 220.0,
+          svg_x: Some(260.0),
+          svg_y: Some(220.0),
+          entity: Some(EntitySelection {
+            id: edge_key.clone(),
+            kind: EntityKind::Edge,
+          }),
+        }),
+        ..StudioLaunchConfig::default()
+      });
+      let kind_name = sample.id();
+      assert!(
+        html.contains(r#"data-testid="edge-visual-preview""#),
+        "{kind_name}: missing live SVG connector preview"
+      );
+      assert!(
+        html.contains(r#"data-testid="edge-visual-badge""#),
+        "{kind_name}: missing semantic visual badge"
+      );
+      assert!(
+        html.contains(r#"data-testid="btn-swap-edge-markers""#),
+        "{kind_name}: missing swap start/end markers button"
+      );
+      for ls in EdgeLineStyle::ALL {
+        assert!(
+          html.contains(&format!(r#"data-testid="edge-line-style-{}""#, ls.as_str())),
+          "{kind_name}: missing SVG line style button {}",
+          ls.as_str()
+        );
+      }
+      for mk in primary_markers {
+        assert!(
+          html.contains(&format!(
+            r#"data-testid="edge-start-marker-{}""#,
+            mk.as_str()
+          )),
+          "{kind_name}: missing start SVG marker button {}",
+          mk.as_str()
+        );
+        assert!(
+          html.contains(&format!(r#"data-testid="edge-end-marker-{}""#, mk.as_str())),
+          "{kind_name}: missing end SVG marker button {}",
+          mk.as_str()
+        );
+      }
+      assert_eq!(
+        html.contains(r#"data-testid="btn-toggle-more-start-markers""#),
+        has_more_toggle,
+        "{kind_name}: unexpected +Arrows toggle presence"
+      );
+      // Verify mirrored left-side SVG orientation on Start buttons & inline SVG context menu icons.
+      assert!(
+        html.contains("translate(38 0) scale(-1 1)"),
+        "{kind_name}: start marker icons must be horizontally mirrored to point left"
+      );
+      assert!(
+        html.contains(r#"class="studio-ctx-mini-svg""#),
+        "{kind_name}: edge context menu must render inline SVG mini connectors"
+      );
+      assert!(
+        !html.contains(r#"class="studio-edge-glyph""#),
+        "{kind_name}: edge presets/menu should no longer use text-only Unicode glyphs"
+      );
+      assert!(
+        !html.to_ascii_lowercase().contains("<foreignobject"),
+        "{kind_name}: must remain pure SVG with zero foreignObject"
+      );
+    }
   }
 }
