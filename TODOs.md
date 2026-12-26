@@ -209,4 +209,29 @@
   - 重置 UA `code` 默认字体并向 `:root` 注入响应式代码字体/字号 CSS 变量，确保 IR 高亮层与 `.studio-shell` 外的 Mermaid 弹窗实时同步生效；收窄子菜单箭头选择器避免污染顶栏 `File`/`Edit`/`View`/`Theme`
   - 在 `highlight.rs` 新增零依赖 `highlight_mermaid_html`（覆盖全部 6 类 Mermaid 图种、YAML frontmatter、`%%` 注释、各类箭头/乌鸦脚、构造型与标签）并接入 `.studio-code-host` 行号槽、空态 placeholder 与零 IPC 滚动同步
 
+---
+
+## Stage 11 — Studio 中英双语界面 (`en` / `zh-CN`) 与应用级设置中心 (`Settings ⌘,`)
+
+- [x] **S11.1** *(DONE)*: 扩展 `preferences.rs` 持久化全局设置并新增零依赖 `i18n.rs`（`en` / `zh-CN`）双语词典与系统语言探测（提交 `b4c184a`；向后兼容既有 `preferences.json`、接入 macOS `NSLocale::preferredLanguages` + POSIX 回退及全领域/14 项诊断双语翻译，162 项测试与 6 项门禁全绿）
+  - 向后兼容既有 `preferences.json`（`#[serde(default)]`）：新增 `StudioPreferences` 涵盖 `locale`（`System`/`En`/`ZhCn`）、`appearance`（`FollowDocument`/`Light`/`Dark`）、代码字体/字号、`auto_apply_ir`、`show_grid`、`default_flow_mode`、`mermaid_auto_enhance`、`default_png_scale` 与 `default_export_themes`
+  - macOS 通过已依赖的 `objc2-foundation` `NSLocale::preferredLanguages` 探测系统语言（兼容 Finder/Dock 启动无 `LANG` 场景），Linux/Windows 回退 `LC_ALL`/`LANG`；`cfg!(test)` 保持确定性默认 `En`
+  - 新建 `crates/specdraw-studio/src/i18n.rs` 强类型 `UiLocale` 与覆盖全界面的中英双语翻译函数，补齐向后兼容、持久化与语言探测单测
+- [x] **S11.2** *(DONE)*: 构建独立「设置」弹窗 (`Settings ⌘,`)、顶栏入口与界面明暗外观解耦，并精简右侧 `Theme` 面板（提交 `b8a8224`；挂载于工作台与 Transform 容器外，落地四大分组、顶栏齿轮入口与外观解耦，162 项测试与 6 项门禁全绿）
+  - 基于 `dioxus-shadcn` `Dialog` 挂载于 `ResizablePanelGroup` 与 Transform 容器外，支持顶栏齿轮按钮、`File`/`View` 菜单、`⌘,` 快捷键、`⌘K` 与 IR 工具栏 `Aa` 入口直达
+  - 四大分组：General（语言实时切换、窗口外观 Follow Document / Light / Dark）、Editor（代码字体/自定义字体/字号/中英预览、默认 Auto-Apply）、Canvas & Import（网格、默认连线动画模式、Mermaid Auto-Enhance）、Export & Data（默认 PNG 倍率与双主题、`preferences.json` 路径展示、`Clear Recent Files`、`Reset All Settings`）
+  - 解耦 Studio 界面明暗 `ui_theme` 与文档 `theme.preset`（默认 Follow Document 保持原有行为），精简右侧 `Theme` 面板专注当前文档主题与 Token 并提供跳转 Settings 快捷入口
+- [x] **S11.3** *(DONE)*: 完成 Studio 顶栏、四组菜单栏、左侧大纲/IR 侧栏、底部画布工具栏、Minimap 与状态栏全量中英双语化（提交 `e828a8f`；同步文件芯片、图种与质检徽标及拖放覆盖层，162 项测试与 6 项门禁全绿）
+  - 覆盖顶栏芯片/按钮、`File`/`Edit`/`View`/`Theme` 菜单项、左栏 `Outline`/`IR` 切换与提示、底部 `Toolbar`（`+ Node`/`Auto-Layout`/`Undo`/`Redo`/`Flow`/`Fit`/`Map`）、`Minimap`、文件拖放覆盖层与状态栏
+- [x] **S11.4** *(DONE)*: 完成右侧 `Inspector`（全 7 类图种）、`Lint` 质检卡片、`Theme` 与 `Export` 四大面板全量中英双语化（提交 `481bb7d`；覆盖全 7 图种节点/连线与 SVG 连线构建器、14 项诊断中文标题/建议与快捷修复，162 项测试与 6 项门禁全绿）
+  - 覆盖 7 类图种节点/边/文档面板、SVG 图形化连线构建器与端头提示、多选对齐/分布面板
+  - `specdraw-core` CLI/MCP 诊断 JSON 维持英文契约不变；Studio `Lint` 面板在 UI 层提供双语标题/说明/修复建议与快捷修复按钮（保留英文原始诊断码徽章）
+- [x] **S11.5** *(DONE)*: 完成全部 7 个弹窗/浮层（5 类右键菜单、`⌘K` 命令面板、Mermaid 导入、新建图表、未保存防丢、快捷键速查、设置）、`Sonner` 通知与动态窗口标题中英双语化（提交 `e389b5c`；`⌘K` 支持中英双语关键词检索，长生命周期异步回调动态读取当前语言，164 项全仓测试与 6 项门禁全绿）
+  - 升级 `state.rs::build_command_actions` 接收 `UiLocale`，`zh-CN` 模式下保留中英双语搜索关键词（输「导出」或 `export` 均可命中）
+  - 同步 Toast 通知文案与 `• <file> — SpecDraw` 动态窗口标题
+- [x] **S11.6** *(DONE)*: 补齐 `en` / `zh-CN` 双语与 Settings 弹窗 `dioxus-ssr` 回归测试，跑通全仓 6 项强制门禁并重编签名验收本地 `dist/SpecDraw.app`（提交 `a42a3f5`；扩展 CSS utility 守卫并新增全工作台/7 弹窗双语、`⌘K` 中英双语检索、`Lint` 中文建议+英文诊断码、浅/深外观解耦与容器外挂载 SSR 回归，全仓 165/165 测试、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 打包签名与 `codesign --verify --deep --strict` 通过）
+  - 扩展 `crates/specdraw-studio/src/app.rs` SSR 测试覆盖 Settings 四分组、外观解耦、中英切换及 CSS utility 守卫
+  - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新打包并 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
+
+
 
