@@ -2,16 +2,17 @@
 name: specdraw
 description: >-
   Generate publication-grade engineering diagrams (layered architecture `arch`,
-  C4 software architecture `c4`, balanced mindmaps `mindmap`, UML sequence
-  diagrams `sequence`, nested flowcharts `flowchart`, UML class diagrams
-  `class`, ER schemas `er`, and finite state machines `state`) from a single
-  declarative IR (`.specdraw.yaml` / `.specdraw.json`) using the Pure-Rust
-  `specdraw` CLI or stdio MCP server, with deterministic 8-gate geometric
-  self-checking, Mermaid one-way import (`flowchart`/`graph`, `sequenceDiagram`,
-  `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`,
-  `C4Context`/`C4Container`/`C4Component`), and multi-theme SVG, PNG, and vector
-  PDF export. Use whenever the user asks to draw a system architecture or C4
-  diagram, mindmap, UML sequence/class/state diagram, ER schema, flowchart,
+  C4 software architecture `c4`, publication-grade Gantt roadmaps `gantt`,
+  balanced mindmaps `mindmap`, UML sequence diagrams `sequence`, nested
+  flowcharts `flowchart`, UML class diagrams `class`, ER schemas `er`, and
+  finite state machines `state`) from a single declarative IR (`.specdraw.yaml`
+  / `.specdraw.json`) using the Pure-Rust `specdraw` CLI or stdio MCP server,
+  with deterministic 8-gate geometric self-checking, Mermaid one-way import
+  (`flowchart`/`graph`, `sequenceDiagram`, `mindmap`, `classDiagram`,
+  `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`,
+  `gantt`), and multi-theme SVG, PNG, and vector PDF export. Use whenever the
+  user asks to draw a system architecture or C4 diagram, Gantt chart or release
+  roadmap, mindmap, UML sequence/class/state diagram, ER schema, flowchart,
   workflow, dataflow, or engineering illustration.
 ---
 
@@ -49,6 +50,7 @@ cargo install specdraw-cli
 | Domain model / traits / interfaces / classes | `class` | Compound `dagre` packages + UML markers + 8px A* | DDD models, OOP hierarchies, Rust traits & structs |
 | Relational database tables & foreign keys | `er` | Compound `dagre` domains + Crow's-Foot + 8px A* | SQL schemas, PK/FK/UK columns, cardinality modeling |
 | Finite state machine / lifecycle transitions | `state` | Compound `dagre` composite regions + self-loops + 8px A* | Order lifecycles, protocol states, guard/action rules |
+| Project schedule / release roadmap / milestones | `gantt` | Pure-Rust calendar timeline + swimlanes + 8px A* dependencies | Release plans, milestones, progress bars & critical-path schedules |
 
 ### Practical Selection & Aspect-Ratio Rules
 - **`arch` vs `flowchart`**: Use `arch` when components belong to horizontal architectural tiers (Client → Gateway → Services → Storage) and you want clean 12-column swimlane symmetry. Use `flowchart` when branching decisions (`decision`), retries, or nested execution subgraphs dominate. You can upgrade any existing IR flowchart to `arch` via `specdraw convert flow.specdraw.yaml --to arch` (or MCP `specdraw_convert`).
@@ -62,7 +64,7 @@ cargo install specdraw-cli
 - Start from `specdraw init --kind <kind>` (or MCP `specdraw_init`) or copy the closest example in [examples/](examples/).
 - Consult [references/ir-quickref.md](references/ir-quickref.md) for exact allowed fields — **unknown fields are strictly rejected** (`deny_unknown_fields`).
 - Wrap code symbols, crate names, or CLI flags in backticks (e.g. `` "`specdraw` + MCP" ``) to automatically render inline `JetBrains Mono`.
-- Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 8 diagram kinds also accept optional inline `tone`, `color` (`#RRGGBB`), `animated: true | false`, `line_style` (`solid|dashed|dotted|thick`), `start_marker`, and `end_marker` (12 symmetric markers including arrows, UML diamonds/triangles, dot, cross, and Crow's-Foot). Omit inline visual fields when semantic `kind`/`from_card`/`to_card` already expresses the target connector.
+- Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 9 diagram kinds also accept optional inline `tone`, `color` (`#RRGGBB`), `animated: true | false`, `line_style` (`solid|dashed|dotted|thick`), `start_marker`, and `end_marker` (12 symmetric markers including arrows, UML diamonds/triangles, dot, cross, and Crow's-Foot). Omit inline visual fields when semantic `kind`/`from_card`/`to_card` already expresses the target connector.
 - To convert existing Mermaid files into canonical IR v0.1, run `specdraw import input.mmd --from mermaid [--theme editorial-light|editorial-dark|blueprint|academic|sketch] [--enhance] [--as-arch]` (or MCP `specdraw_import` with `path`, `theme`, `enhance: true`, and optional `target_kind: "arch"`).
 - To canonicalize formatting, switch YAML ↔ JSON, or clean up stale `overrides`, run `specdraw fmt diagram.specdraw.yaml --prune-overrides --in-place` (or MCP `specdraw_format`).
 

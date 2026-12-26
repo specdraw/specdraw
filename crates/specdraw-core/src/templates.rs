@@ -319,6 +319,31 @@ diagram:
     - { from: "api", to: "ext_auth", label: "校验令牌", technology: "OIDC", kind: "dashed" }
 "#;
 
+const GANTT_TEMPLATE: &str = r#"version: "0.1"
+meta:
+  slug: "__SLUG__"
+  title: "项目里程碑甘特图"
+  subtitle: "核心需求评审、并行研发与上线发布计划"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "gantt"
+  today: "2026-04-18"
+  sections:
+    - { id: "sec_plan", title: "规划与设计", tone: "blue" }
+    - { id: "sec_build", title: "研发与交付", tone: "green" }
+  tasks:
+    - { id: "t_spec", label: "需求与架构设计", section: "sec_plan", start: "2026-04-01", duration: "12d", status: "done", progress: 100, owner: "@arch" }
+    - { id: "t_backend", label: "核心服务实现", section: "sec_build", after: ["t_spec"], duration: "18d", status: "active", progress: 60, owner: "@core" }
+    - { id: "t_qa", label: "集成测试与压测", section: "sec_build", after: ["t_backend"], duration: "10d", status: "critical", owner: "@qa" }
+    - { id: "m_release", label: "正式发布上线", section: "sec_build", after: ["t_qa"], status: "milestone", owner: "GA" }
+  dependencies:
+    - { from: "t_spec", to: "t_backend", kind: "main" }
+    - { from: "t_qa", to: "m_release", kind: "main" }
+"#;
+
 /// Generates a minimal, valid, 0-lint starter YAML string for `kind`.
 #[must_use]
 pub fn starter_yaml(kind: DiagramKind, slug: &str) -> String {
@@ -336,6 +361,7 @@ pub fn starter_yaml(kind: DiagramKind, slug: &str) -> String {
     DiagramKind::Er => ER_TEMPLATE,
     DiagramKind::State => STATE_TEMPLATE,
     DiagramKind::C4 => C4_TEMPLATE,
+    DiagramKind::Gantt => GANTT_TEMPLATE,
   };
   tpl.replace("__SLUG__", clean_slug)
 }

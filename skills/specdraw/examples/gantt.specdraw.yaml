@@ -1,0 +1,49 @@
+version: "0.1"
+meta:
+  slug: "example-gantt-roadmap"
+  title: "Q2 平台架构升级路线图"
+  subtitle: "基础设施迁移、核心服务切换与上线里程碑"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "gantt"
+  today: "2026-04-20"
+  sections:
+    - { id: "sec_infra", title: "基础设施准备", tone: "blue" }
+    - { id: "sec_app", title: "业务服务迁移", tone: "green" }
+  tasks:
+    - id: "rfc"
+      label: "技术方案评审"
+      section: "sec_infra"
+      start: "2026-04-01"
+      duration: "10d"
+      status: "done"
+      progress: 100
+      owner: "@arch"
+    - id: "cluster"
+      label: "多区集群与网格部署"
+      section: "sec_infra"
+      after: ["rfc"]
+      duration: "16d"
+      status: "active"
+      progress: 65
+      owner: "@sre"
+    - id: "canary"
+      label: "灰度切流与压测"
+      section: "sec_app"
+      after: ["cluster"]
+      duration: "14d"
+      status: "critical"
+      progress: 20
+      owner: "@backend"
+    - id: "m_launch"
+      label: "全量上线里程碑"
+      section: "sec_app"
+      after: ["canary"]
+      status: "milestone"
+      owner: "GA"
+  dependencies:
+    - { from: "cluster", to: "canary", kind: "main" }
+    - { from: "canary", to: "m_launch", kind: "main" }

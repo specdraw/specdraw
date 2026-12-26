@@ -383,6 +383,22 @@ fn ssr_emitted_base_utility_classes_are_backed_by_studio_css() {
       }),
       ..StudioLaunchConfig::default()
     }),
+    render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Gantt,
+      initial_selected: Some(EntitySelection {
+        id: "timeline_engine".to_owned(),
+        kind: EntityKind::Node,
+      }),
+      ..StudioLaunchConfig::default()
+    }),
+    render_with_config(StudioLaunchConfig {
+      initial_sample: BuiltInSample::Gantt,
+      initial_selected: Some(EntitySelection {
+        id: "d_crit_beta".to_owned(),
+        kind: EntityKind::Edge,
+      }),
+      ..StudioLaunchConfig::default()
+    }),
     {
       let cls_ws = StudioWorkspace::from_sample(BuiltInSample::Class).expect("load class");
       let cls_edge = cls_ws.rendered.scene.edges[0].key.clone();
@@ -2153,5 +2169,52 @@ fn ssr_renders_c4_bilingual_inspectors_mermaid_preset_and_css_utilities() {
       && c4_edge_zh.contains("双向箭头")
       && c4_edge_zh.contains(r#"data-testid="edge-bidirectional-switch""#),
     "C4 zh-CN SSR must localize C4 badge, level selector, protocol field, and edge controls"
+  );
+}
+
+#[test]
+fn ssr_renders_gantt_bilingual_inspectors_mermaid_preset_and_css_utilities() {
+  use crate::preferences::{LocalePreference, StudioPreferences};
+
+  let gantt_node_en = render_with_config(StudioLaunchConfig {
+    initial_sample: BuiltInSample::Gantt,
+    initial_selected: Some(EntitySelection {
+      id: "timeline_engine".to_owned(),
+      kind: EntityKind::Node,
+    }),
+    initial_mermaid_open: true,
+    ..StudioLaunchConfig::default()
+  });
+  assert!(
+    gantt_node_en.contains(r#"data-diagram-kind="gantt""#)
+      && gantt_node_en.contains(r#"data-testid="doc-gantt-tick-unit""#)
+      && gantt_node_en.contains(r#"data-testid="doc-gantt-today""#)
+      && gantt_node_en.contains(r#"data-testid="node-gantt-status""#)
+      && gantt_node_en.contains(r#"data-testid="node-gantt-progress""#)
+      && gantt_node_en.contains(r#"data-testid="node-gantt-start""#)
+      && gantt_node_en.contains(r#"data-testid="node-gantt-duration""#)
+      && gantt_node_en.contains(r#"data-testid="mermaid-preset-gantt""#),
+    "Gantt English SSR must render time axis, today baseline, task status/progress/dates, and Gantt Mermaid preset"
+  );
+
+  let gantt_edge_zh = render_with_config(StudioLaunchConfig {
+    initial_sample: BuiltInSample::Gantt,
+    initial_selected: Some(EntitySelection {
+      id: "d_crit_beta".to_owned(),
+      kind: EntityKind::Edge,
+    }),
+    initial_editor_prefs: Some(StudioPreferences {
+      locale: LocalePreference::ZhCn,
+      ..StudioPreferences::default()
+    }),
+    ..StudioLaunchConfig::default()
+  });
+  assert!(
+    gantt_edge_zh.contains("甘特图")
+      && gantt_edge_zh.contains("时间刻度")
+      && gantt_edge_zh.contains("今日基线")
+      && gantt_edge_zh.contains("依赖说明")
+      && gantt_edge_zh.contains(r#"data-testid="edge-kind-main""#),
+    "Gantt zh-CN SSR must localize Gantt badge, tick unit, today baseline, and dependency inspector"
   );
 }

@@ -323,6 +323,7 @@
         <option value="class-order-domain.specdraw.yaml">UML Class (class)</option>
         <option value="er-saas-billing.specdraw.yaml">ER Schema (er)</option>
         <option value="state-order-lifecycle.specdraw.yaml">State Machine (state)</option>
+        <option value="gantt-release-roadmap.specdraw.yaml">Gantt Roadmap (gantt)</option>
       </select>
       <select id="theme-select" aria-label="Theme">
         <option value="1">Editorial Light</option>
@@ -376,7 +377,7 @@
     </section>
   </main>
 
-  <dialog id="mermaid-dialog" class="mermaid-dialog" aria-labelledby="mermaid-dialog-title">
+  <dialog id="mermaid-dialog" class="mermaid-dialog" closedby="any" aria-labelledby="mermaid-dialog-title">
     <div class="dialog-body">
       <div class="dialog-head">
         <h2 id="mermaid-dialog-title">Import from Mermaid</h2>
@@ -388,9 +389,10 @@
           <button id="mmd-sample-er" type="button">ER</button>
           <button id="mmd-sample-state" type="button">State</button>
           <button id="mmd-sample-c4" type="button">C4</button>
+          <button id="mmd-sample-gantt" type="button">Gantt</button>
         </div>
       </div>
-      <p class="dialog-desc">Paste Mermaid <code>flowchart</code>/<code>graph</code>, <code>sequenceDiagram</code>, <code>mindmap</code>, <code>classDiagram</code>, <code>erDiagram</code>, <code>stateDiagram-v2</code>, or <code>C4Context</code>/<code>C4Container</code>/<code>C4Component</code> to convert into canonical <code>.specdraw.yaml</code> and run all 8 geometric lint gates.</p>
+      <p class="dialog-desc">Paste Mermaid <code>flowchart</code>/<code>graph</code>, <code>sequenceDiagram</code>, <code>mindmap</code>, <code>classDiagram</code>, <code>erDiagram</code>, <code>stateDiagram-v2</code>, <code>C4Context</code>/<code>C4Container</code>/<code>C4Component</code>, or <code>gantt</code> to convert into canonical <code>.specdraw.yaml</code> and run all 8 geometric lint gates.</p>
       <textarea id="mermaid-input" class="dialog-textarea" spellcheck="false" aria-label="Mermaid source"></textarea>
       <div class="dialog-options">
         <label class="dialog-option">
@@ -433,6 +435,8 @@
       'stateDiagram-v2\n  direction TB\n  [*] --> Created\n  state "Payment Phase" as Payment {\n    Authorizing --> Authorizing : retry [attempts < 3] / switchChannel()\n    state PayCheck <<choice>>\n    Authorizing --> PayCheck : webhook_recv\n    PayCheck --> Paid : [verified == true]\n  }\n  Created --> Authorizing : submit_pay\n  PayCheck --> Cancelled : [timeout]\n  Paid --> Fulfilled : ship_confirmed\n  Fulfilled --> [*]\n  Cancelled --> [*]\n  classDef ok fill:#dcfce7\n  class Paid,Fulfilled ok';
     const MERMAID_C4_SAMPLE =
       'C4Container\n  title Online Banking C4 Container Architecture\n  Person(customer, "Banking Customer", "Personal banking account holder")\n  System_Boundary(c1, "Internet Banking System") {\n    Container(web_app, "Web Application", "React, TypeScript", "Delivers customer SPA")\n    Container(api_app, "API Application", "Rust, Axum", "Provides JSON/HTTPS API")\n    ContainerDb(db, "Database", "PostgreSQL", "Stores accounts and credentials")\n    ContainerQueue(events, "Audit Event Bus", "Kafka", "Streams settlement events")\n  }\n  System_Ext(mainframe, "Mainframe Banking System", "Core ledger balances")\n  Rel(customer, web_app, "Visits & signs in", "HTTPS")\n  Rel(web_app, api_app, "Makes API calls", "JSON / HTTPS")\n  Rel(api_app, db, "Reads & writes", "SQL / TLS")\n  Rel(api_app, events, "Publishes events", "Kafka Async")\n  Rel(api_app, mainframe, "Queries ledger", "XML / HTTPS")';
+    const MERMAID_GANTT_SAMPLE =
+      'gantt\n  title Cloud Platform v2.0 Migration Roadmap\n  dateFormat YYYY-MM-DD\n  axisFormat %b %d\n  excludes weekends\n  section Foundation\n  Architecture RFC & Signoff :done, rfc, 2026-02-02, 14d\n  Multi-Region VPC & Mesh    :done, vpc, after rfc, 18d\n  Zero-Downtime DB Sharding  :crit, active, db, after vpc, 24d\n  section Application Cutover\n  Gateway Canary Routing     :active, gw, 2026-03-02, 21d\n  Payment Service Cutover    :crit, pay, after db gw, 16d\n  Full Traffic Cutover       :milestone, cutover, after pay, 0d';
 
     const editor = document.getElementById('ir-input');
     const presetSelect = document.getElementById('preset-select');
@@ -472,6 +476,7 @@
     const mmdSampleErBtn = document.getElementById('mmd-sample-er');
     const mmdSampleStateBtn = document.getElementById('mmd-sample-state');
     const mmdSampleC4Btn = document.getElementById('mmd-sample-c4');
+    const mmdSampleGanttBtn = document.getElementById('mmd-sample-gantt');
 
     const enc = new TextEncoder();
     const dec = new TextDecoder();
@@ -823,16 +828,26 @@
       svgHost.dataset.flowMode = flowSelect.value;
     });
 
-    // Native <dialog> Mermaid importer with backdrop light-dismiss fallback.
+    // Native <dialog closedby="any"> Mermaid importer with Safari pointer-bounds light-dismiss fallback.
     importMmdBtn.addEventListener('click', () => {
       mermaidError.textContent = '';
       if (!mermaidInput.value.trim()) mermaidInput.value = MERMAID_FLOW_SAMPLE;
       mermaidDialog.showModal();
     });
     mermaidCancelBtn.addEventListener('click', () => mermaidDialog.close());
-    mermaidDialog.addEventListener('click', (e) => {
-      if (e.target === mermaidDialog) mermaidDialog.close();
-    });
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e, dialog) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      mermaidDialog.addEventListener('pointerdown', (e) => {
+        pressedOutside = outside(e, mermaidDialog);
+      });
+      mermaidDialog.addEventListener('pointerup', (e) => {
+        if (pressedOutside && outside(e, mermaidDialog)) mermaidDialog.close();
+      });
+    }
     mmdSampleFlowBtn.addEventListener('click', () => {
       mermaidError.textContent = '';
       mermaidInput.value = MERMAID_FLOW_SAMPLE;
@@ -860,6 +875,10 @@
     mmdSampleC4Btn.addEventListener('click', () => {
       mermaidError.textContent = '';
       mermaidInput.value = MERMAID_C4_SAMPLE;
+    });
+    mmdSampleGanttBtn.addEventListener('click', () => {
+      mermaidError.textContent = '';
+      mermaidInput.value = MERMAID_GANTT_SAMPLE;
     });
     mermaidConvertBtn.addEventListener('click', () => {
       if (!wasm || (!wasm.wasm_import_mermaid_opts && !wasm.wasm_import_mermaid)) return;

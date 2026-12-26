@@ -1,0 +1,15 @@
+gantt
+    title Cloud Platform v2.0 Migration Roadmap
+    dateFormat YYYY-MM-DD
+    axisFormat %b %d
+    excludes weekends
+
+    section Foundation
+    Architecture RFC & Signoff :done, rfc, 2026-02-02, 14d
+    Multi-Region VPC & Mesh    :done, vpc, after rfc, 18d
+    Zero-Downtime DB Sharding  :crit, active, db, after vpc, 24d
+
+    section Application Cutover
+    Gateway Canary Routing     :active, gw, 2026-03-02, 21d
+    Payment Service Cutover    :crit, pay, after db gw, 16d
+    Full Traffic Cutover       :milestone, cutover, after pay, 0d

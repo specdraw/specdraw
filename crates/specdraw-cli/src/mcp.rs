@@ -148,13 +148,13 @@ fn tool_definitions() -> Value {
   json!([
     {
       "name": "specdraw_schema",
-      "description": "Export the canonical IR v0.1 JSON Schema (full Document or specific diagram kind: arch, mindmap, sequence, flowchart, class, er, state, c4).",
+      "description": "Export the canonical IR v0.1 JSON Schema (full Document or specific diagram kind: arch, mindmap, sequence, flowchart, class, er, state, c4, gantt).",
       "inputSchema": {
         "type": "object",
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["arch", "mindmap", "sequence", "flowchart", "class", "er", "state", "c4"],
+            "enum": ["arch", "mindmap", "sequence", "flowchart", "class", "er", "state", "c4", "gantt"],
             "description": "Optional diagram kind to scope schema; omit for full Document schema."
           }
         },
@@ -163,13 +163,13 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_init",
-      "description": "Generate a clean, zero-lint starter IR template for arch, mindmap, sequence, flowchart, class, er, state, or c4.",
+      "description": "Generate a clean, zero-lint starter IR template for arch, mindmap, sequence, flowchart, class, er, state, c4, or gantt.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["arch", "mindmap", "sequence", "flowchart", "class", "er", "state", "c4"]
+            "enum": ["arch", "mindmap", "sequence", "flowchart", "class", "er", "state", "c4", "gantt"]
           },
           "format": {
             "type": "string",
@@ -269,7 +269,7 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert a Mermaid diagram from `path` or `source` (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, or C4Context/C4Container/C4Component) into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
+      "description": "Convert a Mermaid diagram from `path` or `source` (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Context/C4Container/C4Component, or gantt) into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -284,7 +284,7 @@ fn tool_definitions() -> Value {
           },
           "source": {
             "type": "string",
-            "description": "Raw Mermaid source text (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, or C4Context/C4Container/C4Component)."
+            "description": "Raw Mermaid source text (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Context/C4Container/C4Component, or gantt)."
           },
           "format": {
             "type": "string",
@@ -1047,8 +1047,9 @@ pub fn parse_kind(raw: &str) -> Result<DiagramKind, String> {
     "er" => Ok(DiagramKind::Er),
     "state" => Ok(DiagramKind::State),
     "c4" => Ok(DiagramKind::C4),
+    "gantt" => Ok(DiagramKind::Gantt),
     other => Err(format!(
-      "Unknown diagram kind '{other}'; expected one of: arch, mindmap, sequence, flowchart, class, er, state, c4"
+      "Unknown diagram kind '{other}'; expected one of: arch, mindmap, sequence, flowchart, class, er, state, c4, gantt"
     )),
   }
 }
@@ -1110,6 +1111,9 @@ mod tests {
       json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"specdraw_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/c4-containers.mmd")}}}),
       json!({"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"specdraw_init","arguments":{"kind":"c4","format":"yaml","slug":"c4-demo"}}}),
       json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"specdraw_schema","arguments":{"kind":"c4"}}}),
+      json!({"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"specdraw_import","arguments":{"from":"mermaid","source": include_str!("../../../fixtures/mermaid/release-gantt.mmd")}}}),
+      json!({"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"specdraw_init","arguments":{"kind":"gantt","format":"yaml","slug":"gantt-demo"}}}),
+      json!({"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"specdraw_schema","arguments":{"kind":"gantt"}}}),
     ];
 
     let mut input = String::new();
@@ -1126,8 +1130,8 @@ mod tests {
       .lines()
       .map(|l| serde_json::from_str(l).expect("valid JSON-RPC response"))
       .collect();
-    // 15 requests with IDs (notification produces no response).
-    assert_eq!(lines.len(), 15);
+    // 18 requests with IDs (notification produces no response).
+    assert_eq!(lines.len(), 18);
 
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "specdraw");
     let tools = lines[1]["result"]["tools"].as_array().expect("tools array");
@@ -1216,6 +1220,30 @@ mod tests {
       .as_str()
       .expect("c4 schema");
     assert!(c4_schema.contains("C4ElementKind"));
+
+    // Gantt import, init, and schema responses succeed cleanly.
+    assert_eq!(lines[15]["result"]["isError"], false);
+    let gantt_import_payload: Value = serde_json::from_str(
+      lines[15]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("gantt import"),
+    )
+    .expect("parse gantt import");
+    assert_eq!(gantt_import_payload["ok"], true);
+    assert_eq!(gantt_import_payload["source_kind"], "gantt");
+    let gantt_init_yaml = lines[16]["result"]["content"][0]["text"]
+      .as_str()
+      .expect("gantt init yaml");
+    assert_eq!(
+      Document::from_yaml(gantt_init_yaml)
+        .expect("parse gantt init")
+        .kind(),
+      DiagramKind::Gantt
+    );
+    let gantt_schema = lines[17]["result"]["content"][0]["text"]
+      .as_str()
+      .expect("gantt schema");
+    assert!(gantt_schema.contains("GanttTaskStatus"));
   }
 
   #[test]

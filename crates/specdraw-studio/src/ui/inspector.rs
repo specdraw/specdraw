@@ -21,8 +21,8 @@ use specdraw_core::diagnostics::{DiagnosticCode, Severity};
 use specdraw_core::ir::{
   ArchShape, C4ElementKind, C4Level, Cardinality, ClassMember, ClassRelationKind, ClassStereotype,
   Corridor, DiagramKind, EdgeKind, EdgeLineStyle, EdgeMarker, ErColumn, ErKeyKind, FlowDirection,
-  FlowShape, MessageKind, MindmapLayout, MindmapSide, ParticipantKind, Side, StateKind,
-  ThemeConfig, ThemePreset, Tone, Visibility,
+  FlowShape, GanttTaskStatus, GanttTickUnit, MessageKind, MindmapLayout, MindmapSide,
+  ParticipantKind, Side, StateKind, ThemeConfig, ThemePreset, Tone, Visibility,
 };
 use specdraw_core::theme::ResolvedTheme;
 
@@ -112,6 +112,8 @@ pub(crate) fn StudioRightPane() -> Element {
 #[component]
 pub(crate) fn InspectorTabBody() -> Element {
   let mut ctx = use_context::<StudioCtx>();
+  let mut gantt_today_draft = use_signal(String::new);
+  let mut last_synced_gantt_today = use_signal(|| Option::<String>::None);
   if (ctx.right_collapsed)() || (ctx.right_tab)() != "inspector" {
     return rsx! {};
   }
@@ -191,6 +193,13 @@ pub(crate) fn InspectorTabBody() -> Element {
     .filter(|s| s.kind == EntityKind::Node)
     .and_then(|s| ws_read.node_semantics(&s.id));
   let diagram_layout_cfg = ws_read.diagram_layout_config();
+  if let DiagramLayoutConfig::Gantt { ref today, .. } = diagram_layout_cfg {
+    let cur = today.clone().unwrap_or_default();
+    if last_synced_gantt_today.peek().as_deref() != Some(cur.as_str()) {
+      gantt_today_draft.set(cur.clone());
+      last_synced_gantt_today.set(Some(cur));
+    }
+  }
   let report = ws_read.effective_report();
   let crossings = report.metrics.crossings.unwrap_or(0);
   let node_count = report.metrics.node_count;
@@ -352,6 +361,114 @@ pub(crate) fn InspectorTabBody() -> Element {
                           }
                         }
                       },
+                      DiagramLayoutConfig::Gantt { tick_unit: cur_unit, today: cur_today } => {
+                        let orig_today = cur_today.clone().unwrap_or_default();
+                        let orig_today_esc = orig_today.clone();
+                        rsx! {
+                          div {
+                            class: "studio-field-row",
+                            "data-testid": "doc-gantt-tick-unit",
+                            span { class: "studio-kv-label", {locale.t("Time Axis", "时间刻度")} }
+                            div {
+                              class: "studio-segmented",
+                              role: "group",
+                              "aria-label": locale.t("Gantt time axis scale", "甘特图时间轴刻度"),
+                              for unit in GanttTickUnit::ALL {
+                                button {
+                                  key: "doc-gantt-{unit.as_str()}",
+                                  r#type: "button",
+                                  class: if cur_unit == unit {
+                                    "studio-segmented-btn is-active"
+                                  } else {
+                                    "studio-segmented-btn"
+                                  },
+                                  "aria-pressed": (cur_unit == unit).to_string(),
+                                  "data-testid": "doc-gantt-tick-{unit.as_str()}",
+                                  onclick: move |_| {
+                                    if workspace.write().set_gantt_tick_unit(unit).unwrap_or(false) {
+                                      ctx.sync_peers_to_js(&workspace.read());
+                                    }
+                                  },
+                                  "{i18n::gantt_tick_unit_label(locale, unit)}"
+                                }
+                              }
+                            }
+                          }
+                          div {
+                            class: "flex flex-col gap-1",
+                            div {
+                              class: "flex items-center justify-between gap-2",
+                              label { class: "studio-kv-label", {locale.t("Today Baseline (YYYY-MM-DD)", "今日基线 (YYYY-MM-DD)")} }
+                              if cur_today.is_some() {
+                                button {
+                                  r#type: "button",
+                                  class: "text-xs text-muted-foreground hover:text-foreground",
+                                  "data-testid": "doc-gantt-today-clear",
+                                  onclick: move |_| {
+                                    if workspace.write().set_gantt_today(None).unwrap_or(false) {
+                                      gantt_today_draft.set(String::new());
+                                      ctx.sync_peers_to_js(&workspace.read());
+                                    }
+                                  },
+                                  {locale.t("Clear", "清除")}
+                                }
+                              }
+                            }
+                            Input {
+                              value: gantt_today_draft(),
+                              placeholder: "2026-03-18".to_owned(),
+                              size: InputSize::Sm,
+                              "aria-label": locale.t("Gantt today baseline date", "甘特图今日基线日期"),
+                              "data-testid": "doc-gantt-today",
+                              on_value_change: move |v| gantt_today_draft.set(v),
+                              oncompositionstart: move |_| ime_composing.set(true),
+                              oncompositionend: move |_| ime_composing.set(false),
+                              onblur: move |_| {
+                                let v = gantt_today_draft();
+                                let res = workspace
+                                  .write()
+                                  .set_gantt_today((!v.trim().is_empty()).then_some(v.as_str()));
+                                match res {
+                                  Ok(true) => ctx.sync_peers_to_js(&workspace.read()),
+                                  Ok(false) => {}
+                                  Err(err) => ctx.push_notice(
+                                    locale.t("Invalid Date", "日期格式无效"),
+                                    err,
+                                    NoticeLevel::Warning,
+                                  ),
+                                }
+                              },
+                              onkeydown: move |e: KeyboardEvent| {
+                                if e.key() == Key::Enter && !ime_composing() {
+                                  e.prevent_default();
+                                  e.stop_propagation();
+                                  let v = gantt_today_draft();
+                                  let res = workspace
+                                    .write()
+                                    .set_gantt_today((!v.trim().is_empty()).then_some(v.as_str()));
+                                  match res {
+                                    Ok(true) => ctx.sync_peers_to_js(&workspace.read()),
+                                    Ok(false) => {}
+                                    Err(err) => ctx.push_notice(
+                                      locale.t("Invalid Date", "日期格式无效"),
+                                      err,
+                                      NoticeLevel::Warning,
+                                    ),
+                                  }
+                                  return;
+                                }
+                                if e.key() == Key::Escape {
+                                  e.prevent_default();
+                                  e.stop_propagation();
+                                  gantt_today_draft.set(orig_today_esc.clone());
+                                  return;
+                                }
+                                stop_text_input_shortcut_bubble(&e);
+                              },
+                            }
+                          }
+                        }
+                      }
                       DiagramLayoutConfig::MindmapLayout(cur_layout) => rsx! {
                         div {
                           class: "studio-field-row",
@@ -1159,6 +1276,126 @@ pub(crate) fn InspectorTabBody() -> Element {
                                                   {
                                                     ctx.sync_peers_to_js(&workspace.read());
                                                   }
+                                                },
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      NodeSemantics::Gantt { status, progress, start, duration, owner } => {
+                                        let id_st = sel_id.clone();
+                                        let id_prog = sel_id.clone();
+                                        let id_s_blur = sel_id.clone();
+                                        let id_s_enter = sel_id.clone();
+                                        let id_d_blur = sel_id.clone();
+                                        let id_d_enter = sel_id.clone();
+                                        let orig_start = start.unwrap_or_default();
+                                        let orig_dur = duration.unwrap_or_default();
+                                        let _orig_owner = owner;
+                                        let cur_prog = f64::from(progress.unwrap_or(match status {
+                                          GanttTaskStatus::Done => 100,
+                                          _ => 0,
+                                        }));
+                                        rsx! {
+                                          label { class: "studio-kv-label", {locale.t("Task Status", "任务状态")} }
+                                          NativeSelect {
+                                            size: NativeSelectSize::Sm,
+                                            "aria-label": locale.t("Gantt task status", "甘特图任务状态"),
+                                            "data-testid": "node-gantt-status",
+                                            on_value_change: move |v: String| {
+                                              if let Some(next_st) = GanttTaskStatus::parse(&v) {
+                                                let next_prog = match next_st {
+                                                  GanttTaskStatus::Milestone => None,
+                                                  GanttTaskStatus::Done => Some(100),
+                                                  _ => progress,
+                                                };
+                                                ctx.do_commit_gantt_task(id_st.clone(), next_st, next_prog);
+                                              }
+                                            },
+                                            for gs in GanttTaskStatus::ALL {
+                                              NativeSelectOption {
+                                                key: "gantt-st-{gs.as_str()}",
+                                                value: gs.as_str().to_owned(),
+                                                selected: status == gs,
+                                                "{i18n::gantt_task_status_label(locale, gs)}"
+                                              }
+                                            }
+                                          }
+                                          if status != GanttTaskStatus::Milestone {
+                                            div {
+                                              class: "studio-field-row",
+                                              span { class: "studio-kv-label", {locale.t("Progress (%)", "完成进度 (%)")} }
+                                              NumberInput {
+                                                value: cur_prog,
+                                                min: Some(0.0),
+                                                max: Some(100.0),
+                                                step: 5.0,
+                                                size: NumberInputSize::Sm,
+                                                "data-testid": "node-gantt-progress",
+                                                on_value_change: move |v: f64| {
+                                                  let pct = v.round().clamp(0.0, 100.0) as u8;
+                                                  ctx.do_commit_gantt_task(id_prog.clone(), status, Some(pct));
+                                                },
+                                              }
+                                            }
+                                          }
+                                          div {
+                                            class: "studio-field-grid",
+                                            div {
+                                              label { class: "studio-kv-label", {locale.t("Start Date", "开始日期")} }
+                                              Input {
+                                                value: node_state_entry_draft(),
+                                                placeholder: "2026-03-01".to_owned(),
+                                                size: InputSize::Sm,
+                                                "aria-label": locale.t("Gantt task start date", "任务开始日期"),
+                                                "data-testid": "node-gantt-start",
+                                                on_value_change: move |v| node_state_entry_draft.set(v),
+                                                oncompositionstart: move |_| ime_composing.set(true),
+                                                oncompositionend: move |_| ime_composing.set(false),
+                                                onblur: move |_| ctx.do_commit_gantt_task(id_s_blur.clone(), status, progress),
+                                                onkeydown: move |e: KeyboardEvent| {
+                                                  if e.key() == Key::Enter && !ime_composing() {
+                                                    e.prevent_default();
+                                                    e.stop_propagation();
+                                                    ctx.do_commit_gantt_task(id_s_enter.clone(), status, progress);
+                                                    return;
+                                                  }
+                                                  if e.key() == Key::Escape {
+                                                    e.prevent_default();
+                                                    e.stop_propagation();
+                                                    node_state_entry_draft.set(orig_start.clone());
+                                                    return;
+                                                  }
+                                                  stop_text_input_shortcut_bubble(&e);
+                                                },
+                                              }
+                                            }
+                                            div {
+                                              label { class: "studio-kv-label", {locale.t("Duration", "持续时长")} }
+                                              Input {
+                                                value: node_state_exit_draft(),
+                                                placeholder: "14d / 2w".to_owned(),
+                                                size: InputSize::Sm,
+                                                "aria-label": locale.t("Gantt task duration", "任务持续时长"),
+                                                "data-testid": "node-gantt-duration",
+                                                on_value_change: move |v| node_state_exit_draft.set(v),
+                                                oncompositionstart: move |_| ime_composing.set(true),
+                                                oncompositionend: move |_| ime_composing.set(false),
+                                                onblur: move |_| ctx.do_commit_gantt_task(id_d_blur.clone(), status, progress),
+                                                onkeydown: move |e: KeyboardEvent| {
+                                                  if e.key() == Key::Enter && !ime_composing() {
+                                                    e.prevent_default();
+                                                    e.stop_propagation();
+                                                    ctx.do_commit_gantt_task(id_d_enter.clone(), status, progress);
+                                                    return;
+                                                  }
+                                                  if e.key() == Key::Escape {
+                                                    e.prevent_default();
+                                                    e.stop_propagation();
+                                                    node_state_exit_draft.set(orig_dur.clone());
+                                                    return;
+                                                  }
+                                                  stop_text_input_shortcut_bubble(&e);
                                                 },
                                               }
                                             }
@@ -3385,7 +3622,8 @@ pub(crate) fn InspectorTabBody() -> Element {
                                           }
                                         }
                                       }
-                                      EdgeSemantics::Mindmap { kind } => {
+                                      EdgeSemantics::Mindmap { kind }
+                                      | EdgeSemantics::Gantt { kind } => {
                                         let has_ov = selected_edge_visual
                                           .as_ref()
                                           .is_some_and(|v| v.has_visual_override);

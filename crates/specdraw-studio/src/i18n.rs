@@ -7,8 +7,8 @@ use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode};
 use specdraw_core::ir::{
   ArchShape, C4ElementKind, C4Level, Cardinality, ClassRelationKind, ClassStereotype, Corridor,
   DiagramKind, EdgeKind, EdgeLineStyle, EdgeMarker, ErKeyKind, FlowDirection, FlowShape,
-  MessageKind, MindmapLayout, MindmapSide, ParticipantKind, Side, StateKind, ThemePreset, Tone,
-  Visibility,
+  GanttTaskStatus, GanttTickUnit, MessageKind, MindmapLayout, MindmapSide, ParticipantKind, Side,
+  StateKind, ThemePreset, Tone, Visibility,
 };
 
 use crate::preferences::{CodeFontPreset, LocalePreference, UiAppearance};
@@ -136,6 +136,7 @@ pub const fn diagram_kind_label(locale: UiLocale, kind: DiagramKind) -> &'static
     (UiLocale::En, DiagramKind::Er) => "ER Schema",
     (UiLocale::En, DiagramKind::State) => "State Machine",
     (UiLocale::En, DiagramKind::C4) => "C4 Model",
+    (UiLocale::En, DiagramKind::Gantt) => "Gantt Roadmap",
     (UiLocale::ZhCn, DiagramKind::Arch) => "分层架构图",
     (UiLocale::ZhCn, DiagramKind::Mindmap) => "思维导图",
     (UiLocale::ZhCn, DiagramKind::Sequence) => "UML 时序图",
@@ -144,6 +145,7 @@ pub const fn diagram_kind_label(locale: UiLocale, kind: DiagramKind) -> &'static
     (UiLocale::ZhCn, DiagramKind::Er) => "ER 实体关系图",
     (UiLocale::ZhCn, DiagramKind::State) => "状态机图",
     (UiLocale::ZhCn, DiagramKind::C4) => "C4 软件架构图",
+    (UiLocale::ZhCn, DiagramKind::Gantt) => "甘特图 / 路线图",
   }
 }
 
@@ -159,6 +161,7 @@ pub const fn diagram_kind_desc(locale: UiLocale, kind: DiagramKind) -> &'static 
     (UiLocale::ZhCn, DiagramKind::Er) => "数据表字段、PK/FK/UK 约束与乌鸦脚基数标注",
     (UiLocale::ZhCn, DiagramKind::State) => "有限状态转移、守卫条件、入出动作与自环",
     (UiLocale::ZhCn, DiagramKind::C4) => "C4 上下文/容器/组件模型、虚线边界与协议连线",
+    (UiLocale::ZhCn, DiagramKind::Gantt) => "分组泳道、进度条、里程碑菱形、前置依赖与今日基线",
   }
 }
 
@@ -173,6 +176,7 @@ pub const fn kind_short_badge(locale: UiLocale, kind: DiagramKind) -> &'static s
     (UiLocale::En, DiagramKind::Er) => "er",
     (UiLocale::En, DiagramKind::State) => "state",
     (UiLocale::En, DiagramKind::C4) => "c4",
+    (UiLocale::En, DiagramKind::Gantt) => "gantt",
     (UiLocale::ZhCn, DiagramKind::Arch) => "分层架构",
     (UiLocale::ZhCn, DiagramKind::Mindmap) => "思维导图",
     (UiLocale::ZhCn, DiagramKind::Sequence) => "时序图",
@@ -181,6 +185,7 @@ pub const fn kind_short_badge(locale: UiLocale, kind: DiagramKind) -> &'static s
     (UiLocale::ZhCn, DiagramKind::Er) => "ER 图",
     (UiLocale::ZhCn, DiagramKind::State) => "状态机",
     (UiLocale::ZhCn, DiagramKind::C4) => "C4 架构",
+    (UiLocale::ZhCn, DiagramKind::Gantt) => "甘特图",
   }
 }
 
@@ -195,6 +200,7 @@ pub const fn sample_label(locale: UiLocale, sample: BuiltInSample) -> &'static s
     (UiLocale::En, BuiltInSample::Er) => "ER Schema",
     (UiLocale::En, BuiltInSample::State) => "State Machine",
     (UiLocale::En, BuiltInSample::C4) => "C4 Model",
+    (UiLocale::En, BuiltInSample::Gantt) => "Gantt Roadmap",
     (UiLocale::ZhCn, BuiltInSample::Arch) => "分层架构图",
     (UiLocale::ZhCn, BuiltInSample::Mindmap) => "思维导图",
     (UiLocale::ZhCn, BuiltInSample::Sequence) => "UML 时序图",
@@ -203,6 +209,7 @@ pub const fn sample_label(locale: UiLocale, sample: BuiltInSample) -> &'static s
     (UiLocale::ZhCn, BuiltInSample::Er) => "ER 关系图",
     (UiLocale::ZhCn, BuiltInSample::State) => "状态机图",
     (UiLocale::ZhCn, BuiltInSample::C4) => "C4 软件架构图",
+    (UiLocale::ZhCn, BuiltInSample::Gantt) => "甘特图路线图",
   }
 }
 
@@ -356,7 +363,43 @@ pub fn entity_field_title(locale: UiLocale, english_title: &'static str) -> &'st
     "Description" => "职责说明",
     "Boundary Title" => "边界名称",
     "Protocol / Technology" => "协议 / 技术栈",
+    "Task Label" => "任务名称",
+    "Owner / Tag" => "负责人 / 标签",
+    "Section Title" => "泳道分组名",
+    "Dependency Label" => "依赖说明",
     _ => english_title,
+  }
+}
+
+#[must_use]
+pub const fn gantt_tick_unit_label(locale: UiLocale, unit: GanttTickUnit) -> &'static str {
+  match (locale, unit) {
+    (UiLocale::En, GanttTickUnit::Auto) => "Auto",
+    (UiLocale::En, GanttTickUnit::Day) => "Day",
+    (UiLocale::En, GanttTickUnit::Week) => "Week",
+    (UiLocale::En, GanttTickUnit::Month) => "Month",
+    (UiLocale::En, GanttTickUnit::Quarter) => "Quarter",
+    (UiLocale::ZhCn, GanttTickUnit::Auto) => "自动",
+    (UiLocale::ZhCn, GanttTickUnit::Day) => "按天",
+    (UiLocale::ZhCn, GanttTickUnit::Week) => "按周",
+    (UiLocale::ZhCn, GanttTickUnit::Month) => "按月",
+    (UiLocale::ZhCn, GanttTickUnit::Quarter) => "按季",
+  }
+}
+
+#[must_use]
+pub const fn gantt_task_status_label(locale: UiLocale, status: GanttTaskStatus) -> &'static str {
+  match (locale, status) {
+    (UiLocale::En, GanttTaskStatus::Planned) => "Planned",
+    (UiLocale::En, GanttTaskStatus::Active) => "Active",
+    (UiLocale::En, GanttTaskStatus::Done) => "Done",
+    (UiLocale::En, GanttTaskStatus::Critical) => "Critical",
+    (UiLocale::En, GanttTaskStatus::Milestone) => "Milestone",
+    (UiLocale::ZhCn, GanttTaskStatus::Planned) => "计划中 (Planned)",
+    (UiLocale::ZhCn, GanttTaskStatus::Active) => "进行中 (Active)",
+    (UiLocale::ZhCn, GanttTaskStatus::Done) => "已完成 (Done)",
+    (UiLocale::ZhCn, GanttTaskStatus::Critical) => "关键路径 (Critical)",
+    (UiLocale::ZhCn, GanttTaskStatus::Milestone) => "里程碑 (Milestone)",
   }
 }
 
@@ -1107,6 +1150,12 @@ mod tests {
       }
       for layout in MindmapLayout::ALL {
         assert!(!mindmap_layout_label(locale, layout).is_empty());
+      }
+      for unit in GanttTickUnit::ALL {
+        assert!(!gantt_tick_unit_label(locale, unit).is_empty());
+      }
+      for st in GanttTaskStatus::ALL {
+        assert!(!gantt_task_status_label(locale, st).is_empty());
       }
       for scale in [1_u8, 2, 3] {
         assert!(!png_scale_label(locale, scale).is_empty());

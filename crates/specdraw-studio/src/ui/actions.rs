@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use specdraw_core::ir::{
-  C4ElementKind, DiagramKind, EdgeKind, FlowShape, MindmapSide, StateKind, ThemePreset,
+  C4ElementKind, DiagramKind, EdgeKind, FlowShape, GanttTaskStatus, MindmapSide, StateKind,
+  ThemePreset,
 };
 
 use crate::clipboard;
@@ -1548,6 +1549,37 @@ impl StudioCtx {
       kind,
       (!tech.trim().is_empty()).then_some(tech.as_str()),
       external,
+    );
+    match res {
+      Ok(true) => ctx.sync_peers_to_js(&workspace.read()),
+      Ok(false) => {}
+      Err(err) => ctx.push_notice(
+        ctx.cur_locale().t("Update Failed", "更新失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
+    }
+  }
+
+  pub fn do_commit_gantt_task(
+    mut self,
+    node_id: String,
+    status: GanttTaskStatus,
+    progress: Option<u8>,
+  ) {
+    let mut ctx = self;
+    let mut workspace = ctx.workspace;
+    let start = (ctx.node_state_entry_draft)();
+    let duration = (ctx.node_state_exit_draft)();
+    let owner = (ctx.node_mm_badge_draft)();
+
+    let res = workspace.write().set_gantt_task_semantics(
+      &node_id,
+      status,
+      progress,
+      (!start.trim().is_empty()).then_some(start.as_str()),
+      (!duration.trim().is_empty()).then_some(duration.as_str()),
+      (!owner.trim().is_empty()).then_some(owner.as_str()),
     );
     match res {
       Ok(true) => ctx.sync_peers_to_js(&workspace.read()),

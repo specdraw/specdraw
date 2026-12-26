@@ -2691,3 +2691,140 @@ fn c4_full_studio_lifecycle_semantics_mermaid_import_and_undo() {
   assert_eq!(ws.doc.kind(), DiagramKind::C4);
   assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
 }
+
+#[test]
+fn gantt_full_studio_lifecycle_semantics_mermaid_import_and_undo() {
+  use specdraw_core::ir::{EdgeKind, EdgeLineStyle, EdgeMarker, GanttTaskStatus, GanttTickUnit};
+
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Gantt).expect("load Gantt sample");
+  assert_eq!(ws.doc.kind(), DiagramKind::Gantt);
+  assert!(
+    ws.rendered.report.ok && ws.rendered.report.warning_count == 0,
+    "Gantt sample must render with zero lint issues: {:?}",
+    ws.rendered.report.diagnostics
+  );
+  assert!(matches!(
+    ws.diagram_layout_config(),
+    DiagramLayoutConfig::Gantt {
+      tick_unit: GanttTickUnit::Auto,
+      today: Some(_)
+    }
+  ));
+
+  // Switch tick unit & today marker with Undo round-trip + invalid date guard.
+  assert!(
+    ws.set_gantt_tick_unit(GanttTickUnit::Month)
+      .expect("set gantt month")
+  );
+  assert!(matches!(
+    ws.diagram_layout_config(),
+    DiagramLayoutConfig::Gantt {
+      tick_unit: GanttTickUnit::Month,
+      ..
+    }
+  ));
+  assert!(ws.undo().expect("undo tick unit").is_some());
+  assert!(ws.set_gantt_today(Some("2026-04-01")).expect("set today"));
+  assert!(ws.set_gantt_today(Some("2026-02-31")).is_err());
+  assert!(ws.undo().expect("undo today").is_some());
+
+  // Task semantics: status, progress, start, duration, owner + validation guard.
+  assert!(
+    ws.set_gantt_task_semantics(
+      "timeline_engine",
+      GanttTaskStatus::Critical,
+      Some(85),
+      Some("2026-02-20"),
+      Some("3w"),
+      Some("@perf"),
+    )
+    .expect("update gantt task")
+  );
+  assert_eq!(
+    ws.node_semantics("timeline_engine"),
+    Some(NodeSemantics::Gantt {
+      status: GanttTaskStatus::Critical,
+      progress: Some(85),
+      start: Some("2026-02-20".to_owned()),
+      duration: Some("3w".to_owned()),
+      owner: Some("@perf".to_owned()),
+    })
+  );
+  assert!(
+    ws.set_gantt_task_semantics(
+      "timeline_engine",
+      GanttTaskStatus::Active,
+      Some(50),
+      Some("not-a-date"),
+      None,
+      None,
+    )
+    .is_err()
+  );
+
+  // Rename task & implicit `after` dependency (promotes seamlessly to explicit dep preserving key).
+  let task_sel = EntitySelection {
+    id: "ir_spec".to_owned(),
+    kind: EntityKind::Node,
+  };
+  assert!(
+    ws.rename_entity(&task_sel, "IR v0.1 Core", Some("@team"))
+      .expect("rename gantt task")
+  );
+  let imp_key = "ir_spec->astar_router";
+  assert!(
+    ws.set_edge_kind(imp_key, EdgeKind::Main)
+      .expect("style implicit gantt dep")
+  );
+  assert!(
+    ws.set_edge_visual_style(
+      imp_key,
+      EdgeLineStyle::Dotted,
+      EdgeMarker::Dot,
+      EdgeMarker::OpenArrow,
+    )
+    .expect("custom gantt dep style")
+  );
+  let vis = ws.edge_visual_style(imp_key).expect("gantt edge visual");
+  assert_eq!(vis.line_style, EdgeLineStyle::Dotted);
+  assert_eq!(vis.start_marker, EdgeMarker::Dot);
+  assert_eq!(vis.end_marker, EdgeMarker::OpenArrow);
+
+  // Authoring ops: add task, connect, reverse, insert on edge, disconnect, delete.
+  let added = ws.add_node().expect("add gantt task");
+  let connected = ws
+    .add_edge(
+      "ir_spec",
+      &added,
+      Some("blocks".to_owned()),
+      EdgeKind::Normal,
+    )
+    .expect("connect gantt tasks");
+  let reversed = ws.reverse_edge(&connected).expect("reverse gantt dep");
+  let inserted = ws
+    .insert_node_on_edge(&reversed, None)
+    .expect("insert task on gantt dep");
+  assert!(ws.disconnect_node_edges(&inserted).expect("disconnect") >= 2);
+  let del = ws
+    .delete_entity(&EntitySelection {
+      id: inserted,
+      kind: EntityKind::Node,
+    })
+    .expect("delete gantt task");
+  assert_eq!(del.kind, EntityKind::Node);
+
+  // Mermaid gantt import inside Studio works cleanly with enhance.
+  let mmd_gantt = include_str!("../../../../fixtures/mermaid/release-gantt.mmd");
+  let warning_count = ws
+    .import_mermaid_source_with_options(mmd_gantt, true)
+    .expect("import mermaid gantt in studio");
+  assert_eq!(ws.doc.kind(), DiagramKind::Gantt);
+  assert!(ws.rendered.report.ok);
+  assert_eq!(warning_count, 0);
+
+  // New Diagram starter template for Gantt passes strict 0-lint checks.
+  ws.new_from_template(DiagramKind::Gantt)
+    .expect("new gantt tpl");
+  assert_eq!(ws.doc.kind(), DiagramKind::Gantt);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
+}

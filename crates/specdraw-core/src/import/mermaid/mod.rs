@@ -2,7 +2,7 @@
 //!
 //! Converts mainstream real-world Mermaid sources (`flowchart` / `graph`,
 //! `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`,
-//! and `C4Context` / `C4Container` / `C4Component`) into clean, idiomatic
+//! `C4Context` / `C4Container` / `C4Component`, and `gantt`) into clean, idiomatic
 //! `.specdraw.yaml` documents without external regex or parser crates so the
 //! importer stays fast, deterministic, and `wasm32-unknown-unknown` compatible.
 
@@ -10,6 +10,7 @@ mod c4;
 mod class;
 mod er;
 mod flowchart;
+mod gantt;
 mod mindmap;
 mod sequence;
 mod state;
@@ -21,7 +22,7 @@ use thiserror::Error;
 
 use crate::ir::{
   C4ElementKind, ClassStereotype, Diagram, Document, EdgeKind, ErKeyKind, FlowDirection, FlowShape,
-  ParticipantKind, StateKind, ThemePreset, Tone,
+  GanttTaskStatus, ParticipantKind, StateKind, ThemePreset, Tone,
 };
 
 /// Recognized Mermaid diagram family supported by the importer.
@@ -35,6 +36,7 @@ pub enum MermaidKind {
   Er,
   State,
   C4,
+  Gantt,
 }
 
 /// Optional overrides applied while importing Mermaid input.
@@ -159,6 +161,8 @@ pub fn import_mermaid(
     || header_lower.starts_with("c4deployment ")
   {
     c4::parse_c4(header_raw, body, frontmatter_title, options)
+  } else if header_lower == "gantt" || header_lower.starts_with("gantt ") {
+    gantt::parse_gantt(body, frontmatter_title, options)
   } else {
     Err(ImportError::UnsupportedDiagram(header_raw.to_owned()))
   }?;
@@ -309,6 +313,27 @@ pub(crate) fn apply_specdraw_enhancement(doc: &mut Document) {
       for rel in &mut c4.relations {
         if rel.kind == EdgeKind::Main && rel.animated.is_none() {
           rel.animated = Some(true);
+        }
+      }
+    }
+    Diagram::Gantt(gantt) => {
+      for (i, sec) in gantt.sections.iter_mut().enumerate() {
+        if sec.tone.is_none() {
+          sec.tone = Some(GROUP_TONES[i % GROUP_TONES.len()]);
+        }
+      }
+      for task in &mut gantt.tasks {
+        if task.status == GanttTaskStatus::Done && task.progress.is_none() {
+          task.progress = Some(100);
+        } else if task.status == GanttTaskStatus::Active && task.progress.is_none() {
+          task.progress = Some(50);
+        } else if task.status == GanttTaskStatus::Critical && task.tone.is_none() {
+          task.tone = Some(Tone::Red);
+        }
+      }
+      for dep in &mut gantt.dependencies {
+        if dep.kind == EdgeKind::Main && dep.animated.is_none() {
+          dep.animated = Some(true);
         }
       }
     }
@@ -1443,7 +1468,7 @@ sequenceDiagram
       ImportError::EmptyInput
     );
     assert!(matches!(
-      import_mermaid("gantt\n  title Schedule", &MermaidImportOptions::default()),
+      import_mermaid("pie\n  \"Rust\" : 80", &MermaidImportOptions::default()),
       Err(ImportError::UnsupportedDiagram(_))
     ));
     assert!(matches!(
@@ -1855,6 +1880,10 @@ stateDiagram-v2
         include_str!("../../../../../fixtures/mermaid/c4-containers.mmd"),
         MermaidKind::C4,
       ),
+      (
+        include_str!("../../../../../fixtures/mermaid/release-gantt.mmd"),
+        MermaidKind::Gantt,
+      ),
     ];
 
     #[cfg(feature = "bundled-fonts")]
@@ -1896,6 +1925,11 @@ stateDiagram-v2
           assert_eq!(c4.boundaries.len(), 1);
           assert_eq!(c4.elements.len(), 7);
           assert_eq!(c4.relations.len(), 6);
+        }
+        Diagram::Gantt(gantt) => {
+          assert_eq!(gantt.sections.len(), 2);
+          assert_eq!(gantt.tasks.len(), 6);
+          assert!(gantt.effective_dependencies().len() >= 5);
         }
         other => panic!("unexpected diagram variant: {other:?}"),
       }
@@ -2609,6 +2643,67 @@ C4Component
     // Empty C4 returns ParseError.
     assert!(matches!(
       import_mermaid("C4Context\n  %% empty", &MermaidImportOptions::default()),
+      Err(ImportError::ParseError { .. })
+    ));
+  }
+
+  #[test]
+  fn imports_mermaid_gantt_with_custom_date_format_multi_after_statuses_and_enhance() {
+    let mmd = r#"
+gantt
+  title Q3 Storage Rewrite
+  dateFormat YYYY/MM/DD
+  axisFormat %b %d
+  section Architecture
+  RFC Design        :done, rfc, 2026/07/01, 2026/07/12
+  WAL Engine        :active, wal, after rfc, 2w
+  Replication Core  :crit, repl, after rfc, 18d
+  section Release
+  Cutover Gate      :crit, milestone, gate, after wal repl, 0d
+"#;
+    let res = import_mermaid(
+      mmd,
+      &MermaidImportOptions {
+        enhance: true,
+        ..MermaidImportOptions::default()
+      },
+    )
+    .expect("import gantt");
+    assert_eq!(res.source_kind, MermaidKind::Gantt);
+    assert!(res.warnings.is_empty(), "warnings: {:?}", res.warnings);
+    assert_eq!(res.document.meta.title, "Q3 Storage Rewrite");
+    let Diagram::Gantt(gantt) = &res.document.diagram else {
+      panic!("expected gantt diagram");
+    };
+    assert_eq!(gantt.sections.len(), 2);
+    assert_eq!(gantt.tasks.len(), 4);
+    assert_eq!(gantt.tasks[0].start.as_deref(), Some("2026-07-01"));
+    assert_eq!(gantt.tasks[0].end.as_deref(), Some("2026-07-12"));
+    assert_eq!(gantt.tasks[0].status, GanttTaskStatus::Done);
+    assert_eq!(gantt.tasks[0].progress, Some(100));
+    assert_eq!(gantt.tasks[1].status, GanttTaskStatus::Active);
+    assert_eq!(gantt.tasks[1].progress, Some(50));
+    assert_eq!(gantt.tasks[2].status, GanttTaskStatus::Critical);
+    assert_eq!(gantt.tasks[2].tone, Some(Tone::Red));
+    assert_eq!(gantt.tasks[3].status, GanttTaskStatus::Milestone);
+    assert_eq!(gantt.tasks[3].after, vec!["wal", "repl"]);
+    assert_eq!(gantt.tasks[3].tone, Some(Tone::Red));
+    assert!(res.document.validate().ok);
+
+    #[cfg(feature = "bundled-fonts")]
+    {
+      let mut engine = Engine::bundled();
+      let rendered = engine.render(&res.document).expect("render imported gantt");
+      assert!(
+        rendered.report.ok,
+        "imported gantt lint errors: {:?}",
+        rendered.report.diagnostics
+      );
+    }
+
+    // Empty gantt returns ParseError.
+    assert!(matches!(
+      import_mermaid("gantt\n  %% empty", &MermaidImportOptions::default()),
       Err(ImportError::ParseError { .. })
     ));
   }

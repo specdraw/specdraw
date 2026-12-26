@@ -4,10 +4,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::IR_VERSION;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
+use crate::ir::gantt_time::{CivilDate, parse_duration_days};
 use crate::ir::{
   ArchDiagram, C4Diagram, ClassDiagram, Diagram, Document, EdgeOverride, ErDiagram,
-  FlowchartDiagram, MindmapDiagram, MindmapNode, NodeOverride, SeqEvent, SequenceDiagram,
-  StateDiagram, ViewportState, deterministic_edge_key, normalize_hex_color,
+  FlowchartDiagram, GanttDiagram, MindmapDiagram, MindmapNode, NodeOverride, SeqEvent,
+  SequenceDiagram, StateDiagram, ViewportState, deterministic_edge_key, normalize_hex_color,
 };
 
 /// Minimum allowed explicit `canvas.width` / `canvas.height` in SVG px.
@@ -81,6 +82,7 @@ pub fn validate_document(doc: &Document) -> ValidationReport {
     Diagram::Er(er) => validate_er(er, &mut diagnostics),
     Diagram::State(state) => validate_state(state, &mut diagnostics),
     Diagram::C4(c4) => validate_c4(c4, &mut diagnostics),
+    Diagram::Gantt(gantt) => validate_gantt(gantt, &mut diagnostics),
   };
 
   check_forbidden_tokens(doc, &mut diagnostics);
@@ -1204,6 +1206,255 @@ fn validate_c4(c4: &C4Diagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
   )
 }
 
+fn validate_gantt(gantt: &GanttDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+  if gantt.tasks.is_empty() {
+    out.push(Diagnostic::error(
+      DiagnosticCode::EmptyDiagram,
+      None,
+      "Gantt diagram must contain at least one task or milestone",
+      "Add at least one entry to `diagram.tasks`.",
+    ));
+  }
+
+  if let Some(today_raw) = gantt.today.as_deref()
+    && CivilDate::parse_iso(today_raw).is_none()
+  {
+    out.push(Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      None,
+      format!("Gantt `today` date '{today_raw}' is not a valid YYYY-MM-DD civil date"),
+      "Use ISO `YYYY-MM-DD` format for `diagram.today` (e.g. \"2026-03-15\").",
+    ));
+  }
+
+  let mut section_ids: HashSet<&str> = HashSet::new();
+  let mut task_ids: HashSet<&str> = HashSet::new();
+  let mut all_ids: HashSet<&str> = HashSet::new();
+
+  for sec in &gantt.sections {
+    if sec.id.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        "Gantt section `id` must not be empty",
+        "Assign a unique non-empty `id` to every section.",
+      ));
+    } else if !section_ids.insert(sec.id.as_str()) || !all_ids.insert(sec.id.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(sec.id.clone()),
+        format!("Duplicate Gantt section id '{}'", sec.id),
+        "Ensure every Gantt section and task id is unique.",
+      ));
+    }
+  }
+
+  for task in &gantt.tasks {
+    if task.id.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        None,
+        "Gantt task `id` must not be empty",
+        "Assign a unique non-empty `id` to every task.",
+      ));
+    } else if !all_ids.insert(task.id.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::DuplicateId,
+        Some(task.id.clone()),
+        format!(
+          "Gantt task id '{}' conflicts with another task or section id",
+          task.id
+        ),
+        "Use distinct ids for every Gantt section and task.",
+      ));
+    } else {
+      task_ids.insert(task.id.as_str());
+    }
+  }
+
+  let mut after_adj: HashMap<&str, Vec<&str>> = HashMap::new();
+  for task in &gantt.tasks {
+    if task.label.trim().is_empty() {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(task.id.clone()),
+        format!("Gantt task '{}' `label` must not be empty", task.id),
+        "Provide a concise non-empty `label` for every Gantt task.",
+      ));
+    }
+    if let Some(sec_id) = task.section.as_deref()
+      && !section_ids.contains(sec_id)
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        Some(task.id.clone()),
+        format!(
+          "Gantt task '{}' references unknown section '{sec_id}'",
+          task.id
+        ),
+        "Define the section in `diagram.sections` or remove `section`.",
+      ));
+    }
+
+    let parsed_start = match task.start.as_deref() {
+      Some(s) => match CivilDate::parse_iso(s) {
+        Some(d) => Some(d),
+        None => {
+          out.push(Diagnostic::error(
+            DiagnosticCode::IrSyntaxError,
+            Some(task.id.clone()),
+            format!(
+              "Gantt task '{}' has invalid start date '{s}' (expected YYYY-MM-DD)",
+              task.id
+            ),
+            "Use ISO `YYYY-MM-DD` format for `start`.",
+          ));
+          None
+        }
+      },
+      None => None,
+    };
+
+    let parsed_end = match task.end.as_deref() {
+      Some(e) => match CivilDate::parse_iso(e) {
+        Some(d) => Some(d),
+        None => {
+          out.push(Diagnostic::error(
+            DiagnosticCode::IrSyntaxError,
+            Some(task.id.clone()),
+            format!(
+              "Gantt task '{}' has invalid end date '{e}' (expected YYYY-MM-DD)",
+              task.id
+            ),
+            "Use ISO `YYYY-MM-DD` format for `end`.",
+          ));
+          None
+        }
+      },
+      None => None,
+    };
+
+    if let (Some(sd), Some(ed)) = (parsed_start, parsed_end)
+      && ed < sd
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(task.id.clone()),
+        format!(
+          "Gantt task '{}' end date '{}' precedes start date '{}'",
+          task.id,
+          ed.format_iso(),
+          sd.format_iso()
+        ),
+        "Ensure `end` is on or after `start`, or replace `end` with a positive `duration`.",
+      ));
+    }
+
+    if let Some(dur) = task.duration.as_deref()
+      && parse_duration_days(dur).is_none()
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(task.id.clone()),
+        format!(
+          "Gantt task '{}' has invalid duration '{dur}' (expected e.g. '5d', '2w', '1m', '12h')",
+          task.id
+        ),
+        "Use a non-negative duration with unit `d`, `w`, `m`, or `h` (<= 3650d).",
+      ));
+    }
+
+    if let Some(pct) = task.progress
+      && pct > 100
+    {
+      out.push(Diagnostic::error(
+        DiagnosticCode::IrSyntaxError,
+        Some(task.id.clone()),
+        format!("Gantt task '{}' progress {pct} exceeds 100%", task.id),
+        "Set `progress` between 0 and 100.",
+      ));
+    }
+
+    for pred in &task.after {
+      if pred == &task.id {
+        out.push(Diagnostic::error(
+          DiagnosticCode::GroupCycle,
+          Some(task.id.clone()),
+          format!(
+            "Gantt task '{}' cannot depend on itself in `after`",
+            task.id
+          ),
+          "Remove self-reference from `after`.",
+        ));
+      } else if !task_ids.contains(pred.as_str()) {
+        out.push(Diagnostic::error(
+          DiagnosticCode::UnknownRef,
+          Some(task.id.clone()),
+          format!(
+            "Gantt task '{}' `after` references unknown task '{pred}'",
+            task.id
+          ),
+          "Reference an existing task id in `diagram.tasks`.",
+        ));
+      } else {
+        after_adj
+          .entry(pred.as_str())
+          .or_default()
+          .push(task.id.as_str());
+      }
+    }
+  }
+  detect_directed_cycles(&after_adj, "Gantt `after` dependency", out);
+
+  let mut dep_ids: HashSet<&str> = HashSet::new();
+  for dep in &gantt.dependencies {
+    if let Some(id) = dep.id.as_deref() {
+      if id.trim().is_empty() {
+        out.push(Diagnostic::error(
+          DiagnosticCode::IrSyntaxError,
+          None,
+          "Gantt dependency `id` must not be empty when specified",
+          "Omit `id` or provide a unique non-empty identifier.",
+        ));
+      } else if !dep_ids.insert(id) {
+        out.push(Diagnostic::error(
+          DiagnosticCode::DuplicateId,
+          Some(id.to_owned()),
+          format!("Duplicate Gantt dependency id '{id}'"),
+          "Ensure every explicit dependency `id` is unique.",
+        ));
+      }
+    }
+    let target = dep
+      .id
+      .clone()
+      .or_else(|| Some(format!("{}->{}", dep.from, dep.to)));
+    if !task_ids.contains(dep.from.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        target.clone(),
+        format!(
+          "Gantt dependency `from` references unknown task '{}'",
+          dep.from
+        ),
+        "Reference an existing task id in `diagram.tasks`.",
+      ));
+    }
+    if !task_ids.contains(dep.to.as_str()) {
+      out.push(Diagnostic::error(
+        DiagnosticCode::UnknownRef,
+        target.clone(),
+        format!("Gantt dependency `to` references unknown task '{}'", dep.to),
+        "Reference an existing task id in `diagram.tasks`.",
+      ));
+    }
+    validate_optional_hex_color(target, "dependency.color", dep.color.as_deref(), out);
+  }
+
+  let edge_count = gantt.effective_dependencies().len();
+  (gantt.tasks.len(), edge_count)
+}
+
 fn detect_directed_cycles<'a>(
   adj: &HashMap<&'a str, Vec<&'a str>>,
   label: &str,
@@ -1424,6 +1675,26 @@ fn check_forbidden_tokens(doc: &Document, out: &mut Vec<Diagnostic>) {
         }
       }
     }
+    Diagram::Gantt(gantt) => {
+      for sec in &gantt.sections {
+        texts.push((Some(sec.id.clone()), sec.title.clone()));
+      }
+      for task in &gantt.tasks {
+        texts.push((Some(task.id.clone()), task.label.clone()));
+        if let Some(owner) = &task.owner {
+          texts.push((Some(task.id.clone()), owner.clone()));
+        }
+      }
+      for dep in &gantt.dependencies {
+        if let Some(label) = &dep.label {
+          let tid = dep
+            .id
+            .clone()
+            .or_else(|| Some(format!("{}->{}", dep.from, dep.to)));
+          texts.push((tid, label.clone()));
+        }
+      }
+    }
   }
 
   let mut reported: HashSet<(Option<String>, &str)> = HashSet::new();
@@ -1587,6 +1858,17 @@ fn collect_entity_index(diagram: &Diagram) -> EntityIndex {
         edge_keys.insert(deterministic_edge_key(r.id.as_deref(), &r.from, &r.to, idx));
       }
     }
+    Diagram::Gantt(gantt) => {
+      for sec in &gantt.sections {
+        node_ids.insert(sec.id.clone());
+      }
+      for task in &gantt.tasks {
+        node_ids.insert(task.id.clone());
+      }
+      for dep in gantt.effective_dependencies() {
+        edge_keys.insert(dep.key);
+      }
+    }
   }
 
   EntityIndex {
@@ -1667,6 +1949,8 @@ mod tests {
     include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml");
   const FIXTURE_C4: &str =
     include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml");
+  const FIXTURE_GANTT: &str =
+    include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml");
 
   fn assert_lossless_round_trip(yaml_src: &str, expected_kind: DiagramKind) {
     let from_yaml = Document::from_yaml(yaml_src).expect("golden YAML should parse");
@@ -1704,6 +1988,7 @@ mod tests {
     assert_lossless_round_trip(FIXTURE_ER, DiagramKind::Er);
     assert_lossless_round_trip(FIXTURE_STATE, DiagramKind::State);
     assert_lossless_round_trip(FIXTURE_C4, DiagramKind::C4);
+    assert_lossless_round_trip(FIXTURE_GANTT, DiagramKind::Gantt);
   }
 
   #[test]
@@ -1769,16 +2054,77 @@ diagram:
         .any(|d| d.code == DiagnosticCode::EmptyDiagram)
     );
 
-    // 3. Schemas export cleanly for Class, Er, State, and C4.
+    // 3. Schemas export cleanly for Class, Er, State, C4, and Gantt.
     for kind in [
       DiagramKind::Class,
       DiagramKind::Er,
       DiagramKind::State,
       DiagramKind::C4,
+      DiagramKind::Gantt,
     ] {
       let s = serde_json::to_string(&diagram_kind_schema(kind)).expect("schema json");
       assert!(s.contains("properties"));
     }
+
+    // 5. Gantt reverse validation: bad dates, end < start, progress > 100, `after` cycle,
+    //    dangling section/dep ref, forbidden token, and orphan override must all be caught,
+    //    then turn green once fixed.
+    let bad_gantt = r#"
+version: "0.1"
+meta:
+  title: "Bad Gantt"
+  forbidden: ["DRAFT_SECRET"]
+diagram:
+  kind: "gantt"
+  today: "2026-02-30"
+  sections:
+    - { id: "s1", title: "Phase 1" }
+  tasks:
+    - { id: "t1", label: "DRAFT_SECRET Spec", section: "missing_sec", start: "2026-03-20", end: "2026-03-10", duration: "bad", progress: 120, after: ["t2"] }
+    - { id: "t2", label: "Build", section: "s1", after: ["t1"], duration: "5d" }
+  dependencies:
+    - { from: "t1", to: "ghost", color: "not-hex" }
+overrides:
+  nodes:
+    stale_task: { dx: 8 }
+"#;
+    let bad_gantt_rep = Document::from_yaml(bad_gantt)
+      .expect("parse bad gantt")
+      .validate();
+    assert!(!bad_gantt_rep.ok);
+    let g_codes: HashSet<DiagnosticCode> =
+      bad_gantt_rep.diagnostics.iter().map(|d| d.code).collect();
+    assert!(g_codes.contains(&DiagnosticCode::IrSyntaxError));
+    assert!(g_codes.contains(&DiagnosticCode::GroupCycle));
+    assert!(g_codes.contains(&DiagnosticCode::UnknownRef));
+    assert!(g_codes.contains(&DiagnosticCode::ForbiddenToken));
+    assert!(g_codes.contains(&DiagnosticCode::OrphanOverride));
+
+    let good_gantt = r#"
+version: "0.1"
+meta:
+  title: "Good Gantt"
+  forbidden: ["DRAFT_SECRET"]
+diagram:
+  kind: "gantt"
+  today: "2026-03-18"
+  sections:
+    - { id: "s1", title: "Phase 1", tone: "blue" }
+  tasks:
+    - { id: "t1", label: "Architecture Spec", section: "s1", start: "2026-03-10", duration: "10d", status: "done", progress: 100 }
+    - { id: "t2", label: "Core Build", section: "s1", after: ["t1"], duration: "5d", status: "active", progress: 60 }
+  dependencies:
+    - { from: "t1", to: "t2", kind: "main" }
+"#;
+    let good_gantt_doc = Document::from_yaml(good_gantt).expect("parse good gantt");
+    let good_gantt_rep = good_gantt_doc.validate();
+    assert!(
+      good_gantt_rep.ok && good_gantt_rep.warning_count == 0,
+      "expected clean gantt validation, got: {:?}",
+      good_gantt_rep.diagnostics
+    );
+    // Explicit dependency deduplicates implicit `after` link so edge count is 1.
+    assert_eq!(good_gantt_rep.metrics.edge_count, 1);
 
     // 4. Empty C4 and invalid C4 boundary cycle/dangling ref must be caught.
     let bad_c4 = r#"

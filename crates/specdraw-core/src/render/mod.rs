@@ -177,6 +177,9 @@ impl Engine {
       Diagram::C4(c4_diag) => {
         layout::c4::render_c4(doc, c4_diag, &theme, &overrides, &mut self.text, target)
       }
+      Diagram::Gantt(gantt_diag) => {
+        layout::gantt::render_gantt(doc, gantt_diag, &theme, &overrides, &mut self.text, target)
+      }
     };
 
     let width = scene.canvas_width;
@@ -268,6 +271,7 @@ mod tests {
       include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
       include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml"),
       include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml"),
+      include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
     ];
     let mut engine = Engine::bundled();
     for raw in fixtures {
@@ -294,6 +298,7 @@ mod tests {
       include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
       include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml"),
       include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml"),
+      include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
     ];
     let mut engine = Engine::bundled();
 
@@ -553,6 +558,13 @@ mod tests {
         "order_svc",
         false,
       ),
+      (
+        "gantt",
+        include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
+        "ir_spec",
+        "studio_inspector",
+        false,
+      ),
     ];
 
     let drags: [(f64, f64); 5] = [
@@ -705,6 +717,12 @@ mod tests {
         "r_user_web",
         "order_svc",
       ),
+      (
+        "gantt",
+        include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
+        "d_crit_beta",
+        "studio_inspector",
+      ),
     ];
 
     let mut engine = Engine::bundled();
@@ -834,7 +852,7 @@ mod tests {
 
     // 2. WITH pinning, deleting edges keeps every remaining node at exact 0.0px delta
     //    across all 7 diagram kinds and prevents discarded Dagre bounds from bloating canvas.
-    let fixtures: [(&str, &str); 8] = [
+    let fixtures: [(&str, &str); 9] = [
       (
         "arch",
         include_str!("../../../../fixtures/arch-engine.specdraw.yaml"),
@@ -866,6 +884,10 @@ mod tests {
       (
         "c4",
         include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml"),
+      ),
+      (
+        "gantt",
+        include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
       ),
     ];
 
@@ -903,6 +925,12 @@ mod tests {
         Diagram::Er(er) => er.relations.clear(),
         Diagram::State(state) => state.transitions.clear(),
         Diagram::C4(c4) => c4.relations.clear(),
+        Diagram::Gantt(gantt) => {
+          gantt.dependencies.clear();
+          for task in &mut gantt.tasks {
+            task.after.clear();
+          }
+        }
       }
       doc.prune_orphan_overrides();
       assert!(
@@ -1324,8 +1352,8 @@ mod tests {
       .expect("rasterize sequence with custom markers to PNG");
     assert!(!png.is_empty());
 
-    // 4. ER, Flowchart, Arch, State, Mindmap all honor line_style / start_marker / end_marker overrides.
-    let others: [(&str, &str); 6] = [
+    // 4. ER, Flowchart, Arch, State, Mindmap, C4, and Gantt all honor line_style / start_marker / end_marker overrides.
+    let others: [(&str, &str); 7] = [
       (
         "er",
         include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
@@ -1349,6 +1377,10 @@ mod tests {
       (
         "c4",
         include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml"),
+      ),
+      (
+        "gantt",
+        include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
       ),
     ];
     for (name, yaml) in others {
@@ -1403,7 +1435,7 @@ mod tests {
     use crate::ir::{EdgeLineStyle, EdgeMarker, EdgeOverride, SeqEvent};
 
     let mut engine = Engine::bundled();
-    let fixtures: [(&str, &str); 8] = [
+    let fixtures: [(&str, &str); 9] = [
       (
         "arch",
         include_str!("../../../../fixtures/arch-engine.specdraw.yaml"),
@@ -1435,6 +1467,10 @@ mod tests {
       (
         "c4",
         include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml"),
+      ),
+      (
+        "gantt",
+        include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
       ),
     ];
 
@@ -1514,6 +1550,17 @@ mod tests {
             c4.relations[0].id.as_deref(),
             &c4.relations[0].from,
             &c4.relations[0].to,
+            0,
+          )
+        }
+        Diagram::Gantt(gantt) => {
+          gantt.dependencies[0].line_style = Some(EdgeLineStyle::Dotted);
+          gantt.dependencies[0].start_marker = Some(EdgeMarker::Dot);
+          gantt.dependencies[0].end_marker = Some(EdgeMarker::Cross);
+          crate::ir::deterministic_edge_key(
+            gantt.dependencies[0].id.as_deref(),
+            &gantt.dependencies[0].from,
+            &gantt.dependencies[0].to,
             0,
           )
         }
@@ -1657,6 +1704,7 @@ diagram:
       include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
       include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml"),
       include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml"),
+      include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
     ];
     let mut engine = Engine::bundled();
 

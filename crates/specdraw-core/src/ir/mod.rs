@@ -5,9 +5,10 @@
 //! validation, and clean separation between semantic topology (`diagram`) and
 //! interactive visual tweaks (`overrides`).
 
+pub mod gantt_time;
 pub mod validate;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::{Deserialize, Serialize};
@@ -256,6 +257,7 @@ pub fn diagram_kind_schema(kind: DiagramKind) -> Schema {
     DiagramKind::Er => schema_for!(ErDiagram),
     DiagramKind::State => schema_for!(StateDiagram),
     DiagramKind::C4 => schema_for!(C4Diagram),
+    DiagramKind::Gantt => schema_for!(GanttDiagram),
   }
 }
 
@@ -1083,11 +1085,12 @@ pub enum DiagramKind {
   Er,
   State,
   C4,
+  Gantt,
 }
 
 impl DiagramKind {
-  /// All 8 supported diagram kinds in canonical display order.
-  pub const ALL: [Self; 8] = [
+  /// All 9 supported diagram kinds in canonical display order.
+  pub const ALL: [Self; 9] = [
     Self::Arch,
     Self::C4,
     Self::Flowchart,
@@ -1096,6 +1099,7 @@ impl DiagramKind {
     Self::Class,
     Self::Er,
     Self::State,
+    Self::Gantt,
   ];
 
   /// Canonical snake_case identifier used in IR and SVG `data-diagram-kind`.
@@ -1110,6 +1114,7 @@ impl DiagramKind {
       Self::Er => "er",
       Self::State => "state",
       Self::C4 => "c4",
+      Self::Gantt => "gantt",
     }
   }
 
@@ -1125,6 +1130,7 @@ impl DiagramKind {
       Self::Er => "ER Schema",
       Self::State => "State Machine",
       Self::C4 => "C4 Model",
+      Self::Gantt => "Gantt",
     }
   }
 
@@ -1140,6 +1146,7 @@ impl DiagramKind {
       Self::Er => "Database tables, PK/FK/UK keys & crow's-foot cardinality",
       Self::State => "Finite state transitions, guards, actions & self-loops",
       Self::C4 => "C4 Context, Container & Component boundaries with protocols",
+      Self::Gantt => "Timeline roadmap with swimlanes, progress bars, milestones & dependencies",
     }
   }
 
@@ -1155,6 +1162,7 @@ impl DiagramKind {
       "er" => Some(Self::Er),
       "state" => Some(Self::State),
       "c4" => Some(Self::C4),
+      "gantt" => Some(Self::Gantt),
       _ => None,
     }
   }
@@ -1178,6 +1186,7 @@ pub enum Diagram {
   Er(ErDiagram),
   State(StateDiagram),
   C4(C4Diagram),
+  Gantt(GanttDiagram),
 }
 
 impl Diagram {
@@ -1193,6 +1202,7 @@ impl Diagram {
       Self::Er(_) => DiagramKind::Er,
       Self::State(_) => DiagramKind::State,
       Self::C4(_) => DiagramKind::C4,
+      Self::Gantt(_) => DiagramKind::Gantt,
     }
   }
 }
@@ -3006,4 +3016,299 @@ pub struct C4Diagram {
   pub elements: Vec<C4Element>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub relations: Vec<C4Relation>,
+}
+
+// ============================================================================
+// 3.9 Publication-Grade Gantt / Engineering Roadmap (`gantt`)
+// ============================================================================
+
+/// Scale / tick granularity hint for a Gantt chart time axis.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GanttTickUnit {
+  #[default]
+  Auto,
+  Day,
+  Week,
+  Month,
+  Quarter,
+}
+
+impl GanttTickUnit {
+  /// All supported time-axis tick granularities in display order.
+  pub const ALL: [Self; 5] = [
+    Self::Auto,
+    Self::Day,
+    Self::Week,
+    Self::Month,
+    Self::Quarter,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Auto => "auto",
+      Self::Day => "day",
+      Self::Week => "week",
+      Self::Month => "month",
+      Self::Quarter => "quarter",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Auto => "Auto",
+      Self::Day => "Day",
+      Self::Week => "Week",
+      Self::Month => "Month",
+      Self::Quarter => "Quarter",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "auto" => Some(Self::Auto),
+      "day" | "days" => Some(Self::Day),
+      "week" | "weeks" => Some(Self::Week),
+      "month" | "months" => Some(Self::Month),
+      "quarter" | "quarters" => Some(Self::Quarter),
+      _ => None,
+    }
+  }
+}
+
+fn is_default_gantt_tick_unit(u: &GanttTickUnit) -> bool {
+  *u == GanttTickUnit::Auto
+}
+
+/// Lifecycle status of a Gantt task bar or milestone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GanttTaskStatus {
+  #[default]
+  Planned,
+  Active,
+  Done,
+  Critical,
+  Milestone,
+}
+
+impl GanttTaskStatus {
+  /// All 5 Gantt task statuses in Studio display order.
+  pub const ALL: [Self; 5] = [
+    Self::Planned,
+    Self::Active,
+    Self::Done,
+    Self::Critical,
+    Self::Milestone,
+  ];
+
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Planned => "planned",
+      Self::Active => "active",
+      Self::Done => "done",
+      Self::Critical => "critical",
+      Self::Milestone => "milestone",
+    }
+  }
+
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Planned => "Planned",
+      Self::Active => "Active",
+      Self::Done => "Done",
+      Self::Critical => "Critical",
+      Self::Milestone => "Milestone",
+    }
+  }
+
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "planned" | "normal" | "todo" => Some(Self::Planned),
+      "active" | "in_progress" => Some(Self::Active),
+      "done" | "complete" | "completed" => Some(Self::Done),
+      "critical" | "crit" => Some(Self::Critical),
+      "milestone" => Some(Self::Milestone),
+      _ => None,
+    }
+  }
+}
+
+fn is_default_gantt_task_status(s: &GanttTaskStatus) -> bool {
+  *s == GanttTaskStatus::Planned
+}
+
+/// Horizontal swimlane grouping related tasks in a Gantt roadmap.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GanttSection {
+  pub id: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+}
+
+/// Single task bar or milestone diamond placed along the Gantt timeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GanttTask {
+  pub id: String,
+  pub label: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub section: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub duration: Option<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub after: Vec<String>,
+  #[serde(default, skip_serializing_if = "is_default_gantt_task_status")]
+  pub status: GanttTaskStatus,
+  /// Optional completion percentage (`0..=100`).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub progress: Option<u8>,
+  /// Optional owner / team / release tag shown beside or inside the bar.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub owner: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+}
+
+/// Optional explicit dependency connector between two Gantt tasks with full inline styling.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GanttDependency {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  pub from: String,
+  pub to: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub label: Option<String>,
+  #[serde(default, skip_serializing_if = "is_default_edge_kind")]
+  pub kind: EdgeKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tone: Option<Tone>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub color: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
+}
+
+/// Unified dependency edge combining explicit `dependencies` and deduplicated `task.after` links.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectiveGanttEdge {
+  pub key: String,
+  pub from: String,
+  pub to: String,
+  pub explicit_index: Option<usize>,
+  pub label: Option<String>,
+  pub kind: EdgeKind,
+  pub tone: Option<Tone>,
+  pub color: Option<String>,
+  pub animated: Option<bool>,
+  pub line_style: Option<EdgeLineStyle>,
+  pub start_marker: Option<EdgeMarker>,
+  pub end_marker: Option<EdgeMarker>,
+}
+
+/// Publication-grade Gantt chart / engineering roadmap (`kind: "gantt"`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GanttDiagram {
+  /// Optional vertical today / reference date baseline (`YYYY-MM-DD`).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub today: Option<String>,
+  /// Time-axis tick granularity (`auto` picks day/week/month/quarter by total span).
+  #[serde(default, skip_serializing_if = "is_default_gantt_tick_unit")]
+  pub tick_unit: GanttTickUnit,
+  /// Optional horizontal swimlanes grouping tasks vertically.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub sections: Vec<GanttSection>,
+  /// Ordered tasks and milestones placed along the timeline.
+  pub tasks: Vec<GanttTask>,
+  /// Optional explicit dependency connectors (supplementing or styling `task.after` links).
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub dependencies: Vec<GanttDependency>,
+}
+
+impl GanttDiagram {
+  /// Returns the canonical deduplicated list of dependency edges shared across
+  /// validation, override indexing, layout routing, and Studio editing.
+  #[must_use]
+  pub fn effective_dependencies(&self) -> Vec<EffectiveGanttEdge> {
+    let mut out = Vec::new();
+    let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+    let mut explicit_pairs: HashSet<(String, String)> = HashSet::new();
+
+    for (idx, dep) in self.dependencies.iter().enumerate() {
+      let occ = if dep.id.is_some() {
+        0
+      } else {
+        let entry = pair_counts
+          .entry((dep.from.clone(), dep.to.clone()))
+          .or_insert(0);
+        let cur = *entry;
+        *entry += 1;
+        cur
+      };
+      explicit_pairs.insert((dep.from.clone(), dep.to.clone()));
+      out.push(EffectiveGanttEdge {
+        key: deterministic_edge_key(dep.id.as_deref(), &dep.from, &dep.to, occ),
+        from: dep.from.clone(),
+        to: dep.to.clone(),
+        explicit_index: Some(idx),
+        label: dep.label.clone(),
+        kind: dep.kind,
+        tone: dep.tone,
+        color: dep.color.clone(),
+        animated: dep.animated,
+        line_style: dep.line_style,
+        start_marker: dep.start_marker,
+        end_marker: dep.end_marker,
+      });
+    }
+
+    let mut seen_after: HashSet<(String, String)> = HashSet::new();
+    for task in &self.tasks {
+      for pred in &task.after {
+        let pair = (pred.clone(), task.id.clone());
+        if explicit_pairs.contains(&pair) || !seen_after.insert(pair.clone()) {
+          continue;
+        }
+        let entry = pair_counts.entry(pair).or_insert(0);
+        let occ = *entry;
+        *entry += 1;
+        out.push(EffectiveGanttEdge {
+          key: deterministic_edge_key(None, pred, &task.id, occ),
+          from: pred.clone(),
+          to: task.id.clone(),
+          explicit_index: None,
+          label: None,
+          kind: EdgeKind::Normal,
+          tone: None,
+          color: None,
+          animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
+        });
+      }
+    }
+
+    out
+  }
 }
