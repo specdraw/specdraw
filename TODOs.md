@@ -205,5 +205,8 @@
 - [x] **S10.9** *(DONE)*: 补齐 `dioxus-ssr` 与 `viewport_js_test.mjs` 回归测试，跑通全仓 6 项强制门禁并重编签名验证本地 `dist/SpecDraw.app`（提交 `b12cedf`；全仓 154 项测试 0 失败、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 打包签名与 `codesign --verify --deep --strict` 通过）
   - 覆盖 `@property` 隔离、Mermaid 弹窗布局、`AspectRatioOutOfRange` 一键修复、单复数、代码字体/字号 CSS 变量与动态行高滚动测试
   - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新打包并 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
+- [x] **S10.10** *(DONE)*: 修复代码字体在 IR 高亮层/Mermaid 弹窗生效与顶栏误显子菜单箭头，并为 Mermaid 导入弹窗落地纯 Rust 语法高亮与同步行号槽（提交 `bdcf4a3`、`fc67897`；全仓 155 项测试 0 失败、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿）
+  - 重置 UA `code` 默认字体并向 `:root` 注入响应式代码字体/字号 CSS 变量，确保 IR 高亮层与 `.studio-shell` 外的 Mermaid 弹窗实时同步生效；收窄子菜单箭头选择器避免污染顶栏 `File`/`Edit`/`View`/`Theme`
+  - 在 `highlight.rs` 新增零依赖 `highlight_mermaid_html`（覆盖全部 6 类 Mermaid 图种、YAML frontmatter、`%%` 注释、各类箭头/乌鸦脚、构造型与标签）并接入 `.studio-code-host` 行号槽、空态 placeholder 与零 IPC 滚动同步
 
 
