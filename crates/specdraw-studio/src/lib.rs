@@ -8,6 +8,7 @@ pub mod i18n;
 pub mod preferences;
 pub mod recent;
 pub mod state;
+pub(crate) mod ui;
 pub mod viewport;
 pub mod watcher;
 
