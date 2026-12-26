@@ -582,6 +582,7 @@ pub(crate) fn ShortcutsDialog() -> Element {
                 span { {locale.t("Zoom in / out", "放大 / 缩小")} }
                 span {
                   class: "studio-shortcut-keys",
+                  Kbd { size: KbdSize::Sm, {locale.t("Pinch / ⌘+Scroll", "捏合 / ⌘+滚轮")} }
                   Kbd { size: KbdSize::Sm, "⌘+" }
                   Kbd { size: KbdSize::Sm, "⌘−" }
                 }
@@ -589,7 +590,11 @@ pub(crate) fn ShortcutsDialog() -> Element {
               div {
                 class: "studio-shortcut-row",
                 span { {locale.t("Pan canvas", "平移画布")} }
-                span { class: "studio-shortcut-keys", Kbd { size: KbdSize::Sm, {locale.t("Space + Drag", "空格 + 拖拽")} } }
+                span {
+                  class: "studio-shortcut-keys",
+                  Kbd { size: KbdSize::Sm, {locale.t("Two-finger scroll", "双指滑动")} }
+                  Kbd { size: KbdSize::Sm, {locale.t("Space + Drag", "空格 + 拖拽")} }
+                }
               }
               div {
                 class: "studio-shortcut-row",

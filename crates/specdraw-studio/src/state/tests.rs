@@ -2470,3 +2470,81 @@ flowchart TB
   assert!(ws.undo().expect("undo arch upgrade").is_some());
   assert_eq!(ws.doc.kind(), DiagramKind::Flowchart);
 }
+
+fn block_on_export<F: std::future::Future>(fut: F) -> F::Output {
+  use std::sync::{Arc, Condvar, Mutex};
+  use std::task::{Context, Poll, Wake, Waker};
+
+  struct SignalWake(Mutex<bool>, Condvar);
+  impl Wake for SignalWake {
+    fn wake(self: Arc<Self>) {
+      let mut ready = self.0.lock().expect("lock");
+      *ready = true;
+      self.1.notify_one();
+    }
+  }
+
+  let signal = Arc::new(SignalWake(Mutex::new(false), Condvar::new()));
+  let waker = Waker::from(Arc::clone(&signal));
+  let mut cx = Context::from_waker(&waker);
+  let mut fut = std::pin::pin!(fut);
+  loop {
+    match fut.as_mut().poll(&mut cx) {
+      Poll::Ready(out) => return out,
+      Poll::Pending => {
+        let mut ready = signal.0.lock().expect("lock");
+        while !*ready {
+          ready = signal.1.wait(ready).expect("condvar wait");
+        }
+        *ready = false;
+      }
+    }
+  }
+}
+
+#[test]
+fn background_export_thread_produces_identical_png_and_bundle_off_ui_thread() {
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+  let sync_png = ws.render_clipboard_png(2.0).expect("sync clipboard png");
+
+  let caller_tid = std::thread::current().id();
+  let doc_for_png = ws.doc.clone();
+  let (worker_tid, worker_name, async_png) = block_on_export(run_in_export_thread(move |engine| {
+    let cur = std::thread::current();
+    let png = render_clipboard_png_with_engine(engine, &doc_for_png, 2.0)?;
+    Ok((cur.id(), cur.name().unwrap_or_default().to_owned(), png))
+  }))
+  .expect("background png export");
+
+  assert_ne!(
+    worker_tid, caller_tid,
+    "export worker must run off the UI thread"
+  );
+  assert_eq!(worker_name, "specdraw-export");
+  assert_eq!(async_png.width, sync_png.width);
+  assert_eq!(async_png.height, sync_png.height);
+  assert_eq!(
+    async_png.bytes, sync_png.bytes,
+    "background PNG rasterization must match sync output byte-for-byte"
+  );
+
+  let tmp = tempfile::tempdir().expect("tempdir");
+  let opts = ExportOptions {
+    output_dir: tmp.path().to_path_buf(),
+    svg: true,
+    png: true,
+    pdf: true,
+    png_scale: 1.0,
+    themes: ExportThemeMode::Current,
+  };
+  let doc_for_bundle = ws.doc.clone();
+  let artifacts = block_on_export(run_in_export_thread(move |engine| {
+    export_bundle_with_engine(engine, &doc_for_bundle, &opts)
+  }))
+  .expect("background bundle export");
+  assert_eq!(artifacts.len(), 3);
+  for art in &artifacts {
+    assert!(art.path.exists(), "missing exported {}", art.path.display());
+    assert!(art.bytes > 0);
+  }
+}

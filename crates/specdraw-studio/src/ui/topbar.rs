@@ -781,6 +781,7 @@ pub(crate) fn StudioTopbar() -> Element {
 pub(crate) fn StudioStatusBar() -> Element {
   let ctx = use_context::<StudioCtx>();
   let locale = ctx.locale();
+  let export_busy = (ctx.export_in_progress)();
   let ws_read = ctx.workspace.read();
   let format_label = ws_read.format.label();
   let has_file = ws_read.file_path.is_some();
@@ -807,6 +808,14 @@ pub(crate) fn StudioStatusBar() -> Element {
             }
           } else {
             span { {locale.t("Watch: sample mode", "监听：示例模式")} }
+          }
+          if let Some(status_text) = export_busy {
+            span {
+              class: "studio-statusbar-busy",
+              "data-testid": "studio-status-exporting",
+              role: "status",
+              "{status_text}"
+            }
           }
         }
         div {

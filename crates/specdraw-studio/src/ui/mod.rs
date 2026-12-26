@@ -115,6 +115,7 @@ pub struct StudioLaunchConfig {
   pub initial_drop_overlay_open: bool,
   pub initial_recent_files: Option<Vec<PathBuf>>,
   pub initial_editor_prefs: Option<StudioPreferences>,
+  pub initial_export_in_progress: Option<String>,
 }
 
 impl Default for StudioLaunchConfig {
@@ -141,6 +142,7 @@ impl Default for StudioLaunchConfig {
       initial_drop_overlay_open: false,
       initial_recent_files: None,
       initial_editor_prefs: None,
+      initial_export_in_progress: None,
     }
   }
 }
@@ -224,6 +226,7 @@ pub(crate) struct StudioCtx {
   pub export_scale: Signal<f32>,
   pub export_themes: Signal<ExportThemeMode>,
   pub last_exports: Signal<Vec<ExportArtifact>>,
+  pub export_in_progress: Signal<Option<String>>,
   pub notice_seq: Signal<u64>,
   pub notices: Signal<Vec<StudioNotice>>,
   pub viewport_channel: Signal<Option<Eval>>,

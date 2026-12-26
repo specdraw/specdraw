@@ -288,6 +288,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let export_scale = use_signal(move || f32::from(editor_prefs.peek().default_png_scale));
   let export_themes = use_signal(move || editor_prefs.peek().default_export_themes);
   let last_exports = use_signal(Vec::<ExportArtifact>::new);
+  let initial_export_busy = config.initial_export_in_progress.clone();
+  let export_in_progress = use_signal(move || initial_export_busy);
   let notice_seq = use_signal(|| 1_u64);
   let mut notices = use_signal(Vec::<StudioNotice>::new);
   let viewport_channel: Signal<Option<Eval>> = use_signal(|| None);
@@ -362,6 +364,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     export_scale,
     export_themes,
     last_exports,
+    export_in_progress,
     notice_seq,
     notices,
     viewport_channel,

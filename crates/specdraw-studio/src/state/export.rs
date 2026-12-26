@@ -1,6 +1,303 @@
-//! Theme token overrides, bundle/single-file export, and clipboard payload builders.
+//! Theme token overrides, bundle/single-file export, background export worker,
+//! and clipboard payload builders.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Context, Poll, Waker};
+use std::thread;
 
 use super::*;
+
+static BG_EXPORT_ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
+
+struct ExportJobState<T> {
+  result: Option<Result<T, String>>,
+  waker: Option<Waker>,
+}
+
+/// Zero-dependency, zero-polling `Future` resolved by a short-lived background export thread.
+pub struct ExportJobFuture<T> {
+  state: Arc<Mutex<ExportJobState<T>>>,
+}
+
+impl<T> Future for ExportJobFuture<T> {
+  type Output = Result<T, String>;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let Ok(mut guard) = self.state.lock() else {
+      return Poll::Ready(Err("Export worker state lock poisoned.".to_owned()));
+    };
+    if let Some(res) = guard.result.take() {
+      Poll::Ready(res)
+    } else {
+      guard.waker = Some(cx.waker().clone());
+      Poll::Pending
+    }
+  }
+}
+
+/// Runs a heavy render / rasterization / disk-export closure off the UI thread,
+/// reusing a lazily-initialized bundled [`Engine`] so repeated exports pay zero
+/// font-reload cost while leaving zero idle threads alive between exports.
+pub fn run_in_export_thread<T, F>(job: F) -> ExportJobFuture<T>
+where
+  T: Send + 'static,
+  F: FnOnce(&mut Engine) -> Result<T, String> + Send + 'static,
+{
+  let state = Arc::new(Mutex::new(ExportJobState {
+    result: None,
+    waker: None,
+  }));
+  let state_bg = Arc::clone(&state);
+  let spawn_res = thread::Builder::new()
+    .name("specdraw-export".to_owned())
+    .spawn(move || {
+      let outcome = {
+        let engine_lock = BG_EXPORT_ENGINE.get_or_init(|| Mutex::new(Engine::bundled()));
+        match engine_lock.lock() {
+          Ok(mut engine) => job(&mut engine),
+          Err(_) => Err("Background export engine lock poisoned.".to_owned()),
+        }
+      };
+      let waker = if let Ok(mut guard) = state_bg.lock() {
+        guard.result = Some(outcome);
+        guard.waker.take()
+      } else {
+        None
+      };
+      if let Some(w) = waker {
+        w.wake();
+      }
+    });
+  if let Err(err) = spawn_res
+    && let Ok(mut guard) = state.lock()
+  {
+    guard.result = Some(Err(format!("Failed to start export worker thread: {err}")));
+  }
+  ExportJobFuture { state }
+}
+
+/// Pure standalone bundle exporter runnable on either the workspace engine or a background thread.
+pub fn export_bundle_with_engine(
+  engine: &mut Engine,
+  doc: &Document,
+  opts: &ExportOptions,
+) -> Result<Vec<ExportArtifact>, String> {
+  if !opts.svg && !opts.png && !opts.pdf {
+    return Err("Select at least one output format (SVG, PNG, or PDF).".to_owned());
+  }
+  if opts.png && (!opts.png_scale.is_finite() || opts.png_scale <= 0.0 || opts.png_scale > 8.0) {
+    return Err(format!("Invalid PNG scale: {}", opts.png_scale));
+  }
+
+  fs::create_dir_all(&opts.output_dir).map_err(|e| {
+    format!(
+      "failed to create export directory {}: {e}",
+      opts.output_dir.display()
+    )
+  })?;
+
+  let presets: Vec<(ThemePreset, &'static str)> = match opts.themes {
+    ExportThemeMode::Both => vec![
+      (ThemePreset::EditorialLight, "light"),
+      (ThemePreset::EditorialDark, "dark"),
+    ],
+    ExportThemeMode::Light => vec![(ThemePreset::EditorialLight, "light")],
+    ExportThemeMode::Dark => vec![(ThemePreset::EditorialDark, "dark")],
+    ExportThemeMode::Current => {
+      let p = doc.theme.preset;
+      vec![(p, p.file_suffix())]
+    }
+    ExportThemeMode::All => ThemePreset::ALL
+      .iter()
+      .map(|&p| (p, p.file_suffix()))
+      .collect(),
+  };
+
+  let slug = sanitize_file_slug(&doc.meta.slug);
+  let mut artifacts = Vec::new();
+  let target = RenderTarget::from_outputs(opts.svg, opts.png || opts.pdf);
+
+  for (preset, suffix) in presets {
+    let mut themed_doc = doc.clone();
+    themed_doc.theme.preset = preset;
+    let rendered = engine
+      .render_with_target(&themed_doc, target)
+      .map_err(|e| format!("render failed for {suffix} theme: {e}"))?;
+
+    if opts.svg {
+      let path = opts.output_dir.join(format!("{slug}.{suffix}.svg"));
+      fs::write(&path, rendered.svg.as_bytes())
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+      artifacts.push(ExportArtifact {
+        path,
+        theme: suffix,
+        format: "svg",
+        bytes: rendered.svg.len(),
+      });
+    }
+
+    if opts.png && opts.pdf {
+      let (png_bytes, pdf_bytes) = engine
+        .export_png_and_pdf(&rendered, opts.png_scale)
+        .map_err(|e| format!("PNG/PDF export failed for {suffix} theme: {e}"))?;
+      let png_path = opts.output_dir.join(format!("{slug}.{suffix}.png"));
+      fs::write(&png_path, &png_bytes)
+        .map_err(|e| format!("failed to write {}: {e}", png_path.display()))?;
+      artifacts.push(ExportArtifact {
+        path: png_path,
+        theme: suffix,
+        format: "png",
+        bytes: png_bytes.len(),
+      });
+      let pdf_path = opts.output_dir.join(format!("{slug}.{suffix}.pdf"));
+      fs::write(&pdf_path, &pdf_bytes)
+        .map_err(|e| format!("failed to write {}: {e}", pdf_path.display()))?;
+      artifacts.push(ExportArtifact {
+        path: pdf_path,
+        theme: suffix,
+        format: "pdf",
+        bytes: pdf_bytes.len(),
+      });
+    } else if opts.png {
+      let png_bytes = engine
+        .export_png(&rendered, opts.png_scale)
+        .map_err(|e| format!("PNG export failed for {suffix} theme: {e}"))?;
+      let png_path = opts.output_dir.join(format!("{slug}.{suffix}.png"));
+      fs::write(&png_path, &png_bytes)
+        .map_err(|e| format!("failed to write {}: {e}", png_path.display()))?;
+      artifacts.push(ExportArtifact {
+        path: png_path,
+        theme: suffix,
+        format: "png",
+        bytes: png_bytes.len(),
+      });
+    } else if opts.pdf {
+      let pdf_bytes = engine
+        .export_pdf(&rendered)
+        .map_err(|e| format!("PDF export failed for {suffix} theme: {e}"))?;
+      let pdf_path = opts.output_dir.join(format!("{slug}.{suffix}.pdf"));
+      fs::write(&pdf_path, &pdf_bytes)
+        .map_err(|e| format!("failed to write {}: {e}", pdf_path.display()))?;
+      artifacts.push(ExportArtifact {
+        path: pdf_path,
+        theme: suffix,
+        format: "pdf",
+        bytes: pdf_bytes.len(),
+      });
+    }
+  }
+
+  Ok(artifacts)
+}
+
+/// Pure standalone single-file exporter runnable on a background thread.
+pub fn export_single_file_with_engine(
+  engine: &mut Engine,
+  doc: &Document,
+  cached_svg: Option<&str>,
+  path: &Path,
+  format: SingleExportFormat,
+  png_scale: f32,
+) -> Result<ExportArtifact, String> {
+  if format == SingleExportFormat::Png
+    && (!png_scale.is_finite() || png_scale <= 0.0 || png_scale > 8.0)
+  {
+    return Err(format!("Invalid PNG scale: {png_scale}"));
+  }
+  if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+    fs::create_dir_all(parent)
+      .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
+  }
+
+  let suffix = doc.theme.preset.file_suffix();
+  let bytes = match format {
+    SingleExportFormat::Svg => {
+      if let Some(svg) = cached_svg {
+        fs::write(path, svg.as_bytes())
+          .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        svg.len()
+      } else {
+        let rendered = engine
+          .render_with_target(doc, RenderTarget::BrowserOnly)
+          .map_err(|e| format!("SVG render failed: {e}"))?;
+        fs::write(path, rendered.svg.as_bytes())
+          .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        rendered.svg.len()
+      }
+    }
+    SingleExportFormat::Png => {
+      let rendered = engine
+        .render_with_target(doc, RenderTarget::UsvgOnly)
+        .map_err(|e| format!("export SVG generation failed: {e}"))?;
+      let png_bytes = engine
+        .export_png(&rendered, png_scale)
+        .map_err(|e| format!("PNG export failed: {e}"))?;
+      fs::write(path, &png_bytes)
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+      png_bytes.len()
+    }
+    SingleExportFormat::Pdf => {
+      let rendered = engine
+        .render_with_target(doc, RenderTarget::UsvgOnly)
+        .map_err(|e| format!("export SVG generation failed: {e}"))?;
+      let pdf_bytes = engine
+        .export_pdf(&rendered)
+        .map_err(|e| format!("PDF export failed: {e}"))?;
+      fs::write(path, &pdf_bytes)
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+      pdf_bytes.len()
+    }
+  };
+
+  Ok(ExportArtifact {
+    path: path.to_path_buf(),
+    theme: suffix,
+    format: format.extension(),
+    bytes,
+  })
+}
+
+/// Pure standalone PNG rasterizer for native macOS PNG pasteboard transfer on a background thread.
+pub fn render_clipboard_png_with_engine(
+  engine: &mut Engine,
+  doc: &Document,
+  scale: f32,
+) -> Result<ClipboardPng, String> {
+  if !scale.is_finite() || scale <= 0.0 || scale > 8.0 {
+    return Err(format!("Invalid clipboard PNG scale: {scale}"));
+  }
+  let rendered = engine
+    .render_with_target(doc, RenderTarget::UsvgOnly)
+    .map_err(|e| format!("export SVG generation failed: {e}"))?;
+  let bytes = engine
+    .export_png(&rendered, scale)
+    .map_err(|e| format!("clipboard PNG export failed: {e}"))?;
+  let (width, height) = crate::clipboard::validate_png_bytes(&bytes)?;
+  Ok(ClipboardPng {
+    width,
+    height,
+    bytes,
+  })
+}
+
+/// Pure standalone RGBA rasterizer for non-macOS clipboard transfer on a background thread.
+pub fn render_clipboard_rgba_with_engine(
+  engine: &mut Engine,
+  doc: &Document,
+  scale: f32,
+) -> Result<RgbaImage, String> {
+  if !scale.is_finite() || scale <= 0.0 || scale > 8.0 {
+    return Err(format!("Invalid clipboard PNG scale: {scale}"));
+  }
+  let rendered = engine
+    .render_with_target(doc, RenderTarget::UsvgOnly)
+    .map_err(|e| format!("export SVG generation failed: {e}"))?;
+  engine
+    .export_rgba(&rendered, scale)
+    .map_err(|e| format!("clipboard PNG rasterization failed: {e}"))
+}
 
 impl StudioWorkspace {
   fn parse_theme_token_override(
@@ -126,116 +423,7 @@ impl StudioWorkspace {
 
   /// Exports Light / Dark SVG, PNG, and/or vector PDF artifacts into `opts.output_dir`.
   pub fn export_bundle(&mut self, opts: &ExportOptions) -> Result<Vec<ExportArtifact>, String> {
-    if !opts.svg && !opts.png && !opts.pdf {
-      return Err("Select at least one output format (SVG, PNG, or PDF).".to_owned());
-    }
-    if opts.png && (!opts.png_scale.is_finite() || opts.png_scale <= 0.0 || opts.png_scale > 8.0) {
-      return Err(format!("Invalid PNG scale: {}", opts.png_scale));
-    }
-
-    fs::create_dir_all(&opts.output_dir).map_err(|e| {
-      format!(
-        "failed to create export directory {}: {e}",
-        opts.output_dir.display()
-      )
-    })?;
-
-    let presets: Vec<(ThemePreset, &'static str)> = match opts.themes {
-      ExportThemeMode::Both => vec![
-        (ThemePreset::EditorialLight, "light"),
-        (ThemePreset::EditorialDark, "dark"),
-      ],
-      ExportThemeMode::Light => vec![(ThemePreset::EditorialLight, "light")],
-      ExportThemeMode::Dark => vec![(ThemePreset::EditorialDark, "dark")],
-      ExportThemeMode::Current => {
-        let p = self.doc.theme.preset;
-        vec![(p, p.file_suffix())]
-      }
-      ExportThemeMode::All => ThemePreset::ALL
-        .iter()
-        .map(|&p| (p, p.file_suffix()))
-        .collect(),
-    };
-
-    let slug = sanitize_file_slug(&self.doc.meta.slug);
-    let mut artifacts = Vec::new();
-    let target = RenderTarget::from_outputs(opts.svg, opts.png || opts.pdf);
-
-    for (preset, suffix) in presets {
-      let mut themed_doc = self.doc.clone();
-      themed_doc.theme.preset = preset;
-      let rendered = self
-        .engine
-        .render_with_target(&themed_doc, target)
-        .map_err(|e| format!("render failed for {suffix} theme: {e}"))?;
-
-      if opts.svg {
-        let path = opts.output_dir.join(format!("{slug}.{suffix}.svg"));
-        fs::write(&path, rendered.svg.as_bytes())
-          .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
-        artifacts.push(ExportArtifact {
-          path,
-          theme: suffix,
-          format: "svg",
-          bytes: rendered.svg.len(),
-        });
-      }
-
-      if opts.png && opts.pdf {
-        let (png_bytes, pdf_bytes) = self
-          .engine
-          .export_png_and_pdf(&rendered, opts.png_scale)
-          .map_err(|e| format!("PNG/PDF export failed for {suffix} theme: {e}"))?;
-        let png_path = opts.output_dir.join(format!("{slug}.{suffix}.png"));
-        fs::write(&png_path, &png_bytes)
-          .map_err(|e| format!("failed to write {}: {e}", png_path.display()))?;
-        artifacts.push(ExportArtifact {
-          path: png_path,
-          theme: suffix,
-          format: "png",
-          bytes: png_bytes.len(),
-        });
-        let pdf_path = opts.output_dir.join(format!("{slug}.{suffix}.pdf"));
-        fs::write(&pdf_path, &pdf_bytes)
-          .map_err(|e| format!("failed to write {}: {e}", pdf_path.display()))?;
-        artifacts.push(ExportArtifact {
-          path: pdf_path,
-          theme: suffix,
-          format: "pdf",
-          bytes: pdf_bytes.len(),
-        });
-      } else if opts.png {
-        let png_bytes = self
-          .engine
-          .export_png(&rendered, opts.png_scale)
-          .map_err(|e| format!("PNG export failed for {suffix} theme: {e}"))?;
-        let png_path = opts.output_dir.join(format!("{slug}.{suffix}.png"));
-        fs::write(&png_path, &png_bytes)
-          .map_err(|e| format!("failed to write {}: {e}", png_path.display()))?;
-        artifacts.push(ExportArtifact {
-          path: png_path,
-          theme: suffix,
-          format: "png",
-          bytes: png_bytes.len(),
-        });
-      } else if opts.pdf {
-        let pdf_bytes = self
-          .engine
-          .export_pdf(&rendered)
-          .map_err(|e| format!("PDF export failed for {suffix} theme: {e}"))?;
-        let pdf_path = opts.output_dir.join(format!("{slug}.{suffix}.pdf"));
-        fs::write(&pdf_path, &pdf_bytes)
-          .map_err(|e| format!("failed to write {}: {e}", pdf_path.display()))?;
-        artifacts.push(ExportArtifact {
-          path: pdf_path,
-          theme: suffix,
-          format: "pdf",
-          bytes: pdf_bytes.len(),
-        });
-      }
-    }
-
-    Ok(artifacts)
+    export_bundle_with_engine(&mut self.engine, &self.doc, opts)
   }
 
   /// Suggests a default filename (`<slug>.<theme>.<ext>`) for single-file "Export As...".

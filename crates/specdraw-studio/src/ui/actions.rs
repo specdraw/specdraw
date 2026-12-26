@@ -17,10 +17,15 @@ use crate::recent::{
   DroppedFileKind, classify_dropped_file, format_recent_label, record_recent_file,
   remove_recent_file,
 };
+#[cfg(target_os = "macos")]
+use crate::state::render_clipboard_png_with_engine;
+#[cfg(not(target_os = "macos"))]
+use crate::state::render_clipboard_rgba_with_engine;
 use crate::state::{
   BuiltInSample, EntityKind, EntitySelection, ExportOptions, ExportThemeMode, FlowPreviewMode,
   NewEdgeStyle, NodeAlignKind, NodeDistributeAxis, NoticeLevel, ReloadOutcome, SingleExportFormat,
   SourceFormat, StudioNotice, StudioWorkspace, default_expanded_outline_ids,
+  export_bundle_with_engine, export_single_file_with_engine, run_in_export_thread,
 };
 use crate::ui::widgets::{focus_connect_select, focus_entity_label_input, toggle_zen_panels};
 use crate::ui::{CanvasContextMenuState, PendingReplaceAction, StudioCtx};
@@ -1868,12 +1873,44 @@ impl StudioCtx {
     let mut ctx = self;
     let mut workspace = ctx.workspace;
     let mut export_scale = ctx.export_scale;
+    let mut export_in_progress = ctx.export_in_progress;
 
     let loc = ctx.cur_locale();
-    let scale = export_scale();
-    #[cfg(target_os = "macos")]
-    {
-      let res = workspace.write().render_clipboard_png(scale);
+    if export_in_progress.peek().is_some() {
+      ctx.push_notice(
+        loc.t("Export Busy", "正在导出中"),
+        loc
+          .t(
+            "Wait for the current background export to finish before starting another.",
+            "请等待当前后台导出任务完成后再重试。",
+          )
+          .to_owned(),
+        NoticeLevel::Info,
+      );
+      return;
+    }
+    let scale = *export_scale.peek();
+    let doc = workspace.peek().doc.clone();
+    let label = if loc.is_zh() {
+      format!("正在拷贝 {scale:.0}× PNG…")
+    } else {
+      format!("Copying {scale:.0}× PNG…")
+    };
+    export_in_progress.set(Some(label));
+
+    spawn(async move {
+      #[cfg(target_os = "macos")]
+      let res =
+        run_in_export_thread(move |engine| render_clipboard_png_with_engine(engine, &doc, scale))
+          .await;
+      #[cfg(not(target_os = "macos"))]
+      let res =
+        run_in_export_thread(move |engine| render_clipboard_rgba_with_engine(engine, &doc, scale))
+          .await;
+
+      export_in_progress.set(None);
+      let loc = ctx.cur_locale();
+      #[cfg(target_os = "macos")]
       match res {
         Ok(png) => match clipboard::copy_png_bytes(&png.bytes) {
           Ok((w, h)) => ctx.push_notice(
@@ -1897,10 +1934,7 @@ impl StudioCtx {
           NoticeLevel::Error,
         ),
       }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-      let res = workspace.write().render_clipboard_rgba(scale);
+      #[cfg(not(target_os = "macos"))]
       match res {
         Ok(img) => match clipboard::copy_rgba_image(&img) {
           Ok(()) => ctx.push_notice(
@@ -1930,7 +1964,7 @@ impl StudioCtx {
           NoticeLevel::Error,
         ),
       }
-    }
+    });
   }
 
   pub fn do_copy_svg(mut self) {
@@ -1995,10 +2029,24 @@ impl StudioCtx {
     let mut workspace = ctx.workspace;
     let mut export_scale = ctx.export_scale;
     let mut last_exports = ctx.last_exports;
+    let mut export_in_progress = ctx.export_in_progress;
 
     let loc = ctx.cur_locale();
-    let suggested = workspace.read().suggested_single_export_filename(format);
-    let scale = export_scale();
+    if export_in_progress.peek().is_some() {
+      ctx.push_notice(
+        loc.t("Export Busy", "正在导出中"),
+        loc
+          .t(
+            "Wait for the current background export to finish before starting another.",
+            "请等待当前后台导出任务完成后再重试。",
+          )
+          .to_owned(),
+        NoticeLevel::Info,
+      );
+      return;
+    }
+    let suggested = workspace.peek().suggested_single_export_filename(format);
+    let scale = *export_scale.peek();
     spawn(async move {
       let title = if loc.is_zh() {
         format!("导出 {} 为", format.label())
@@ -2025,15 +2073,39 @@ impl StudioCtx {
         if target.extension().is_none() {
           target.set_extension(format.extension());
         }
-        let res = workspace.write().export_single_file(&target, format, scale);
+        let loc_now = ctx.cur_locale();
+        let label = if loc_now.is_zh() {
+          format!("正在导出 {}…", format.label())
+        } else {
+          format!("Exporting {}…", format.label())
+        };
+        export_in_progress.set(Some(label));
+        let (doc, cached_svg) = {
+          let ws = workspace.peek();
+          let svg = (format == SingleExportFormat::Svg).then(|| ws.rendered.svg.clone());
+          (ws.doc.clone(), svg)
+        };
+        let res = run_in_export_thread(move |engine| {
+          export_single_file_with_engine(
+            engine,
+            &doc,
+            cached_svg.as_deref(),
+            &target,
+            format,
+            scale,
+          )
+        })
+        .await;
+        export_in_progress.set(None);
+        let loc_done = ctx.cur_locale();
         match res {
           Ok(art) => {
             let kb = (art.bytes / 1024).max(1);
             let display = art.path.display().to_string();
             last_exports.set(vec![art]);
             ctx.push_notice(
-              loc.t("Exported File", "导出成功"),
-              if loc.is_zh() {
+              loc_done.t("Exported File", "导出成功"),
+              if loc_done.is_zh() {
                 format!("已将 {} ({kb} KB) 写入 {display}。", format.label())
               } else {
                 format!("Wrote {} ({kb} KB) to {display}.", format.label())
@@ -2041,7 +2113,11 @@ impl StudioCtx {
               NoticeLevel::Success,
             );
           }
-          Err(err) => ctx.push_notice(loc.t("Export Failed", "导出失败"), err, NoticeLevel::Error),
+          Err(err) => ctx.push_notice(
+            loc_done.t("Export Failed", "导出失败"),
+            err,
+            NoticeLevel::Error,
+          ),
         }
       }
     });
@@ -2057,40 +2133,64 @@ impl StudioCtx {
     let mut export_scale = ctx.export_scale;
     let mut export_themes = ctx.export_themes;
     let mut last_exports = ctx.last_exports;
+    let mut export_in_progress = ctx.export_in_progress;
 
     let loc = ctx.cur_locale();
-    let opts = ExportOptions {
-      output_dir: PathBuf::from(export_dir()),
-      svg: export_svg(),
-      png: export_png(),
-      pdf: export_pdf(),
-      png_scale: export_scale(),
-      themes: export_themes(),
-    };
-    let res = workspace.write().export_bundle(&opts);
-    match res {
-      Ok(artifacts) => {
-        let total_kb: usize = artifacts.iter().map(|a| a.bytes).sum::<usize>() / 1024;
-        let count = artifacts.len();
-        last_exports.set(artifacts);
-        ctx.push_notice(
-          loc.t("Export Complete", "批量导出完成"),
-          if loc.is_zh() {
-            format!(
-              "已写入 {count} 个文件（共 {total_kb} KB）至 {}。",
-              opts.output_dir.display()
-            )
-          } else {
-            format!(
-              "Wrote {count} file(s) ({total_kb} KB) to {}.",
-              opts.output_dir.display()
-            )
-          },
-          NoticeLevel::Success,
-        );
-      }
-      Err(err) => ctx.push_notice(loc.t("Export Failed", "导出失败"), err, NoticeLevel::Error),
+    if export_in_progress.peek().is_some() {
+      ctx.push_notice(
+        loc.t("Export Busy", "正在导出中"),
+        loc
+          .t(
+            "Wait for the current background export to finish before starting another.",
+            "请等待当前后台导出任务完成后再重试。",
+          )
+          .to_owned(),
+        NoticeLevel::Info,
+      );
+      return;
     }
+    let opts = ExportOptions {
+      output_dir: PathBuf::from(export_dir.peek().clone()),
+      svg: *export_svg.peek(),
+      png: *export_png.peek(),
+      pdf: *export_pdf.peek(),
+      png_scale: *export_scale.peek(),
+      themes: *export_themes.peek(),
+    };
+    let doc = workspace.peek().doc.clone();
+    let label = loc.t("Exporting bundle…", "正在后台批量导出…").to_owned();
+    export_in_progress.set(Some(label));
+
+    spawn(async move {
+      let out_dir = opts.output_dir.clone();
+      let res =
+        run_in_export_thread(move |engine| export_bundle_with_engine(engine, &doc, &opts)).await;
+      export_in_progress.set(None);
+      let loc = ctx.cur_locale();
+      match res {
+        Ok(artifacts) => {
+          let total_kb: usize = artifacts.iter().map(|a| a.bytes).sum::<usize>() / 1024;
+          let count = artifacts.len();
+          last_exports.set(artifacts);
+          ctx.push_notice(
+            loc.t("Export Complete", "批量导出完成"),
+            if loc.is_zh() {
+              format!(
+                "已写入 {count} 个文件（共 {total_kb} KB）至 {}。",
+                out_dir.display()
+              )
+            } else {
+              format!(
+                "Wrote {count} file(s) ({total_kb} KB) to {}.",
+                out_dir.display()
+              )
+            },
+            NoticeLevel::Success,
+          );
+        }
+        Err(err) => ctx.push_notice(loc.t("Export Failed", "导出失败"), err, NoticeLevel::Error),
+      }
+    });
   }
 
   pub fn execute_command(mut self, action_id: String) {

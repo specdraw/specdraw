@@ -12,6 +12,10 @@ mod ops;
 mod tests;
 
 pub use commands::rank_command_actions;
+pub use export::{
+  ExportJobFuture, export_bundle_with_engine, export_single_file_with_engine,
+  render_clipboard_png_with_engine, render_clipboard_rgba_with_engine, run_in_export_thread,
+};
 
 use std::collections::{HashMap, HashSet};
 use std::fs;

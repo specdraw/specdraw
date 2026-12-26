@@ -38,6 +38,7 @@ export async function run(dioxus) {
   let portHoverNodeId = null;
   let rafId = null;
   let wheelTimer = null;
+  let wheelGestureMode = null;
   let resizeTimer = null;
   let lastStageW = 0;
   let lastStageH = 0;
@@ -2390,24 +2391,65 @@ export async function run(dioxus) {
     }
   }
 
+  // Classifies wheel input into 2D trackpad pan vs pinch / Cmd+wheel / discrete mouse zoom.
+  // Locks the active gesture mode until the wheel settles so fast trackpad swipes never flip to zoom.
+  function classifyWheelGesture(event) {
+    if (event.ctrlKey || event.metaKey) {
+      return "zoom";
+    }
+    const dx = Number(event.deltaX) || 0;
+    const dy = Number(event.deltaY) || 0;
+    const mode = Number(event.deltaMode) || 0;
+    if (dx !== 0) {
+      wheelGestureMode = "pan";
+      return "pan";
+    }
+    if (wheelGestureMode !== null) {
+      return wheelGestureMode;
+    }
+    const isDiscreteMouseWheel =
+      mode !== 0 || (Math.abs(dy) >= 100 && Number.isInteger(dy));
+    wheelGestureMode = isDiscreteMouseWheel ? "zoom" : "pan";
+    return wheelGestureMode;
+  }
+
   // Strictly zero synchronous dioxus.send() calls inside wheel!
   function onWheel(event) {
     event.preventDefault();
-    const rect = stage.getBoundingClientRect();
-    const cursorX = event.clientX - rect.left;
-    const cursorY = event.clientY - rect.top;
-    const factor = Math.exp(-event.deltaY * 0.0018);
-    const svgX = (cursorX - camera.pan_x) / camera.zoom;
-    const svgY = (cursorY - camera.pan_y) / camera.zoom;
-    const nextZoom = clamp(camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
-    camera.zoom = nextZoom;
-    camera.pan_x = cursorX - svgX * nextZoom;
-    camera.pan_y = cursorY - svgY * nextZoom;
+    const dx = Number(event.deltaX) || 0;
+    const dy = Number(event.deltaY) || 0;
+    const mode = Number(event.deltaMode) || 0;
+    const gesture = classifyWheelGesture(event);
+
+    if (gesture === "pan") {
+      if (event.shiftKey && dx === 0) {
+        camera.pan_x -= dy;
+      } else {
+        camera.pan_x -= dx;
+        camera.pan_y -= dy;
+      }
+    } else {
+      const rect = stage.getBoundingClientRect();
+      const cursorX = event.clientX - rect.left;
+      const cursorY = event.clientY - rect.top;
+      const rawDy = mode === 1 ? dy * 16 : mode === 2 ? dy * 240 : dy;
+      const isPinch = Boolean(event.ctrlKey) && mode === 0 && Math.abs(rawDy) < 50;
+      const sensitivity = isPinch ? 0.009 : 0.0018;
+      const clampedDy = clamp(rawDy, -240, 240);
+      const factor = Math.exp(-clampedDy * sensitivity);
+      const svgX = (cursorX - camera.pan_x) / camera.zoom;
+      const svgY = (cursorY - camera.pan_y) / camera.zoom;
+      const nextZoom = clamp(camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+      camera.zoom = nextZoom;
+      camera.pan_x = cursorX - svgX * nextZoom;
+      camera.pan_y = cursorY - svgY * nextZoom;
+    }
     scheduleFrame();
 
     if (wheelTimer !== null) clearTimeout(wheelTimer);
     wheelTimer = setTimeout(() => {
       wheelTimer = null;
+      wheelGestureMode = null;
       if (stopped) return;
       dioxus.send({
         type: "viewport_commit",
@@ -2738,6 +2780,7 @@ export async function run(dioxus) {
       clearTimeout(wheelTimer);
       wheelTimer = null;
     }
+    wheelGestureMode = null;
     if (resizeTimer !== null) {
       clearTimeout(resizeTimer);
       resizeTimer = null;

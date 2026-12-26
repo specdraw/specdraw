@@ -1899,6 +1899,39 @@
   gap: 10px;
 }
 
+.studio-statusbar-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in oklch, var(--primary) 35%, var(--border));
+  background: color-mix(in oklch, var(--primary) 10%, var(--studio-surface-elevated));
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.studio-export-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in oklch, var(--primary) 35%, var(--border));
+  background: color-mix(in oklch, var(--primary) 8%, var(--studio-surface-subtle));
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.studio-export-progress-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--primary);
+  flex-shrink: 0;
+}
+
 /* Dedicated Settings dialog layout (mounted outside workbench & Transform container, zero blur). */
 .studio-settings-body {
   display: flex;

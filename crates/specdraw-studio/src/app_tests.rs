@@ -2037,3 +2037,24 @@ fn ssr_short_circuits_closed_dialogs_and_inactive_sidebar_tabs_until_opened() {
     "active IR Source tab must populate syntax-highlighted YAML HTML"
   );
 }
+
+#[test]
+fn ssr_renders_non_blocking_export_progress_state_in_export_tab_and_statusbar() {
+  let html = render_with_config(StudioLaunchConfig {
+    initial_right_tab: Some("export".to_owned()),
+    initial_export_in_progress: Some("Exporting bundle…".to_owned()),
+    ..StudioLaunchConfig::default()
+  });
+  assert!(
+    html.contains(r#"data-testid="studio-export-progress""#) && html.contains("Exporting bundle…"),
+    "Export tab must display active background export banner"
+  );
+  assert!(
+    html.contains(r#"data-testid="studio-status-exporting""#),
+    "Status bar must display live background export indicator even when Export tab is closed"
+  );
+  assert!(
+    html.contains("Exporting in Background…"),
+    "Bundle export button must switch to busy label while exporting"
+  );
+}

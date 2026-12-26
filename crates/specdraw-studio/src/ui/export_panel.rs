@@ -60,12 +60,24 @@ pub(crate) fn ExportTabBody() -> Element {
   let mut export_scale = ctx.export_scale;
   let mut export_themes = ctx.export_themes;
   let mut last_exports = ctx.last_exports;
+  let export_busy = (ctx.export_in_progress)();
+  let is_exporting = export_busy.is_some();
   let locale = ctx.locale();
   let doc_preset = ctx.workspace.read().doc.theme.preset;
 
   rsx! {
                   div {
                     class: "studio-pane-stack",
+                  if let Some(status_text) = export_busy {
+                    div {
+                      class: "studio-export-progress",
+                      "data-testid": "studio-export-progress",
+                      role: "status",
+                      "aria-live": "polite",
+                      span { class: "studio-export-progress-dot", "aria-hidden": "true" }
+                      span { "{status_text}" }
+                    }
+                  }
                   div {
                     class: "studio-section",
                     div { class: "studio-section-title", {locale.t("Quick Clipboard", "快捷剪贴板")} }
@@ -74,9 +86,14 @@ pub(crate) fn ExportTabBody() -> Element {
                       Button {
                         variant: ButtonVariant::Primary,
                         size: ButtonSize::Xs,
+                        disabled: is_exporting,
                         "data-testid": "btn-copy-png",
                         onclick: move |_| ctx.do_copy_png(),
-                        {locale.t("Copy PNG", "拷贝 PNG")}
+                        {if is_exporting {
+                          locale.t("Exporting…", "导出中…")
+                        } else {
+                          locale.t("Copy PNG", "拷贝 PNG")
+                        }}
                       }
                       Button {
                         variant: ButtonVariant::Outline,
@@ -106,6 +123,7 @@ pub(crate) fn ExportTabBody() -> Element {
                       Button {
                         variant: ButtonVariant::Outline,
                         size: ButtonSize::Xs,
+                        disabled: is_exporting,
                         "data-testid": "btn-save-svg",
                         onclick: move |_| ctx.do_export_single_as(SingleExportFormat::Svg),
                         "SVG…"
@@ -113,6 +131,7 @@ pub(crate) fn ExportTabBody() -> Element {
                       Button {
                         variant: ButtonVariant::Outline,
                         size: ButtonSize::Xs,
+                        disabled: is_exporting,
                         "data-testid": "btn-save-png",
                         onclick: move |_| ctx.do_export_single_as(SingleExportFormat::Png),
                         "PNG…"
@@ -120,6 +139,7 @@ pub(crate) fn ExportTabBody() -> Element {
                       Button {
                         variant: ButtonVariant::Outline,
                         size: ButtonSize::Xs,
+                        disabled: is_exporting,
                         "data-testid": "btn-save-pdf",
                         onclick: move |_| ctx.do_export_single_as(SingleExportFormat::Pdf),
                         "PDF…"
@@ -243,8 +263,14 @@ pub(crate) fn ExportTabBody() -> Element {
                       variant: ButtonVariant::Primary,
                       size: ButtonSize::Sm,
                       class: "w-full",
+                      disabled: is_exporting,
+                      "data-testid": "btn-export-bundle",
                       onclick: move |_| ctx.do_export_bundle(),
-                      "{i18n::export_button_label(locale, export_themes(), doc_preset)}"
+                      {if is_exporting {
+                        locale.t("Exporting in Background…", "正在后台导出…").to_owned()
+                      } else {
+                        i18n::export_button_label(locale, export_themes(), doc_preset)
+                      }}
                     }
                   }
 

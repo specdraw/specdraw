@@ -328,22 +328,120 @@ assert.equal(sent.length, 1, "MUST emit exactly 1 commit on pan pointerup");
 assert.deepEqual(sent[0], { type: "viewport_commit", zoom: 1.0, pan_x: 120, pan_y: 80 });
 sent.length = 0;
 
-// 4. Wheel zoom test: 25 rapid wheel events -> ZERO sync IPC, 1 debounced commit.
-for (let i = 0; i < 25; i++) {
+// 4a. macOS trackpad 2-finger smooth pan: 20 2D pixel ticks + mid-swipe velocity spike -> pan only (zoom unchanged), ZERO sync IPC, 1 debounced commit.
+for (let i = 0; i < 20; i++) {
   stage.dispatch("wheel", {
     clientX: 600,
     clientY: 400,
-    deltaY: -12,
+    deltaX: 6,
+    deltaY: 4,
+    deltaMode: 0,
+    ctrlKey: false,
+    metaKey: false,
     preventDefault() {},
   });
 }
-assert.equal(sent.length, 0, "MUST emit zero synchronous IPC messages during rapid wheel ticks");
+// Fast momentum spike mid-swipe (deltaX=0, |deltaY|>=100) must stay sticky in pan mode!
+stage.dispatch("wheel", {
+  clientX: 600,
+  clientY: 400,
+  deltaX: 0,
+  deltaY: -120,
+  deltaMode: 0,
+  ctrlKey: false,
+  metaKey: false,
+  preventDefault() {},
+});
+assert.equal(sent.length, 0, "MUST emit zero synchronous IPC messages during trackpad pan");
+flushRaf();
+await new Promise((r) => setTimeout(r, 240));
+assert.equal(sent.length, 1, "MUST emit exactly 1 debounced commit after trackpad pan settles");
+assert.equal(sent[0].type, "viewport_commit");
+assert.equal(sent[0].zoom, 1.0, "trackpad 2-finger pan must NOT change zoom");
+assert.equal(sent[0].pan_x, 0, "20 * deltaX=6 must pan pan_x from 120 to 0");
+assert.equal(sent[0].pan_y, 120, "20 * deltaY=4 then -120 must pan pan_y from 80 to 120");
+sent.length = 0;
+
+// 4b. Trackpad pinch-to-zoom (ctrlKey=true): 15 rapid ticks -> ZERO sync IPC, zooms in smoothly.
+for (let i = 0; i < 15; i++) {
+  stage.dispatch("wheel", {
+    clientX: 600,
+    clientY: 400,
+    deltaX: 0,
+    deltaY: -6,
+    deltaMode: 0,
+    ctrlKey: true,
+    metaKey: false,
+    preventDefault() {},
+  });
+}
+assert.equal(sent.length, 0, "MUST emit zero synchronous IPC messages during pinch-to-zoom");
 flushRaf();
 assert.ok(transformEl.style.transform.startsWith("matrix("));
 await new Promise((r) => setTimeout(r, 240));
-assert.equal(sent.length, 1, "MUST emit exactly 1 debounced commit after wheel settles");
+assert.equal(sent.length, 1, "MUST emit exactly 1 debounced commit after pinch settles");
 assert.equal(sent[0].type, "viewport_commit");
-assert.ok(sent[0].zoom > 1.0, "negative deltaY must zoom in");
+assert.ok(sent[0].zoom > 1.5, "pinch-out (ctrlKey + negative deltaY) must zoom in decisively");
+sent.length = 0;
+
+// 4c. Cmd+wheel (metaKey=true) zoom test -> ZERO sync IPC, zooms out on positive deltaY.
+const zoomBeforeCmdWheel = Number(transformEl.style.transform.match(/matrix\(([0-9.]+)/)[1]);
+for (let i = 0; i < 10; i++) {
+  stage.dispatch("wheel", {
+    clientX: 600,
+    clientY: 400,
+    deltaX: 0,
+    deltaY: 12,
+    deltaMode: 0,
+    ctrlKey: false,
+    metaKey: true,
+    preventDefault() {},
+  });
+}
+assert.equal(sent.length, 0, "MUST emit zero synchronous IPC messages during Cmd+wheel");
+flushRaf();
+await new Promise((r) => setTimeout(r, 240));
+assert.equal(sent.length, 1);
+assert.ok(sent[0].zoom < zoomBeforeCmdWheel, "Cmd+wheel positive deltaY must zoom out");
+sent.length = 0;
+
+// 4d. External discrete mouse wheel (deltaMode=1 line mode & deltaMode=0 notched 120px) -> zooms in!
+pushCommand({ type: "set_camera", camera: { zoom: 1.0, pan_x: 0, pan_y: 0 } });
+await new Promise((r) => setTimeout(r, 10));
+stage.dispatch("wheel", {
+  clientX: 600,
+  clientY: 400,
+  deltaX: 0,
+  deltaY: -3,
+  deltaMode: 1,
+  ctrlKey: false,
+  metaKey: false,
+  preventDefault() {},
+});
+assert.equal(sent.length, 0);
+flushRaf();
+await new Promise((r) => setTimeout(r, 240));
+assert.equal(sent.length, 1);
+assert.ok(sent[0].zoom > 1.05, "line-mode mouse wheel must zoom in");
+sent.length = 0;
+
+pushCommand({ type: "set_camera", camera: { zoom: 1.0, pan_x: 0, pan_y: 0 } });
+await new Promise((r) => setTimeout(r, 10));
+stage.dispatch("wheel", {
+  clientX: 600,
+  clientY: 400,
+  deltaX: 0,
+  deltaY: -120,
+  deltaMode: 0,
+  ctrlKey: false,
+  metaKey: false,
+  preventDefault() {},
+});
+assert.equal(sent.length, 0);
+flushRaf();
+await new Promise((r) => setTimeout(r, 240));
+assert.equal(sent.length, 1);
+assert.ok(sent[0].zoom > 1.1, "notched 120px pixel-mode mouse wheel must zoom in");
 sent.length = 0;
 
 // Reset camera back to 1.0 via Rust SetCamera command.
