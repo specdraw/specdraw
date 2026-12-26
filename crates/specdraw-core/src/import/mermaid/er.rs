@@ -212,9 +212,11 @@ pub(super) fn parse_er(
       }
     }
   }
-  for (i, ent) in entities.iter_mut().enumerate() {
-    if ent.tone.is_none() {
-      ent.tone = Some(GROUP_TONES[i % GROUP_TONES.len()]);
+  if !options.enhance {
+    for (i, ent) in entities.iter_mut().enumerate() {
+      if ent.tone.is_none() {
+        ent.tone = Some(GROUP_TONES[i % GROUP_TONES.len()]);
+      }
     }
   }
 

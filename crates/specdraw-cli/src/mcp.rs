@@ -264,7 +264,12 @@ fn tool_definitions() -> Value {
             "default": "yaml"
           },
           "title": { "type": "string" },
-          "slug": { "type": "string" }
+          "slug": { "type": "string" },
+          "enhance": {
+            "type": "boolean",
+            "default": false,
+            "description": "Opt-in SpecDraw visual polish: assign semantic tones by node shape/role and animate primary paths without altering topology or explicit Mermaid colors."
+          }
         },
         "required": ["source"],
         "additionalProperties": false
@@ -360,6 +365,10 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
       .and_then(Value::as_str)
       .map(ToOwned::to_owned),
     theme: ThemePreset::EditorialLight,
+    enhance: args
+      .get("enhance")
+      .and_then(Value::as_bool)
+      .unwrap_or(false),
   };
   let imported = match import_mermaid(source, &opts) {
     Ok(r) => r,

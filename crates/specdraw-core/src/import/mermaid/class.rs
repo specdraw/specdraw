@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ir::{
   CanvasConfig, ClassDiagram, ClassMember, ClassNode, ClassPackage, ClassRelation,
-  ClassRelationKind, ClassStereotype, Diagram, Document, FlowDirection, Meta, Overrides,
-  ThemeConfig, Tone, Visibility, default_ir_version,
+  ClassRelationKind, ClassStereotype, Diagram, Document, EdgeLineStyle, EdgeMarker, FlowDirection,
+  Meta, Overrides, ThemeConfig, Tone, Visibility, default_ir_version,
 };
 
 use super::{
@@ -732,53 +732,189 @@ fn parse_class_relation(
   lhs_expr: &str,
   label_opt: Option<&str>,
   active_pkg: Option<&str>,
-  line_no: usize,
+  _line_no: usize,
   seq: &mut usize,
   classes: &mut Vec<ClassNode>,
   class_index: &mut HashMap<String, usize>,
   pending_tone_assigns: &mut Vec<(Vec<String>, String)>,
-  warnings: &mut Vec<ImportWarning>,
+  _warnings: &mut Vec<ImportWarning>,
 ) -> Option<ClassRelation> {
   // Ordered longest/most-specific first; `swap` flips endpoints so IR `from -> to`
   // matches the UML marker side rendered by `layout/class.rs`.
-  const OPERATORS: &[(&str, ClassRelationKind, bool, bool)] = &[
-    ("<|--", ClassRelationKind::Inheritance, true, false),
-    ("--|>", ClassRelationKind::Inheritance, false, false),
-    ("<|..", ClassRelationKind::Realization, true, false),
-    ("..|>", ClassRelationKind::Realization, false, false),
-    ("<-->", ClassRelationKind::Association, false, true),
-    ("<..>", ClassRelationKind::Dependency, false, true),
-    ("*--*", ClassRelationKind::Composition, false, true),
-    ("o--o", ClassRelationKind::Aggregation, false, true),
-    ("()--", ClassRelationKind::Realization, true, false),
-    ("--()", ClassRelationKind::Realization, false, false),
-    ("*--", ClassRelationKind::Composition, false, false),
-    ("--*", ClassRelationKind::Composition, true, false),
-    ("o--", ClassRelationKind::Aggregation, false, false),
-    ("--o", ClassRelationKind::Aggregation, true, false),
-    ("-->", ClassRelationKind::Association, false, false),
-    ("<--", ClassRelationKind::Association, true, false),
-    ("..>", ClassRelationKind::Dependency, false, false),
-    ("<..", ClassRelationKind::Dependency, true, false),
-    ("--", ClassRelationKind::Link, false, false),
-    ("..", ClassRelationKind::Dependency, false, false),
+  // Bidirectional & dashed-link operators map losslessly via Option A inline visual fields.
+  type ClassOpSpec = (
+    &'static str,
+    ClassRelationKind,
+    bool,
+    Option<EdgeLineStyle>,
+    Option<EdgeMarker>,
+    Option<EdgeMarker>,
+  );
+  const OPERATORS: &[ClassOpSpec] = &[
+    (
+      "<|--",
+      ClassRelationKind::Inheritance,
+      true,
+      None,
+      None,
+      None,
+    ),
+    (
+      "--|>",
+      ClassRelationKind::Inheritance,
+      false,
+      None,
+      None,
+      None,
+    ),
+    (
+      "<|..",
+      ClassRelationKind::Realization,
+      true,
+      None,
+      None,
+      None,
+    ),
+    (
+      "..|>",
+      ClassRelationKind::Realization,
+      false,
+      None,
+      None,
+      None,
+    ),
+    (
+      "<-->",
+      ClassRelationKind::Association,
+      false,
+      None,
+      Some(EdgeMarker::OpenArrow),
+      None,
+    ),
+    (
+      "<..>",
+      ClassRelationKind::Dependency,
+      false,
+      None,
+      Some(EdgeMarker::OpenArrow),
+      None,
+    ),
+    (
+      "*--*",
+      ClassRelationKind::Composition,
+      false,
+      None,
+      None,
+      Some(EdgeMarker::FilledDiamond),
+    ),
+    (
+      "o--o",
+      ClassRelationKind::Aggregation,
+      false,
+      None,
+      None,
+      Some(EdgeMarker::HollowDiamond),
+    ),
+    (
+      "()--",
+      ClassRelationKind::Realization,
+      true,
+      None,
+      None,
+      None,
+    ),
+    (
+      "--()",
+      ClassRelationKind::Realization,
+      false,
+      None,
+      None,
+      None,
+    ),
+    (
+      "*--",
+      ClassRelationKind::Composition,
+      false,
+      None,
+      None,
+      None,
+    ),
+    (
+      "--*",
+      ClassRelationKind::Composition,
+      true,
+      None,
+      None,
+      None,
+    ),
+    (
+      "o--",
+      ClassRelationKind::Aggregation,
+      false,
+      None,
+      None,
+      None,
+    ),
+    (
+      "--o",
+      ClassRelationKind::Aggregation,
+      true,
+      None,
+      None,
+      None,
+    ),
+    (
+      "-->",
+      ClassRelationKind::Association,
+      false,
+      None,
+      None,
+      None,
+    ),
+    (
+      "<--",
+      ClassRelationKind::Association,
+      true,
+      None,
+      None,
+      None,
+    ),
+    (
+      "..>",
+      ClassRelationKind::Dependency,
+      false,
+      None,
+      None,
+      None,
+    ),
+    ("<..", ClassRelationKind::Dependency, true, None, None, None),
+    ("--", ClassRelationKind::Link, false, None, None, None),
+    (
+      "..",
+      ClassRelationKind::Link,
+      false,
+      Some(EdgeLineStyle::Dashed),
+      None,
+      None,
+    ),
   ];
 
   // Find earliest valid operator outside quotes (preferring longest on tie).
-  let mut best: Option<(usize, &str, ClassRelationKind, bool, bool)> = None;
-  for &(op, kind, swap, bidir) in OPERATORS {
+  let mut best: Option<(usize, ClassOpSpec)> = None;
+  for &spec in OPERATORS {
+    let op = spec.0;
     if let Some(pos) = find_operator_outside_quotes(lhs_expr, op) {
       let better = match best {
         None => true,
-        Some((bpos, bop, _, _, _)) => pos < bpos || (pos == bpos && op.len() > bop.len()),
+        Some((bpos, bspec)) => pos < bpos || (pos == bpos && op.len() > bspec.0.len()),
       };
       if better {
-        best = Some((pos, op, kind, swap, bidir));
+        best = Some((pos, spec));
       }
     }
   }
 
-  let (pos, op, kind, swap, bidir) = best?;
+  let (pos, (op, kind, swap, line_style, start_marker, end_marker)) = best?;
   let raw_left = lhs_expr[..pos].trim();
   let raw_right = lhs_expr[pos + op.len()..].trim();
   if raw_left.is_empty() || raw_right.is_empty() {
@@ -810,14 +946,6 @@ fn parse_class_relation(
   let left_id = classes[left_idx].id.clone();
   let right_id = classes[right_idx].id.clone();
 
-  if bidir {
-    warnings.push(ImportWarning::new(
-      line_no,
-      "BIDIRECTIONAL_CLASS_RELATION",
-      "Bidirectional UML class relationship mapped to a directed IR relation.",
-    ));
-  }
-
   let (from, to, from_cardinality, to_cardinality) = if swap {
     (right_id, left_id, right_card, left_card)
   } else {
@@ -840,9 +968,9 @@ fn parse_class_relation(
     tone: None,
     color: None,
     animated: None,
-    line_style: None,
-    start_marker: None,
-    end_marker: None,
+    line_style,
+    start_marker,
+    end_marker,
   })
 }
 

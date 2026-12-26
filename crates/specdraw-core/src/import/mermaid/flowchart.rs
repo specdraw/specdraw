@@ -3,8 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ir::{
-  CanvasConfig, Diagram, Document, EdgeKind, FlowDirection, FlowEdge, FlowGroup, FlowNode,
-  FlowShape, FlowchartDiagram, Meta, Overrides, ThemeConfig, Tone, default_ir_version,
+  CanvasConfig, Diagram, Document, EdgeKind, EdgeLineStyle, EdgeMarker, FlowDirection, FlowEdge,
+  FlowGroup, FlowNode, FlowShape, FlowchartDiagram, Meta, Overrides, ThemeConfig, Tone,
+  default_ir_version,
 };
 
 use super::{
@@ -50,6 +51,43 @@ struct FlowEdgeToken {
   style: RawEdgeStyle,
   label: Option<String>,
   bidirectional: bool,
+  line_style: Option<EdgeLineStyle>,
+  start_marker: Option<EdgeMarker>,
+  end_marker: Option<EdgeMarker>,
+}
+
+#[derive(Debug, Clone)]
+struct RawFlowEdge {
+  line_no: usize,
+  from: String,
+  to: String,
+  label: Option<String>,
+  kind: EdgeKind,
+  bidirectional: bool,
+  line_style: Option<EdgeLineStyle>,
+  start_marker: Option<EdgeMarker>,
+  end_marker: Option<EdgeMarker>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ParsedLinkStyle {
+  color: Option<String>,
+  line_style: Option<EdgeLineStyle>,
+}
+
+impl ParsedLinkStyle {
+  fn is_empty(&self) -> bool {
+    self.color.is_none() && self.line_style.is_none()
+  }
+
+  fn merge_from(&mut self, other: &Self) {
+    if let Some(c) = &other.color {
+      self.color = Some(c.clone());
+    }
+    if let Some(ls) = other.line_style {
+      self.line_style = Some(ls);
+    }
+  }
 }
 
 #[derive(Debug, Clone)]
@@ -83,13 +121,13 @@ pub(super) fn parse_flowchart(
   let mut node_index: HashMap<String, usize> = HashMap::new();
   let mut bare_ref_only: HashSet<String> = HashSet::new();
   let mut terminal_candidates: HashSet<String> = HashSet::new();
-  let mut raw_edges: Vec<(usize, String, String, Option<String>, EdgeKind, bool)> = Vec::new();
+  let mut raw_edges: Vec<RawFlowEdge> = Vec::new();
   let mut class_tones: HashMap<String, Tone> = HashMap::new();
   let mut default_node_tone: Option<Tone> = None;
   let mut pending_class_assigns: Vec<(Vec<String>, String)> = Vec::new();
   let mut pending_style_tones: Vec<(Vec<String>, Tone)> = Vec::new();
-  let mut default_link_color: Option<String> = None;
-  let mut link_colors: HashMap<usize, String> = HashMap::new();
+  let mut default_link_style = ParsedLinkStyle::default();
+  let mut link_styles: HashMap<usize, ParsedLinkStyle> = HashMap::new();
 
   for src_line in body {
     for stmt in split_statements(&src_line.text) {
@@ -189,12 +227,12 @@ pub(super) fn parse_flowchart(
         continue;
       }
       if let Some(rest) = strip_prefix_ci(trimmed, "linkstyle ") {
-        if let Some((targets, color)) = parse_link_style_stroke(rest) {
+        if let Some((targets, style)) = parse_link_style(rest) {
           match targets {
-            LinkStyleTargets::Default => default_link_color = Some(color),
+            LinkStyleTargets::Default => default_link_style.merge_from(&style),
             LinkStyleTargets::Indices(indices) => {
               for idx in indices {
-                link_colors.insert(idx, color.clone());
+                link_styles.entry(idx).or_default().merge_from(&style);
               }
             }
           }
@@ -202,7 +240,7 @@ pub(super) fn parse_flowchart(
           warnings.push(ImportWarning::new(
             src_line.line_no,
             "DIRECTIVE_SKIPPED",
-            "Skipped `linkStyle` directive with no parseable `stroke` color.",
+            "Skipped `linkStyle` directive with no parseable `stroke`, `stroke-dasharray`, or `stroke-width` property.",
           ));
         }
         continue;
@@ -278,14 +316,17 @@ pub(super) fn parse_flowchart(
         };
         for src_node in lhs {
           for dst_node in rhs {
-            raw_edges.push((
-              src_line.line_no,
-              src_node.id.clone(),
-              dst_node.id.clone(),
-              edge_tok.label.clone(),
-              edge_tok.style.into(),
-              edge_tok.bidirectional,
-            ));
+            raw_edges.push(RawFlowEdge {
+              line_no: src_line.line_no,
+              from: src_node.id.clone(),
+              to: dst_node.id.clone(),
+              label: edge_tok.label.clone(),
+              kind: edge_tok.style.into(),
+              bidirectional: edge_tok.bidirectional,
+              line_style: edge_tok.line_style,
+              start_marker: edge_tok.start_marker,
+              end_marker: edge_tok.end_marker,
+            });
           }
         }
       }
@@ -437,50 +478,58 @@ pub(super) fn parse_flowchart(
   }
 
   let mut edges = Vec::new();
-  for (edge_idx, (line_no, raw_from, raw_to, label, kind, bidirectional)) in
-    raw_edges.into_iter().enumerate()
-  {
+  for (edge_idx, raw) in raw_edges.into_iter().enumerate() {
     let from = resolve_flow_endpoint(
-      &raw_from,
+      &raw.from,
       false,
       &node_index,
       &group_raw_to_id,
       &sg_first_node,
       &sg_last_node,
-      line_no,
+      raw.line_no,
       &mut warnings,
     );
     let to = resolve_flow_endpoint(
-      &raw_to,
+      &raw.to,
       true,
       &node_index,
       &group_raw_to_id,
       &sg_first_node,
       &sg_last_node,
-      line_no,
+      raw.line_no,
       &mut warnings,
     );
     if let (Some(from_id), Some(to_id)) = (from, to) {
-      let color = link_colors
-        .get(&edge_idx)
-        .cloned()
-        .or_else(|| default_link_color.clone());
+      let specific_style = link_styles.get(&edge_idx);
+      let color = specific_style
+        .and_then(|s| s.color.clone())
+        .or_else(|| default_link_style.color.clone());
+      let default_kind_ls = match raw.kind {
+        EdgeKind::Normal => EdgeLineStyle::Solid,
+        EdgeKind::Main => EdgeLineStyle::Thick,
+        EdgeKind::Dashed | EdgeKind::Error => EdgeLineStyle::Dashed,
+      };
+      let line_style = specific_style
+        .and_then(|s| s.line_style)
+        .or(default_link_style.line_style)
+        .or(raw.line_style)
+        .filter(|&ls| ls != default_kind_ls);
       edges.push(FlowEdge {
         id: None,
         from: from_id,
         to: to_id,
-        label,
-        kind,
-        bidirectional,
+        label: raw.label,
+        kind: raw.kind,
+        bidirectional: raw.bidirectional,
         from_side: None,
         to_side: None,
         corridor: None,
         tone: None,
         color,
         animated: None,
-        line_style: None,
-        start_marker: None,
-        end_marker: None,
+        line_style,
+        start_marker: raw.start_marker,
+        end_marker: raw.end_marker,
       });
     }
   }
@@ -870,22 +919,43 @@ fn parse_edge_connector(s: &str, start: usize) -> Option<(FlowEdgeToken, usize)>
     return Some((tok, start + len));
   }
 
-  let mut bidirectional = false;
+  let mut prefix_marker: Option<EdgeMarker> = None;
   let mut cur = rest;
   let mut consumed = 0usize;
 
   if let Some(after) = cur.strip_prefix('<') {
-    bidirectional = true;
+    prefix_marker = Some(EdgeMarker::Arrow);
     cur = after;
     consumed += 1;
-  } else if cur.starts_with("x--") || cur.starts_with("o--") {
-    bidirectional = true;
+  } else if cur.starts_with("x--") || cur.starts_with("x-.") || cur.starts_with("x==") {
+    prefix_marker = Some(EdgeMarker::Cross);
+    cur = &cur[1..];
+    consumed += 1;
+  } else if cur.starts_with("o--") || cur.starts_with("o-.") || cur.starts_with("o==") {
+    prefix_marker = Some(EdgeMarker::Dot);
     cur = &cur[1..];
     consumed += 1;
   }
 
-  let (style, op_len) = match_edge_operator(cur)?;
+  let (mut style, suffix_marker, mut line_style, op_len) = match_edge_operator(cur)?;
   consumed += op_len;
+
+  if prefix_marker == Some(EdgeMarker::Cross) && style != RawEdgeStyle::Error {
+    line_style = match style {
+      RawEdgeStyle::Normal => Some(EdgeLineStyle::Solid),
+      RawEdgeStyle::Main => Some(EdgeLineStyle::Thick),
+      RawEdgeStyle::Dashed | RawEdgeStyle::Error => None,
+    };
+    style = RawEdgeStyle::Error;
+  }
+
+  let (bidirectional, start_marker, end_marker) =
+    if prefix_marker == Some(EdgeMarker::Arrow) && suffix_marker == EdgeMarker::Arrow {
+      (true, None, None)
+    } else {
+      let em = (suffix_marker != EdgeMarker::Arrow).then_some(suffix_marker);
+      (false, prefix_marker, em)
+    };
 
   let mut pos = start + consumed;
   let ws_pos = skip_ws(s, pos);
@@ -906,6 +976,9 @@ fn parse_edge_connector(s: &str, start: usize) -> Option<(FlowEdgeToken, usize)>
       style,
       label,
       bidirectional,
+      line_style,
+      start_marker,
+      end_marker,
     },
     pos,
   ))
@@ -915,10 +988,11 @@ fn parse_inline_labeled_edge(rest: &str) -> Option<(FlowEdgeToken, usize)> {
   if let Some(after) = rest.strip_prefix("-.")
     && after.starts_with(char::is_whitespace)
   {
-    for (suffix, style) in [
-      (".->", RawEdgeStyle::Dashed),
-      (".-x", RawEdgeStyle::Error),
-      (".-", RawEdgeStyle::Dashed),
+    for (suffix, style, line_style, end_marker) in [
+      (".->", RawEdgeStyle::Dashed, None, None),
+      (".-x", RawEdgeStyle::Error, None, Some(EdgeMarker::Cross)),
+      (".-o", RawEdgeStyle::Dashed, None, Some(EdgeMarker::Dot)),
+      (".-", RawEdgeStyle::Dashed, None, Some(EdgeMarker::None)),
     ] {
       if let Some(end_idx) = after.find(suffix) {
         let lbl = normalize_multiline_text(&after[..end_idx]).join(" ");
@@ -927,6 +1001,9 @@ fn parse_inline_labeled_edge(rest: &str) -> Option<(FlowEdgeToken, usize)> {
             style,
             label: (!lbl.is_empty()).then_some(lbl),
             bidirectional: false,
+            line_style,
+            start_marker: None,
+            end_marker,
           },
           2 + end_idx + suffix.len(),
         ));
@@ -937,7 +1014,11 @@ fn parse_inline_labeled_edge(rest: &str) -> Option<(FlowEdgeToken, usize)> {
   if let Some(after) = rest.strip_prefix("==")
     && after.starts_with(char::is_whitespace)
   {
-    for suffix in ["===>", "==>", "==="] {
+    for (suffix, end_marker) in [
+      ("===>", None),
+      ("==>", None),
+      ("===", Some(EdgeMarker::None)),
+    ] {
       if let Some(end_idx) = after.find(suffix) {
         let lbl = normalize_multiline_text(&after[..end_idx]).join(" ");
         return Some((
@@ -945,6 +1026,9 @@ fn parse_inline_labeled_edge(rest: &str) -> Option<(FlowEdgeToken, usize)> {
             style: RawEdgeStyle::Main,
             label: (!lbl.is_empty()).then_some(lbl),
             bidirectional: false,
+            line_style: None,
+            start_marker: None,
+            end_marker,
           },
           2 + end_idx + suffix.len(),
         ));
@@ -955,13 +1039,18 @@ fn parse_inline_labeled_edge(rest: &str) -> Option<(FlowEdgeToken, usize)> {
   if let Some(after) = rest.strip_prefix("--")
     && after.starts_with(char::is_whitespace)
   {
-    for (suffix, style) in [
-      ("---->", RawEdgeStyle::Normal),
-      ("--->", RawEdgeStyle::Normal),
-      ("-->", RawEdgeStyle::Normal),
-      ("--x", RawEdgeStyle::Error),
-      ("--o", RawEdgeStyle::Normal),
-      ("---", RawEdgeStyle::Normal),
+    for (suffix, style, line_style, end_marker) in [
+      ("---->", RawEdgeStyle::Normal, None, None),
+      ("--->", RawEdgeStyle::Normal, None, None),
+      ("-->", RawEdgeStyle::Normal, None, None),
+      (
+        "--x",
+        RawEdgeStyle::Error,
+        Some(EdgeLineStyle::Solid),
+        Some(EdgeMarker::Cross),
+      ),
+      ("--o", RawEdgeStyle::Normal, None, Some(EdgeMarker::Dot)),
+      ("---", RawEdgeStyle::Normal, None, Some(EdgeMarker::None)),
     ] {
       if let Some(end_idx) = after.find(suffix) {
         let lbl = normalize_multiline_text(&after[..end_idx]).join(" ");
@@ -970,6 +1059,9 @@ fn parse_inline_labeled_edge(rest: &str) -> Option<(FlowEdgeToken, usize)> {
             style,
             label: (!lbl.is_empty()).then_some(lbl),
             bidirectional: false,
+            line_style,
+            start_marker: None,
+            end_marker,
           },
           2 + end_idx + suffix.len(),
         ));
@@ -980,7 +1072,9 @@ fn parse_inline_labeled_edge(rest: &str) -> Option<(FlowEdgeToken, usize)> {
   None
 }
 
-fn match_edge_operator(cur: &str) -> Option<(RawEdgeStyle, usize)> {
+fn match_edge_operator(
+  cur: &str,
+) -> Option<(RawEdgeStyle, EdgeMarker, Option<EdgeLineStyle>, usize)> {
   if cur.starts_with("-.") {
     let bytes = cur.as_bytes();
     let mut i = 1;
@@ -988,13 +1082,16 @@ fn match_edge_operator(cur: &str) -> Option<(RawEdgeStyle, usize)> {
       i += 1;
     }
     if i < bytes.len() && bytes[i] == b'>' {
-      return Some((RawEdgeStyle::Dashed, i + 1));
+      return Some((RawEdgeStyle::Dashed, EdgeMarker::Arrow, None, i + 1));
     }
     if i < bytes.len() && bytes[i] == b'x' {
-      return Some((RawEdgeStyle::Error, i + 1));
+      return Some((RawEdgeStyle::Error, EdgeMarker::Cross, None, i + 1));
+    }
+    if i < bytes.len() && bytes[i] == b'o' {
+      return Some((RawEdgeStyle::Dashed, EdgeMarker::Dot, None, i + 1));
     }
     if i >= 3 {
-      return Some((RawEdgeStyle::Dashed, i));
+      return Some((RawEdgeStyle::Dashed, EdgeMarker::None, None, i));
     }
   }
 
@@ -1005,10 +1102,21 @@ fn match_edge_operator(cur: &str) -> Option<(RawEdgeStyle, usize)> {
       i += 1;
     }
     if i < bytes.len() && bytes[i] == b'>' {
-      return Some((RawEdgeStyle::Main, i + 1));
+      return Some((RawEdgeStyle::Main, EdgeMarker::Arrow, None, i + 1));
+    }
+    if i < bytes.len() && bytes[i] == b'x' {
+      return Some((
+        RawEdgeStyle::Error,
+        EdgeMarker::Cross,
+        Some(EdgeLineStyle::Thick),
+        i + 1,
+      ));
+    }
+    if i < bytes.len() && bytes[i] == b'o' {
+      return Some((RawEdgeStyle::Main, EdgeMarker::Dot, None, i + 1));
     }
     if i >= 3 {
-      return Some((RawEdgeStyle::Main, i));
+      return Some((RawEdgeStyle::Main, EdgeMarker::None, None, i));
     }
   }
 
@@ -1019,16 +1127,21 @@ fn match_edge_operator(cur: &str) -> Option<(RawEdgeStyle, usize)> {
       i += 1;
     }
     if i < bytes.len() && bytes[i] == b'>' {
-      return Some((RawEdgeStyle::Normal, i + 1));
+      return Some((RawEdgeStyle::Normal, EdgeMarker::Arrow, None, i + 1));
     }
     if i < bytes.len() && bytes[i] == b'x' {
-      return Some((RawEdgeStyle::Error, i + 1));
+      return Some((
+        RawEdgeStyle::Error,
+        EdgeMarker::Cross,
+        Some(EdgeLineStyle::Solid),
+        i + 1,
+      ));
     }
     if i < bytes.len() && bytes[i] == b'o' {
-      return Some((RawEdgeStyle::Normal, i + 1));
+      return Some((RawEdgeStyle::Normal, EdgeMarker::Dot, None, i + 1));
     }
     if i >= 3 {
-      return Some((RawEdgeStyle::Normal, i));
+      return Some((RawEdgeStyle::Normal, EdgeMarker::None, None, i));
     }
   }
 
@@ -1040,8 +1153,8 @@ enum LinkStyleTargets {
   Indices(Vec<usize>),
 }
 
-/// Parses Mermaid `linkStyle <idx[,idx...]|default> stroke:<color>,...` into target indices and normalized `#RRGGBB`.
-fn parse_link_style_stroke(rest: &str) -> Option<(LinkStyleTargets, String)> {
+/// Parses Mermaid `linkStyle <idx[,idx...]|default> stroke:...,stroke-dasharray:...,stroke-width:...`.
+fn parse_link_style(rest: &str) -> Option<(LinkStyleTargets, ParsedLinkStyle)> {
   let trimmed = rest.trim();
   let mut parts = trimmed.splitn(2, char::is_whitespace);
   let target_tok = parts.next()?.trim();
@@ -1061,15 +1174,66 @@ fn parse_link_style_stroke(rest: &str) -> Option<(LinkStyleTargets, String)> {
     LinkStyleTargets::Indices(indices)
   };
 
+  let mut color: Option<String> = None;
+  let mut dash_style: Option<EdgeLineStyle> = None;
+  let mut width_style: Option<EdgeLineStyle> = None;
+
   for prop in split_css_declarations(props) {
-    if let Some((k, v)) = prop.split_once(':')
-      && k.trim().eq_ignore_ascii_case("stroke")
-      && let Some(hex) = parse_css_color_hex(v.trim())
+    let Some((k, v)) = prop.split_once(':') else {
+      continue;
+    };
+    let key = k.trim();
+    let val = v.trim();
+    if key.eq_ignore_ascii_case("stroke") {
+      if let Some(hex) = parse_css_color_hex(val) {
+        color = Some(hex);
+      }
+    } else if key.eq_ignore_ascii_case("stroke-dasharray") {
+      dash_style = parse_css_dasharray_style(val);
+    } else if key.eq_ignore_ascii_case("stroke-width")
+      && let Some(w) = parse_css_length_px(val)
     {
-      return Some((targets, hex));
+      if w >= 3.0 {
+        width_style = Some(EdgeLineStyle::Thick);
+      } else if w > 0.0 {
+        width_style = Some(EdgeLineStyle::Solid);
+      }
     }
   }
-  None
+
+  let parsed = ParsedLinkStyle {
+    color,
+    line_style: dash_style.or(width_style),
+  };
+  (!parsed.is_empty()).then_some((targets, parsed))
+}
+
+fn parse_css_dasharray_style(raw: &str) -> Option<EdgeLineStyle> {
+  let trimmed = raw.trim();
+  if trimmed.eq_ignore_ascii_case("none") || trimmed == "0" {
+    return Some(EdgeLineStyle::Solid);
+  }
+  let first_num = trimmed
+    .split(|c: char| c.is_whitespace() || c == ',')
+    .find(|tok| !tok.is_empty())
+    .and_then(parse_css_length_px)?;
+  if first_num <= 0.0 {
+    Some(EdgeLineStyle::Solid)
+  } else if first_num <= 3.0 {
+    Some(EdgeLineStyle::Dotted)
+  } else {
+    Some(EdgeLineStyle::Dashed)
+  }
+}
+
+fn parse_css_length_px(raw: &str) -> Option<f64> {
+  let trimmed = raw.trim().to_ascii_lowercase();
+  let num_str = trimmed
+    .strip_suffix("px")
+    .or_else(|| trimmed.strip_suffix("pt"))
+    .unwrap_or(&trimmed)
+    .trim();
+  num_str.parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
 fn apply_flow_tone(

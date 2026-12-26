@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 use crate::ir::{
-  CanvasConfig, Diagram, Document, MessageKind, Meta, NotePosition, Overrides, Participant,
-  ParticipantKind, SeqBranch, SeqDivider, SeqEvent, SeqGroup, SeqGroupKind, SeqMessage, SeqNote,
-  SequenceDiagram, ThemeConfig, Tone, default_ir_version,
+  CanvasConfig, Diagram, Document, EdgeMarker, MessageKind, Meta, NotePosition, Overrides,
+  Participant, ParticipantKind, SeqBranch, SeqDivider, SeqEvent, SeqGroup, SeqGroupKind,
+  SeqMessage, SeqNote, SequenceDiagram, ThemeConfig, Tone, default_ir_version,
 };
 
 use super::{
@@ -118,6 +118,24 @@ pub(super) fn parse_sequence(
       register_declared_participant(
         rest,
         ParticipantKind::Actor,
+        &mut participants,
+        &mut participant_idx,
+      );
+      continue;
+    }
+    if let Some(rest) = strip_prefix_ci(decl_line, "database ") {
+      register_declared_participant(
+        rest,
+        ParticipantKind::Database,
+        &mut participants,
+        &mut participant_idx,
+      );
+      continue;
+    }
+    if let Some(rest) = strip_prefix_ci(decl_line, "queue ") {
+      register_declared_participant(
+        rest,
+        ParticipantKind::Queue,
         &mut participants,
         &mut participant_idx,
       );
@@ -250,14 +268,7 @@ pub(super) fn parse_sequence(
       continue;
     }
 
-    if let Some((msg, bidir)) = parse_seq_message(trimmed) {
-      if bidir {
-        warnings.push(ImportWarning::new(
-          src_line.line_no,
-          "BIDIRECTIONAL_SEQ_ARROW",
-          "Bidirectional sequence arrow mapped to a directed message.",
-        ));
-      }
+    if let Some(msg) = parse_seq_message(trimmed) {
       ensure_participant(&msg.from, &mut participants, &mut participant_idx);
       ensure_participant(&msg.to, &mut participants, &mut participant_idx);
       push_seq_event(&mut root_events, &mut stack, SeqEvent::Message(msg));
@@ -312,9 +323,11 @@ pub(super) fn parse_sequence(
     });
   }
 
-  for (i, p) in participants.iter_mut().enumerate() {
-    if p.tone.is_none() {
-      p.tone = Some(SEQ_TONES[i % SEQ_TONES.len()]);
+  if !options.enhance {
+    for (i, p) in participants.iter_mut().enumerate() {
+      if p.tone.is_none() {
+        p.tone = Some(SEQ_TONES[i % SEQ_TONES.len()]);
+      }
     }
   }
 
@@ -564,27 +577,27 @@ fn parse_seq_note(line: &str) -> Option<SeqNote> {
   })
 }
 
-fn parse_seq_message(line: &str) -> Option<(SeqMessage, bool)> {
+fn parse_seq_message(line: &str) -> Option<SeqMessage> {
   let (arrow_part, label_part) = match line.split_once(':') {
     Some((lhs, rhs)) => (lhs.trim(), rhs.trim()),
     None => (line.trim(), ""),
   };
 
-  let arrows: &[(&str, MessageKind, bool)] = &[
-    ("<<-->>", MessageKind::Return, true),
-    ("<<->>", MessageKind::Sync, true),
-    ("-->>", MessageKind::Return, false),
-    ("->>", MessageKind::Sync, false),
-    ("--)", MessageKind::Async, false),
-    ("-)", MessageKind::Async, false),
-    ("--x", MessageKind::Error, false),
-    ("-x", MessageKind::Error, false),
-    ("-->", MessageKind::Return, false),
-    ("->", MessageKind::Sync, false),
+  let arrows: &[(&str, MessageKind, Option<EdgeMarker>)] = &[
+    ("<<-->>", MessageKind::Return, Some(EdgeMarker::Arrow)),
+    ("<<->>", MessageKind::Sync, Some(EdgeMarker::Arrow)),
+    ("-->>", MessageKind::Return, None),
+    ("->>", MessageKind::Sync, None),
+    ("--)", MessageKind::Async, None),
+    ("-)", MessageKind::Async, None),
+    ("--x", MessageKind::Error, None),
+    ("-x", MessageKind::Error, None),
+    ("-->", MessageKind::Return, None),
+    ("->", MessageKind::Sync, None),
   ];
 
-  let mut best: Option<(usize, &str, MessageKind, bool)> = None;
-  for &(tok, kind, bidir) in arrows {
+  let mut best: Option<(usize, &str, MessageKind, Option<EdgeMarker>)> = None;
+  for &(tok, kind, start_marker) in arrows {
     if let Some(pos) = arrow_part.find(tok) {
       let better = match best {
         None => true,
@@ -593,12 +606,12 @@ fn parse_seq_message(line: &str) -> Option<(SeqMessage, bool)> {
         }
       };
       if better {
-        best = Some((pos, tok, kind, bidir));
+        best = Some((pos, tok, kind, start_marker));
       }
     }
   }
 
-  let (pos, tok, kind, bidir) = best?;
+  let (pos, tok, kind, start_marker) = best?;
   let from = arrow_part[..pos].trim().to_owned();
   let mut rhs = arrow_part[pos + tok.len()..].trim();
   let mut activate = false;
@@ -622,22 +635,19 @@ fn parse_seq_message(line: &str) -> Option<(SeqMessage, bool)> {
     lines.join(" / ")
   };
 
-  Some((
-    SeqMessage {
-      id: None,
-      from,
-      to,
-      label,
-      kind,
-      activate,
-      deactivate,
-      tone: None,
-      color: None,
-      animated: None,
-      line_style: None,
-      start_marker: None,
-      end_marker: None,
-    },
-    bidir,
-  ))
+  Some(SeqMessage {
+    id: None,
+    from,
+    to,
+    label,
+    kind,
+    activate,
+    deactivate,
+    tone: None,
+    color: None,
+    animated: None,
+    line_style: None,
+    start_marker,
+    end_marker: None,
+  })
 }

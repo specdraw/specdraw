@@ -927,6 +927,7 @@ impl StudioWorkspace {
       title: None,
       slug: None,
       theme: self.doc.theme.preset,
+      enhance: false,
     };
     let imported = import_mermaid(mermaid_src, &opts).map_err(|e| e.to_string())?;
     let rendered = self

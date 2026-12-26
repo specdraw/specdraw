@@ -173,13 +173,14 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   let mut theme = ThemePreset::EditorialLight;
   let mut strict = false;
   let mut json_report = false;
+  let mut enhance = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT.mmd|-> --from mermaid [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark] [--json] [--strict]"
+          "Usage: specdraw import <INPUT.mmd|-> --from mermaid [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--enhance] [--json] [--strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -222,6 +223,7 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
       }
       "--strict" => strict = true,
       "--json" => json_report = true,
+      "--enhance" => enhance = true,
       val if val.starts_with('-') && val != "-" => {
         return Err(format!("unknown option '{val}' in `import`"));
       }
@@ -238,7 +240,12 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
 
   let input_arg = input.ok_or("missing input path (use `-` to read from stdin)")?;
   let raw = read_input(&input_arg)?;
-  let opts = MermaidImportOptions { title, slug, theme };
+  let opts = MermaidImportOptions {
+    title,
+    slug,
+    theme,
+    enhance,
+  };
   let imported = import_mermaid(&raw, &opts).map_err(|e| e.to_string())?;
 
   let mut engine = Engine::bundled();
