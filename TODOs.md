@@ -233,5 +233,57 @@
   - 扩展 `crates/specdraw-studio/src/app.rs` SSR 测试覆盖 Settings 四分组、外观解耦、中英切换及 CSS utility 守卫
   - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新打包并 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
 
+---
+
+## Stage 12 — 核心性能与安全加固、CLI / MCP / Skill 升级与 Studio 模块化重构 (`v0.6.0-prep`)
+
+- [ ] **S12.1**: 加固 `specdraw-core` 数值边界并优化 A* 正交路由内存与大图耗时 — 消除超大坐标溢出/OOM 风险与 200 节点超线性分配
+  - 在 `crates/specdraw-core/src/ir/validate.rs` 为 `canvas.{width,height,padding}`、`overrides.nodes.{x,y,dx,dy,width}` 与 `waypoints` 增加合理有限数值上限校验，并补齐越界输入报 `IR_SYNTAX_ERROR` 的反向验证测试
+  - 在 `crates/specdraw-core/src/routing.rs` 用跨边复用的 `AStarScratch` + 代际版本号（generation counter）替换逐边大 `Vec` 分配，并对网格总状态数增加安全上限防溢出/OOM
+  - 补齐 200 节点/320 边大图回归基准对比，验证无退化且内存与耗时显著下降
+- [ ] **S12.2**: 在 `specdraw-core` 实现按需渲染目标 (`RenderTarget`) 并移除 `Academic` 空滤镜 — 削减 `validate` 与 Studio 预览期无效 `svg_usvg` 与光栅开销
+  - 在 `crates/specdraw-core/src/render/mod.rs` 区分 `LintOnly` / `BrowserOnly` / `Dual`（或导出期按需生成 `svg_usvg`），使 `Engine::validate` 与 Studio 交互预览不再白算 `UsvgExact` SVG
+  - 修复 `crates/specdraw-core/src/render/svg.rs` `CanvasStyle::AcademicPaper` 发射 `flood-opacity="0"` 空 `<filter id="card-shadow">` 导致的无效离屏光栅化
+  - 补齐单测验证 `validate` 诊断完全一致且 `resvg` PNG / `svg2pdf` PDF 导出保持 `0.00px` 像素一致
+- [ ] **S12.3**: 升级 `specdraw` CLI — 新增 `convert` / `fmt` 子命令、多文件批量复用 `Engine`、`render --stdout` 与 `--scale` 严格校验
+  - 新增 `specdraw convert <INPUT|-> --to arch [--format yaml|json] [--out PATH]`（暴露 `convert_flowchart_to_arch` 给既有 IR 流程图）与 `specdraw fmt <INPUT|-> [--format yaml|json] [--prune-overrides] [--in-place]`（暴露 `prune_orphan_overrides` 与 YAML/JSON 规范互转）
+  - 扩展 `specdraw validate` / `specdraw render` 支持多文件批量参数并复用单个 `Engine::bundled()`；为 `render` 新增 `--stdout` 输出单主题单格式 SVG 至标准输出
+  - 对 `--scale` 强制校验 `(0.25..=8.0]`（拒绝负值、0 与超大值并退出非 0），同步更新 `--help` 与 CLI 集成单测
+- [ ] **S12.4**: 升级 `specdraw mcp` 与开源 AI Agent Skill (`skills/specdraw/`) — 支持 `path` 直读、多模态 PNG 预览自检与新特性样例同步
+  - 在 `crates/specdraw-cli/src/mcp.rs` 为 `specdraw_validate`/`specdraw_render`/`specdraw_import` 增加本地文件 `path` 输入项以节省上下文 Token；为 `specdraw_render` 新增可选 `include_png_preview: true` 返回标准 MCP `image`（Base64 PNG）供多模态 Agent 视觉自检，并严格校验 `themes`/`scale`
+  - 补齐 `specdraw_import.theme` 参数，新增 `specdraw_convert` 与 `specdraw_format`（含 `prune_overrides`）MCP 工具及 stdio JSON-RPC 单测
+  - 优化 `skills/specdraw/SKILL.md`（补充环境检测与安装指引、`--strict` 与 5 套主题、`arch` vs `flowchart` 选型与长宽比实战提示、`convert`/`fmt`/视觉自检流程）、同步 `references/ir-quickref.md`，并更新代表样例示范 Stage 9/10 内联连线样式（全样例通过 `validate --strict`）
+- [ ] **S12.5**: 按真实变化边界模块化拆分 `specdraw-studio` 的 `state.rs`（11.5k 行）与 `app.rs`（13.6k 行），并消除隐藏态无效重算
+  - 将 `crates/specdraw-studio/src/state.rs` 拆分为内聚子模块（`state/{mod,ops,edge_style,export,commands}.rs`），保持公开 API 与全部单元测试零回归
+  - 将 `crates/specdraw-studio/src/app.rs` 拆分为独立子组件/子模块（`ui/{topbar,sidebar,canvas,inspector,lint_panel,theme_panel,export_panel,dialogs,settings,context_menu}.rs`），拆解 75 信号单体全量重跑
+  - 为关闭态弹窗与未激活 Tab 短路 `highlight_ir_html`、`highlight_mermaid_html`、`build_command_actions_for_locale` 与 `rank_command_actions`，引入 `use_memo` 缓存高频派生计算，保持全部 SSR 与 CSS utility 守卫测试全绿
+- [ ] **S12.6**: 优化 Studio 后台非阻塞导出与 macOS 触控板双指平移体验
+  - 将 `Copy 2× PNG` 与批量 `Export Bundle`（SVG / PNG / PDF）迁至后台工作线程执行，消除导出时主线程与 `WKWebView` 短暂卡顿并提供进行中状态提示
+  - 升级 `crates/specdraw-studio/assets/viewport.js` `onWheel` 区分触控板双指平移（`!ctrlKey && !metaKey` 二维平滑滚动）与捏合/`⌘+滚轮` 缩放（兼顾外接鼠标滚轮缩放），补齐 `tests/viewport_js_test.mjs` 仿真测试
+- [ ] **S12.7**: 同步 WASM Bridge (`wasm.rs`)、浏览器 Playground 与中英文文档，并通过 Stage 12 全量门禁与本地 `.app` 验收
+  - 扩展 `crates/specdraw-core/src/wasm.rs` 与 `playground/index.html` 支持 Mermaid `enhance`、Flowchart → Arch 升格及字体一致的 2× PNG 导出，重编并验证 `specdraw_core.wasm` 体积 `< 5 MiB`
+  - 更新 `README.md`、`README.zh-CN.md`、`crates/specdraw-core/README.md` 与 `crates/specdraw-cli/README.md` 同步 Stage 8–12 能力与版本号
+  - 跑通全仓 6 项强制门禁 + Release 压测复测 + 重编签名验收本地 `dist/SpecDraw.app`
+
+---
+
+## Stage 13 — 上游 `dioxus-ui` 反哺、`v0.6.0` 正式发版与高价值新图种扩展 (`c4` / `gantt`)
+
+- [ ] **S13.1**: 向上游 `dioxus-ui` 集中反哺 `FB-diagram-006` / `FB-diagram-007` / `FB-diagram-008` 并清理下游临时兜底
+  - 在上游 `dioxus-ui` 独立分支落地 `AlertDialogAction`/`AlertDialogCancel` `..attributes` 透传、`MenubarSubTrigger` 内联 `<svg>` 箭头及 `anchored_overlay` 纵向 `y` 视口钳制与二次右键竞态修复，通过上游 `npm run verify` 与发版门禁
+  - 本仓升级至新版本 `dioxus-shadcn`，移除下游 180ms 右键竞态兜底与 `after:[mask:` 豁免，更新 `docs/DIOXUS_UI_FEEDBACK.md` 状态为 `LANDED`
+- [ ] **S13.2**: 完成 `v0.6.0` 开源发版校验与发布（`crates.io` + GitHub Release 四端 CLI/桌面安装包）
+  - 升级工作区版本至 `0.6.0`，通过 `cargo publish --dry-run --locked -p specdraw-core -p specdraw-cli` 与 `RUSTDOCFLAGS="-D warnings" cargo doc`
+  - 复核 `.github/workflows/{ci,release}.yml` 全平台构建与校验和，经用户确认后打 tag 触发发版与 `crates.io` 发布
+- [ ] **S13.3**: 扩展图种 8 — C4 软件架构模型 (`kind: "c4"`，Context / Container / Component) 并打通全端闭环
+  - 在 `specdraw-core` 新增 `C4Diagram` IR（人物/外部系统/系统/容器/数据库/队列、技术栈标签、虚线系统边界容器、带协议标注的关系连线），复用 `layout::layered` + 8px A* 正交路由 + 8 项几何质检
+  - 扩展 Mermaid 导入器支持 `C4Context` / `C4Container` / `C4Component`，同步 CLI / MCP / Skill / WASM Playground 与 Studio 模板/检查器/双语界面及零告警黄金样例
+- [ ] **S13.4**: 扩展图种 9 — 出版级甘特图 / 演进路线图 (`kind: "gantt"`) 并打通全端闭环
+  - 在 `specdraw-core` 新增 `GanttDiagram` IR（分组泳道、任务条、进度百分比、里程碑菱形、前置依赖连线与今日基线），实现纯 Rust 时间轴排版引擎、5 套主题渲染与确定性几何质检
+  - 扩展 Mermaid 导入器支持主流 `gantt` 语法，同步 CLI / MCP / Skill / WASM Playground 与 Studio 模板/检查器/双语界面及零告警黄金样例
+- [ ] **S13.5**: 为 `arch` / `flowchart` 增强高频云原生语义节点形态（替代单开冗余 `deployment` 图种）
+  - 向后兼容扩展常用工程与云原生节点形状/图标（如 `cloud`、`gateway`、`cache`、`user`），同步渲染器、Studio 检查器、Skill 速查卡与全量回归测试
+
+
 
 
