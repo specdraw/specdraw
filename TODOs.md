@@ -169,7 +169,7 @@
 - [x] **S9.8** *(DONE)*: 升级 Studio Edge Inspector 与边右键菜单为「真实 SVG 图形化连线构建器」 — 全面消除看不懂的文本符号与纯文本下拉框（提交 `f3f287b`；在 Edge Inspector 顶部打造实时 SVG 预览条与 `⇄` 互换端头、平铺 4 种 SVG 线型与朝左/朝右真实起终点箭头网格，并将预设与边右键菜单全面升级为 inline SVG 微型连线图示，零 `backdrop-filter`，全仓 143 项测试与 6 项门禁全绿）
   - 在 Edge Inspector 顶部打造实时 SVG 预览条（显示真实节点名、当前线型与起终点矢量箭头、语义徽标与一键 `⇄ 互换端头` 按钮），下方平铺紧凑的「① 线型」4 项 SVG 线条网格与「② 开始箭头（朝左绘制）/ ③ 结束箭头（朝右绘制）」真实矢量箭头网格（按 ER / UML / Sequence / 通用图种智能排序并支持展开更多端头）
   - 将下方 UML / ER / Sequence 快捷语义预设与**边右键菜单快切器**中的 Unicode/ASCII 文本符号全部替换为清晰的 inline SVG 微型连线图示（零 `backdrop-filter`、零 `ResizablePanel` 裁剪风险）
-- [ ] **S9.9** *(TODO)*: 补齐全 7 图种可视化连线构建器 `dioxus-ssr` 回归测试、跑通全仓 6 项强制门禁并重编签名本地 `dist/SpecDraw.app`
+- [x] **S9.9** *(DONE)*: 补齐全 7 图种可视化连线构建器 `dioxus-ssr` 回归测试、跑通全仓 6 项强制门禁并重编签名本地 `dist/SpecDraw.app`（提交 `9f864ae`；新增全 7 图种 SVG 连线构建器与图形化右键菜单 SSR 回归及 CSS utility 守卫，全仓 144 项测试、`clippy -D warnings`、`fmt`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿，零 `backdrop-filter`/零生产 `unwrap`，Release 本地 `dist/SpecDraw.app` 打包签名与 `codesign --verify --deep --strict` 通过）
   - 扩展 `crates/specdraw-studio/src/app.rs` SSR 回归测试覆盖实时 SVG 预览条、线型/开始箭头/结束箭头图形网格、互换端头及图形化边右键菜单，确保 CSS utility 守卫通过
   - 跑通 `fmt` / `clippy -D warnings` / `test` / 双 `wasm32` / `viewport_js_test.mjs`，重新编译打包并 `codesign --verify --deep --strict` 验收 `dist/SpecDraw.app`
 
