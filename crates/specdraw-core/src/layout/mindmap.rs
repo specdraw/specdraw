@@ -820,9 +820,9 @@ fn route_mindmap_relations<'a>(
       tone,
       color,
       flow,
-      line_style_override: edge_ov.and_then(|o| o.line_style),
-      start_marker_override: edge_ov.and_then(|o| o.start_marker),
-      end_marker_override: edge_ov.and_then(|o| o.end_marker),
+      line_style_override: edge_ov.and_then(|o| o.line_style).or(rel.line_style),
+      start_marker_override: edge_ov.and_then(|o| o.start_marker).or(rel.start_marker),
+      end_marker_override: edge_ov.and_then(|o| o.end_marker).or(rel.end_marker),
     });
   }
 

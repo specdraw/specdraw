@@ -585,6 +585,9 @@ pub(super) fn parse_state(
         tone: None,
         color: None,
         animated: None,
+        line_style: None,
+        start_marker: None,
+        end_marker: None,
       });
     }
   }

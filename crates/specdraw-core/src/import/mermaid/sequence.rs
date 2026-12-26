@@ -634,6 +634,9 @@ fn parse_seq_message(line: &str) -> Option<(SeqMessage, bool)> {
       tone: None,
       color: None,
       animated: None,
+      line_style: None,
+      start_marker: None,
+      end_marker: None,
     },
     bidir,
   ))

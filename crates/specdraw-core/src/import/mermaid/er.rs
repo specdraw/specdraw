@@ -517,6 +517,9 @@ fn parse_er_relation(
     tone: None,
     color: None,
     animated: None,
+    line_style: None,
+    start_marker: None,
+    end_marker: None,
   })
 }
 

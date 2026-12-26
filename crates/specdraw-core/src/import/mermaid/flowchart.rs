@@ -478,6 +478,9 @@ pub(super) fn parse_flowchart(
         tone: None,
         color,
         animated: None,
+        line_style: None,
+        start_marker: None,
+        end_marker: None,
       });
     }
   }

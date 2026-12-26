@@ -1300,4 +1300,234 @@ mod tests {
       );
     }
   }
+
+  #[test]
+  fn inline_edge_visual_fields_roundtrip_and_respect_override_precedence_across_all_7_kinds() {
+    use crate::ir::{EdgeLineStyle, EdgeMarker, EdgeOverride, SeqEvent};
+
+    let mut engine = Engine::bundled();
+    let fixtures: [(&str, &str); 7] = [
+      (
+        "arch",
+        include_str!("../../../../fixtures/arch-engine.specdraw.yaml"),
+      ),
+      (
+        "flowchart",
+        include_str!("../../../../fixtures/flowchart-ecommerce.specdraw.yaml"),
+      ),
+      (
+        "class",
+        include_str!("../../../../fixtures/class-order-domain.specdraw.yaml"),
+      ),
+      (
+        "er",
+        include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
+      ),
+      (
+        "state",
+        include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml"),
+      ),
+      (
+        "mindmap",
+        include_str!("../../../../fixtures/mindmap-roadmap.specdraw.yaml"),
+      ),
+      (
+        "sequence",
+        include_str!("../../../../fixtures/sequence-self-heal.specdraw.yaml"),
+      ),
+    ];
+
+    for (name, yaml) in fixtures {
+      let mut doc = Document::from_yaml(yaml).expect("parse fixture");
+      // Default serialization omits all three optional inline fields.
+      let base_yaml = doc.to_yaml().expect("serialize base");
+      assert!(
+        !base_yaml.contains("line_style:")
+          && !base_yaml.contains("start_marker:")
+          && !base_yaml.contains("end_marker:"),
+        "{name}: default YAML should omit None inline visual fields"
+      );
+
+      // Apply inline style to the first edge in each diagram kind and record its exact key.
+      let key = match &mut doc.diagram {
+        Diagram::Arch(a) => {
+          a.edges[0].line_style = Some(EdgeLineStyle::Dotted);
+          a.edges[0].start_marker = Some(EdgeMarker::Dot);
+          a.edges[0].end_marker = Some(EdgeMarker::Cross);
+          crate::ir::deterministic_edge_key(
+            a.edges[0].id.as_deref(),
+            &a.edges[0].from,
+            &a.edges[0].to,
+            0,
+          )
+        }
+        Diagram::Flowchart(f) => {
+          f.edges[0].line_style = Some(EdgeLineStyle::Dotted);
+          f.edges[0].start_marker = Some(EdgeMarker::Dot);
+          f.edges[0].end_marker = Some(EdgeMarker::Cross);
+          crate::ir::deterministic_edge_key(
+            f.edges[0].id.as_deref(),
+            &f.edges[0].from,
+            &f.edges[0].to,
+            0,
+          )
+        }
+        Diagram::Class(c) => {
+          c.relations[0].line_style = Some(EdgeLineStyle::Dotted);
+          c.relations[0].start_marker = Some(EdgeMarker::Dot);
+          c.relations[0].end_marker = Some(EdgeMarker::Cross);
+          crate::ir::deterministic_edge_key(
+            c.relations[0].id.as_deref(),
+            &c.relations[0].from,
+            &c.relations[0].to,
+            0,
+          )
+        }
+        Diagram::Er(e) => {
+          e.relations[0].line_style = Some(EdgeLineStyle::Dotted);
+          e.relations[0].start_marker = Some(EdgeMarker::Dot);
+          e.relations[0].end_marker = Some(EdgeMarker::Cross);
+          crate::ir::deterministic_edge_key(
+            e.relations[0].id.as_deref(),
+            &e.relations[0].from,
+            &e.relations[0].to,
+            0,
+          )
+        }
+        Diagram::State(s) => {
+          s.transitions[0].line_style = Some(EdgeLineStyle::Dotted);
+          s.transitions[0].start_marker = Some(EdgeMarker::Dot);
+          s.transitions[0].end_marker = Some(EdgeMarker::Cross);
+          crate::ir::deterministic_edge_key(
+            s.transitions[0].id.as_deref(),
+            &s.transitions[0].from,
+            &s.transitions[0].to,
+            0,
+          )
+        }
+        Diagram::Mindmap(m) => {
+          m.relations[0].line_style = Some(EdgeLineStyle::Dotted);
+          m.relations[0].start_marker = Some(EdgeMarker::Dot);
+          m.relations[0].end_marker = Some(EdgeMarker::Cross);
+          crate::ir::deterministic_edge_key(
+            m.relations[0].id.as_deref(),
+            &m.relations[0].from,
+            &m.relations[0].to,
+            0,
+          )
+        }
+        Diagram::Sequence(seq) => {
+          let mut found = None;
+          for ev in &mut seq.events {
+            if let SeqEvent::Message(msg) = ev {
+              msg.line_style = Some(EdgeLineStyle::Dotted);
+              msg.start_marker = Some(EdgeMarker::Dot);
+              msg.end_marker = Some(EdgeMarker::Cross);
+              found = Some(crate::ir::deterministic_edge_key(
+                msg.id.as_deref(),
+                &msg.from,
+                &msg.to,
+                0,
+              ));
+              break;
+            }
+          }
+          found.expect("sequence fixture should have at least one message")
+        }
+      };
+
+      // YAML + JSON lossless roundtrip preserves all three inline fields.
+      let rt_yaml = doc.to_yaml().expect("serialize inline yaml");
+      assert!(
+        rt_yaml.contains("line_style: dotted"),
+        "{name}: yaml line_style"
+      );
+      assert!(
+        rt_yaml.contains("start_marker: dot"),
+        "{name}: yaml start_marker"
+      );
+      assert!(
+        rt_yaml.contains("end_marker: cross"),
+        "{name}: yaml end_marker"
+      );
+      let from_yaml = Document::from_yaml(&rt_yaml).expect("parse roundtrip yaml");
+      let rt_json = from_yaml.to_json_pretty().expect("serialize inline json");
+      let from_json = Document::from_json(&rt_json).expect("parse roundtrip json");
+      assert_eq!(doc, from_json, "{name}: YAML/JSON roundtrip mismatch");
+
+      // Rendering inline fields produces dotted + dot + cross with zero overrides.
+      assert!(from_json.overrides.edges.is_empty());
+      let rendered_inline = engine.render(&from_json).expect("render inline");
+      let key_esc = crate::text::xml_escape(&key);
+      let line_inline = rendered_inline
+        .svg
+        .lines()
+        .find(|l| l.contains(&format!(r#"data-edge="{key_esc}""#)) && l.contains("specdraw-edge"))
+        .unwrap_or_else(|| panic!("{name}: missing inline edge path for {key}"));
+      assert!(
+        line_inline.contains(r#"stroke-dasharray="2 4""#),
+        "{name}: inline dotted dasharray missing in {line_inline}"
+      );
+      assert!(
+        line_inline.contains("marker-start=\"url(#marker-dot"),
+        "{name}: inline start dot missing in {line_inline}"
+      );
+      assert!(
+        line_inline.contains("marker-end=\"url(#marker-cross"),
+        "{name}: inline end cross missing in {line_inline}"
+      );
+
+      // Precedence check: overrides.edges.<key> overrides inline edge fields.
+      let mut doc_ov = from_json;
+      doc_ov.overrides.edges.insert(
+        key.clone(),
+        EdgeOverride {
+          line_style: Some(EdgeLineStyle::Thick),
+          start_marker: Some(EdgeMarker::HollowDiamond),
+          end_marker: Some(EdgeMarker::HollowTriangle),
+          ..EdgeOverride::default()
+        },
+      );
+      let rendered_ov = engine.render(&doc_ov).expect("render override precedence");
+      let line_ov = rendered_ov
+        .svg
+        .lines()
+        .find(|l| l.contains(&format!(r#"data-edge="{key_esc}""#)) && l.contains("specdraw-edge"))
+        .unwrap_or_else(|| panic!("{name}: missing overridden edge path for {key}"));
+      assert!(
+        !line_ov.contains("stroke-dasharray="),
+        "{name}: thick override should clear inline dotted dasharray"
+      );
+      assert!(
+        line_ov.contains("marker-start=\"url(#uml-hollow-diamond"),
+        "{name}: override start marker should win over inline dot"
+      );
+      assert!(
+        line_ov.contains("marker-end=\"url(#uml-hollow-triangle"),
+        "{name}: override end marker should win over inline cross"
+      );
+    }
+
+    // `#[serde(deny_unknown_fields)]` still rejects unknown edge visual keys.
+    let bad_yaml = r#"version: "0.1"
+meta:
+  slug: bad-edge
+  title: Bad Edge
+diagram:
+  kind: flowchart
+  nodes:
+    - id: a
+      label: A
+    - id: b
+      label: B
+  edges:
+    - from: a
+      to: b
+      end_arrow: dot
+"#;
+    assert!(
+      Document::from_yaml(bad_yaml).is_err(),
+      "deny_unknown_fields must reject unknown inline edge key"
+    );
+  }
 }

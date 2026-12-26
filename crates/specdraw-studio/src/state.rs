@@ -3062,6 +3062,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::Mindmap(mm) => {
@@ -3074,6 +3077,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::Sequence(seq) => {
@@ -3093,6 +3099,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         }));
       }
       Diagram::Flowchart(flow) => {
@@ -3109,6 +3118,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::Class(cd) => {
@@ -3131,6 +3143,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::Er(er) => {
@@ -3148,6 +3163,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
       Diagram::State(sd) => {
@@ -3165,6 +3183,9 @@ impl StudioWorkspace {
           tone: None,
           color: None,
           animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
         });
       }
     }
@@ -3633,6 +3654,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = ArchEdge {
             id: Some(id2.clone()),
@@ -3649,6 +3673,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           arch.edges.insert(idx, second);
           arch.edges.insert(idx, first);
@@ -3691,6 +3718,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = FlowEdge {
             id: Some(id2.clone()),
@@ -3705,6 +3735,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           flow.edges.insert(idx, second);
           flow.edges.insert(idx, first);
@@ -3732,6 +3765,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = ClassRelation {
             id: Some(id2.clone()),
@@ -3747,6 +3783,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           cd.relations.insert(idx, second);
           cd.relations.insert(idx, first);
@@ -3774,6 +3813,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = ErRelation {
             id: Some(id2.clone()),
@@ -3789,6 +3831,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           er.relations.insert(idx, second);
           er.relations.insert(idx, first);
@@ -3816,6 +3861,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color.clone(),
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: orig.start_marker,
+            end_marker: None,
           };
           let second = StateTransition {
             id: Some(id2.clone()),
@@ -3831,6 +3879,9 @@ impl StudioWorkspace {
             tone: orig.tone,
             color: orig.color,
             animated: orig.animated,
+            line_style: orig.line_style,
+            start_marker: None,
+            end_marker: orig.end_marker,
           };
           sd.transitions.insert(idx, second);
           sd.transitions.insert(idx, first);
@@ -7185,6 +7236,9 @@ fn split_seq_message_by_key(
             tone: m.tone,
             color: m.color.clone(),
             animated: m.animated,
+            line_style: m.line_style,
+            start_marker: m.start_marker,
+            end_marker: None,
           };
           let second = SeqMessage {
             id: Some(id2.to_owned()),
@@ -7197,6 +7251,9 @@ fn split_seq_message_by_key(
             tone: m.tone,
             color: m.color,
             animated: m.animated,
+            line_style: m.line_style,
+            start_marker: None,
+            end_marker: m.end_marker,
           };
           next.push(SeqEvent::Message(first));
           next.push(SeqEvent::Message(second));
@@ -8507,6 +8564,9 @@ pub fn build_stress_arch_document(node_count: usize) -> Document {
             tone: None,
             color: None,
             animated: None,
+            line_style: None,
+            start_marker: None,
+            end_marker: None,
           });
         }
         created += 1;

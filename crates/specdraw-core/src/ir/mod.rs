@@ -1343,6 +1343,12 @@ pub struct ArchEdge {
   pub color: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
 }
 
 /// Legend entry displayed at the bottom-right corner of an architecture diagram.
@@ -1483,6 +1489,12 @@ pub struct MindmapRelation {
   pub color: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
 }
 
 // ============================================================================
@@ -1671,6 +1683,12 @@ pub struct SeqMessage {
   pub color: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
 }
 
 /// Combined fragment operator kind.
@@ -1945,6 +1963,12 @@ pub struct FlowEdge {
   pub color: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
 }
 
 // ============================================================================
@@ -2241,6 +2265,12 @@ pub struct ClassRelation {
   pub color: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
 }
 
 // ============================================================================
@@ -2458,6 +2488,12 @@ pub struct ErRelation {
   pub color: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
 }
 
 // ============================================================================
@@ -2596,6 +2632,12 @@ pub struct StateTransition {
   pub color: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub animated: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line_style: Option<EdgeLineStyle>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_marker: Option<EdgeMarker>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub end_marker: Option<EdgeMarker>,
 }
 
 impl StateTransition {
