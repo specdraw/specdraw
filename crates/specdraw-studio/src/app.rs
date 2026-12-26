@@ -2386,10 +2386,15 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let unsaved_guard_open = pending_replace_snapshot.is_some();
   let cur_editor_prefs = editor_prefs();
   let editor_prefs_style = cur_editor_prefs.css_var_style();
+  let editor_prefs_root_css = cur_editor_prefs.root_css_rule();
 
   rsx! {
     document::Title { "{window_title}" }
     StaticStudioStyles {}
+    style {
+      "data-testid": "studio-editor-prefs-css",
+      dangerous_inner_html: "{editor_prefs_root_css}",
+    }
 
     ThemeController {
       theme: ui_theme(),
@@ -10727,7 +10732,7 @@ diagram:
       "translate custom properties must be non-inheriting so Switch thumbs inside centered dialogs never drift vertically"
     );
 
-    // 4. Form controls and list elements must be reset inside @layer preflight to prevent WKWebView bevels & bullets.
+    // 4. Form controls, code/pre elements, and list elements must be reset inside @layer preflight to prevent WKWebView bevels, Courier fallback, & bullets.
     assert!(
       css.contains("border: 0 solid var(--border);")
         && css.contains("background-color: transparent;"),
@@ -10736,6 +10741,17 @@ diagram:
     assert!(
       css.contains("list-style: none;"),
       "studio.css preflight must strip native list bullets from ul/ol trees"
+    );
+    assert!(
+      css.contains("code,\n  kbd,\n  samp,\n  pre {\n    font-family: inherit;")
+        && css.contains(".studio-code-pre code {\n  font-family: var(--studio-code-font);"),
+      "studio.css must reset UA `code` monospace override and bind `.studio-code-pre code` to --studio-code-font so IR YAML/JSON code matches the overlay textarea"
+    );
+    assert!(
+      css.contains(
+        r#"[role="menuitem"][aria-haspopup="menu"]:not([data-dxui-menubar-trigger])::after"#
+      ),
+      "submenu chevron indicator must exclude top-level [data-dxui-menubar-trigger] File/Edit/View/Theme buttons"
     );
 
     // 5. Reverse verification: default closed launch renders both dialogs with `hidden` attribute.
@@ -11796,6 +11812,12 @@ diagram:
       }),
       ..StudioLaunchConfig::default()
     });
+    assert!(
+      font_html.contains(r#"data-testid="studio-editor-prefs-css""#)
+        && font_html.contains(":root { --studio-code-font: 'Monaco', 'Maple Mono CN'")
+        && font_html.contains("--studio-code-size: 14px; --studio-code-line-height: 22px; }"),
+      "reactive :root style tag must propagate code font and size globally to sibling dialogs (e.g. Mermaid import)"
+    );
     let shell_idx = font_html
       .find(r#"data-studio-root="true""#)
       .expect("studio root");

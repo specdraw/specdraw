@@ -176,6 +176,14 @@ impl EditorPreferences {
     )
   }
 
+  /// Builds a `:root` CSS rule declaring Studio's code typography custom
+  /// properties so both `.studio-shell` and sibling overlays (such as the
+  /// Mermaid import dialog) inherit the active font family and size.
+  #[must_use]
+  pub fn root_css_rule(&self) -> String {
+    format!(":root {{ {} }}", self.css_var_style())
+  }
+
   /// Returns `true` when all values match [`Self::default`].
   #[must_use]
   pub fn is_default(&self) -> bool {
@@ -319,6 +327,9 @@ mod tests {
     let style = prefs.css_var_style();
     assert!(style.contains("--studio-code-size: 12px;"));
     assert!(style.contains("--studio-code-line-height: 19px;"));
+    let root_rule = prefs.root_css_rule();
+    assert!(root_rule.starts_with(":root { --studio-code-font: 'Maple Mono CN'"));
+    assert!(root_rule.ends_with("--studio-code-line-height: 19px; }"));
   }
 
   #[test]

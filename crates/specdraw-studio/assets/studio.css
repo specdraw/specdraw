@@ -170,6 +170,14 @@
     font-weight: inherit;
   }
 
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: inherit;
+    font-size: 1em;
+  }
+
   ol,
   ul,
   menu {
@@ -518,9 +526,20 @@
   font-size: var(--studio-code-size);
   line-height: var(--studio-code-line-height);
   letter-spacing: 0;
+  font-kerning: none;
   font-variant-ligatures: none;
   white-space: pre;
   word-wrap: normal;
+  tab-size: 2;
+}
+
+.studio-code-pre code {
+  font-family: var(--studio-code-font);
+  font-size: var(--studio-code-size);
+  line-height: var(--studio-code-line-height);
+  letter-spacing: 0;
+  font-kerning: none;
+  font-variant-ligatures: none;
   tab-size: 2;
 }
 
@@ -590,6 +609,8 @@
   font-family: var(--studio-code-font);
   font-size: var(--studio-code-size);
   line-height: var(--studio-code-line-height);
+  letter-spacing: 0;
+  font-kerning: none;
   font-variant-ligatures: none;
   tab-size: 2;
   border-radius: 8px;
@@ -617,6 +638,8 @@
   font-family: var(--studio-code-font);
   font-size: var(--studio-code-size);
   line-height: var(--studio-code-line-height);
+  letter-spacing: 0;
+  font-kerning: none;
   font-variant-ligatures: none;
   white-space: pre;
   overflow-x: auto;
@@ -2303,7 +2326,7 @@
 .after\:shrink-0::after { flex-shrink: 0; }
 .after\:bg-current::after { background-color: currentColor; }
 .rtl\:after\:rotate-180:dir(rtl)::after { rotate: 180deg; }
-[role="menuitem"][aria-haspopup="menu"]::after {
+[role="menuitem"][aria-haspopup="menu"]:not([data-dxui-menubar-trigger])::after {
   content: "";
   display: inline-block;
   margin-inline-start: auto;
