@@ -2,8 +2,11 @@
 //!
 //! Subcommands:
 //! - `init`     Generate a zero-lint starter `.specdraw.yaml` / `.specdraw.json`
-//! - `validate` Validate IR + layout + A* routing + all 8 geometric lint gates (JSON output)
-//! - `render`   Render SVG / PNG / PDF in light, dark, or both themes
+//! - `import`   Convert external syntax (`--from mermaid`) into canonical IR + auto-lint
+//! - `convert`  Transform canonical IR diagrams (e.g. `flowchart` -> `arch`)
+//! - `fmt`      Canonicalize YAML/JSON formatting and optionally prune orphan overrides
+//! - `validate` Validate one or more IR documents through layout, A* routing & 8 lint gates
+//! - `render`   Render SVG / PNG / PDF artifacts (supports batch files & `--stdout`)
 //! - `schema`   Export Draft 2020-12 JSON Schema for the IR v0.1 contract
 //! - `mcp`      Start the stdio JSON-RPC 2.0 MCP server for AI Agents
 
@@ -13,7 +16,7 @@ mod templates;
 use std::env;
 use std::fs;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -27,6 +30,18 @@ use specdraw_core::render::{Engine, RenderTarget};
 
 use crate::mcp::{parse_kind, syntax_error_report};
 use crate::templates::starter_content;
+
+pub(crate) const MIN_EXPORT_SCALE: f32 = 0.25;
+pub(crate) const MAX_EXPORT_SCALE: f32 = 8.0;
+
+pub(crate) fn validate_export_scale(scale: f32) -> Result<f32, String> {
+  if !scale.is_finite() || !(MIN_EXPORT_SCALE..=MAX_EXPORT_SCALE).contains(&scale) {
+    return Err(format!(
+      "invalid scale {scale}; expected a finite number in {MIN_EXPORT_SCALE}..={MAX_EXPORT_SCALE}"
+    ));
+  }
+  Ok(scale)
+}
 
 fn main() -> ExitCode {
   let args: Vec<String> = env::args().skip(1).collect();
@@ -60,6 +75,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     "init" => cmd_init(&args[1..]),
     "import" => cmd_import(&args[1..]),
+    "convert" => cmd_convert(&args[1..]),
+    "fmt" => cmd_fmt(&args[1..]),
     "validate" => cmd_validate(&args[1..]),
     "render" => cmd_render(&args[1..]),
     "schema" => cmd_schema(&args[1..]),
@@ -85,8 +102,10 @@ USAGE:
 SUBCOMMANDS:
   init       Generate a valid starter template (--kind arch|mindmap|sequence|flowchart|class|er|state)
   import     Convert external syntax (--from mermaid) into canonical IR + auto-lint
-  validate   Run IR + layout + A* routing + 8-gate geometric lint (outputs JSON report)
-  render     Render SVG / PNG / PDF artifacts (--formats svg,png,pdf --themes doc|light|dark|both)
+  convert    Upgrade canonical IR diagrams (e.g. --to arch for flowcharts) + auto-lint
+  fmt        Canonicalize YAML/JSON formatting and optionally --prune-overrides
+  validate   Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
+  render     Render SVG / PNG / PDF artifacts (--formats, --themes, --scale, --stdout, batch files)
   schema     Export canonical IR v0.1 JSON Schema (--kind optional)
   mcp        Start stdio JSON-RPC 2.0 MCP server for AI agents
 
@@ -302,42 +321,99 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   })
 }
 
-fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
+fn cmd_convert(args: &[String]) -> Result<ExitCode, String> {
   let mut input: Option<String> = None;
+  let mut target_kind: Option<String> = None;
+  let mut as_json = false;
+  let mut out_path: Option<PathBuf> = None;
   let mut strict = false;
+  let mut json_report = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
-        println!("Usage: specdraw validate <INPUT.specdraw.yaml|-> [--json] [--strict]");
+        println!(
+          "Usage: specdraw convert <INPUT|-> --to arch [--format yaml|json] [--out PATH] [--json] [--strict]"
+        );
         return Ok(ExitCode::SUCCESS);
       }
-      "--json" => {}
+      "--to" => {
+        i += 1;
+        target_kind = Some(
+          args
+            .get(i)
+            .ok_or("--to requires a target kind (currently supported: arch)")?
+            .to_ascii_lowercase(),
+        );
+      }
+      "--format" | "-f" => {
+        i += 1;
+        let val = args.get(i).ok_or("--format requires yaml or json")?;
+        as_json = parse_output_format_is_json(val)?;
+      }
+      "--out" | "-o" => {
+        i += 1;
+        out_path = Some(PathBuf::from(args.get(i).ok_or("--out requires a path")?));
+      }
+      "--json" => json_report = true,
       "--strict" => strict = true,
       val if val.starts_with('-') && val != "-" => {
-        return Err(format!("unknown option '{val}' in `validate`"));
+        return Err(format!("unknown option '{val}' in `convert`"));
       }
-      val => input = Some(val.to_owned()),
+      val => {
+        if input.is_some() {
+          return Err(format!("unexpected extra input '{val}' in `convert`"));
+        }
+        input = Some(val.to_owned());
+      }
     }
     i += 1;
   }
 
   let input_arg = input.ok_or("missing input path (use `-` to read from stdin)")?;
-  let raw = read_input(&input_arg)?;
+  let to = target_kind.ok_or("missing required --to <target> (currently supported: arch)")?;
+  if to != "arch" {
+    return Err(format!(
+      "unsupported --to target '{to}'; currently supported: arch"
+    ));
+  }
 
-  let report = match Document::parse(&raw) {
-    Ok(doc) => {
-      let mut engine = Engine::bundled();
-      engine.validate(&doc)
-    }
-    Err(err) => syntax_error_report(err.to_string()),
+  let raw = read_input(&input_arg)?;
+  let doc = Document::parse(&raw).map_err(|e| e.to_string())?;
+  let from_kind = doc.kind();
+  let converted = convert_flowchart_to_arch(&doc)?;
+
+  let mut engine = Engine::bundled();
+  let report = engine.validate(&converted);
+
+  let serialized = if as_json {
+    converted.to_json_pretty().map_err(|e| e.to_string())?
+  } else {
+    converted.to_yaml().map_err(|e| e.to_string())?
   };
 
-  println!(
-    "{}",
-    serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
-  );
+  if let Some(path) = &out_path {
+    write_file_creating_parents(path, serialized.as_bytes())?;
+  }
+
+  if out_path.is_some() || json_report {
+    let manifest = json!({
+      "ok": report.ok,
+      "from_kind": from_kind,
+      "to_kind": converted.kind(),
+      "format": if as_json { "json" } else { "yaml" },
+      "path": out_path.as_ref().map(|p| p.display().to_string()),
+      "report": report,
+      "output": if out_path.is_none() { Some(&serialized) } else { None },
+    });
+    println!(
+      "{}",
+      serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?
+    );
+  } else {
+    print!("{serialized}");
+  }
 
   let passed = report.ok && (!strict || report.warning_count == 0);
   Ok(if passed {
@@ -347,20 +423,233 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   })
 }
 
-fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
-  let mut input: Option<String> = None;
-  let mut out_dir = PathBuf::from(".");
-  let mut stem_override: Option<String> = None;
-  let mut formats_arg = String::from("svg,png");
-  let mut themes_arg = String::from("doc");
-  let mut scale = 2.0_f32;
+fn cmd_fmt(args: &[String]) -> Result<ExitCode, String> {
+  let mut inputs: Vec<String> = Vec::new();
+  let mut format_override: Option<bool> = None;
+  let mut prune_overrides = false;
+  let mut in_place = false;
+  let mut out_path: Option<PathBuf> = None;
+  let mut json_report = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw render <INPUT|-> [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 2.0]"
+          "Usage: specdraw fmt <INPUT|->... [--format yaml|json] [--prune-overrides] [--in-place|-i] [--out PATH] [--json]"
+        );
+        return Ok(ExitCode::SUCCESS);
+      }
+      "--format" | "-f" => {
+        i += 1;
+        let val = args.get(i).ok_or("--format requires yaml or json")?;
+        format_override = Some(parse_output_format_is_json(val)?);
+      }
+      "--prune-overrides" => prune_overrides = true,
+      "--in-place" | "-i" => in_place = true,
+      "--out" | "-o" => {
+        i += 1;
+        out_path = Some(PathBuf::from(args.get(i).ok_or("--out requires a path")?));
+      }
+      "--json" => json_report = true,
+      val if val.starts_with('-') && val != "-" => {
+        return Err(format!("unknown option '{val}' in `fmt`"));
+      }
+      val => inputs.push(val.to_owned()),
+    }
+    i += 1;
+  }
+
+  if inputs.is_empty() {
+    return Err("missing input path (use `-` to read from stdin)".into());
+  }
+  if in_place && out_path.is_some() {
+    return Err("cannot combine --in-place and --out in `fmt`".into());
+  }
+  if inputs.len() > 1 && !in_place {
+    return Err("multiple inputs in `fmt` require --in-place".into());
+  }
+  if in_place && inputs.iter().any(|p| p == "-") {
+    return Err("cannot use --in-place with stdin (`-`)".into());
+  }
+
+  let mut summaries = Vec::with_capacity(inputs.len());
+  for input_arg in &inputs {
+    let raw = read_input(input_arg)?;
+    let mut doc = Document::parse(&raw).map_err(|e| format!("{input_arg}: {e}"))?;
+    let pruned_keys = if prune_overrides {
+      doc.prune_orphan_overrides()
+    } else {
+      Vec::new()
+    };
+
+    let as_json = match format_override {
+      Some(explicit) => explicit,
+      None => detect_is_json(input_arg, &raw),
+    };
+    let formatted = if as_json {
+      let mut s = doc.to_json_pretty().map_err(|e| e.to_string())?;
+      if !s.ends_with('\n') {
+        s.push('\n');
+      }
+      s
+    } else {
+      doc.to_yaml().map_err(|e| e.to_string())?
+    };
+
+    let changed = formatted != raw;
+    if in_place {
+      if changed {
+        fs::write(input_arg, &formatted)
+          .map_err(|e| format!("failed writing '{input_arg}': {e}"))?;
+      }
+      summaries.push(json!({
+        "path": input_arg,
+        "format": if as_json { "json" } else { "yaml" },
+        "changed": changed,
+        "pruned_overrides": pruned_keys,
+      }));
+    } else if let Some(path) = &out_path {
+      write_file_creating_parents(path, formatted.as_bytes())?;
+      summaries.push(json!({
+        "path": path.display().to_string(),
+        "format": if as_json { "json" } else { "yaml" },
+        "changed": changed,
+        "pruned_overrides": pruned_keys,
+      }));
+    } else if json_report {
+      summaries.push(json!({
+        "input": input_arg,
+        "format": if as_json { "json" } else { "yaml" },
+        "changed": changed,
+        "pruned_overrides": pruned_keys,
+        "output": formatted,
+      }));
+    } else {
+      print!("{formatted}");
+    }
+  }
+
+  if in_place || out_path.is_some() || json_report {
+    let payload = json!({
+      "ok": true,
+      "files": summaries,
+    });
+    println!(
+      "{}",
+      serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+    );
+  }
+
+  Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
+  let mut inputs: Vec<String> = Vec::new();
+  let mut strict = false;
+
+  let mut i = 0;
+  while i < args.len() {
+    match args[i].as_str() {
+      "-h" | "--help" => {
+        println!("Usage: specdraw validate <INPUT.specdraw.yaml|->... [--json] [--strict]");
+        return Ok(ExitCode::SUCCESS);
+      }
+      "--json" => {}
+      "--strict" => strict = true,
+      val if val.starts_with('-') && val != "-" => {
+        return Err(format!("unknown option '{val}' in `validate`"));
+      }
+      val => inputs.push(val.to_owned()),
+    }
+    i += 1;
+  }
+
+  if inputs.is_empty() {
+    return Err("missing input path (use `-` to read from stdin)".into());
+  }
+  if inputs.iter().filter(|p| p.as_str() == "-").count() > 1 {
+    return Err("stdin (`-`) can only be specified once in `validate`".into());
+  }
+
+  let mut engine = Engine::bundled();
+
+  if inputs.len() == 1 {
+    let raw = read_input(&inputs[0])?;
+    let report = match Document::parse(&raw) {
+      Ok(doc) => engine.validate(&doc),
+      Err(err) => syntax_error_report(err.to_string()),
+    };
+    println!(
+      "{}",
+      serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+    );
+    let passed = report.ok && (!strict || report.warning_count == 0);
+    return Ok(if passed {
+      ExitCode::SUCCESS
+    } else {
+      ExitCode::FAILURE
+    });
+  }
+
+  let mut results = Vec::with_capacity(inputs.len());
+  let mut passed_count = 0usize;
+  for input_arg in &inputs {
+    let report = match read_input(input_arg) {
+      Ok(raw) => match Document::parse(&raw) {
+        Ok(doc) => engine.validate(&doc),
+        Err(err) => syntax_error_report(err.to_string()),
+      },
+      Err(err) => syntax_error_report(err),
+    };
+    let passed = report.ok && (!strict || report.warning_count == 0);
+    if passed {
+      passed_count += 1;
+    }
+    results.push(json!({
+      "input": input_arg,
+      "ok": passed,
+      "report": report,
+    }));
+  }
+
+  let total = results.len();
+  let failed_count = total - passed_count;
+  let all_ok = failed_count == 0;
+  let batch = json!({
+    "ok": all_ok,
+    "total": total,
+    "passed": passed_count,
+    "failed": failed_count,
+    "results": results,
+  });
+  println!(
+    "{}",
+    serde_json::to_string_pretty(&batch).map_err(|e| e.to_string())?
+  );
+
+  Ok(if all_ok {
+    ExitCode::SUCCESS
+  } else {
+    ExitCode::FAILURE
+  })
+}
+
+fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
+  let mut inputs: Vec<String> = Vec::new();
+  let mut out_dir = PathBuf::from(".");
+  let mut stem_override: Option<String> = None;
+  let mut formats_arg: Option<String> = None;
+  let mut themes_arg = String::from("doc");
+  let mut scale = 2.0_f32;
+  let mut to_stdout = false;
+
+  let mut i = 0;
+  while i < args.len() {
+    match args[i].as_str() {
+      "-h" | "--help" => {
+        println!(
+          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--stdout]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -374,7 +663,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
       }
       "--formats" | "-f" => {
         i += 1;
-        formats_arg = args.get(i).ok_or("--formats requires a list")?.clone();
+        formats_arg = Some(args.get(i).ok_or("--formats requires a list")?.clone());
       }
       "--themes" | "-t" => {
         i += 1;
@@ -386,47 +675,49 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
       "--scale" => {
         i += 1;
         let raw_s = args.get(i).ok_or("--scale requires a number")?;
-        scale = raw_s
+        let parsed = raw_s
           .parse::<f32>()
           .map_err(|_| format!("invalid --scale '{raw_s}'"))?;
+        scale = validate_export_scale(parsed)?;
       }
+      "--stdout" => to_stdout = true,
       "--json" => {}
       val if val.starts_with('-') && val != "-" => {
         return Err(format!("unknown option '{val}' in `render`"));
       }
-      val => input = Some(val.to_owned()),
+      val => inputs.push(val.to_owned()),
     }
     i += 1;
   }
 
-  let input_arg = input.ok_or("missing input path (use `-` to read from stdin)")?;
-  let raw = read_input(&input_arg)?;
-  let doc = match Document::parse(&raw) {
-    Ok(d) => d,
-    Err(err) => {
-      let rep = syntax_error_report(err.to_string());
-      println!(
-        "{}",
-        serde_json::to_string_pretty(&rep).map_err(|e| e.to_string())?
-      );
-      return Ok(ExitCode::FAILURE);
-    }
-  };
-
-  let ir_report = doc.validate();
-  if !ir_report.ok {
-    println!(
-      "{}",
-      serde_json::to_string_pretty(&ir_report).map_err(|e| e.to_string())?
-    );
-    return Ok(ExitCode::FAILURE);
+  if inputs.is_empty() {
+    return Err("missing input path (use `-` to read from stdin)".into());
+  }
+  if inputs.iter().filter(|p| p.as_str() == "-").count() > 1 {
+    return Err("stdin (`-`) can only be specified once in `render`".into());
+  }
+  if inputs.len() > 1 && to_stdout {
+    return Err("--stdout only supports a single input document".into());
+  }
+  if inputs.len() > 1 && stem_override.is_some() {
+    return Err("--stem cannot be used with multiple inputs in `render`".into());
   }
 
-  let fmt_tokens: Vec<String> = formats_arg
+  let effective_formats = formats_arg.unwrap_or_else(|| {
+    if to_stdout {
+      "svg".to_owned()
+    } else {
+      "svg,png".to_owned()
+    }
+  });
+  let fmt_tokens: Vec<String> = effective_formats
     .split(',')
     .map(|s| s.trim().to_ascii_lowercase())
     .filter(|s| !s.is_empty())
     .collect();
+  if fmt_tokens.is_empty() {
+    return Err("--formats must include at least one of svg, png, pdf".into());
+  }
   for tok in &fmt_tokens {
     if !matches!(tok.as_str(), "svg" | "png" | "pdf") {
       return Err(format!(
@@ -438,35 +729,281 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   let want_png = fmt_tokens.iter().any(|f| f == "png");
   let want_pdf = fmt_tokens.iter().any(|f| f == "pdf");
 
-  let variants: Vec<(Option<&str>, ThemePreset)> = match themes_arg.to_ascii_lowercase().as_str() {
-    "doc" => vec![(None, doc.theme.preset)],
-    "both" => vec![
-      (Some("light"), ThemePreset::EditorialLight),
-      (Some("dark"), ThemePreset::EditorialDark),
-    ],
-    "all" => ThemePreset::ALL
-      .iter()
-      .map(|&p| (Some(p.file_suffix()), p))
-      .collect(),
-    other => match ThemePreset::parse(other) {
-      Some(preset) => vec![(Some(preset.file_suffix()), preset)],
-      None => {
-        return Err(format!(
-          "invalid --themes '{other}'; expected doc, light, dark, both, blueprint, academic, sketch, or all"
-        ));
-      }
-    },
-  };
+  if to_stdout && (!want_svg || want_png || want_pdf) {
+    return Err("--stdout only supports SVG output (`--formats svg`)".into());
+  }
 
-  fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-  let stem = stem_override.as_deref().unwrap_or(doc.meta.slug.as_str());
+  // Validate `--themes` upfront before reading or creating output directories.
+  validate_themes_arg(&themes_arg)?;
+  if to_stdout && matches!(themes_arg.to_ascii_lowercase().as_str(), "both" | "all") {
+    return Err("--stdout only supports a single theme (not `both` or `all`)".into());
+  }
+
+  if !to_stdout {
+    fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+  }
+
   let mut engine = Engine::bundled();
+  let target = RenderTarget::from_outputs(want_svg, want_png || want_pdf);
 
-  let mut outputs = Vec::new();
+  if inputs.len() == 1 {
+    let raw = read_input(&inputs[0])?;
+    let doc = match Document::parse(&raw) {
+      Ok(d) => d,
+      Err(err) => {
+        let rep = syntax_error_report(err.to_string());
+        let encoded = serde_json::to_string_pretty(&rep).map_err(|e| e.to_string())?;
+        if to_stdout {
+          eprintln!("{encoded}");
+        } else {
+          println!("{encoded}");
+        }
+        return Ok(ExitCode::FAILURE);
+      }
+    };
+
+    let ir_report = doc.validate();
+    if !ir_report.ok {
+      let encoded = serde_json::to_string_pretty(&ir_report).map_err(|e| e.to_string())?;
+      if to_stdout {
+        eprintln!("{encoded}");
+      } else {
+        println!("{encoded}");
+      }
+      return Ok(ExitCode::FAILURE);
+    }
+
+    let variants = resolve_theme_variants(&themes_arg, doc.theme.preset)?;
+    if to_stdout {
+      let (_, preset) = variants[0];
+      let mut themed = doc.clone();
+      themed.theme.preset = preset;
+      let rendered = engine
+        .render_with_target(&themed, RenderTarget::BrowserOnly)
+        .map_err(|e| e.to_string())?;
+      if !rendered.report.ok {
+        let encoded = serde_json::to_string_pretty(&rendered.report).map_err(|e| e.to_string())?;
+        eprintln!("{encoded}");
+        return Ok(ExitCode::FAILURE);
+      }
+      print!("{}", rendered.svg);
+      return Ok(ExitCode::SUCCESS);
+    }
+
+    let stem = stem_override.as_deref().unwrap_or(doc.meta.slug.as_str());
+    let (all_ok, outputs) = render_document_variants(
+      &mut engine,
+      &doc,
+      &variants,
+      &out_dir,
+      stem,
+      want_svg,
+      want_png,
+      want_pdf,
+      scale,
+      target,
+    )?;
+
+    let manifest = json!({
+      "ok": all_ok,
+      "outputs": outputs,
+    });
+    println!(
+      "{}",
+      serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?
+    );
+
+    return Ok(if all_ok {
+      ExitCode::SUCCESS
+    } else {
+      ExitCode::FAILURE
+    });
+  }
+
+  // Batch mode: reuse single `Engine::bundled()` across all input documents.
+  let mut file_entries = Vec::with_capacity(inputs.len());
   let mut all_ok = true;
 
-  let target = RenderTarget::from_outputs(want_svg, want_png || want_pdf);
-  for (suffix, preset) in variants {
+  for input_arg in &inputs {
+    let raw = match read_input(input_arg) {
+      Ok(r) => r,
+      Err(err) => {
+        all_ok = false;
+        file_entries.push(json!({
+          "input": input_arg,
+          "ok": false,
+          "report": syntax_error_report(err),
+          "outputs": [],
+        }));
+        continue;
+      }
+    };
+    let doc = match Document::parse(&raw) {
+      Ok(d) => d,
+      Err(err) => {
+        all_ok = false;
+        file_entries.push(json!({
+          "input": input_arg,
+          "ok": false,
+          "report": syntax_error_report(err.to_string()),
+          "outputs": [],
+        }));
+        continue;
+      }
+    };
+    let ir_report = doc.validate();
+    if !ir_report.ok {
+      all_ok = false;
+      file_entries.push(json!({
+        "input": input_arg,
+        "ok": false,
+        "report": ir_report,
+        "outputs": [],
+      }));
+      continue;
+    }
+
+    let variants = resolve_theme_variants(&themes_arg, doc.theme.preset)?;
+    let stem = batch_output_stem(&doc, input_arg);
+    let (doc_ok, outputs) = render_document_variants(
+      &mut engine,
+      &doc,
+      &variants,
+      &out_dir,
+      &stem,
+      want_svg,
+      want_png,
+      want_pdf,
+      scale,
+      target,
+    )?;
+    all_ok &= doc_ok;
+    file_entries.push(json!({
+      "input": input_arg,
+      "ok": doc_ok,
+      "outputs": outputs,
+    }));
+  }
+
+  let manifest = json!({
+    "ok": all_ok,
+    "total": file_entries.len(),
+    "files": file_entries,
+  });
+  println!(
+    "{}",
+    serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?
+  );
+
+  Ok(if all_ok {
+    ExitCode::SUCCESS
+  } else {
+    ExitCode::FAILURE
+  })
+}
+
+fn parse_output_format_is_json(val: &str) -> Result<bool, String> {
+  match val.to_ascii_lowercase().as_str() {
+    "yaml" | "yml" => Ok(false),
+    "json" => Ok(true),
+    other => Err(format!("invalid --format '{other}'; expected yaml or json")),
+  }
+}
+
+fn detect_is_json(input_arg: &str, raw: &str) -> bool {
+  if input_arg != "-"
+    && let Some(ext) = Path::new(input_arg).extension().and_then(|e| e.to_str())
+  {
+    if ext.eq_ignore_ascii_case("json") {
+      return true;
+    }
+    if ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml") {
+      return false;
+    }
+  }
+  raw.trim_start().starts_with('{')
+}
+
+fn write_file_creating_parents(path: &Path, data: &[u8]) -> Result<(), String> {
+  if let Some(parent) = path.parent()
+    && !parent.as_os_str().is_empty()
+  {
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+  }
+  fs::write(path, data).map_err(|e| e.to_string())
+}
+
+fn validate_themes_arg(themes_arg: &str) -> Result<(), String> {
+  let _ = resolve_theme_variants(themes_arg, ThemePreset::EditorialLight)?;
+  Ok(())
+}
+
+pub(crate) fn resolve_theme_variants(
+  themes_arg: &str,
+  doc_preset: ThemePreset,
+) -> Result<Vec<(Option<&'static str>, ThemePreset)>, String> {
+  match themes_arg.trim().to_ascii_lowercase().as_str() {
+    "doc" => Ok(vec![(None, doc_preset)]),
+    "both" => Ok(vec![
+      (Some("light"), ThemePreset::EditorialLight),
+      (Some("dark"), ThemePreset::EditorialDark),
+    ]),
+    "all" => Ok(
+      ThemePreset::ALL
+        .iter()
+        .map(|&p| (Some(p.file_suffix()), p))
+        .collect(),
+    ),
+    other => match ThemePreset::parse(other) {
+      Some(preset) => Ok(vec![(Some(preset.file_suffix()), preset)]),
+      None => Err(format!(
+        "invalid --themes '{other}'; expected doc, light, dark, both, blueprint, academic, sketch, or all"
+      )),
+    },
+  }
+}
+
+fn batch_output_stem(doc: &Document, input_arg: &str) -> String {
+  if doc.meta.slug != "diagram" && !doc.meta.slug.trim().is_empty() {
+    return doc.meta.slug.clone();
+  }
+  if input_arg != "-" {
+    let fname = Path::new(input_arg)
+      .file_name()
+      .and_then(|n| n.to_str())
+      .unwrap_or("diagram");
+    let stripped = fname
+      .strip_suffix(".specdraw.yaml")
+      .or_else(|| fname.strip_suffix(".specdraw.yml"))
+      .or_else(|| fname.strip_suffix(".specdraw.json"))
+      .or_else(|| fname.strip_suffix(".yaml"))
+      .or_else(|| fname.strip_suffix(".yml"))
+      .or_else(|| fname.strip_suffix(".json"))
+      .unwrap_or(fname);
+    if !stripped.trim().is_empty() {
+      return stripped.to_owned();
+    }
+  }
+  doc.meta.slug.clone()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_document_variants(
+  engine: &mut Engine,
+  doc: &Document,
+  variants: &[(Option<&'static str>, ThemePreset)],
+  out_dir: &Path,
+  stem: &str,
+  want_svg: bool,
+  want_png: bool,
+  want_pdf: bool,
+  scale: f32,
+  target: RenderTarget,
+) -> Result<(bool, Vec<serde_json::Value>), String> {
+  let mut outputs = Vec::with_capacity(variants.len());
+  let mut all_ok = true;
+
+  for &(suffix, preset) in variants {
     let mut themed = doc.clone();
     themed.theme.preset = preset;
 
@@ -526,20 +1063,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     }));
   }
 
-  let manifest = json!({
-    "ok": all_ok,
-    "outputs": outputs,
-  });
-  println!(
-    "{}",
-    serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?
-  );
-
-  Ok(if all_ok {
-    ExitCode::SUCCESS
-  } else {
-    ExitCode::FAILURE
-  })
+  Ok((all_ok, outputs))
 }
 
 fn cmd_schema(args: &[String]) -> Result<ExitCode, String> {
