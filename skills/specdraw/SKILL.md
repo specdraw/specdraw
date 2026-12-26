@@ -36,7 +36,8 @@ Write **semantic topology only** (`.specdraw.yaml` or `.specdraw.json`); never c
 - Start from `specdraw init --kind <kind>` (or MCP `specdraw_init`) or copy the closest example in [examples/](examples/).
 - Consult [references/ir-quickref.md](references/ir-quickref.md) for exact allowed fields — **unknown fields are strictly rejected** (`deny_unknown_fields`).
 - Wrap code symbols, crate names, or CLI flags in backticks (e.g. `` "`specdraw` + MCP" ``) to automatically render inline `JetBrains Mono`.
-- Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 7 diagram kinds also accept optional `tone` (semantic 8-color palette), `color` (`#RRGGBB`), and `animated: true | false` (flowcharts & class diagrams animate directional dependency flow by default in browser SVG; static PNG/PDF exports always stay clean).
+- Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 7 diagram kinds also accept optional inline `tone`, `color` (`#RRGGBB`), `animated: true | false`, `line_style` (`solid|dashed|dotted|thick`), `start_marker`, and `end_marker` (12 symmetric markers including arrows, UML diamonds/triangles, dot, cross, and Crow's-Foot). Omit inline visual fields when semantic `kind`/`from_card`/`to_card` already expresses the target connector.
+- To convert existing Mermaid sources into canonical IR v0.1, run `specdraw import input.mmd --from mermaid [--enhance] [--as-arch]` (or MCP `specdraw_import` with optional `enhance: true` for semantic tone/flow polish and `target_kind: "arch"` to upgrade flowcharts into 12-column layered architecture diagrams).
 
 ### Step 2 — Validate & Self-Heal (1–2 Turns to Zero Errors)
 Run validation before rendering:
