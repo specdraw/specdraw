@@ -12,8 +12,9 @@
 
 Runs the exact same Pure-Rust `specdraw-core` engine (IR parser, Mermaid one-way importer, `cosmic-text` shaper, all 9 diagram layouts `arch`/`c4`/`gantt`/`mindmap`/`sequence`/`flowchart`/`class`/`er`/`state`, cloud-native semantic shapes, 8px A* orthogonal router, 8-gate geometric linter, 5 WCAG-AA themes, and pure-SVG emitter) directly inside any modern browser with **zero backend** and **zero `'unsafe-eval'`**.
 
-- **Compact WASM Bundle**: `specdraw_core.wasm` compiles with `--no-default-features --features wasm --profile wasm-release` + `wasm-opt -Oz` (~`2.79 MiB` raw / `0.98 MiB` gzip, zero host imports).
-- **Zero-Backend Shareable Links**: Click **Share Link** to deflate-compress (`CompressionStream('deflate-raw')` + base64url, with uncompressed UTF-8 fallback and a 128 KiB decompression cap) the active IR, theme, and flow mode into the URL hash fragment (`#v=1&z=...`) — no server storage required.
+- **Compact WASM Bundle**: `specdraw_core.wasm` compiles with `--no-default-features --features wasm --profile wasm-release` + `wasm-opt -Oz` (~`2.79 MiB` raw / `0.98 MiB` gzip, zero host imports) with parallel `WebAssembly.instantiateStreaming` cold start.
+- **Zero-Dependency Code Editor & UX**: Live YAML / JSON / 8-dialect Mermaid syntax highlighting (`highlight.mjs`), line numbers, error-line jump, click-node-to-locate source, lossless YAML ↔ JSON toggle (`wasm_convert_format`), drag-and-drop local files, resizable split pane, light/dark UI + diagram-adaptive canvas stage, and EN/中文 toggle (`i18n.mjs`).
+- **Zero-Backend Shareable Links**: Click **Share** to deflate-compress (`CompressionStream('deflate-raw')` + base64url, with uncompressed UTF-8 fallback and a 128 KiB decompression cap) the active IR, theme, and flow mode into the URL hash fragment (`#v=1&z=...`) — no server storage required.
 
 ## Build & Run
 
@@ -21,10 +22,11 @@ Runs the exact same Pure-Rust `specdraw-core` engine (IR parser, Mermaid one-way
 chmod +x playground/build-wasm.sh
 ./playground/build-wasm.sh
 node playground/share_test.mjs
+node playground/highlight_test.mjs
 python3 -m http.server 8080 --directory playground
 # Open http://localhost:8080
 ```
 
 ## Static Hosting (GitHub Pages / Static CDN)
 
-The static output under `playground/` (`index.html` + `share.mjs` + `dist/specdraw_core.wasm` + 5 bundled SIL OFL 1.1 fonts + `dist/examples/*.specdraw.yaml`) requires no server-side execution and strictly conforms to no-`'unsafe-eval'` CSP headers. `.github/workflows/pages.yml` automatically builds and deploys the live playground to GitHub Pages on `main` and release tags.
+The static output under `playground/` (`index.html` + `share.mjs` + `highlight.mjs` + `i18n.mjs` + `dist/specdraw_core.wasm` + 5 bundled SIL OFL 1.1 fonts + `dist/examples/*.specdraw.yaml`) requires no server-side execution and strictly conforms to no-`'unsafe-eval'` CSP headers. `.github/workflows/pages.yml` automatically builds and deploys the live playground to GitHub Pages on `main` and release tags.

@@ -60,6 +60,14 @@ struct WasmConvertResult {
   error: Option<String>,
 }
 
+#[derive(Serialize)]
+struct WasmFormatResult {
+  ok: bool,
+  format: &'static str,
+  output: String,
+  error: Option<String>,
+}
+
 /// Bitflag for [`wasm_import_mermaid_opts`]: apply SpecDraw Auto-Enhance semantic tones & main-path pulse.
 pub const WASM_IMPORT_FLAG_ENHANCE: u32 = 1 << 0;
 /// Bitflag for [`wasm_import_mermaid_opts`]: upgrade imported flowcharts into layered `arch` diagrams.
@@ -219,6 +227,30 @@ pub unsafe extern "C" fn wasm_convert_to_arch(ptr: *const u8, len: usize) -> u32
   u32::from(ok)
 }
 
+/// Converts a `.specdraw.yaml` or `.specdraw.json` document losslessly between canonical
+/// YAML (`to_json == 0`) and pretty JSON (`to_json != 0`), writing `{ ok, format, output, error }`
+/// JSON to the result buffer.
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_convert_format(ptr: *const u8, len: usize, to_json: u32) -> u32 {
+  let input = if ptr.is_null() || len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `ptr..ptr+len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  let (ok, payload) = convert_format_json_payload(input, to_json != 0);
+  guard.last_output = payload.into_bytes();
+  u32::from(ok)
+}
+
 /// Pure-Rust core behind [`wasm_import_mermaid`].
 #[must_use]
 pub fn import_mermaid_json_payload(input: &str) -> (bool, String) {
@@ -323,6 +355,49 @@ pub fn convert_to_arch_json_payload(input: &str) -> (bool, String) {
       let payload = WasmConvertResult {
         ok: false,
         yaml: String::new(),
+        error: Some(err.to_string()),
+      };
+      (false, serde_json::to_string(&payload).unwrap_or_default())
+    }
+  }
+}
+
+/// Pure-Rust core behind [`wasm_convert_format`].
+#[must_use]
+pub fn convert_format_json_payload(input: &str, to_json: bool) -> (bool, String) {
+  let format = if to_json { "json" } else { "yaml" };
+  let doc = match Document::parse(input) {
+    Ok(d) => d,
+    Err(err) => {
+      let payload = WasmFormatResult {
+        ok: false,
+        format,
+        output: String::new(),
+        error: Some(err.to_string()),
+      };
+      return (false, serde_json::to_string(&payload).unwrap_or_default());
+    }
+  };
+  let serialized = if to_json {
+    doc.to_json_pretty()
+  } else {
+    doc.to_yaml()
+  };
+  match serialized {
+    Ok(output) => {
+      let payload = WasmFormatResult {
+        ok: true,
+        format,
+        output,
+        error: None,
+      };
+      (true, serde_json::to_string(&payload).unwrap_or_default())
+    }
+    Err(err) => {
+      let payload = WasmFormatResult {
+        ok: false,
+        format,
+        output: String::new(),
         error: Some(err.to_string()),
       };
       (false, serde_json::to_string(&payload).unwrap_or_default())
@@ -537,5 +612,38 @@ mod tests {
       serde_json::from_str(&non_flow_json).expect("valid error json");
     assert_eq!(non_flow_val["ok"], false);
     assert!(non_flow_val["error"].as_str().is_some());
+
+    // Verify S15.1 `wasm_convert_format` lossless YAML <-> JSON round-trip and error handling.
+    let (to_json_ok, to_json_payload) = convert_format_json_payload(yaml, true);
+    assert!(to_json_ok);
+    let to_json_val: serde_json::Value =
+      serde_json::from_str(&to_json_payload).expect("valid format json");
+    assert_eq!(to_json_val["ok"], true);
+    assert_eq!(to_json_val["format"], "json");
+    let json_doc_str = to_json_val["output"].as_str().expect("json output");
+    let parsed_doc: serde_json::Value =
+      serde_json::from_str(json_doc_str).expect("valid serialized IR json");
+    assert_eq!(parsed_doc["version"], "0.1");
+    assert_eq!(parsed_doc["diagram"]["kind"], "mindmap");
+
+    let (to_yaml_ok, to_yaml_payload) = convert_format_json_payload(json_doc_str, false);
+    assert!(to_yaml_ok);
+    let to_yaml_val: serde_json::Value =
+      serde_json::from_str(&to_yaml_payload).expect("valid format yaml");
+    assert_eq!(to_yaml_val["ok"], true);
+    assert_eq!(to_yaml_val["format"], "yaml");
+    let yaml_roundtrip = to_yaml_val["output"].as_str().expect("yaml output");
+    let (rt_render_ok, _) = render_json_payload(&mut engine, yaml_roundtrip, 1);
+    assert!(
+      rt_render_ok,
+      "JSON->YAML round-tripped IR must render cleanly"
+    );
+
+    let (bad_fmt_ok, bad_fmt_payload) = convert_format_json_payload("not: valid: [", true);
+    assert!(!bad_fmt_ok);
+    let bad_fmt_val: serde_json::Value =
+      serde_json::from_str(&bad_fmt_payload).expect("valid bad format json");
+    assert_eq!(bad_fmt_val["ok"], false);
+    assert!(bad_fmt_val["error"].as_str().is_some());
   }
 }

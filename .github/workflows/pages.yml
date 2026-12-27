@@ -57,18 +57,19 @@ jobs:
       - name: Build WASM Playground
         run: ./playground/build-wasm.sh
 
-      - name: Verify WASM bundle size and URL share codec tests
+      - name: Verify WASM bundle size and Playground unit tests
         run: |
           WASM_SIZE=$(stat -c%s playground/dist/specdraw_core.wasm)
           GZIP_SIZE=$(gzip -9 -c playground/dist/specdraw_core.wasm | wc -c)
           echo "Pages specdraw_core.wasm size: ${WASM_SIZE} bytes raw / ${GZIP_SIZE} bytes gzip"
           test "$WASM_SIZE" -lt 4194304
           node playground/share_test.mjs
+          node playground/highlight_test.mjs
 
       - name: Assemble static site bundle
         run: |
           mkdir -p _site
-          cp playground/index.html playground/share.mjs _site/
+          cp playground/index.html playground/share.mjs playground/highlight.mjs playground/i18n.mjs _site/
           cp -r playground/dist _site/dist
           cp assets/brand/specdraw-og.png _site/specdraw-og.png
           touch _site/.nojekyll
