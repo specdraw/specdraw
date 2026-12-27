@@ -1,6 +1,6 @@
 # 统一声明式工程图 IR 规格说明书 (`ir-spec-v0.1`)
 
-> 对应任务：`TODOs.md` -> `S0.3`（已同步至 `v0.7.1` 全 9 大图种、5 套主题、云原生节点形态与内联连线样式契约）
+> 对应任务：`TODOs.md` -> `S0.3`（已同步至 `v0.8.0` 全 9 大图种、5 套主题、云原生节点形态、内联连线样式与 IR 校验器 2.0 / 20 项诊断码契约）
 > 状态：**v0.1 向后兼容演进中（`specdraw-core` 唯一真相源）**
 > 关联实测依据：[01-text-and-svg-parity.md](spikes/01-text-and-svg-parity.md)、[02-flowchart-layout-eval.md](spikes/02-flowchart-layout-eval.md)
 
@@ -13,6 +13,7 @@
 3. **YAML / JSON 无损双编码**：
    - `.specdraw.yaml`（推荐给 AI Skill 与人类维护）：精简省 token，支持 `#` 注释。
    - `.specdraw.json`（推荐给 MCP Tool 入参与程序化生成）：严格对应 `schemars` 自动导出的 JSON Schema。
+   - `.specdraw`（可选单后缀别名）：与上述格式完全等价，全端（CLI / MCP / Studio / Playground / VS Code 扩展）自动按内容首字符嗅探 YAML 或 JSON。
    - **无损等价约束**：同一 Rust 强类型根结构 `Document` 通过 `serde` 同时派生 YAML 与 JSON 编解码；任意合法 `.specdraw.yaml` 转 JSON 再转回 YAML 后反序列化得到的 `Document` 必须 `PartialEq` 完全相等。
    - **严格字段校验**：核心语义结构体默认启用 `#[serde(deny_unknown_fields)]`，防止 AI 幻觉字段静默丢失。
 
@@ -302,6 +303,15 @@ CLI `validate` 与 MCP `validate` 工具统一返回如下结构化诊断 JSON�
   },
   "diagnostics": [
     {
+      "code": "IR_SYNTAX_ERROR",
+      "severity": "error",
+      "line": 12,
+      "column": 7,
+      "field_path": "diagram.nodes[1].shpae",
+      "message": "YAML parse error: unknown field `shpae`, expected one of ...",
+      "suggestion": "Unknown field `shpae`. Did you mean `shape`? Valid fields: ..."
+    },
+    {
       "code": "TEXT_OVERFLOW",
       "severity": "error",
       "target_id": "order_svc",
@@ -315,15 +325,23 @@ CLI `validate` 与 MCP `validate` 工具统一返回如下结构化诊断 JSON�
       "message": "overrides.nodes references unknown node id 'legacy_cache'",
       "suggestion": "Remove stale entry from overrides.nodes or run desktop cleanup."
     }
-  ]
+  ],
+  "summary": {
+    "kind": "arch",
+    "title": "订单系统架构",
+    "groups": [{ "id": "service", "label": "业务服务层", "node_ids": ["order_svc"] }],
+    "node_ids": ["gateway", "order_svc", "primary_db"],
+    "disconnected_node_ids": [],
+    "main_path": ["gateway", "order_svc", "primary_db"]
+  }
 }
 ```
 
-### 规范诊断码全集
+### 规范诊断码全集（20 项）
 
 | 阶段 | Code | 默认 Severity | 触发条件与自愈建议 |
 | :--- | :--- | :--- | :--- |
-| **IR 校验** | `IR_SYNTAX_ERROR` | `error` | YAML/JSON 语法错误、版本不匹配或未知字段 |
+| **IR 校验** | `IR_SYNTAX_ERROR` | `error` | YAML/JSON 语法错误、版本不匹配或未知字段（附 `line`/`column`、`field_path` 与 `Did you mean` 建议） |
 | **IR 校验** | `DUPLICATE_ID` | `error` | 节点 / 泳道 / 子图 / 参与者 / 边 ID 重复 |
 | **IR 校验** | `UNKNOWN_REF` | `error` | 边端点、`group`、`parent`、`enclose`、`via`、`over` 引用不存在的 ID |
 | **IR 校验** | `GROUP_CYCLE` | `error` | 子图 `parent` 构成环路（前置拦截 `dagre` panic） |
@@ -334,9 +352,15 @@ CLI `validate` 与 MCP `validate` 工具统一返回如下结构化诊断 JSON�
 | **几何门禁 4** | `LABEL_COLLISION` | `error` | 胶囊标签/步骤徽章与节点框或其他标签发生碰撞 |
 | **几何门禁 5** | `SUBGRAPH_BOUNDARY_VIOLATION` | `error` | 外部节点闯入子图框、同级子图框相交或子图未完整包裹子节点 |
 | **几何门禁 6** | `FORBIDDEN_TOKEN` | `error` | 标题、节点、边、图注或 alt 中出现 `meta.forbidden` 列表中的禁用词 |
-| **几何门禁 7** | `ASPECT_RATIO_OUT_OF_RANGE` | `warning` | 画布宽高比 `< 0.45` 或 `> 2.6`（建议调整 `direction` 或分栏） |
+| **几何门禁 7** | `ASPECT_RATIO_OUT_OF_RANGE` | `warning` | 画布宽高比 `< 0.45` 或 `> 2.6`（支持 `validate --fix` 自动平衡） |
 | **几何门禁 8** | `ROUTING_FALLBACK` | `error` | A* 网格路由未找到完全无碰路径而降级（建议指定 `corridor` 或放宽 `height_weight`） |
-| **微调校验** | `ORPHAN_OVERRIDE` | `warning` | `overrides` 中存在当前 `diagram` 已不存在的 ID（不阻断渲染） |
+| **微调校验** | `ORPHAN_OVERRIDE` | `warning` | `overrides` 中存在当前 `diagram` 已不存在的 ID（支持 `validate --fix` / `fmt --prune-overrides` 清理） |
+| **AI 语义校验** | `DISCONNECTED_NODE` | `warning` | 多节点图中的孤立无连线节点（`--strict` 拦截） |
+| **AI 语义校验** | `DUPLICATE_EDGE` | `warning` | 相同起止与标签/语义签名的重复平行边（支持 `validate --fix` 去重） |
+| **AI 语义校验** | `INCOMPLETE_DECISION` | `warning` | `flowchart` `decision` 或 `state` `choice` 出度 `< 2` |
+| **AI 语义校验** | `UNUSED_PARTICIPANT` | `warning` | `sequence` 中未发送或接收任何消息的参与者 |
+| **AI 语义校验** | `PLACEHOLDER_TEXT` | `warning` | 文案残留 `TODO` / `TBD` / `FIXME` / `XXX` / `...` / `待补充` 等占位词 |
+| **AI 语义校验** | `HIGH_EDGE_CROSSINGS` | `warning` | 交叉边数超出阈值 `max(4, edge_count / 3)`，建议调整节点顺序或指定 `corridor` |
 
 ---
 

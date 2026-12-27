@@ -325,23 +325,23 @@
 
 ## Stage 16 — IR 校验器 2.0（AI 确定性护栏）、Markdown 文档管线 (`specdraw md`)、VS Code 扩展与 `v0.8.0` 发版
 
-- [ ] **S16.1**: 增强 `specdraw-core` IR 语法诊断与 `.specdraw` 可选单后缀兼容 — 为 `IR_SYNTAX_ERROR` 补齐精准行/列号、字段路径与合法字段/枚举 `Did you mean` 纠偏建议，并统一全端放行 `.specdraw` 可选别名
+- [x] **S16.1** *(DONE)*: 增强 `specdraw-core` IR 语法诊断与 `.specdraw` 可选单后缀兼容 — 为 `IR_SYNTAX_ERROR` 补齐精准行/列号、字段路径与合法字段/枚举 `Did you mean` 纠偏建议，并统一全端放行 `.specdraw` 可选别名（提交 `d5df24e`；在 `Diagnostic` 新增向后兼容 `line`/`column`/`field_path`，落地 `ir/syntax.rs` Damerau-Levenshtein + 高频 AI 别名表纠偏与内部标签枚举精准行号反查，全端接入 CLI/MCP/Watch/WASM/Studio 与 Playground 并对齐 `.specdraw` 可选单后缀别名；全仓 210 项 Rust 测试、3 项 JS 单测与 6 项强制门禁全绿）
   - 在 `crates/specdraw-core/src/diagnostics.rs` 为 `Diagnostic` 新增向后兼容可选字段 `line` / `column` / `field_path`（`skip_serializing_if = "Option::is_none"`）；新增结构化语法错误解析辅助，从 `serde-saphyr` / `serde_json` 错误中提取精确位置、未知字段/枚举名，并基于编辑距离给出高置信 `Did you mean "..."?` 修复建议
   - 保持默认标准后缀为 `.specdraw.yaml` / `.specdraw.json`（导出与外部导入均不引入自定义后缀）；同步补齐 `crates/specdraw-studio/src/recent.rs`（`classify_dropped_file`）、Studio 文件打开过滤、CLI 文件名 stem 剥离与 `playground/index.html` 拖入支持 `.specdraw` 单后缀别名（对齐 macOS `Info.plist`）
   - 补齐未知字段拼写错误、非法枚举值、YAML 缩进错位等反向校验单测与 `.specdraw` 往返单测
-- [ ] **S16.2**: 落地 `specdraw-core` AI 语义质量质检层（Semantic Lint）与拓扑核对摘要 (`summary`) — 拦截「语法合法但逻辑漏画/烂图」的 AI 输出，让校验报告可确定性核对结构完整性
+- [x] **S16.2** *(DONE)*: 落地 `specdraw-core` AI 语义质量质检层（Semantic Lint）与拓扑核对摘要 (`summary`) — 拦截「语法合法但逻辑漏画/烂图」的 AI 输出，让校验报告可确定性核对结构完整性（提交 `fe73aa9`；新增 `DISCONNECTED_NODE`/`DUPLICATE_EDGE`/`INCOMPLETE_DECISION`/`UNUSED_PARTICIPANT`/`PLACEHOLDER_TEXT`/`HIGH_EDGE_CROSSINGS` 6 项语义告警与 `ValidationSummary`，补全全部 6 条红→绿反向单测与 Studio 20 项诊断码中英双语翻译；全仓 211 项测试、9 份黄金样例、9 份 Skill 样例、9 份 Mermaid 语料 `--strict` 及 6 项门禁全绿）
   - 在 `crates/specdraw-core/src/diagnostics.rs`、`ir/validate.rs` 与 `lint.rs` 新增语义质量诊断码（`Warning`，`--strict` 下严格拦截）：`DISCONNECTED_NODE`（多节点图中的孤立无连线节点）、`DUPLICATE_EDGE`（相同起止与标签的重复平行边）、`INCOMPLETE_DECISION`（`flowchart` 决策菱形出度 `< 2`）、`UNUSED_PARTICIPANT`（`sequence` 未参与任何消息的参与者）、`PLACEHOLDER_TEXT`（`TODO`/`TBD`/`FIXME`/`...` 占位标签）与 `HIGH_EDGE_CROSSINGS`（交叉边超阈值告警）
   - 为 `ValidationReport` 新增可选紧凑拓扑摘要 `summary`（包含图种、层/分组概览、节点 ID 清单、孤立点与主链路路径），便于 AI Agent 核对是否漏画用户需求
   - 严格为每条新增语义质量规则编写红 → 绿反向验证测试，同步 Studio `i18n.rs` 新增诊断码中英双语说明，并验证全部 9 份黄金样例与 Skill 样例通过 `--strict` 零回归
-- [ ] **S16.3**: 落地确定性安全自修 (`fix_document`)、`wasm_validate` 与 AI 强制校验 Hook / CI 模板 — 打通 CLI / MCP / WASM 一体化自愈与“防 AI 跳过校验”的强制护栏
+- [x] **S16.3** *(DONE)*: 落地确定性安全自修 (`fix_document`)、`wasm_validate` 与 AI 强制校验 Hook / CI 模板 — 打通 CLI / MCP / WASM 一体化自愈与“防 AI 跳过校验”的强制护栏（提交 `facab03`；新增 `ir/fix.rs` 安全自修与幂等/安全拒绝测试、CLI `validate --fix [--in-place|--dry-run]` 与 4 大 Shell 补全、MCP `include_summary`/`fix`、`wasm_validate` (`RenderTarget::LintOnly`) 及 `skills/specdraw/hooks/` Hook/CI 模板并同步 `SKILL.md`/`ir-quickref.md`；全仓 216 项 Rust/WASM 测试、3 项 JS 单测、Hook 实机验证与 6 项门禁全绿）
   - 在 `crates/specdraw-core/src/ir/` 实现确定性无损安全自修（清理孤立 `overrides`、按 `ASPECT_RATIO_OUT_OF_RANGE` 安全翻转 `direction` `tb <-> lr` 或收紧过宽默认 `arch` 画布、合并完全重复的冗余平行边），接入 CLI `specdraw validate --fix [--in-place | --dry-run]` 与 MCP `specdraw_validate`（支持 `include_summary`）
   - 在 `crates/specdraw-core/src/wasm.rs` 暴露零渲染开销的纯校验接口 `wasm_validate(ptr, len)`（仅执行 `RenderTarget::LintOnly`，毫秒级返回诊断 JSON + `summary`），同步升级 `playground/index.html` 展示行/列号与语义告警
   - 新增标准 AI Agent 强制校验 Hook 模板（Claude Code / Antigravity / Cursor `PostToolUse` 自动触发 `specdraw validate --strict`）与 GitHub Actions 校验示例，同步 `skills/specdraw/SKILL.md` 与 `references/ir-quickref.md`
-- [ ] **S16.4**: 实现 Markdown 文档围栏渲染与 CI 校验管线 (`specdraw md`) + DioxusPress 集成方案 — 让工程师在 Markdown 与文档站中直接编写 ```` ```specdraw ```` 并自动产出双主题 SVG
+- [x] **S16.4** *(DONE)*: 实现 Markdown 文档围栏渲染与 CI 校验管线 (`specdraw md`) + DioxusPress 集成方案 — 让工程师在 Markdown 与文档站中直接编写 ```` ```specdraw ```` 并自动产出双主题 SVG（提交 `52c5a29`；零新增依赖落地 `crates/specdraw-cli/src/md.rs`，支持 `slug`/`theme`/`out_dir`/`embed`/`skip` 围栏元参数、内容哈希幂等增量跳过、`--write` 受控回写 `<picture>` 与 `--embed dioxuspress` 原生图片语法及 `--check` CI 门禁，同步 4 大 Shell 补全、`ir-quickref.md` 与 `docs/markdown-and-dioxuspress.md`；端到端红→绿反向集成测试与 6 项门禁全绿）
   - 在 `crates/specdraw-cli/src/md.rs` 实现零新增依赖的 `specdraw md <PATH|DIR>...` 子命令：扫描 Markdown 中 ```` ```specdraw ```` 围栏（支持 `slug=...`、`theme=...` 等元参数），复用单个 `Engine::bundled()` 增量生成 `.light.svg` + `.dark.svg`（内容哈希幂等跳过无变更块）
   - 支持 `--write`（在受控注释标记区回写或刷新 `<picture>` 双主题 HTML 片段）与 `--check`（CI 模式：任一围栏未过 `--strict` 校验或已生成 SVG 过期时返回非 0 并输出 JSON 诊断清单），同步更新 `specdraw completions`
   - 编写面向 DioxusPress / mdBook / GitHub Markdown 的集成文档，并补齐正常渲染、增量幂等与 `--check` 过期报红/刷新报绿端到端反向验证测试
-- [ ] **S16.5**: 构建轻量 VS Code / Cursor 扩展 (`editors/vscode/`) — 复用 `specdraw_core.wasm`、`playground/highlight.mjs` 与 JSON Schema 提供开箱即用的补全、波浪线诊断与侧边实时预览
+- [x] **S16.5** *(DONE)*: 构建轻量 VS Code / Cursor 扩展 (`editors/vscode/`) — 复用 `specdraw_core.wasm`、`playground/highlight.mjs` 与 JSON Schema 提供开箱即用的补全、波浪线诊断与侧边实时预览（提交 `2714375`；零外部后端 TypeScript 扩展支持 `*.specdraw.{yaml,yml,json}`、`*.specdraw` 与 Markdown ```` ```specdraw ```` 代码块，绑定 `specdraw.schema.json` 与 TextMate 语法注入，接入 `wasm_validate`/`wasm_render` 实时行列波浪线诊断与遵循 Modern Web Guidance 的严格 nonce CSP 侧边预览，4 项真实 WASM 端到端测试 158ms 全绿并接入 `.github/workflows/ci.yml`）
   - 在 `editors/vscode/` 构建零外部后端 TypeScript 扩展：关联 `*.specdraw.yaml`、`*.specdraw.json`、`*.specdraw` 及 Markdown ```` ```specdraw ```` 代码块，绑定 `specdraw schema` 生成的 JSON Schema 实现字段/枚举补全
   - 接入 `specdraw_core.wasm` 的 `wasm_validate` 与 `wasm_render`：在编辑区提供精准行/列波浪线诊断（含修复建议），并在侧边 WebView 面板提供跟随 VS Code 明暗主题的零后端实时预览、缩放平移、导出 SVG 与点击图元跳转源码
   - 补齐构建/打包脚本与自动化单测，并将扩展编译与测试接入 `.github/workflows/ci.yml`

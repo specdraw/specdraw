@@ -14,9 +14,9 @@
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
 
-**AI-Native Declarative Engineering Diagram Engine (Pure Rust) + Single-Binary CLI & MCP Server + Native Dioxus 0.7 Desktop App + Zero-Backend WASM Playground**
+**AI-Native Declarative Engineering Diagram Engine (Pure Rust) + Single-Binary CLI & MCP Server + Native Dioxus 0.7 Desktop App + Zero-Backend WASM Playground & VS Code Extension**
 
-Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` — never compute pixel coordinates by hand. **SpecDraw** compiles declarative IR into publication-grade **SVG, 2× PNG, and vector PDF** diagrams across **9 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **8 deterministic geometric lint gates** so AI Agents self-heal diagrams to zero overlaps in 1–2 turns (via `specdraw` CLI / `specdraw mcp` + Skill) and humans can refine node layouts and edge waypoints in the native **SpecDraw** desktop app without ever colliding with semantic edits.
+Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (optional `.specdraw` single-extension alias also supported) — never compute pixel coordinates by hand. **SpecDraw** compiles declarative IR into publication-grade **SVG, 2× PNG, and vector PDF** diagrams across **9 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **IR Validator 2.0** (line/column `Did you mean` syntax diagnostics, 6 AI semantic quality lint checks, compact topology `summary`, safe `--fix`, and **8 deterministic geometric lint gates**) so AI Agents self-heal diagrams to zero overlaps in 1–2 turns (via `specdraw` CLI / `specdraw mcp` + Skill + `PostToolUse` hooks) and humans can refine node layouts and edge waypoints in the native **SpecDraw** desktop app or VS Code / Cursor without ever colliding with semantic edits.
 
 ![SpecDraw Architecture Diagram in Blueprint Theme](docs/showcase/svg/arch-engine.blueprint.svg)
 
@@ -45,7 +45,9 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` �
   - `state` — Finite state machines with initial dots (`●`), final bullseyes (`◉`), choice diamonds (`◇`), composite regions & right-side self-loops
 - **5 WCAG-AA Verified Visual Themes**: `editorial-light`, `editorial-dark`, `blueprint`, `academic`, and `sketch` — mathematically verified for contrast across all 8 semantic tones and 4 edge styles.
 - **Zero `<foreignObject>` Pixel Parity**: Bundles 5 SIL OFL 1.1 fonts (`Inter`, `JetBrains Mono`, GB2312-subset `Noto Sans SC`) shaped by `cosmic-text`, achieving `<= 1.06px` parity across CLI `resvg` PNG, `svg2pdf` vector PDF, browsers, and macOS `WKWebView`.
-- **8px-Grid A* Orthogonal Router & 8 Geometric Lint Gates**: Automatic port spreading, rounded corners, semicircular line-jump bridges, collision-free pill labels, custom multi-leg edge waypoints, and machine-readable diagnostics (`TEXT_OVERFLOW`, `NODE_OVERLAP`, `EDGE_THROUGH_NODE`, `LABEL_COLLISION`, `SUBGRAPH_BOUNDARY_VIOLATION`, `FORBIDDEN_TOKEN`, `ASPECT_RATIO_OUT_OF_RANGE`, `ROUTING_FALLBACK`).
+- **IR Validator 2.0, 8px-Grid A* Orthogonal Router & 8 Geometric Lint Gates**: Automatic port spreading, rounded corners, semicircular line-jump bridges, collision-free pill labels, custom multi-leg edge waypoints, exact `line`/`column` + `field_path` + `Did you mean` syntax error recovery, 6 AI semantic quality checks (`DISCONNECTED_NODE`, `DUPLICATE_EDGE`, `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`, `PLACEHOLDER_TEXT`, `HIGH_EDGE_CROSSINGS`), compact topology `summary`, deterministic safe auto-fix (`specdraw validate --fix`), and 8 geometric lint gates (`TEXT_OVERFLOW`, `NODE_OVERLAP`, `EDGE_THROUGH_NODE`, `LABEL_COLLISION`, `SUBGRAPH_BOUNDARY_VIOLATION`, `FORBIDDEN_TOKEN`, `ASPECT_RATIO_OUT_OF_RANGE`, `ROUTING_FALLBACK`).
+- **Markdown Fenced-Block Pipeline (`specdraw md`) & Docs Site Integration**: Author ```` ```specdraw ```` blocks directly inside Markdown / README / DioxusPress / mdBook docs; `specdraw md --write` incrementally renders content-hashed `.light.svg`/`.dark.svg` and refreshes `<picture>` or DioxusPress `ZoomableDiagram` embeds, while `specdraw md --check` enforces freshness and `--strict` quality in CI. See [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md).
+- **Zero-Backend VS Code / Cursor Extension (`editors/vscode/`)**: Reuses `specdraw_core.wasm` (`wasm_validate` + `wasm_render`) and `specdraw.schema.json` to deliver JSON/YAML completions, Markdown ```` ```specdraw ```` syntax injection, live line/column squiggles, and a strict-CSP dual-theme side preview with pan/zoom, SVG export, and click-node-to-source navigation.
 - **One-Way Mermaid Import (`import --from mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle` stroke/width/dasharray, lossless connector markers & Mermaid v11 `@{ shape: ... }` cloud shapes), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`, and `gantt` sources directly into `.specdraw.yaml`, with optional `--enhance` semantic styling and deterministic `--as-arch` / `specdraw convert --to arch` upgrade (preserving cloud-native shapes 1:1) into 12-column layered architecture diagrams.
 - **Visual Styling, Directional Flow, Spatial Pinning & Interactive Waypoints**:
   - Customize any edge's `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), semantic `tone`, or `#RRGGBB` `color` — written cleanly inline in IR (`override > inline > semantic default`).
@@ -53,7 +55,7 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` �
   - Topology edits (adding/deleting edges or nodes) automatically freeze existing node coordinates via backward-compatible `overrides.nodes.<id>.{x, y}` for `0px` jump stability, paired with one-click `Auto-Layout` and 60fps interactive edge waypoints (`overrides.edges[*].waypoints`).
 - **Native Dioxus 0.7 Desktop App & Zero-Backend WASM Playground**:
   - **SpecDraw Desktop** (`crates/specdraw-studio`, built with Dioxus 0.7 & [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)) delivers a native bilingual (**English / 简体中文**) 3-pane workbench with `Settings (⌘,)` (locale, chrome appearance decoupling, bundled `Maple Mono CN` / custom code font & size, defaults), collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, syntax-highlighted IR & Mermaid editors with Canvas ↔ IR line sync & debounced Auto-Apply, 4-way node port drag-to-connect & edge endpoint reconnect/disconnect, SVG visual connector builder, 5 compact context menus, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, macOS trackpad 2-finger pan & pinch/`⌘+wheel` zoom, toggleable pure-SVG Minimap (`M`), non-blocking background **Copy 2× PNG** (`⇧⌘C`) & multi-theme **Export Bundle**, OS **Copy SVG** (`⌥⌘C`) / **Copy IR**, native Save As (SVG / PNG / PDF), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
-  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`2.79 MiB` raw / `0.98 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.github.io/specdraw/)** (source in [playground/](playground/)) with all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
+  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`2.87 MiB` raw / `1.01 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.github.io/specdraw/)** (source in [playground/](playground/)) with YAML/JSON/Mermaid syntax highlighting, line numbers & error highlights, light/dark UI & EN/中文 bilingual switch, YAML ↔ JSON lossless conversion, all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, click-node-to-source, drag-drop file open, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
 
 ---
 
@@ -70,14 +72,19 @@ cargo binstall specdraw-cli
 # Generate a starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
 specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
-# Run layout + A* routing + all 8 deterministic geometric lint gates (supports batch multi-file input)
+# Run IR + AI semantic lint + layout + A* routing + all 8 geometric gates (supports batch & safe --fix)
 specdraw validate order.specdraw.yaml --strict
+specdraw validate order.specdraw.yaml --fix --in-place --strict
 
 # Render Light & Dark SVG + 2x PNG + vector PDF (or --themes blueprint|academic|sketch|all, or --stdout for SVG piping)
 specdraw render order.specdraw.yaml \
   --out-dir ./exports \
   --formats svg,png,pdf \
   --themes both
+
+# Render & CI-check ```specdraw fenced blocks inside Markdown / DioxusPress docs
+specdraw md docs/ README.md --write --strict
+specdraw md docs/ README.md --check
 
 # Format canonical YAML/JSON and prune orphan overrides in place
 specdraw fmt order.specdraw.yaml --prune-overrides --in-place
@@ -167,10 +174,11 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 | Crate / Path | Role | Boundary |
 | :--- | :--- | :--- |
 | `crates/specdraw-core` | IR v0.1, Mermaid importer, `cosmic-text` shaper, 9 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
-| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`render`/`watch`/`schema`/`completions`) & 7-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
+| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`render`/`md`/`watch`/`schema`/`completions`) & 7-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
 | `crates/specdraw-studio` | Native bilingual **SpecDraw** Desktop App (Dioxus 0.7 + `dioxus-shadcn`) with `Settings (⌘,)`, live watching, background PNG/PDF export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
-| `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 9 zero-lint examples) | Strictly synced with `specdraw-core` schema |
-| `playground/` | Zero-backend WASM browser playground (all 9 kinds, 5 themes, Mermaid import + enhance/arch upgrade, font-consistent 2× PNG download) | Strict no-`'unsafe-eval'` CSP |
+| `editors/vscode` | Zero-backend VS Code & Cursor TypeScript extension reusing `specdraw_core.wasm` + `specdraw.schema.json` (live diagnostics, completions & strict-CSP side preview) | Zero external CLI daemon required |
+| `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 9 zero-lint examples, `PostToolUse` & GitHub Actions validation hooks) | Strictly synced with `specdraw-core` schema |
+| `playground/` | Zero-backend WASM browser playground (syntax highlighting, dark mode, EN/中文, YAML↔JSON, 9 kinds, 5 themes, Mermaid import + enhance/arch upgrade, URL sharing & 2× PNG) | Strict no-`'unsafe-eval'` CSP |
 
 ---
 
@@ -179,6 +187,8 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 - Vision & Roadmap: [docs/vision-and-roadmap.md](docs/vision-and-roadmap.md)
 - System Architecture & Phases: [docs/architecture-and-phases.md](docs/architecture-and-phases.md)
 - IR v0.1 Specification: [docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md)
+- Markdown (`specdraw md`) & DioxusPress Integration: [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
+- VS Code / Cursor Extension Guide: [editors/vscode/README.md](editors/vscode/README.md)
 - Mermaid vs SpecDraw Showcase: [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
 - Open-Core & Optional DSL Assessment: [docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md)
 - Upstream `dioxus-ui` Feedback & PR Ledger: [docs/DIOXUS_UI_FEEDBACK.md](docs/DIOXUS_UI_FEEDBACK.md)

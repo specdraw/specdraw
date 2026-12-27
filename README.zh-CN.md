@@ -14,9 +14,9 @@
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
 
-**AI-Native 统一声明式工程图引擎（纯 Rust）+ 单二进制 CLI 与 MCP Server + 原生 Dioxus 0.7 桌面端 + 零后端 WASM Playground**
+**AI-Native 统一声明式工程图引擎（纯 Rust）+ 单二进制 CLI 与 MCP Server + 原生 Dioxus 0.7 桌面端 + 零后端 WASM Playground 与 VS Code 扩展**
 
-只需在 `.specdraw.yaml` 或 `.specdraw.json` 中描述**纯语义拓扑**，彻底告别手算像素坐标。**SpecDraw** 将同一份声明式 IR 编译为出版级 **SVG、2× PNG 与矢量 PDF**，内置 **9 大核心工程图种**、**5 套 WCAG-AA 数学校验主题**与 **8 项确定性几何质检门禁**——让 AI Agent（通过 `specdraw` CLI / `specdraw mcp` 搭配 Skill）在 1–2 轮内自动修复至零碰撞、零溢出，同时让工程师在原生 **SpecDraw** 桌面应用中自由拖拽节点与连线拐点，且人工微调严格隔离在 `overrides`，与 AI 语义改写互不覆盖。
+只需在 `.specdraw.yaml` 或 `.specdraw.json`（同时兼容 `.specdraw` 可选单后缀别名）中描述**纯语义拓扑**，彻底告别手算像素坐标。**SpecDraw** 将同一份声明式 IR 编译为出版级 **SVG、2× PNG 与矢量 PDF**，内置 **9 大核心工程图种**、**5 套 WCAG-AA 数学校验主题**与 **IR 校验器 2.0**（精准行列/`Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、确定性安全自修 `--fix` 及 **8 项确定性几何质检门禁**）——让 AI Agent（通过 `specdraw` CLI / `specdraw mcp` 搭配 Skill 与 `PostToolUse` 强制护栏 Hook）在 1–2 轮内自动修复至零碰撞、零漏画，同时让工程师在原生 **SpecDraw** 桌面应用或 VS Code / Cursor 中无缝精修与实时预览。
 
 ![SpecDraw 蓝图风架构图示例](docs/showcase/svg/arch-engine.blueprint.svg)
 
@@ -45,7 +45,9 @@
   - `state` — 有限状态机，支持初始实心点（`●`）、终态牛眼（`◉`）、条件菱形（`◇`）、复合状态区域与右侧自环
 - **5 套 WCAG-AA 校验主题**：`editorial-light`、`editorial-dark`、`blueprint`、`academic`、`sketch`，全量 8 色语义调色板与 4 种连线样式均通过对比度数学检验。
 - **零 `<foreignObject>` 跨端像素一致**：内置 5 款 SIL OFL 1.1 字体（`Inter`、`JetBrains Mono`、GB2312 子集 `Noto Sans SC`），由 `cosmic-text` 统一测量换行，CLI `resvg` PNG、`svg2pdf` 矢量 PDF、浏览器与 macOS `WKWebView` 实测误差 `<= 1.06px`。
-- **8px 网格 A* 正交避障路由与 8 项确定性几何质检**：自动端口分散、圆角折线、跨线桥（line-jump）、避障胶囊标签、多段自定义拐点路由，以及输出结构化修复建议的 8 项质检门禁（`TEXT_OVERFLOW`、`NODE_OVERLAP`、`EDGE_THROUGH_NODE`、`LABEL_COLLISION`、`SUBGRAPH_BOUNDARY_VIOLATION`、`FORBIDDEN_TOKEN`、`ASPECT_RATIO_OUT_OF_RANGE`、`ROUTING_FALLBACK`）。
+- **IR 校验器 2.0、8px 网格 A* 正交路由与 8 项几何质检**：自动端口分散、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查（`DISCONNECTED_NODE`、`DUPLICATE_EDGE`、`INCOMPLETE_DECISION`、`UNUSED_PARTICIPANT`、`PLACEHOLDER_TEXT`、`HIGH_EDGE_CROSSINGS`）、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 以及 8 项几何质检门禁（`TEXT_OVERFLOW`、`NODE_OVERLAP`、`EDGE_THROUGH_NODE`、`LABEL_COLLISION`、`SUBGRAPH_BOUNDARY_VIOLATION`、`FORBIDDEN_TOKEN`、`ASPECT_RATIO_OUT_OF_RANGE`、`ROUTING_FALLBACK`）。
+- **Markdown 围栏管线（`specdraw md`）与文档站集成**：直接在 Markdown / README / DioxusPress / mdBook 文档内编写 ```` ```specdraw ```` 代码块；`specdraw md --write` 按内容哈希增量生成 `.light.svg`/`.dark.svg` 并自动回写 `<picture>` 或 DioxusPress `ZoomableDiagram` 原生图片语法，`specdraw md --check` 作为只读 CI 门禁拦截过期或违规图表（详见 [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)）。
+- **零后端 VS Code / Cursor 扩展（`editors/vscode/`）**：直接复用 `specdraw_core.wasm`（`wasm_validate` + `wasm_render`）与 `specdraw.schema.json`，开箱支持 YAML/JSON 字段补全、Markdown ```` ```specdraw ```` 语法高亮注入、实时行列波浪线诊断及跟随 VS Code 明暗主题的严格 CSP 侧边实时预览与点击节点跳转源码。
 - **Mermaid 单向导入与升格（`import --from mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`（支持 `classDef`/`class`/`style`/`linkStyle` 色彩与线型、无损起终点端头及 Mermaid v11 `@{ shape: ... }` 云原生形态）、`sequenceDiagram`、`mindmap`、`classDiagram`、`erDiagram`、`stateDiagram-v2`、`C4Context`/`C4Container`/`C4Component` 与 `gantt` 转为规范 `.specdraw.yaml`；支持 `--enhance` 美学自动强化与 `--as-arch` / `specdraw convert --to arch` 确定性升格为 12 列分层架构图（1:1 保留云原生形态）。
 - **统一连线视觉样式、空间锁定、流向动效与 60fps 交互拐点**：
   - 任意连线支持内联配置 `line_style`（`solid`/`dashed`/`dotted`/`thick`）、对称 `start_marker` / `end_marker`（含 UML 与乌鸦脚共 12 种端头）、语义 `tone` 或 `#RRGGBB` `color`（按 `override > inline > semantic default` 解析）。
@@ -53,7 +55,7 @@
   - 增删连线与节点前自动以向后兼容的 `overrides.nodes.<id>.{x, y}` 冻结节点坐标实现 `0px` 零漂移，搭配一键 `Auto-Layout` 与 60fps 交互连线拐点拖拽（`overrides.edges[*].waypoints`）。
 - **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
   - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号）、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
-  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `2.79 MiB` / gzip `0.98 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.github.io/specdraw/)**（源码见 [playground/](playground/)）：开箱支持全 9 类图种、平移/缩放/自适应预览、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
+  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `2.87 MiB` / gzip `1.01 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.github.io/specdraw/)**（源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
 
 ---
 
@@ -70,14 +72,19 @@ cargo binstall specdraw-cli
 # 生成零告警起步模板（arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state）
 specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
-# 执行排版 + A* 路由 + 全部 8 项确定性几何质检（支持多文件批量复用单引擎）
+# 执行 IR + AI 语义质量 + 排版 + A* 路由 + 8 项几何质检（支持多文件批量与安全 --fix 自修）
 specdraw validate order.specdraw.yaml --strict
+specdraw validate order.specdraw.yaml --fix --in-place --strict
 
 # 一次导出浅色/深色 SVG + 2x PNG + 矢量 PDF（也支持 --themes blueprint|academic|sketch|all 或 --stdout 管道输出纯 SVG）
 specdraw render order.specdraw.yaml \
   --out-dir ./exports \
   --formats svg,png,pdf \
   --themes both
+
+# 扫描 Markdown / DioxusPress 文档中的 ```specdraw 围栏并增量生成双主题 SVG 与 CI 校验
+specdraw md docs/ README.md --write --strict
+specdraw md docs/ README.md --check
 
 # 规范化 YAML/JSON 格式并原地清理孤立 overrides
 specdraw fmt order.specdraw.yaml --prune-overrides --in-place
@@ -167,10 +174,11 @@ python3 -m http.server 8080 --directory playground
 | Crate / 目录 | 职责 | 架构硬边界 |
 | :--- | :--- | :--- |
 | `crates/specdraw-core` | IR v0.1、Mermaid 导入器、`cosmic-text` 排版、9 图种布局、8px A* 路由与拐点、8 项几何质检、5 套主题、SVG/PNG/PDF/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
-| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`render`/`watch`/`schema`/`completions`）与 7 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
+| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`render`/`md`/`watch`/`schema`/`completions`）与 7 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
 | `crates/specdraw-studio` | 原生中英双语 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，含 `设置 ⌘,`、文件热重载、后台非阻塞导出与零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
-| `skills/specdraw` | 开源 AI Agent Skill（`SKILL.md`、字段速查表与 9 类零告警样例） | 与 `specdraw-core` Schema 严格同步 |
-| `playground/` | 零后端浏览器 WASM Playground（9 图种、5 主题、Mermaid 导入含 Enhance 与升格架构图、字体一致 2× PNG 下载） | 严格兼容无 `'unsafe-eval'` CSP |
+| `editors/vscode` | 零外部后端 VS Code / Cursor TypeScript 扩展，复用 `specdraw_core.wasm` 与 JSON Schema 提供补全、行列波浪线诊断与侧边实时预览 | 零外部守护进程依赖 |
+| `skills/specdraw` | 开源 AI Agent Skill（`SKILL.md`、字段速查表、9 类零告警样例与 `PostToolUse`/CI 强制校验 Hook 模板） | 与 `specdraw-core` Schema 严格同步 |
+| `playground/` | 零后端浏览器 WASM Playground（语法高亮、深色模式、中英双语、YAML↔JSON、9 图种、5 主题、Mermaid 导入含 Enhance 与升格架构图、URL 分享与 2× PNG 下载） | 严格兼容无 `'unsafe-eval'` CSP |
 
 ---
 
@@ -179,6 +187,8 @@ python3 -m http.server 8080 --directory playground
 - 愿景与演进路线：[docs/vision-and-roadmap.md](docs/vision-and-roadmap.md)
 - 系统架构与阶段规划：[docs/architecture-and-phases.md](docs/architecture-and-phases.md)
 - 统一声明式 IR v0.1 规格：[docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md)
+- Markdown (`specdraw md`) 与 DioxusPress 集成指南：[docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
+- VS Code / Cursor 扩展说明：[editors/vscode/README.md](editors/vscode/README.md)
 - Mermaid vs SpecDraw 对比与迁移实战：[docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
 - Open-Core 与可选 DSL 评估：[docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md)
 - 上游 `dioxus-ui` 反哺台账：[docs/DIOXUS_UI_FEEDBACK.md](docs/DIOXUS_UI_FEEDBACK.md)

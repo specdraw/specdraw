@@ -34,20 +34,26 @@ specdraw convert flow.specdraw.yaml --to arch --out arch.specdraw.yaml --strict
 # 4. Canonicalize YAML/JSON formatting and prune orphan overrides in place
 specdraw fmt order.specdraw.yaml --prune-overrides --in-place
 
-# 5. Batch-validate one or more files (reusing a single bundled engine)
+# 5. Batch-validate one or more files (IR + AI semantic lint + 8 geometric gates + topology summary) and optionally apply safe auto-fixes
 specdraw validate order.specdraw.yaml flow.specdraw.yaml --strict
+specdraw validate order.specdraw.yaml --fix --in-place --strict
 
 # 6. Render SVG, 2x PNG (--scale 0.25..=8.0), and vector PDF across themes, or pipe single SVG via --stdout
 specdraw render order.specdraw.yaml --out-dir ./exports --formats svg,png,pdf --themes both
 specdraw render order.specdraw.yaml --stdout > order.svg
 
-# 7. Watch files for instant debounced re-renders on save (reuses one bundled engine)
+# 7. Render & CI-check ```specdraw fenced blocks inside Markdown / DioxusPress docs
+specdraw md docs/ README.md --write --strict
+specdraw md docs/ README.md --embed dioxuspress --write --strict
+specdraw md docs/ README.md --check
+
+# 8. Watch files for instant debounced re-renders on save (reuses one bundled engine)
 specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes both
 
-# 8. Export Draft 2020-12 JSON Schema for the canonical IR v0.1 contract
+# 9. Export Draft 2020-12 JSON Schema for the canonical IR v0.1 contract
 specdraw schema --kind flowchart
 
-# 9. Generate shell completions (bash | zsh | fish | powershell)
+# 10. Generate shell completions (bash | zsh | fish | powershell)
 specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
@@ -70,7 +76,7 @@ Exposed MCP tools (7 tools, supporting token-saving local `path` inputs in addit
 - `specdraw_schema` — export canonical IR v0.1 JSON Schema (full document or per diagram kind)
 - `specdraw_init` — generate a valid zero-lint starter `.specdraw.yaml` / `.specdraw.json`
 - `specdraw_import` — convert Mermaid sources (or `path`) into canonical IR with optional `enhance`, `theme`, `target_kind: "arch"`, and automatic 8-gate lint
-- `specdraw_validate` — validate IR (inline `source` or `path`) + layout + A\* routing + 8 geometric lint gates with optional `strict` mode and structured remediation hints
+- `specdraw_validate` — validate IR (inline `source`, `path`, or `document`) through syntax `line`/`column`/`Did you mean` checks, 6 AI semantic rules, layout, A\* routing, and 8 geometric lint gates with `strict`, `include_summary`, and deterministic `fix` options
 - `specdraw_render` — render SVG / 2× PNG / vector PDF artifacts across themes, with optional `include_png_preview: true` returning a Base64 PNG `image` block for multimodal visual self-inspection
 - `specdraw_convert` — deterministically upgrade an existing `flowchart` IR into a 12-column layered `arch` diagram
 - `specdraw_format` — canonicalize YAML/JSON IR formatting and optionally `prune_overrides`

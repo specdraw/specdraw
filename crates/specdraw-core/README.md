@@ -10,14 +10,14 @@ Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknow
 
 ```toml
 [dependencies]
-specdraw-core = "0.7"
+specdraw-core = "0.8"
 ```
 
-For minimal WASM or custom-font builds without PNG/PDF exporters or bundled fonts:
+For minimal WASM or custom-font builds without PNG/PDF exporters, JSON Schema, or bundled fonts:
 
 ```toml
 [dependencies]
-specdraw-core = { version = "0.7", default-features = false }
+specdraw-core = { version = "0.8", default-features = false }
 ```
 
 ## Quick Example
@@ -55,7 +55,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `bundled-fonts` | Yes | Embeds 5 SIL OFL 1.1 fonts (`Inter`, `JetBrains Mono`, GB2312-subset `Noto Sans SC`) for zero-setup cross-platform text parity (`<= 1.06px`). |
 | `export-raster` | Yes | Enables `resvg` 2× PNG and RGBA rasterization (`Engine::export_png`, `Engine::export_rgba`). |
 | `export-pdf` | Yes | Enables `svg2pdf` vector PDF export (`Engine::export_pdf`, `Engine::export_png_and_pdf`). |
-| `wasm` | No | Exposes the zero-host-import `extern "C"` WASM ABI for browser playgrounds. |
+| `schema` | Yes | Enables Draft 2020-12 JSON Schema export via `schemars` (disable for lean WASM builds). |
+| `wasm` | No | Exposes the zero-host-import `extern "C"` WASM ABI for browser playgrounds and IDE extensions. |
 
 ## Key Capabilities
 
@@ -66,7 +67,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **Spatial Stability & Conversion**: Backward-compatible absolute node pinning (`overrides.nodes.<id>.{x, y}`), deterministic Flowchart → Layered Architecture upgrade (`convert::convert_flowchart_to_arch`), and bounded IR numerics with cross-edge A\* scratch reuse
 - **On-Demand Rendering Targets**: `Engine::render_with_target` (`RenderTarget::{LintOnly, BrowserOnly, UsvgOnly, Dual}`) skips unused SVG serialization during `validate` and live interactive previews
 - **Mermaid One-Way Importer**: `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle`, lossless connectors/markers, Mermaid v11 `@{ shape: ... }` cloud shapes & optional `MermaidImportOptions { enhance: true }`), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`, and `gantt`
-- **WASM Bridge (`--features wasm`)**: Exposes `wasm_render`, `wasm_import_mermaid`, `wasm_import_mermaid_opts` (`enhance` / `as_arch`), and `wasm_convert_to_arch` with zero host imports and zero `'unsafe-eval'`
+- **IR Validator 2.0 & Safe Auto-Fix**: Structured syntax diagnostics with exact `line`/`column`, `field_path`, and Damerau-Levenshtein `Did you mean` hints (`ir::syntax`), 6 AI semantic quality warnings (`DISCONNECTED_NODE`, `DUPLICATE_EDGE`, `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`, `PLACEHOLDER_TEXT`, `HIGH_EDGE_CROSSINGS`), compact topology `ValidationSummary`, and deterministic lossless `ir::fix_document`
+- **WASM Bridge (`--features wasm`)**: Exposes `wasm_validate` (`RenderTarget::LintOnly`), `wasm_render`, `wasm_convert_format` (YAML ↔ JSON), `wasm_import_mermaid`, `wasm_import_mermaid_opts` (`enhance` / `as_arch`), and `wasm_convert_to_arch` with zero host imports and zero `'unsafe-eval'`
 
 ## Bundled Fonts & License
 

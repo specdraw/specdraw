@@ -105,6 +105,10 @@ specdraw render path/to/diagram.specdraw.yaml \
 
 # Single-theme pure SVG piped straight to stdout
 specdraw render path/to/diagram.specdraw.yaml --themes light --stdout > diagram.svg
+
+# Render & verify ```specdraw fenced blocks directly inside Markdown / DioxusPress docs
+specdraw md docs/ --write --embed picture       # or --embed dioxuspress
+specdraw md docs/ --check --strict              # CI freshness & lint gate
 ```
 
 - **Multimodal Visual Self-Check (Recommended for Vision-Capable Agents)**: Call MCP `specdraw_render` with `{ "path": "path/to/diagram.specdraw.yaml", "themes": "light", "scale": 1.5, "include_png_preview": true }`. SpecDraw returns a standard MCP `image` (`image/png`) block alongside the JSON metrics so you can visually verify whitespace rhythm, label readability, and balanced proportions before handing artifacts to the user.
