@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::diagnostics::ValidationReport;
-use specdraw_core::import::{MermaidImportOptions, import_mermaid};
+use specdraw_core::import::{ImportFormat, ImportOptions, ImportTargetKind, import_source};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema, fix_document,
   syntax_error_report as core_syntax_error_report, syntax_error_report_from_message,
@@ -280,22 +280,23 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert a Mermaid diagram from `path` or `source` (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Context/C4Container/C4Component, or gantt) into canonical IR v0.1 YAML/JSON and immediately run all 8 deterministic geometric lint gates.",
+      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, or OpenAPI 3.x YAML/JSON from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v0.1 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
-            "enum": ["mermaid"],
-            "default": "mermaid"
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi"],
+            "default": "auto",
+            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, or OpenAPI from content & optional `path`)."
           },
           "path": {
             "type": "string",
-            "description": "Local path to a Mermaid .mmd file (alternative to `source`)."
+            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, or OpenAPI YAML/JSON; alternative to `source`)."
           },
           "source": {
             "type": "string",
-            "description": "Raw Mermaid source text (flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Context/C4Container/C4Component, or gantt)."
+            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, or OpenAPI 3.x YAML/JSON)."
           },
           "format": {
             "type": "string",
@@ -313,13 +314,13 @@ fn tool_definitions() -> Value {
           "enhance": {
             "type": "boolean",
             "default": false,
-            "description": "Opt-in SpecDraw visual polish: assign semantic tones by node shape/role and animate primary paths without altering topology or explicit Mermaid colors."
+            "description": "Opt-in SpecDraw visual polish: assign semantic tones by node shape/role and animate primary paths without altering topology or explicit colors."
           },
           "target_kind": {
             "type": "string",
-            "enum": ["auto", "arch"],
+            "enum": ["auto", "arch", "c4", "sequence", "er"],
             "default": "auto",
-            "description": "Optional target IR kind. Set `arch` to upgrade a Mermaid flowchart into a 12-column layered architecture diagram."
+            "description": "Optional target IR projection (e.g. `arch` for Mermaid flowchart or Cargo/OpenAPI, `c4` for Cargo, `sequence` for OpenAPI, `er` for SQL)."
           }
         },
         "additionalProperties": false
@@ -512,16 +513,15 @@ fn handle_tool_call(engine: &mut Engine, id: Value, params: &Value) -> JsonRpcRe
 }
 
 fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResponse {
-  let from = args
-    .get("from")
-    .and_then(Value::as_str)
-    .unwrap_or("mermaid");
-  if !from.eq_ignore_ascii_case("mermaid") {
+  let from_raw = args.get("from").and_then(Value::as_str).unwrap_or("auto");
+  let Some(from) = ImportFormat::parse(from_raw) else {
     return tool_error(
       id,
-      format!("Unsupported import source '{from}'; expected 'mermaid'."),
+      format!(
+        "Unsupported import source '{from_raw}'; expected 'auto', 'mermaid', 'sql', 'cargo', or 'openapi'."
+      ),
     );
-  }
+  };
   let source = match extract_raw_source(args) {
     Ok(s) => s,
     Err(msg) => return tool_error(id, msg),
@@ -545,7 +545,24 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
       }
     },
   };
-  let opts = MermaidImportOptions {
+  let target_raw = args
+    .get("target_kind")
+    .and_then(Value::as_str)
+    .unwrap_or("auto");
+  let Some(target_kind) = ImportTargetKind::parse(target_raw) else {
+    return tool_error(
+      id,
+      format!(
+        "Unsupported target_kind '{target_raw}'; expected 'auto', 'arch', 'c4', 'sequence', or 'er'."
+      ),
+    );
+  };
+  let opts = ImportOptions {
+    from,
+    source_name: args
+      .get("path")
+      .and_then(Value::as_str)
+      .map(ToOwned::to_owned),
     title: args
       .get("title")
       .and_then(Value::as_str)
@@ -559,26 +576,12 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
       .get("enhance")
       .and_then(Value::as_bool)
       .unwrap_or(false),
+    target_kind,
   };
-  let mut imported = match import_mermaid(&source, &opts) {
+  let imported = match import_source(&source, &opts) {
     Ok(r) => r,
     Err(err) => return tool_error(id, err.to_string()),
   };
-  let target_kind = args
-    .get("target_kind")
-    .and_then(Value::as_str)
-    .unwrap_or("auto");
-  if target_kind.eq_ignore_ascii_case("arch") {
-    match convert_flowchart_to_arch(&imported.document) {
-      Ok(converted) => imported.document = converted,
-      Err(err) => return tool_error(id, err),
-    }
-  } else if !target_kind.eq_ignore_ascii_case("auto") {
-    return tool_error(
-      id,
-      format!("Unsupported target_kind '{target_kind}'; expected 'auto' or 'arch'."),
-    );
-  }
   let report = engine.validate(&imported.document);
   let output = if as_json {
     imported.document.to_json_pretty()
@@ -591,6 +594,7 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
   };
   let payload = json!({
     "ok": report.ok,
+    "source_format": imported.source_format,
     "source_kind": imported.source_kind,
     "format": if as_json { "json" } else { "yaml" },
     "theme": imported.document.theme.preset.as_str(),
@@ -1395,6 +1399,8 @@ mod tests {
     )
     .expect("parse import json");
     assert_eq!(imp_val["theme"], "blueprint");
+    assert_eq!(imp_val["source_format"], "mermaid");
+    assert_eq!(imp_val["source_kind"], "flowchart");
     assert_eq!(imp_val["ok"], true);
 
     // 5: convert flowchart -> arch

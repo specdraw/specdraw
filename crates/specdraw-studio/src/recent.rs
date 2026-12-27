@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use specdraw_core::import::{ImportSourceFormat, detect_import_format};
+
 /// Maximum number of recent files persisted and surfaced in `File -> Open Recent` & `⌘K`.
 pub const MAX_RECENT_FILES: usize = 8;
 
@@ -12,22 +14,78 @@ pub const MAX_RECENT_FILES: usize = 8;
 pub enum DroppedFileKind {
   /// Canonical `.specdraw.yaml` / `.specdraw.json` (or `.specdraw` / `.yaml` / `.yml` / `.json`) IR file.
   IrDocument,
-  /// Mermaid source file (`.mmd` / `.mermaid`) routed through `import_mermaid`.
+  /// Mermaid source file (`.mmd` / `.mermaid`) routed through the unified importer.
   Mermaid,
+  /// SQL DDL schema file (`.sql` / `.ddl`) routed through the SQL -> ER importer.
+  Sql,
+  /// Rust `Cargo.toml` or `cargo metadata` JSON routed through the Cargo -> Arch/C4 importer.
+  Cargo,
+  /// OpenAPI 3.x YAML/JSON specification routed through the OpenAPI importer.
+  OpenApi,
   /// Any other extension not directly supported for drop-open.
   Unsupported,
 }
 
-/// Classifies an OS file path dropped onto the Studio window by extension (case-insensitive).
+impl DroppedFileKind {
+  /// Returns the concrete external import format if this dropped file should be imported.
+  #[must_use]
+  pub const fn import_source_format(self) -> Option<ImportSourceFormat> {
+    match self {
+      Self::Mermaid => Some(ImportSourceFormat::Mermaid),
+      Self::Sql => Some(ImportSourceFormat::Sql),
+      Self::Cargo => Some(ImportSourceFormat::Cargo),
+      Self::OpenApi => Some(ImportSourceFormat::OpenApi),
+      Self::IrDocument | Self::Unsupported => None,
+    }
+  }
+}
+
+/// Classifies an OS file path dropped onto the Studio window by filename/extension (case-insensitive).
 #[must_use]
 pub fn classify_dropped_file(path: &Path) -> DroppedFileKind {
+  if let Some(name) = path.file_name().and_then(|n| n.to_str())
+    && name.eq_ignore_ascii_case("cargo.toml")
+  {
+    return DroppedFileKind::Cargo;
+  }
   let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
     return DroppedFileKind::Unsupported;
   };
   match ext.to_ascii_lowercase().as_str() {
     "yaml" | "yml" | "json" | "specdraw" => DroppedFileKind::IrDocument,
     "mmd" | "mermaid" => DroppedFileKind::Mermaid,
+    "sql" | "ddl" => DroppedFileKind::Sql,
     _ => DroppedFileKind::Unsupported,
+  }
+}
+
+/// Refines [`classify_dropped_file`] using file content so generic `.yaml`/`.yml`/`.json`
+/// files containing OpenAPI 3.x specs or `cargo metadata` JSON are automatically routed
+/// through the external importer instead of failing IR parsing.
+#[must_use]
+pub fn classify_dropped_file_with_content(path: &Path, content: &str) -> DroppedFileKind {
+  let by_path = classify_dropped_file(path);
+  if by_path != DroppedFileKind::IrDocument {
+    return by_path;
+  }
+  let name_lower = path
+    .file_name()
+    .and_then(|n| n.to_str())
+    .map(str::to_ascii_lowercase)
+    .unwrap_or_default();
+  if name_lower.ends_with(".specdraw")
+    || name_lower.ends_with(".specdraw.yaml")
+    || name_lower.ends_with(".specdraw.yml")
+    || name_lower.ends_with(".specdraw.json")
+  {
+    return DroppedFileKind::IrDocument;
+  }
+  match detect_import_format(content, path.to_str()) {
+    Ok(ImportSourceFormat::OpenApi) => DroppedFileKind::OpenApi,
+    Ok(ImportSourceFormat::Cargo) => DroppedFileKind::Cargo,
+    Ok(ImportSourceFormat::Sql) => DroppedFileKind::Sql,
+    Ok(ImportSourceFormat::Mermaid) => DroppedFileKind::Mermaid,
+    Err(_) => DroppedFileKind::IrDocument,
   }
 }
 
@@ -228,12 +286,46 @@ mod tests {
       DroppedFileKind::Mermaid
     );
     assert_eq!(
+      classify_dropped_file(Path::new("/tmp/schema.sql")),
+      DroppedFileKind::Sql
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/tmp/MIGRATION.DDL")),
+      DroppedFileKind::Sql
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/repo/Cargo.toml")),
+      DroppedFileKind::Cargo
+    );
+    assert_eq!(
       classify_dropped_file(Path::new("/tmp/diagram.png")),
       DroppedFileKind::Unsupported
     );
     assert_eq!(
       classify_dropped_file(Path::new("/tmp/README")),
       DroppedFileKind::Unsupported
+    );
+
+    assert_eq!(
+      classify_dropped_file_with_content(
+        Path::new("/tmp/openapi.yaml"),
+        "openapi: 3.1.0\ninfo:\n  title: Demo\n  version: 1.0\npaths: {}\n"
+      ),
+      DroppedFileKind::OpenApi
+    );
+    assert_eq!(
+      classify_dropped_file_with_content(
+        Path::new("/tmp/meta.json"),
+        r#"{"packages":[],"workspace_members":[],"version":1}"#
+      ),
+      DroppedFileKind::Cargo
+    );
+    assert_eq!(
+      classify_dropped_file_with_content(
+        Path::new("/tmp/arch.specdraw.yaml"),
+        "version: \"0.1\"\nmeta:\n  title: Demo\ndiagram:\n  kind: arch\n"
+      ),
+      DroppedFileKind::IrDocument
     );
   }
 

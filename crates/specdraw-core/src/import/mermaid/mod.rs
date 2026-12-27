@@ -18,8 +18,8 @@ mod state;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
+use super::{ImportError, ImportWarning};
 use crate::ir::{
   C4ElementKind, ClassStereotype, Diagram, Document, EdgeKind, ErKeyKind, FlowDirection, FlowShape,
   GanttTaskStatus, ParticipantKind, StateKind, ThemePreset, Tone,
@@ -39,6 +39,23 @@ pub enum MermaidKind {
   Gantt,
 }
 
+impl MermaidKind {
+  /// Canonical snake_case identifier matching serde serialization.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Flowchart => "flowchart",
+      Self::Sequence => "sequence",
+      Self::Mindmap => "mindmap",
+      Self::Class => "class",
+      Self::Er => "er",
+      Self::State => "state",
+      Self::C4 => "c4",
+      Self::Gantt => "gantt",
+    }
+  }
+}
+
 /// Optional overrides applied while importing Mermaid input.
 #[derive(Debug, Clone, Default)]
 pub struct MermaidImportOptions {
@@ -54,27 +71,6 @@ pub struct MermaidImportOptions {
   pub enhance: bool,
 }
 
-/// Non-fatal import diagnostic for skipped directives or degraded Mermaid constructs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ImportWarning {
-  /// 1-based source line number where the warning originated.
-  pub line: usize,
-  /// Machine-readable warning code.
-  pub code: String,
-  /// Human-readable explanation.
-  pub message: String,
-}
-
-impl ImportWarning {
-  pub(super) fn new(line: usize, code: impl Into<String>, message: impl Into<String>) -> Self {
-    Self {
-      line,
-      code: code.into(),
-      message: message.into(),
-    }
-  }
-}
-
 /// Successful output of [`import_mermaid`].
 #[derive(Debug, Clone)]
 pub struct MermaidImportResult {
@@ -83,15 +79,46 @@ pub struct MermaidImportResult {
   pub warnings: Vec<ImportWarning>,
 }
 
-/// Fatal errors emitted when Mermaid input cannot be recognized or parsed.
-#[derive(Debug, Error, PartialEq, Eq)]
-pub enum ImportError {
-  #[error("empty Mermaid input")]
-  EmptyInput,
-  #[error("unsupported or unrecognized Mermaid diagram header: '{0}'")]
-  UnsupportedDiagram(String),
-  #[error("Mermaid parse error at line {line}: {message}")]
-  ParseError { line: usize, message: String },
+/// Returns `true` if the preprocessed input begins with a supported Mermaid diagram header.
+#[must_use]
+pub(super) fn looks_like_mermaid(input: &str) -> bool {
+  let (_, lines) = preprocess_source(input);
+  let Some(first) = lines.iter().find(|l| !l.text.is_empty()) else {
+    return false;
+  };
+  let h = first.text.trim().to_ascii_lowercase();
+  matches!(
+    h.as_str(),
+    "flowchart"
+      | "graph"
+      | "sequencediagram"
+      | "mindmap"
+      | "classdiagram"
+      | "classdiagram-v2"
+      | "erdiagram"
+      | "statediagram"
+      | "statediagram-v2"
+      | "c4context"
+      | "c4container"
+      | "c4component"
+      | "c4dynamic"
+      | "c4deployment"
+      | "gantt"
+  ) || h.starts_with("flowchart ")
+    || h.starts_with("graph ")
+    || h.starts_with("sequencediagram ")
+    || h.starts_with("mindmap ")
+    || h.starts_with("classdiagram ")
+    || h.starts_with("classdiagram-v2 ")
+    || h.starts_with("erdiagram ")
+    || h.starts_with("statediagram ")
+    || h.starts_with("statediagram-v2 ")
+    || h.starts_with("c4context ")
+    || h.starts_with("c4container ")
+    || h.starts_with("c4component ")
+    || h.starts_with("c4dynamic ")
+    || h.starts_with("c4deployment ")
+    || h.starts_with("gantt ")
 }
 
 /// Logical source line retaining its original 1-based line number and leading indent.
@@ -341,7 +368,13 @@ pub(crate) fn apply_specdraw_enhancement(doc: &mut Document) {
         }
       }
     }
-    Diagram::Arch(_) => {}
+    Diagram::Arch(arch) => {
+      for edge in &mut arch.edges {
+        if edge.kind == EdgeKind::Main && edge.animated.is_none() {
+          edge.animated = Some(true);
+        }
+      }
+    }
   }
 }
 
@@ -557,7 +590,7 @@ pub(super) fn split_label_and_subtitle(raw: &str) -> (String, Option<String>) {
   }
 }
 
-pub(super) fn slugify(raw: &str, fallback: &str) -> String {
+pub(crate) fn slugify(raw: &str, fallback: &str) -> String {
   let mut out = String::new();
   let mut prev_dash = false;
   for ch in raw.chars() {
@@ -577,7 +610,7 @@ pub(super) fn slugify(raw: &str, fallback: &str) -> String {
   }
 }
 
-pub(super) fn sanitize_id(raw: &str, fallback_prefix: &str, seq: &mut usize) -> String {
+pub(crate) fn sanitize_id(raw: &str, fallback_prefix: &str, seq: &mut usize) -> String {
   let mut out = String::new();
   for ch in raw.chars() {
     if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {

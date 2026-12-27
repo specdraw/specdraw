@@ -28,7 +28,7 @@ use std::time::Instant;
 
 use serde_json::json;
 use specdraw_core::convert_flowchart_to_arch;
-use specdraw_core::import::{MermaidImportOptions, import_mermaid};
+use specdraw_core::import::{ImportFormat, ImportOptions, ImportTargetKind, import_source};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
   fix_document, syntax_error_report, syntax_error_report_from_message,
@@ -111,7 +111,7 @@ USAGE:
 
 SUBCOMMANDS:
   init         Generate a valid starter template (--kind arch|c4|gantt|mindmap|sequence|flowchart|class|er|state)
-  import       Convert external syntax (--from mermaid) into canonical IR + auto-lint
+  import       Convert Mermaid, SQL DDL, Cargo, or OpenAPI (--from auto|mermaid|sql|cargo|openapi) into IR + lint
   convert      Upgrade canonical IR diagrams (e.g. --to arch for flowcharts) + auto-lint
   fmt          Canonicalize YAML/JSON formatting and optionally --prune-overrides
   validate     Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
@@ -198,7 +198,8 @@ fn cmd_init(args: &[String]) -> Result<ExitCode, String> {
 
 fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   let mut input: Option<String> = None;
-  let mut from_fmt = String::from("mermaid");
+  let mut from_fmt = ImportFormat::Auto;
+  let mut target_kind: Option<ImportTargetKind> = None;
   let mut as_json = false;
   let mut out_path: Option<PathBuf> = None;
   let mut title: Option<String> = None;
@@ -214,16 +215,29 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT.mmd|-> --from mermaid [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--enhance] [--as-arch] [--json] [--strict]"
+          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--enhance] [--as-arch] [--json] [--strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
       "--from" => {
         i += 1;
-        from_fmt = args
+        let val = args
           .get(i)
-          .ok_or("--from requires a source format (mermaid)")?
-          .to_ascii_lowercase();
+          .ok_or("--from requires a source format (auto, mermaid, sql, cargo, openapi)")?;
+        from_fmt = ImportFormat::parse(val).ok_or_else(|| {
+          format!(
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, or openapi"
+          )
+        })?;
+      }
+      "--to" => {
+        i += 1;
+        let val = args
+          .get(i)
+          .ok_or("--to requires a target kind (auto, arch, c4, sequence, er)")?;
+        target_kind = Some(ImportTargetKind::parse(val).ok_or_else(|| {
+          format!("unsupported --to target '{val}'; expected auto, arch, c4, sequence, or er")
+        })?);
       }
       "--format" | "-f" => {
         i += 1;
@@ -267,24 +281,30 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     i += 1;
   }
 
-  if from_fmt != "mermaid" {
-    return Err(format!(
-      "unsupported --from format '{from_fmt}'; currently supported: mermaid"
-    ));
-  }
+  let resolved_target = match (as_arch, target_kind) {
+    (true, Some(other)) if other != ImportTargetKind::Arch && other != ImportTargetKind::Auto => {
+      return Err(format!(
+        "cannot combine `--as-arch` with `--to {}`",
+        other.as_str()
+      ));
+    }
+    (true, _) => ImportTargetKind::Arch,
+    (false, Some(t)) => t,
+    (false, None) => ImportTargetKind::Auto,
+  };
 
   let input_arg = input.ok_or("missing input path (use `-` to read from stdin)")?;
   let raw = read_input(&input_arg)?;
-  let opts = MermaidImportOptions {
+  let opts = ImportOptions {
+    from: from_fmt,
+    source_name: (input_arg != "-").then(|| input_arg.clone()),
     title,
     slug,
     theme,
     enhance,
+    target_kind: resolved_target,
   };
-  let mut imported = import_mermaid(&raw, &opts).map_err(|e| e.to_string())?;
-  if as_arch {
-    imported.document = convert_flowchart_to_arch(&imported.document)?;
-  }
+  let imported = import_source(&raw, &opts).map_err(|e| e.to_string())?;
 
   let mut engine = Engine::bundled();
   let report = engine.validate(&imported.document);
@@ -310,6 +330,7 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   if out_path.is_some() || json_report {
     let manifest = json!({
       "ok": report.ok,
+      "source_format": imported.source_format,
       "source_kind": imported.source_kind,
       "format": if as_json { "json" } else { "yaml" },
       "path": out_path.as_ref().map(|p| p.display().to_string()),
@@ -1417,6 +1438,34 @@ mod tests {
       Document::from_yaml(&fs::read_to_string(&arch_out).expect("read arch yaml")).expect("parse");
     assert_eq!(arch_doc.kind(), DiagramKind::Arch);
     assert!(engine.validate(&arch_doc).ok);
+
+    // Verify default `--from auto` (omitted `--from`) and `--to arch` work seamlessly.
+    let auto_arch_out = tmp_dir.join("flow-auto-arch.specdraw.yaml");
+    let auto_code = run(&[
+      "import".into(),
+      tmp_dir.join("flow.mmd").display().to_string(),
+      "--to".into(),
+      "arch".into(),
+      "--out".into(),
+      auto_arch_out.display().to_string(),
+    ])
+    .expect("cli import --from auto --to arch succeeds");
+    assert_eq!(auto_code, ExitCode::SUCCESS);
+    let auto_doc =
+      Document::from_yaml(&fs::read_to_string(&auto_arch_out).expect("read auto arch"))
+        .expect("parse");
+    assert_eq!(auto_doc.kind(), DiagramKind::Arch);
+    assert!(engine.validate(&auto_doc).ok);
+
+    // Conflicting `--as-arch` + `--to c4` must fail cleanly.
+    let conflict = run(&[
+      "import".into(),
+      tmp_dir.join("flow.mmd").display().to_string(),
+      "--as-arch".into(),
+      "--to".into(),
+      "c4".into(),
+    ]);
+    assert!(conflict.is_err());
 
     // Unsupported source format returns an explicit error.
     let bad = run(&[

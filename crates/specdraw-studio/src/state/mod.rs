@@ -23,7 +23,9 @@ use std::path::{Path, PathBuf};
 
 use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationReport};
 use specdraw_core::geometry::{Point, Rect, snap_to_grid};
-use specdraw_core::import::{MermaidImportOptions, import_mermaid};
+use specdraw_core::import::{
+  ImportFormat, ImportOptions, ImportSourceFormat, ImportTargetKind, import_source,
+};
 use specdraw_core::ir::{
   ArchEdge, ArchLayer, ArchNode, ArchShape, C4Element, C4ElementKind, C4Level, C4Relation,
   Cardinality, ClassMember, ClassNode, ClassRelation, ClassRelationKind, ClassStereotype, Diagram,
@@ -1004,35 +1006,34 @@ impl StudioWorkspace {
     Ok(())
   }
 
-  /// Imports a supported Mermaid diagram (`flowchart`/`graph`, `sequenceDiagram`,
-  /// `mindmap`, `classDiagram`, `erDiagram`, or `stateDiagram-v2`) into the active
-  /// workspace, preserving Undo history and returning any non-fatal warning count.
-  pub fn import_mermaid_source(&mut self, mermaid_src: &str) -> Result<usize, String> {
-    self.import_mermaid_source_with_options(mermaid_src, false)
-  }
-
-  /// Imports a supported Mermaid diagram with optional SpecDraw aesthetic enhancement
-  /// (`enhance: true` fills missing semantic tones by shape/role and animates primary
-  /// paths without overriding explicit Mermaid colors), preserving Undo history.
-  pub fn import_mermaid_source_with_options(
+  /// Imports an external source (Mermaid, SQL DDL, Cargo, or OpenAPI) using the unified
+  /// `specdraw-core` importer with optional auto-detection, preserving Undo history.
+  pub fn import_external_source(
     &mut self,
-    mermaid_src: &str,
+    src: &str,
+    from: ImportFormat,
+    source_name: Option<String>,
     enhance: bool,
-  ) -> Result<usize, String> {
+    target_kind: ImportTargetKind,
+  ) -> Result<(ImportSourceFormat, usize), String> {
     self.flush_pending_history();
-    let opts = MermaidImportOptions {
+    let opts = ImportOptions {
+      from,
+      source_name,
       title: None,
       slug: None,
       theme: self.doc.theme.preset,
       enhance,
+      target_kind,
     };
-    let imported = import_mermaid(mermaid_src, &opts).map_err(|e| e.to_string())?;
+    let imported = import_source(src, &opts).map_err(|e| e.to_string())?;
     let rendered = self
       .engine
       .render_with_target(&imported.document, RenderTarget::BrowserOnly)
       .map_err(|e| e.to_string())?;
     let serialized = serialize_doc(&imported.document, self.format)?;
     let warning_count = imported.warnings.len();
+    let source_format = imported.source_format;
 
     let before = self.doc.clone();
     self.outline = build_outline(&imported.document);
@@ -1047,12 +1048,37 @@ impl StudioWorkspace {
     self.selected = None;
     self.dirty = true;
     let label = if enhance {
-      "Import Mermaid (Enhanced)"
+      format!("Import {} (Enhanced)", source_format.label())
     } else {
-      "Import Mermaid"
+      format!("Import {}", source_format.label())
     };
     self.history.push(before, label);
-    Ok(warning_count)
+    Ok((source_format, warning_count))
+  }
+
+  /// Imports a supported Mermaid diagram (`flowchart`/`graph`, `sequenceDiagram`,
+  /// `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `C4*`, or `gantt`)
+  /// into the active workspace, preserving Undo history and returning any non-fatal warning count.
+  pub fn import_mermaid_source(&mut self, mermaid_src: &str) -> Result<usize, String> {
+    self.import_mermaid_source_with_options(mermaid_src, false)
+  }
+
+  /// Imports a supported Mermaid diagram with optional SpecDraw aesthetic enhancement
+  /// (`enhance: true` fills missing semantic tones by shape/role and animates primary
+  /// paths without overriding explicit Mermaid colors), preserving Undo history.
+  pub fn import_mermaid_source_with_options(
+    &mut self,
+    mermaid_src: &str,
+    enhance: bool,
+  ) -> Result<usize, String> {
+    let (_, warn_count) = self.import_external_source(
+      mermaid_src,
+      ImportFormat::Mermaid,
+      None,
+      enhance,
+      ImportTargetKind::Auto,
+    )?;
+    Ok(warn_count)
   }
 
   /// Upgrades an active `flowchart` diagram into a 12-column layered architecture
