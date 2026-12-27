@@ -11,7 +11,7 @@
 
 ### 四大核心目标
 1. **同一份声明式 IR（Single Source of Truth）**
-   - 统一承载多类工程图（架构分层图、思维导图、流程图、UML 时序图，及后续 UML 类图/ER 图/状态图）。
+   - 统一承载 9 大核心工程图种（架构分层图 `arch`、C4 架构模型 `c4`、出版级甘特图 `gantt`、思维导图 `mindmap`、流程图 `flowchart`、UML 时序图 `sequence`、UML 类图 `class`、ER 关系图 `er` 与有限状态机 `state`）。
    - **语义层与人工微调层物理分离**：`diagram`（纯语义拓扑，由 AI Agent 或人类编写）与 `overrides`（可选坐标偏移、端口偏好、局部样式，由 Desktop 交互精修写入）解耦，避免 AI 重写结构时破坏人工排布。
    - **YAML / JSON 无损双编码**：默认 `.specdraw.yaml`（给 AI Skill 与人类阅读，省 token、无括号负担）与 `.specdraw.json`（给 MCP Tool 严格 Schema 校验），反序列化至完全一致的 Rust 强类型 IR。
 2. **AI Agent 原生闭环（Skill + CLI + MCP + 几何质检）**
@@ -47,26 +47,30 @@
 | **核心自研（开源资产）** | 8px 网格 A* 正交避障路由 / 跨线桥 / 胶囊标签放置 | 自研（从 Python 工程化迁移至 Rust） | 填补现有 Rust layout crate 缺乏工程级正交路由的空白 |
 | **核心自研（开源资产）** | 思维导图双向 Tidy Tree + UML 时序图 + 架构泳道布局 | 自研 | Rust 生态高质量专用布局稀缺，且视觉反差最大 |
 
-### 当前版本（v0.x）明确不做与可执行重估条件
+### 当前版本（v0.7.x）明确不做与可执行重估条件
+
+> 注：原列为延期项的 **Studio 界面中英文双语切换（`en` / `zh-CN`）与独立设置中心** 已在 Stage 11 (`v0.6.0`) 完整落地；**Mermaid 单向导入** 已覆盖 8 类主流语法并落地 `--enhance` 与 `--as-arch` 升格。当前仍坚持以下克制边界：
 
 | 当前版本不做 | 为什么现在不做 | 可执行重估条件 |
 | :--- | :--- | :--- |
-| 自定义图表 DSL 与 CST 双向回写 | YAML + JSON Schema 已覆盖 AI 高准确率与人类可读性，避免陷入无损格式化回写黑洞 | 当 IR 稳定覆盖 ≥3 类图表，且收集到 ≥20 条真实使用/Issue 反馈明确指出 YAML 书写冗长为主要痛点时，仅增加单向编译 DSL（微调存 sidecar） |
-| 以 Mermaid 作为核心 IR | 避免与 `mmdr`/`oxdraw` 同质竞争并被 Mermaid 表达力束缚 | Stage 1 三类图审美与质检稳定后，在 Stage 3 仅作为增长入口提供单向 `import --from mermaid` |
-| ProcessOn 全功能自由矢量画笔（自由画框、贝塞尔锚点编辑、多用户实时协同） | 80% 精力会被画布底层吞噬且与 AI-First 声明式定位冲突 | Stage 2 桌面精修工作台交付并沉淀真实用户高频编辑需求清单后再评估 |
-| Studio 界面中英文双语切换（UI i18n） | 图内文字已通过内置 `Noto Sans SC` 完整支持中英文混排；当前阶段聚焦核心画布编图与全图种语义交互打磨，过早抽词会引入高频维护摩擦 | 待 Stage 9 核心编图与检查器面板结构定型后，以零外部依赖静态双语字典（`en` / `zh-CN`）统一落地，并同步打磨明暗 5 套主题细节 |
-| 商业化付费墙 / 账号体系 / 云端存储 | 雏形期优先建立开源口碑、审美标杆与 IR 标准 | 当核心引擎达到 v0.3+、具备 ≥5 类高频工程图与稳定桌面体验后启动 Open-Core 规划 |
+| 自定义图表 DSL 与 CST 双向回写 | YAML + JSON Schema 已覆盖 AI 高准确率与人类可读性，避免陷入无损格式化回写黑洞（详见 [open-core-and-dsl-assessment.md](open-core-and-dsl-assessment.md)） | 当收集到 ≥20 条独立真实 Issue/反馈明确指出 YAML 书写冗长为主要痛点时，仅增加单向编译至 IR 的可选语法糖（微调仍存 sidecar `overrides`） |
+| 以 Mermaid 作为核心 IR | 避免与 `mmdr`/`oxdraw` 同质竞争并被 Mermaid 表达力束缚 | 保持 Mermaid 仅作为单向增长导入入口（`import --from mermaid`） |
+| ProcessOn 全功能自由矢量画笔（自由画框、贝塞尔锚点编辑、多用户实时协同） | 80% 精力会被画布底层吞噬且与 AI-First 声明式定位冲突 | 桌面端已覆盖空间锁定、端口直连、图形化连线与多选对齐；仅在真实用户高频编辑需求突破现有声明式边界后再评估 |
+| 第 10 类以上长尾图种（如独立部署图 / 桑基图 / 柱状图） | 高频云原生节点形态已内聚进 `arch`/`flowchart`（`cloud`/`gateway`/`cache`/`user`），避免新增低复用布局维护面 | 单个新图种在社区收到 ≥10 条独立真实需求且无法被现有 9 大图种覆盖时再立项 |
+| 商业化付费墙 / 账号体系 / 云端存储 | 当前优先夯实开源口碑、审美标杆、crates.io/Playground 传播与 IR 标准 | 当开源稳定期后社区自然形成团队协作/企业集成需求（详见 [open-core-and-dsl-assessment.md](open-core-and-dsl-assessment.md)）再启动 Pro / Team |
 
 ---
 
-## 3. 四阶段演进路线
+## 3. 演进路线与交付状态
 
-| 阶段 | 版本里程碑 | 核心目标 | 关键交付物 | 退出门禁（可验证） |
+| 阶段 | 版本里程碑 | 核心目标 | 关键交付物 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Stage 0** | 选型与蓝图 | 用低成本实测消除高风险假设，锁定 IR v0.1 规格 | 字体/SVG  parity Spike、`dagre` 实测报告、IR v0.1 规格、Cargo 3-crate 脚手架 | 两个 Spike 产出量化数据结论；Workspace `cargo check/test` 绿灯 |
-| **Stage 1** | `v0.1` 开源首版 | 打造纯 Rust 审美核心 + AI Skill 闭环，形成首波开源传播力 | `specdraw-core`、`specdraw`（含 MCP）、开源 `SKILL.md`、架构分层图/思维导图/时序图/流程图、WASM Playground Demo | 4 类图均通过 0 碰撞几何质检；CLI 渲染 `< 50ms`；AI Agent 按 Skill 1–2 轮生成零瑕疵图 |
-| **Stage 2** | `v0.2` 桌面 Studio | 落地 Dioxus 0.7 + `dioxus-ui` 桌面精修工作台并反哺上游组件库 | `specdraw-studio`（监听热重载、平滑视口、拖拽写 `overrides`、大纲/属性/主题/质检面板、导出）+ `dioxus-ui` 上游 RFC/PR | 500 节点平移/缩放流畅无卡顿；拖拽微调后 AI 更新结构不丢有效覆盖；至少 1 批通用增强回馈 `dioxus-ui` |
-| **Stage 3** | `v0.3+` 生态与 Open-Core | 扩张高频工程图与存量导入入口，沉淀开源生态与商业化切口 | `import --from mermaid`、UML 类图/ER 图/状态图、多套高阶出版风格、Open-Core 边界方案 | Mermaid 常见流程图/时序图一键导入通过质检；多风格主题一键切换无溢出 |
+| **Stage 0** | 选型与蓝图 | 用低成本实测消除高风险假设，锁定 IR v0.1 规格 | 字体/SVG parity Spike、`dagre` 实测报告、IR v0.1 规格、Cargo 3-crate 脚手架 | 已交付 |
+| **Stage 1** | `v0.1` 开源首版 | 打造纯 Rust 审美核心 + AI Skill 闭环 | `specdraw-core`、`specdraw`（含 MCP）、开源 `SKILL.md`、4 类基础图种、WASM Playground | 已交付 |
+| **Stage 2** | `v0.2` 桌面 Studio | 落地 Dioxus 0.7 + `dioxus-ui` 桌面精修工作台并反哺上游 | `specdraw-studio`（热重载、60fps JS 视口、拖拽写 `overrides`、检查器、导出）+ 上游 `dioxus-ui` RFC/PR | 已交付 |
+| **Stage 3** | `v0.3` 生态增长 | 扩张高频工程图、多主题与 Mermaid 存量导入 | `import --from mermaid`、UML 类图/ER/状态图、5 套 WCAG-AA 主题、开源发布材料 | 已交付 |
+| **Stage 4–12** | `v0.4`–`v0.6` 工业化打磨 | 桌面稳定功耗、品牌资产、空间锁定编图、图形化连线、中英双语设置、性能与 CLI/MCP 升级 | macOS `NSPasteboardTypePNG` 零闪退、`0.0%` 空闲 CPU、四端 `.dmg`/`.zip`/`.tar.gz`、全图种内联样式与自动强化、7 工具 MCP、200N 大图 3× 加速、`dioxus-shadcn 0.11.0` 上游闭环 | 已交付 |
+| **Stage 13–14** | `v0.7.0`–`v0.7.1` 图种扩张与分发闭环 | 补齐 C4/Gantt 与云原生形态，压缩 WASM 体积并打通在线 Playground 与零摩擦分发 | `c4`/`gantt` 图种与 `cloud`/`gateway`/`cache`/`user` 形态、WASM 瘦身至 `2.79 MiB`（gzip `0.98 MiB`）、GitHub Pages Live Playground + URL 分享、`cargo-binstall` + `install.sh`、`specdraw watch` / `completions` | 进行中 (`v0.7.1`) |
 
 ---
 
