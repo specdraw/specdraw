@@ -597,3 +597,135 @@ overrides:
 
   let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cli_md_renders_fenced_blocks_writes_embeds_and_enforces_check_gate() {
+  let dir = temp_dir("md-pipeline");
+  let docs_dir = dir.join("docs");
+  fs::create_dir_all(&docs_dir).expect("create docs dir");
+  let doc_path = docs_dir.join("architecture.md");
+
+  let initial_md = r#"# Service Architecture
+
+Write declarative diagrams right in Markdown:
+
+```specdraw slug="order-flow"
+version: "0.1"
+meta:
+  slug: "order-flow"
+  title: "Order Service Flow"
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "start", label: "Receive Order", shape: "start" }
+    - { id: "pay", label: "Authorize Payment" }
+    - { id: "done", label: "Confirm", shape: "end" }
+  edges:
+    - { from: "start", to: "pay", label: "HTTPS", kind: "main" }
+    - { from: "pay", to: "done", label: "OK", kind: "main" }
+```
+
+````markdown
+```specdraw slug="nested-doc-example"
+not: valid: [
+```
+````
+"#;
+  fs::write(&doc_path, initial_md).expect("write initial md");
+
+  // 1. `--check` BEFORE rendering must fail (RED) because SVGs are missing/stale.
+  let check_red = Command::new(BIN)
+    .args(["md", &docs_dir.display().to_string(), "--check"])
+    .output()
+    .expect("run md --check before render");
+  assert!(!check_red.status.success());
+  let red_json: Value = serde_json::from_slice(&check_red.stdout).expect("parse red md json");
+  assert_eq!(red_json["ok"], false);
+  assert_eq!(red_json["stale"], 1);
+
+  // 2. `--write` renders dual-theme SVGs and inserts a managed `<picture>` block.
+  let write_out = Command::new(BIN)
+    .args(["md", &docs_dir.display().to_string(), "--write", "--strict"])
+    .output()
+    .expect("run md --write");
+  assert!(
+    write_out.status.success(),
+    "md --write failed: stdout={} stderr={}",
+    String::from_utf8_lossy(&write_out.stdout),
+    String::from_utf8_lossy(&write_out.stderr)
+  );
+  let write_json: Value = serde_json::from_slice(&write_out.stdout).expect("parse write json");
+  assert_eq!(write_json["ok"], true);
+  assert_eq!(write_json["blocks_total"], 1);
+  assert_eq!(write_json["rendered"], 1);
+  assert_eq!(write_json["files"][0]["markdown_updated"], true);
+
+  let light_svg = docs_dir.join("diagrams").join("order-flow.light.svg");
+  let dark_svg = docs_dir.join("diagrams").join("order-flow.dark.svg");
+  assert!(light_svg.exists() && dark_svg.exists());
+  let updated_md = fs::read_to_string(&doc_path).expect("read updated md");
+  assert!(updated_md.contains("<!-- specdraw:begin slug=\"order-flow\""));
+  assert!(updated_md.contains("<picture>"));
+  assert!(updated_md.contains("./diagrams/order-flow.dark.svg"));
+  assert!(updated_md.contains("./diagrams/order-flow.light.svg"));
+
+  // 3. Re-running `--write` is strictly idempotent (up_to_date == 1, rendered == 0, markdown_updated == false).
+  let second_out = Command::new(BIN)
+    .args(["md", &docs_dir.display().to_string(), "--write"])
+    .output()
+    .expect("run md --write second time");
+  assert!(second_out.status.success());
+  let second_json: Value = serde_json::from_slice(&second_out.stdout).expect("parse second json");
+  assert_eq!(second_json["rendered"], 0);
+  assert_eq!(second_json["up_to_date"], 1);
+  assert_eq!(second_json["files"][0]["markdown_updated"], false);
+
+  // 4. `--check` now passes (GREEN).
+  let check_green = Command::new(BIN)
+    .args(["md", &docs_dir.display().to_string(), "--check"])
+    .output()
+    .expect("run md --check green");
+  assert!(check_green.status.success());
+
+  // 5. Mutating the diagram source inside Markdown makes `--check` fail (RED) again until refreshed.
+  let mutated_md = updated_md.replace("Authorize Payment", "Charge Card");
+  fs::write(&doc_path, &mutated_md).expect("write mutated md");
+  let stale_check = Command::new(BIN)
+    .args(["md", &docs_dir.display().to_string(), "--check"])
+    .output()
+    .expect("run md --check stale");
+  assert!(!stale_check.status.success());
+  let stale_json: Value = serde_json::from_slice(&stale_check.stdout).expect("parse stale json");
+  assert_eq!(stale_json["stale"], 1);
+
+  // 6. Refreshing with `--embed dioxuspress --write` updates both SVGs and switches managed block to DioxusPress syntax.
+  let dp_out = Command::new(BIN)
+    .args([
+      "md",
+      &docs_dir.display().to_string(),
+      "--embed",
+      "dioxuspress",
+      "--write",
+      "--strict",
+    ])
+    .output()
+    .expect("run md --embed dioxuspress --write");
+  assert!(dp_out.status.success());
+  let dp_md = fs::read_to_string(&doc_path).expect("read dp md");
+  assert!(dp_md.contains("](./diagrams/order-flow.light.svg \""));
+  assert!(!dp_md.contains("<picture>"));
+
+  let dp_check = Command::new(BIN)
+    .args([
+      "md",
+      &docs_dir.display().to_string(),
+      "--embed",
+      "dioxuspress",
+      "--check",
+    ])
+    .output()
+    .expect("run md --embed dioxuspress --check");
+  assert!(dp_check.status.success());
+
+  let _ = fs::remove_dir_all(&dir);
+}

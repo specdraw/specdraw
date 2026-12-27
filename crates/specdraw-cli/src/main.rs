@@ -7,6 +7,7 @@
 //! - `fmt`         Canonicalize YAML/JSON formatting and optionally prune orphan overrides
 //! - `validate`    Validate one or more IR documents through layout, A* routing & 8 lint gates
 //! - `render`      Render SVG / PNG / PDF artifacts (supports batch files & `--stdout`)
+//! - `md`          Render & CI-check ```` ```specdraw ```` fenced blocks inside Markdown docs
 //! - `watch`       Watch diagram file(s) and re-render on save reusing one bundled engine
 //! - `schema`      Export Draft 2020-12 JSON Schema for the IR v0.1 contract
 //! - `completions` Emit shell completion scripts (`bash`, `zsh`, `fish`, `powershell`)
@@ -14,6 +15,7 @@
 
 mod completions;
 mod mcp;
+mod md;
 mod templates;
 mod watch;
 
@@ -84,6 +86,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     "fmt" => cmd_fmt(&args[1..]),
     "validate" => cmd_validate(&args[1..]),
     "render" => cmd_render(&args[1..]),
+    "md" => md::cmd_md(&args[1..]),
     "watch" => watch::cmd_watch(&args[1..]),
     "schema" => cmd_schema(&args[1..]),
     "completions" => completions::cmd_completions(&args[1..]),
@@ -113,6 +116,7 @@ SUBCOMMANDS:
   fmt          Canonicalize YAML/JSON formatting and optionally --prune-overrides
   validate     Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
   render       Render SVG / PNG / PDF artifacts (--formats, --themes, --scale, --stdout, batch files)
+  md           Render & CI-check ```specdraw fenced blocks in Markdown (--write, --check, --embed)
   watch        Watch one or more diagram files and re-render on save (reuses single engine)
   schema       Export canonical IR v0.1 JSON Schema (--kind optional)
   completions  Generate shell completions (bash | zsh | fish | powershell)
