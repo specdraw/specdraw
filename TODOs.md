@@ -371,13 +371,13 @@
 
 ## Stage 18 — 审美护城河与高价值交付导出 (`v0.10.0`)
 
-- [ ] **S18.1**: 内置纯 SVG `<path>` 技术栈矢量图标库 (`icon` 字段) — 显著提升 `arch` / `c4` / `flowchart` 云原生与系统架构图出版质感
+- [x] **S18.1** *(DONE)*: 内置纯 SVG `<path>` 技术栈矢量图标库 (`icon` 字段) — 显著提升 `arch` / `c4` / `flowchart` 云原生与系统架构图出版质感（提交 `3093b48`；新增 `render/icons.rs` 33 枚 24×24 纯 `<path>` 技术栈图标，接入 `ArchNode`/`FlowNode`/`C4Element`、`validate.rs` 别名/拼写 `Did you mean` 校验、全 3 图种布局内边距与槽位替换及 Desktop Studio 双语实时矢量预览选择器，同步 Schema/Skill/黄金样例 `arch-cloud-ai-icons.specdraw.yaml`，通过全仓 242 项测试、双 `wasm32`、VS Code 扩展测试及全 5 主题 2× PNG 目检）
   - 在 `crates/specdraw-core/src/render/icons.rs` 内置首批约 30 个高频极简技术栈矢量图标纯 SVG `<path>`（覆盖语言、数据库、消息队列、云原生、网关、终端与 AI/LLM 场景），严守零 `<foreignObject>`、零外链图片且自适应 5 套主题配色
   - 在 `ArchNode` / `FlowNode` / `C4Element` 向后兼容新增可选 `icon: Option<String>`，并在 `validate.rs` 校验合法图标名与 `Did you mean` 提示；同步 Studio 图标选择器、Skill 速查卡与全 5 主题 2× PNG 视觉目检
-- [ ] **S18.2**: 构建 25+ 份高难度真实复杂大图视觉回归语料库并极限精修布局与 A* 路由引擎 — 系统性消除超大图下的隐性排布与路由瑕疵
+- [x] **S18.2** *(DONE)*: 构建 25+ 份高难度真实复杂大图视觉回归语料库并极限精修布局与 A* 路由引擎 — 系统性消除超大图下的隐性排布与路由瑕疵（提交 `4191190`；在 `fixtures/stress/` 建成 27 份覆盖全 9 图种的高压实战语料库，落地极坐标径向端口排序、直通 Z 通道最小交叉优选、LR/RL 分层图垂直自环+跨列水平默认端口及甘特短条标签/跨泳道垂直依赖 4 项根因精修，27/27 全部 0 错 0 警通过 `--strict` 并补齐 6 项回归测试与 200N/216E Release `~20ms` 性能锁，全仓 248 项测试与 6 项门禁全绿）
   - 在 `fixtures/stress/` 建设覆盖全 9 图种的 25+ 份高压实战语料（超长中英混排、高密交叉、多层嵌套子图、多环路重试、长时序嵌套片段、多边界 C4 与跨季度大甘特图）
   - 以回归测试驱动修复暴露的 A* 共线/拐角拥挤、标签避让、端口分配与大长宽比排布缺陷，全部锁定 `--strict` 门禁与 200N 性能回归基准
-- [ ] **S18.3**: 实现原生可编辑矢量 `.pptx` 导出引擎 (`--formats pptx`) — 满足技术评审与管理层汇报的幻灯片二次编辑刚需
+- [x] **S18.3** *(DONE)*: 实现原生可编辑矢量 `.pptx` 导出引擎 (`--formats pptx`) — 满足技术评审与管理层汇报的幻灯片二次编辑刚需（提交 `a604350`；新增 `render/pptx.rs` 置于可选 `export-pptx` feature gate 下零新增外部依赖复用 `flate2`/`crc32fast`/`roxmltree`，将纯 SVG 图元、33 枚图标、原生箭头/UML 与乌鸦脚端头、全出血主题背景及分组可编辑多行文本框映射为 ECMA-376 DrawingML 16:9 幻灯片并通过系统 `unzip -t`/Python `zipfile` 与 macOS QuickLook 浅深目检；全端接入 CLI/Watch/四款补全/MCP/Studio Export 面板并同步 6 份中英文文档，全仓 252 项 Rust 测试、`clippy -D warnings`、`cargo doc -D warnings`、双 `wasm32`、3 项 JS 与 VS Code 4 项真实 WASM 测试及 `3.09 MiB` / gzip `1.09 MiB` WASM 重编校验全绿）
   - 在 `crates/specdraw-core/src/render/pptx.rs`（纯 Rust OOXML + `zip`，放于可选 feature gate 保持 WASM 轻量）将确定性几何场景（语义形状、泳道、正交折线/箭头与真实字号文本框）映射为原生 PowerPoint DrawingML 矢量对象，使导出后的节点与文字可在 PowerPoint / Keynote / WPS 中直接选中编辑
   - 接入 CLI `specdraw render --formats pptx`、MCP `specdraw_render` 与 Studio `Export` 面板；补齐 OOXML ZIP/XML 结构校验、全 9 图种导出单测与 Stage 18 全仓门禁验收
 
