@@ -4,6 +4,7 @@
 
 pub mod cargo;
 pub mod mermaid;
+pub mod openapi;
 pub mod sql;
 
 use std::path::Path;
@@ -18,6 +19,7 @@ pub use cargo::import_cargo;
 pub use mermaid::{
   MermaidImportOptions, MermaidImportResult, MermaidKind, import_mermaid, warning_code_histogram,
 };
+pub use openapi::import_openapi;
 pub use sql::import_sql;
 
 /// Non-fatal import diagnostic for skipped directives or degraded constructs.
@@ -72,6 +74,7 @@ pub enum ImportSourceFormat {
   Mermaid,
   Sql,
   Cargo,
+  #[serde(rename = "openapi")]
   OpenApi,
 }
 
@@ -123,6 +126,7 @@ pub enum ImportFormat {
   Mermaid,
   Sql,
   Cargo,
+  #[serde(rename = "openapi")]
   OpenApi,
 }
 
@@ -292,11 +296,7 @@ pub fn import_source(input: &str, options: &ImportOptions) -> Result<ImportResul
     ImportSourceFormat::Mermaid => import_mermaid_unified(input, options)?,
     ImportSourceFormat::Sql => sql::import_sql(input, options)?,
     ImportSourceFormat::Cargo => cargo::import_cargo(input, options)?,
-    ImportSourceFormat::OpenApi => {
-      return Err(ImportError::UnsupportedDiagram(
-        "OpenAPI 3.x importer is not enabled in this build yet".to_owned(),
-      ));
-    }
+    ImportSourceFormat::OpenApi => openapi::import_openapi(input, options)?,
   };
 
   if options.enhance {

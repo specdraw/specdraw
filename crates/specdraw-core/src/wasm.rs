@@ -852,5 +852,19 @@ mod tests {
     let cargo_yaml = cargo_val["yaml"].as_str().expect("cargo yaml");
     let (cargo_ren_ok, _) = render_json_payload(&mut engine, cargo_yaml, 1);
     assert!(cargo_ren_ok, "WASM Cargo C4 diagram must render cleanly");
+
+    // Verify S17.4 `wasm_import_source` auto-detects OpenAPI 3.x YAML -> Arch and Sequence cleanly.
+    let oas_yaml = include_str!("../../../fixtures/openapi/commerce-api.yaml");
+    let (oas_ok, oas_json) = import_source_json_payload(oas_yaml, 0, WASM_IMPORT_FLAG_AS_SEQUENCE);
+    assert!(oas_ok, "WASM OpenAPI sequence import failed: {oas_json}");
+    let oas_val: serde_json::Value = serde_json::from_str(&oas_json).expect("valid oas json");
+    assert_eq!(oas_val["source_format"], "openapi");
+    assert_eq!(oas_val["source_kind"], "openapi_3");
+    let oas_ir = oas_val["yaml"].as_str().expect("oas yaml");
+    let (oas_ren_ok, _) = render_json_payload(&mut engine, oas_ir, 1);
+    assert!(
+      oas_ren_ok,
+      "WASM OpenAPI sequence diagram must render cleanly"
+    );
   }
 }

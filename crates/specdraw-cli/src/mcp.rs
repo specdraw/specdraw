@@ -1599,4 +1599,63 @@ overrides:
       assert_eq!(doc.kind(), expected_kind);
     }
   }
+
+  #[test]
+  fn mcp_import_supports_auto_openapi_yaml_and_json_to_arch_and_sequence() {
+    let oas_yaml = include_str!("../../../fixtures/openapi/commerce-api.yaml");
+    let oas_json = include_str!("../../../fixtures/openapi/webhooks-api.json");
+    let requests = [
+      json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": {
+            "from": "auto",
+            "source": oas_yaml,
+            "target_kind": "arch"
+          }
+        }
+      }),
+      json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": {
+            "from": "auto",
+            "source": oas_json,
+            "target_kind": "sequence"
+          }
+        }
+      }),
+    ];
+    let input = format!("{}\n{}\n", requests[0], requests[1]);
+    let mut output = Vec::new();
+    serve_stdio(Cursor::new(input), &mut output).expect("serve stdio");
+    let lines: Vec<Value> = String::from_utf8(output)
+      .expect("utf8")
+      .lines()
+      .map(|l| serde_json::from_str(l).expect("jsonrpc"))
+      .collect();
+    assert_eq!(lines.len(), 2);
+
+    for (idx, expected_kind) in [(0, DiagramKind::Arch), (1, DiagramKind::Sequence)] {
+      assert_eq!(lines[idx]["result"]["isError"], false);
+      let payload: Value = serde_json::from_str(
+        lines[idx]["result"]["content"][0]["text"]
+          .as_str()
+          .expect("payload"),
+      )
+      .expect("parse payload");
+      assert_eq!(payload["ok"], true);
+      assert_eq!(payload["source_format"], "openapi");
+      assert_eq!(payload["source_kind"], "openapi_3");
+      assert_eq!(payload["report"]["warning_count"], 0);
+      let doc = Document::from_yaml(payload["output"].as_str().expect("yaml")).expect("parse doc");
+      assert_eq!(doc.kind(), expected_kind);
+    }
+  }
 }

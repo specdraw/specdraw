@@ -48,7 +48,11 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
 - **IR Validator 2.0, 8px-Grid A* Orthogonal Router & 8 Geometric Lint Gates**: Automatic port spreading, rounded corners, semicircular line-jump bridges, collision-free pill labels, custom multi-leg edge waypoints, exact `line`/`column` + `field_path` + `Did you mean` syntax error recovery, 6 AI semantic quality checks (`DISCONNECTED_NODE`, `DUPLICATE_EDGE`, `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`, `PLACEHOLDER_TEXT`, `HIGH_EDGE_CROSSINGS`), compact topology `summary`, deterministic safe auto-fix (`specdraw validate --fix`), and 8 geometric lint gates (`TEXT_OVERFLOW`, `NODE_OVERLAP`, `EDGE_THROUGH_NODE`, `LABEL_COLLISION`, `SUBGRAPH_BOUNDARY_VIOLATION`, `FORBIDDEN_TOKEN`, `ASPECT_RATIO_OUT_OF_RANGE`, `ROUTING_FALLBACK`).
 - **Markdown Fenced-Block Pipeline (`specdraw md`) & Docs Site Integration**: Author ```` ```specdraw ```` blocks directly inside Markdown / README / DioxusPress / mdBook docs; `specdraw md --write` incrementally renders content-hashed `.light.svg`/`.dark.svg` and refreshes `<picture>` or DioxusPress `ZoomableDiagram` embeds, while `specdraw md --check` enforces freshness and `--strict` quality in CI. See [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md).
 - **Zero-Backend VS Code / Cursor Extension (`editors/vscode/`)**: Reuses `specdraw_core.wasm` (`wasm_validate` + `wasm_render`) and `specdraw.schema.json` to deliver JSON/YAML completions, Markdown ```` ```specdraw ```` syntax injection, live line/column squiggles, and a strict-CSP dual-theme side preview with pan/zoom, SVG export, and click-node-to-source navigation.
-- **One-Way Mermaid Import (`import --from mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle` stroke/width/dasharray, lossless connector markers & Mermaid v11 `@{ shape: ... }` cloud shapes), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`, and `gantt` sources directly into `.specdraw.yaml`, with optional `--enhance` semantic styling and deterministic `--as-arch` / `specdraw convert --to arch` upgrade (preserving cloud-native shapes 1:1) into 12-column layered architecture diagrams.
+- **Deterministic Multi-Format Importers (`import --from auto|mermaid|sql|cargo|openapi`)**:
+  - **Mermaid (`mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle` stroke/width/dasharray, lossless connector markers & Mermaid v11 `@{ shape: ... }` cloud shapes), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`, and `gantt` directly into `.specdraw.yaml`, with optional `--enhance` and `--as-arch` / `specdraw convert --to arch`.
+  - **SQL DDL → ER (`sql`)**: Zero-dependency pure-Rust parser for PostgreSQL, MySQL/MariaDB, and SQLite (`CREATE TABLE`, `ALTER TABLE`, `CREATE UNIQUE INDEX`, table/column `COMMENT`, multi-schema grouping), automatically inferring Crow's-Foot cardinality (`1:1`, `1:0..1`, `0..1:0..1`, `1:0..*`, `0..1:0..*`) and M:N join tables.
+  - **Cargo → Arch / C4 (`cargo`)**: Parse `cargo metadata --format-version 1` JSON (full or `--no-deps`) and workspace/package `Cargo.toml` into cycle-safe layered `arch` swimlanes or dashed-boundary `c4` container models (`--to c4`) with transitive external-edge pruning and tail folding.
+  - **OpenAPI 3.x → Arch / Sequence (`openapi`)**: Parse OpenAPI 3.0/3.1 YAML & JSON (`servers`, `tags`, `securitySchemes`, `paths`, `components.schemas`) into tag-grouped `arch` overviews or numbered endpoint call `sequence` diagrams (`--to sequence`).
 - **Visual Styling, Directional Flow, Spatial Pinning & Interactive Waypoints**:
   - Customize any edge's `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), semantic `tone`, or `#RRGGBB` `color` — written cleanly inline in IR (`override > inline > semantic default`).
   - Visualize dependency flow with animated SVG pulses (defaulting to `Hover` in Desktop Studio and `Auto` in Playground, toggleable via `Hover / Auto / All / Marked / Off`, respecting `prefers-reduced-motion` and staying 100% static in PNG/PDF exports).
@@ -96,17 +100,19 @@ specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes bo
 specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
-### 2. Import Existing Mermaid Diagrams & Upgrade Flowchart → Layered Arch
+### 2. Deterministic Import from Mermaid, SQL DDL, Cargo & OpenAPI (`--from auto`)
 
 ```bash
-./target/release/specdraw import fixtures/mermaid/order-flow.mmd \
-  --from mermaid \
-  --enhance \
-  --out order-flow.specdraw.yaml \
-  --strict
+# Auto-detect format by content & extension (mermaid | sql | cargo | openapi)
+specdraw import fixtures/mermaid/order-flow.mmd --enhance --out order-flow.specdraw.yaml --strict
+specdraw import fixtures/sql/postgres-saas.sql --out saas-er.specdraw.yaml --strict
+cargo metadata --format-version 1 | specdraw import - --to arch --out workspace-arch.specdraw.yaml --strict
+cargo metadata --format-version 1 | specdraw import - --to c4 --out workspace-c4.specdraw.yaml --strict
+specdraw import fixtures/openapi/commerce-api.yaml --to arch --out api-arch.specdraw.yaml --strict
+specdraw import fixtures/openapi/commerce-api.yaml --to sequence --out api-seq.specdraw.yaml --strict
 
 # Deterministically upgrade an existing flowchart IR into a 12-column layered architecture diagram
-./target/release/specdraw convert order-flow.specdraw.yaml \
+specdraw convert order-flow.specdraw.yaml \
   --to arch \
   --out order-arch.specdraw.yaml \
   --strict
@@ -173,7 +179,7 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 
 | Crate / Path | Role | Boundary |
 | :--- | :--- | :--- |
-| `crates/specdraw-core` | IR v0.1, Mermaid importer, `cosmic-text` shaper, 9 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
+| `crates/specdraw-core` | IR v0.1, multi-format importers (Mermaid/SQL/Cargo/OpenAPI), `cosmic-text` shaper, 9 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
 | `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`render`/`md`/`watch`/`schema`/`completions`) & 7-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
 | `crates/specdraw-studio` | Native bilingual **SpecDraw** Desktop App (Dioxus 0.7 + `dioxus-shadcn`) with `Settings (⌘,)`, live watching, background PNG/PDF export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
 | `editors/vscode` | Zero-backend VS Code & Cursor TypeScript extension reusing `specdraw_core.wasm` + `specdraw.schema.json` (live diagnostics, completions & strict-CSP side preview) | Zero external CLI daemon required |

@@ -72,7 +72,7 @@
 | **Stage 4–12** | `v0.4`–`v0.6` 工业化打磨 | 桌面稳定功耗、品牌资产、空间锁定编图、图形化连线、中英双语设置、性能与 CLI/MCP 升级 | macOS `NSPasteboardTypePNG` 零闪退、`0.0%` 空闲 CPU、四端 `.dmg`/`.zip`/`.tar.gz`、全图种内联样式与自动强化、7 工具 MCP、200N 大图 3× 加速、`dioxus-shadcn 0.11.0` 上游闭环 | 已交付 |
 | **Stage 13–15** | `v0.7.0` + `v0.8.0` | 补齐 C4/Gantt 与云原生形态，压缩 WASM 体积并上线语法高亮/深色/双语 Live Playground 与零摩擦 CLI 分发 | `c4`/`gantt` 图种与 `cloud`/`gateway`/`cache`/`user` 形态、WASM 瘦身至 `2.87 MiB`（gzip `1.01 MiB`）、GitHub Pages Live Playground + URL 分享与高亮/深色/双语、`cargo-binstall` + `install.sh`、`specdraw watch` / `completions` | 已交付（`v0.8.0`） |
 | **Stage 16** | `v0.8.0` 校验护栏与文档/IDE 生态 | 强化 AI 确定性 IR 校验闭环、打通 Markdown/DioxusPress 文档管线与 VS Code 零后端扩展 | IR 校验器 2.0（精准行列/`Did you mean`/语义质量告警/拓扑摘要/`--fix`/`wasm_validate`/Agent Hook）、`.specdraw` 可选别名、`specdraw md`（`--write`/`--check`）、`editors/vscode` 扩展与 `v0.8.0` 全平台发版 | 已交付（`v0.8.0`） |
-| **Stage 17** | `v0.9.0` 确定性代码/Schema 转图 | 让真实数据库/代码/接口规格确定性直出零幻觉出版级工程图 | `specdraw import --from auto`、SQL DDL → `er`、`Cargo.toml`/`cargo metadata` → `arch`/`c4`、OpenAPI 3.x → `sequence`/`arch` | 规划中 |
+| **Stage 17** | `v0.9.0` 确定性代码/Schema 转图 | 让真实数据库/代码/接口规格确定性直出零幻觉出版级工程图 | `specdraw import --from auto`、SQL DDL → `er`、`Cargo.toml`/`cargo metadata` → `arch`/`c4`、OpenAPI 3.x → `sequence`/`arch` | 已交付（待发 `v0.9.0`） |
 | **Stage 18** | `v0.10.0` 审美护城河与高价值导出 | 拉开出版级视觉质感差距并打通汇报级可编辑交付物 | 内置纯 SVG `<path>` 技术栈图标库（`icon`）、25+ 高压复杂大图回归与路由精修、原生可编辑 DrawingML `.pptx` 矢量导出 | 规划中 |
 
 ---

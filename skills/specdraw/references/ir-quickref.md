@@ -131,7 +131,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 ## 4. CLI Quick Reference
 
 - `specdraw init --kind <kind> [--format yaml|json] [--slug NAME] [--out PATH]`
-- `specdraw import <in.mmd|-> --from mermaid [--theme <preset>] [--enhance] [--as-arch] [--out PATH] [--strict]`
+- `specdraw import <in|-> [--from auto|mermaid|sql|cargo|openapi] [--to auto|arch|c4|sequence|er] [--theme <preset>] [--enhance] [--as-arch] [--out PATH] [--strict]`
 - `specdraw convert <in.yaml|-> --to arch [--format yaml|json] [--out PATH] [--strict]`
 - `specdraw fmt <file...> [--format yaml|json] [--prune-overrides] [--in-place]`
 - `specdraw validate <file...> [--strict] [--fix [--in-place | --dry-run]]` (reuses one engine across multiple files; emits `summary` + semantic & geometric diagnostics)

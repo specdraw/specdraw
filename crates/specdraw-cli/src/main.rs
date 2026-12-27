@@ -1514,6 +1514,52 @@ mod tests {
       );
     }
 
+    // Verify S17.4 OpenAPI 3.x YAML & JSON auto-detection into both Arch and Sequence (`--strict`).
+    for (name, oas_src) in [
+      (
+        "commerce-api.yaml",
+        include_str!("../../../fixtures/openapi/commerce-api.yaml"),
+      ),
+      (
+        "webhooks-api.json",
+        include_str!("../../../fixtures/openapi/webhooks-api.json"),
+      ),
+    ] {
+      let oas_path = tmp_dir.join(name);
+      fs::write(&oas_path, oas_src).expect("write openapi");
+
+      for (to_arg, expected_kind) in [
+        ("arch", DiagramKind::Arch),
+        ("sequence", DiagramKind::Sequence),
+      ] {
+        let out_yaml = tmp_dir.join(format!("{name}-{to_arg}.specdraw.yaml"));
+        let code = run(&[
+          "import".into(),
+          oas_path.display().to_string(),
+          "--to".into(),
+          to_arg.into(),
+          "--strict".into(),
+          "--out".into(),
+          out_yaml.display().to_string(),
+        ])
+        .unwrap_or_else(|e| panic!("cli import {name} --to {to_arg} failed: {e}"));
+        assert_eq!(
+          code,
+          ExitCode::SUCCESS,
+          "strict OpenAPI import failed: {name} -> {to_arg}"
+        );
+        let doc = Document::from_yaml(&fs::read_to_string(&out_yaml).expect("read oas yaml"))
+          .expect("parse oas yaml");
+        assert_eq!(doc.kind(), expected_kind);
+        let rep = engine.validate(&doc);
+        assert!(
+          rep.ok && rep.warning_count == 0,
+          "imported {name} ({to_arg}) failed strict lint: {:?}",
+          rep.diagnostics
+        );
+      }
+    }
+
     let _ = fs::remove_dir_all(&tmp_dir);
   }
 

@@ -1199,6 +1199,7 @@
         <button id="mmd-sample-c4" class="compact" type="button">C4</button>
         <button id="mmd-sample-gantt" class="compact" type="button">Gantt</button>
         <button id="mmd-sample-sql" class="compact" type="button">SQL DDL</button>
+        <button id="mmd-sample-openapi" class="compact" type="button">OpenAPI</button>
       </div>
       <p class="dialog-desc" data-i18n="mermaidDesc">Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Context/C4Container/C4Component, or gantt to convert into canonical .specdraw.yaml.</p>
       <div class="code-shell mermaid-editor-shell">
@@ -1268,6 +1269,7 @@
       c4: 'C4Container\n  title Online Banking C4 Container Architecture\n  Person(customer, "Banking Customer", "Personal banking account holder")\n  System_Boundary(c1, "Internet Banking System") {\n    Container(web_app, "Web Application", "React, TypeScript", "Delivers customer SPA")\n    Container(api_app, "API Application", "Rust, Axum", "Provides JSON/HTTPS API")\n    ContainerDb(db, "Database", "PostgreSQL", "Stores accounts and credentials")\n    ContainerQueue(events, "Audit Event Bus", "Kafka", "Streams settlement events")\n  }\n  System_Ext(mainframe, "Mainframe Banking System", "Core ledger balances")\n  Rel(customer, web_app, "Visits & signs in", "HTTPS")\n  Rel(web_app, api_app, "Makes API calls", "JSON / HTTPS")\n  Rel(api_app, db, "Reads & writes", "SQL / TLS")\n  Rel(api_app, events, "Publishes events", "Kafka Async")\n  Rel(api_app, mainframe, "Queries ledger", "XML / HTTPS")',
       gantt: 'gantt\n  title Cloud Platform v2.0 Migration Roadmap\n  dateFormat YYYY-MM-DD\n  axisFormat %b %d\n  excludes weekends\n  section Foundation\n  Architecture RFC & Signoff :done, rfc, 2026-02-02, 14d\n  Multi-Region VPC & Mesh    :done, vpc, after rfc, 18d\n  Zero-Downtime DB Sharding  :crit, active, db, after vpc, 24d\n  section Application Cutover\n  Gateway Canary Routing     :active, gw, 2026-03-02, 21d\n  Payment Service Cutover    :crit, pay, after db gw, 16d\n  Full Traffic Cutover       :milestone, cutover, after pay, 0d',
       sql: '-- PostgreSQL Multi-Tenant Billing Schema\nCREATE TABLE organizations (\n  id UUID PRIMARY KEY,\n  slug VARCHAR(64) NOT NULL UNIQUE,\n  name VARCHAR(120) NOT NULL\n);\n\nCREATE TABLE users (\n  id UUID PRIMARY KEY,\n  email VARCHAR(255) NOT NULL UNIQUE,\n  display_name VARCHAR(120) NOT NULL\n);\n\nCREATE TABLE memberships (\n  org_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  role VARCHAR(32) NOT NULL DEFAULT \'member\',\n  PRIMARY KEY (org_id, user_id)\n);\n\nCREATE TABLE subscriptions (\n  id UUID PRIMARY KEY,\n  org_id UUID NOT NULL UNIQUE REFERENCES organizations(id),\n  plan_code VARCHAR(32) NOT NULL,\n  renews_at TIMESTAMPTZ\n);\n\nCREATE TABLE invoices (\n  id UUID PRIMARY KEY,\n  subscription_id UUID NOT NULL REFERENCES subscriptions(id),\n  amount_cents BIGINT NOT NULL,\n  paid_at TIMESTAMPTZ\n);',
+      openapi: 'openapi: 3.1.0\ninfo:\n  title: Commerce API\n  version: 2.0.0\nservers:\n  - url: https://api.commerce.dev/v2\nsecurity:\n  - bearerAuth: []\npaths:\n  /v2/orders:\n    post:\n      tags: [Orders]\n      operationId: createOrder\n      requestBody:\n        content:\n          application/json:\n            schema:\n              $ref: \'#/components/schemas/OrderRequest\'\n      responses:\n        \'201\':\n          description: Created\n          content:\n            application/json:\n              schema:\n                $ref: \'#/components/schemas/Order\'\n        \'400\':\n          description: Invalid payload\n  /v2/payments/charge:\n    post:\n      tags: [Payments]\n      operationId: chargePayment\n      responses:\n        \'200\':\n          description: Authorized\n          content:\n            application/json:\n              schema:\n                $ref: \'#/components/schemas/Receipt\'\ncomponents:\n  securitySchemes:\n    bearerAuth:\n      type: http\n      scheme: bearer\n  schemas:\n    OrderRequest: { type: object }\n    Order: { type: object }\n    Receipt: { type: object }',
     };
 
     const COLOR_SCHEME_KEY = 'specdraw-color-scheme';
@@ -2245,9 +2247,13 @@
         const statusKey =
           payload.source_format === 'sql'
             ? 'statusSqlImported'
-            : asArch
-              ? 'statusMermaidImportedArch'
-              : 'statusMermaidImported';
+            : payload.source_format === 'cargo'
+              ? 'statusCargoImported'
+              : payload.source_format === 'openapi'
+                ? 'statusOpenApiImported'
+                : asArch
+                  ? 'statusMermaidImportedArch'
+                  : 'statusMermaidImported';
         reportActionStatus(tr(statusKey), true);
         return true;
       }
@@ -2272,6 +2278,11 @@
           importMermaidSource(text, { enhance: true, asArch: false, formatCode: 2, closeDialog: false });
         } else if (lower === 'cargo.toml' || lower.endsWith('/cargo.toml')) {
           importMermaidSource(text, { enhance: true, asArch: false, formatCode: 3, closeDialog: false });
+        } else if (
+          !lower.includes('.specdraw') &&
+          (/^\s*openapi\s*:/m.test(text) || /^\s*\{\s*"openapi"\s*:/.test(text) || /^\s*\{\s*"packages"\s*:/.test(text))
+        ) {
+          importMermaidSource(text, { enhance: true, asArch: false, formatCode: 0, closeDialog: false });
         } else {
           setIrSource(text, { shouldFit: true });
           reportActionStatus(tr('statusFileLoaded', { name: file.name }), true);
@@ -2352,6 +2363,7 @@
       ['mmd-sample-c4', 'c4'],
       ['mmd-sample-gantt', 'gantt'],
       ['mmd-sample-sql', 'sql'],
+      ['mmd-sample-openapi', 'openapi'],
     ];
     for (const [btnId, sampleKey] of sampleBindings) {
       const btn = document.getElementById(btnId);

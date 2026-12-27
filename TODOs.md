@@ -360,7 +360,7 @@
 - [x] **S17.2** *(DONE)*: 实现确定性 `SQL DDL → ER 图` 导入器 (`--from sql`) — 零依赖纯 Rust 解析 PostgreSQL / MySQL / SQLite 建表脚本直出出版级 `er` 图（提交 `4750eed`；新增 `import/sql.rs` 支持三方言 `CREATE TABLE`/`ALTER TABLE`/`CREATE UNIQUE INDEX`/表列注释、多 Schema 分组、全量乌鸦脚基数推导与 M:N 关联表识别，接入 CLI/MCP/`wasm_import_source`/Playground 与 Studio 拖放，PostgreSQL/MySQL/SQLite 三份黄金语料均以 0 错 0 警通过 `--strict` 验证）
   - 在 `crates/specdraw-core/src/import/sql.rs` 解析 `CREATE TABLE`、列类型、`PRIMARY KEY` / `FOREIGN KEY REFERENCES` / `UNIQUE` / `NOT NULL`、注释与基于约束自动推导乌鸦脚基数（`1:1` / `1:0..1` / `1:N` / 识别中间关联表）
   - 接入 CLI `specdraw import schema.sql`、MCP `specdraw_import`、WASM Playground 与 Studio 拖放 `.sql` 导入；补齐三方言黄金语料与 `--strict` 零错误验证
-- [ ] **S17.3**: 实现 `Cargo.toml` / `cargo metadata → Arch / C4 图` 导入器 (`--from cargo`) — 一键将 Rust Workspace 依赖拓扑转为零告警分层架构图或 C4 容器图
+- [x] **S17.3** *(DONE)*: 实现 `Cargo.toml` / `cargo metadata → Arch / C4 图` 导入器 (`--from cargo`) — 一键将 Rust Workspace 依赖拓扑转为零告警分层架构图或 C4 容器图（提交 `57b8589`；新增 `import/cargo.rs` 零依赖解析完整/`--no-deps` `cargo metadata` JSON 与 Workspace/单包 `Cargo.toml`，实现无环拓扑泳道、传递外部依赖剪枝、重心横排降交叉与长尾外部依赖折叠卡片，实测本仓自身 `cargo metadata` 与 `Cargo.toml` 直出 `arch` 与 `--to c4` 均以 0 错 0 警通过 `--strict` 与 CLI/MCP/WASM 测试）
   - 在 `crates/specdraw-core/src/import/cargo.rs` 解析 `cargo metadata --format-version 1` JSON（及轻量 Workspace `Cargo.toml`），按无环拓扑层级映射到 `arch` 12 列泳道或 `c4` 边界模型，区分内部 crate 与关键外部依赖（支持折叠上限防大图爆炸）
   - 接入 CLI / MCP，实测对本仓库自身 `cargo metadata` 直出 0 错 0 警架构图并纳入集成测试
 - [ ] **S17.4**: 实现 `OpenAPI 3.x → Sequence / Arch 图` 导入器 (`--from openapi`) — 从 YAML/JSON OpenAPI 规格确定性生成 API 架构总览图或接口调用时序图
