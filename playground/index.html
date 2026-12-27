@@ -1,8 +1,16 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem('specdraw-color-scheme');
+      document.querySelector('meta[name="color-scheme"]').content =
+        saved === 'light' || saved === 'dark' ? saved : 'light dark';
+    } catch {}
+  </script>
   <meta name="description" content="Zero-backend Pure-Rust WASM Playground for SpecDraw — compile declarative YAML/JSON IR or Mermaid into publication-grade SVG & 2x PNG across 9 engineering diagram kinds and 5 WCAG-AA themes." />
   <meta property="og:title" content="SpecDraw — Pure-Rust WASM Playground" />
   <meta property="og:description" content="Zero-backend declarative engineering diagram engine in WebAssembly: 9 diagram kinds, 5 themes, 8-gate geometric lint, Mermaid import, and shareable URLs." />
@@ -11,171 +19,763 @@
   <title>SpecDraw — Pure-Rust WASM Playground</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='7' fill='%230f172a' stroke='%23475569' stroke-width='0.8'/%3E%3Cpath d='M14 9H9.5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h13a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H21' fill='none' stroke='%23f97316' stroke-width='2.4' stroke-linecap='butt' stroke-linejoin='round'/%3E%3Cpolygon points='18.6,23 21.3,21.1 21.3,24.9' fill='%23ea580c'/%3E%3Crect x='13.8' y='6.2' width='12.4' height='5.6' rx='1.5' fill='%2338bdf8'/%3E%3Crect x='5.8' y='20.2' width='12.4' height='5.6' rx='1.5' fill='%23f8fafc'/%3E%3C/svg%3E" />
   <style>
-    @font-face { font-family: 'Inter'; font-weight: 400; src: url('./dist/fonts/Inter-Regular.ttf') format('truetype'); }
-    @font-face { font-family: 'Inter'; font-weight: 700; src: url('./dist/fonts/Inter-Bold.ttf') format('truetype'); }
-    @font-face { font-family: 'JetBrains Mono'; font-weight: 400; src: url('./dist/fonts/JetBrainsMono-Regular.ttf') format('truetype'); }
-    @font-face { font-family: 'Noto Sans SC'; font-weight: 400; src: url('./dist/fonts/NotoSansSC-Regular.otf') format('opentype'); }
-    @font-face { font-family: 'Noto Sans SC'; font-weight: 700; src: url('./dist/fonts/NotoSansSC-Bold.otf') format('opentype'); }
+    @font-face { font-family: 'Inter'; font-weight: 400; font-display: swap; src: url('./dist/fonts/Inter-Regular.ttf') format('truetype'); }
+    @font-face { font-family: 'Inter'; font-weight: 700; font-display: swap; src: url('./dist/fonts/Inter-Bold.ttf') format('truetype'); }
+    @font-face { font-family: 'JetBrains Mono'; font-weight: 400; font-display: swap; src: url('./dist/fonts/JetBrainsMono-Regular.ttf') format('truetype'); }
+    @font-face { font-family: 'Noto Sans SC'; font-weight: 400; font-display: swap; src: url('./dist/fonts/NotoSansSC-Regular.otf') format('opentype'); }
+    @font-face { font-family: 'Noto Sans SC'; font-weight: 700; font-display: swap; src: url('./dist/fonts/NotoSansSC-Bold.otf') format('opentype'); }
 
     :root {
-      color-scheme: light;
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --border: #e2e8f0;
-      --ink: #0f172a;
-      --muted: #64748b;
-      --accent: #ea580c;
-      --ok: #059669;
-      --err: #dc2626;
+      color-scheme: light dark;
+      --code-font: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, 'Noto Sans SC', monospace;
+      --code-size: 12.5px;
+      --code-line-height: 20px;
+
+      /* Light tokens */
+      --bg-l: #f8fafc;
+      --surface-l: #ffffff;
+      --surface-subtle-l: #f1f5f9;
+      --hover-l: #f1f5f9;
+      --border-l: #e2e8f0;
+      --ink-l: #0f172a;
+      --muted-l: #64748b;
+      --accent-l: #ea580c;
+      --accent-hover-l: #c2410c;
+      --focus-l: #2563eb;
+      --ok-l: #047857;
+      --ok-bg-l: #ecfdf5;
+      --warn-l: #b45309;
+      --warn-bg-l: #fffbeb;
+      --err-l: #dc2626;
+      --err-bg-l: #fef2f2;
+      --gutter-bg-l: #f8fafc;
+      --hl-key-l: #0550ae;
+      --hl-str-l: #0a6c40;
+      --hl-num-l: #b45309;
+      --hl-bool-l: #7c3aed;
+      --hl-comment-l: #64748b;
+      --hl-punct-l: #64748b;
+      --hl-err-bg-l: rgba(220, 38, 38, 0.12);
+      --hl-sel-bg-l: rgba(37, 99, 235, 0.12);
+      --selection-bg-l: rgba(37, 99, 235, 0.22);
+      --scrollbar-thumb-l: #94a3b8;
+      --scrollbar-track-l: transparent;
+      --floating-bg-l: rgba(255, 255, 255, 0.94);
+      --shadow-l: 0 10px 28px rgba(15, 23, 42, 0.12);
+
+      /* Dark tokens (Studio palette parity) */
+      --bg-d: #0b1120;
+      --surface-d: #111827;
+      --surface-subtle-d: #172033;
+      --hover-d: #1e293b;
+      --border-d: #26334a;
+      --ink-d: #f1f5f9;
+      --muted-d: #94a3b8;
+      --accent-d: #f97316;
+      --accent-hover-d: #ea580c;
+      --focus-d: #60a5fa;
+      --ok-d: #34d399;
+      --ok-bg-d: rgba(16, 185, 129, 0.15);
+      --warn-d: #fbbf24;
+      --warn-bg-d: rgba(245, 158, 11, 0.16);
+      --err-d: #f87171;
+      --err-bg-d: rgba(239, 68, 68, 0.16);
+      --gutter-bg-d: #0e1627;
+      --hl-key-d: #7dd3fc;
+      --hl-str-d: #86efac;
+      --hl-num-d: #fbbf24;
+      --hl-bool-d: #c4b5fd;
+      --hl-comment-d: #64748b;
+      --hl-punct-d: #94a3b8;
+      --hl-err-bg-d: rgba(248, 113, 113, 0.18);
+      --hl-sel-bg-d: rgba(96, 165, 250, 0.2);
+      --selection-bg-d: rgba(96, 165, 250, 0.3);
+      --scrollbar-thumb-d: #475569;
+      --scrollbar-track-d: transparent;
+      --floating-bg-d: rgba(17, 24, 39, 0.94);
+      --shadow-d: 0 14px 36px rgba(0, 0, 0, 0.5);
+
+      /* Fallback resolved tokens (Light default) */
+      --bg: var(--bg-l);
+      --surface: var(--surface-l);
+      --surface-subtle: var(--surface-subtle-l);
+      --hover: var(--hover-l);
+      --border: var(--border-l);
+      --ink: var(--ink-l);
+      --muted: var(--muted-l);
+      --accent: var(--accent-l);
+      --accent-hover: var(--accent-hover-l);
+      --focus: var(--focus-l);
+      --ok: var(--ok-l);
+      --ok-bg: var(--ok-bg-l);
+      --warn: var(--warn-l);
+      --warn-bg: var(--warn-bg-l);
+      --err: var(--err-l);
+      --err-bg: var(--err-bg-l);
+      --gutter-bg: var(--gutter-bg-l);
+      --hl-key: var(--hl-key-l);
+      --hl-str: var(--hl-str-l);
+      --hl-num: var(--hl-num-l);
+      --hl-bool: var(--hl-bool-l);
+      --hl-comment: var(--hl-comment-l);
+      --hl-punct: var(--hl-punct-l);
+      --hl-err-bg: var(--hl-err-bg-l);
+      --hl-sel-bg: var(--hl-sel-bg-l);
+      --selection-bg: var(--selection-bg-l);
+      --scrollbar-thumb: var(--scrollbar-thumb-l);
+      --scrollbar-track: var(--scrollbar-track-l);
+      --floating-bg: var(--floating-bg-l);
+      --shadow: var(--shadow-l);
       --stage-bg: #eef2f6;
       --stage-dot: rgba(15, 23, 42, 0.12);
     }
-    * { box-sizing: border-box; }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      color-scheme: dark;
+    }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) {
+      color-scheme: light;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+        --bg: var(--bg-d);
+        --surface: var(--surface-d);
+        --surface-subtle: var(--surface-subtle-d);
+        --hover: var(--hover-d);
+        --border: var(--border-d);
+        --ink: var(--ink-d);
+        --muted: var(--muted-d);
+        --accent: var(--accent-d);
+        --accent-hover: var(--accent-hover-d);
+        --focus: var(--focus-d);
+        --ok: var(--ok-d);
+        --ok-bg: var(--ok-bg-d);
+        --warn: var(--warn-d);
+        --warn-bg: var(--warn-bg-d);
+        --err: var(--err-d);
+        --err-bg: var(--err-bg-d);
+        --gutter-bg: var(--gutter-bg-d);
+        --hl-key: var(--hl-key-d);
+        --hl-str: var(--hl-str-d);
+        --hl-num: var(--hl-num-d);
+        --hl-bool: var(--hl-bool-d);
+        --hl-comment: var(--hl-comment-d);
+        --hl-punct: var(--hl-punct-d);
+        --hl-err-bg: var(--hl-err-bg-d);
+        --hl-sel-bg: var(--hl-sel-bg-d);
+        --selection-bg: var(--selection-bg-d);
+        --scrollbar-thumb: var(--scrollbar-thumb-d);
+        --scrollbar-track: var(--scrollbar-track-d);
+        --floating-bg: var(--floating-bg-d);
+        --shadow: var(--shadow-d);
+      }
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      --bg: var(--bg-d);
+      --surface: var(--surface-d);
+      --surface-subtle: var(--surface-subtle-d);
+      --hover: var(--hover-d);
+      --border: var(--border-d);
+      --ink: var(--ink-d);
+      --muted: var(--muted-d);
+      --accent: var(--accent-d);
+      --accent-hover: var(--accent-hover-d);
+      --focus: var(--focus-d);
+      --ok: var(--ok-d);
+      --ok-bg: var(--ok-bg-d);
+      --warn: var(--warn-d);
+      --warn-bg: var(--warn-bg-d);
+      --err: var(--err-d);
+      --err-bg: var(--err-bg-d);
+      --gutter-bg: var(--gutter-bg-d);
+      --hl-key: var(--hl-key-d);
+      --hl-str: var(--hl-str-d);
+      --hl-num: var(--hl-num-d);
+      --hl-bool: var(--hl-bool-d);
+      --hl-comment: var(--hl-comment-d);
+      --hl-punct: var(--hl-punct-d);
+      --hl-err-bg: var(--hl-err-bg-d);
+      --hl-sel-bg: var(--hl-sel-bg-d);
+      --selection-bg: var(--selection-bg-d);
+      --scrollbar-thumb: var(--scrollbar-thumb-d);
+      --scrollbar-track: var(--scrollbar-track-d);
+      --floating-bg: var(--floating-bg-d);
+      --shadow: var(--shadow-d);
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-l), var(--bg-d));
+        --surface: light-dark(var(--surface-l), var(--surface-d));
+        --surface-subtle: light-dark(var(--surface-subtle-l), var(--surface-subtle-d));
+        --hover: light-dark(var(--hover-l), var(--hover-d));
+        --border: light-dark(var(--border-l), var(--border-d));
+        --ink: light-dark(var(--ink-l), var(--ink-d));
+        --muted: light-dark(var(--muted-l), var(--muted-d));
+        --accent: light-dark(var(--accent-l), var(--accent-d));
+        --accent-hover: light-dark(var(--accent-hover-l), var(--accent-hover-d));
+        --focus: light-dark(var(--focus-l), var(--focus-d));
+        --ok: light-dark(var(--ok-l), var(--ok-d));
+        --ok-bg: light-dark(var(--ok-bg-l), var(--ok-bg-d));
+        --warn: light-dark(var(--warn-l), var(--warn-d));
+        --warn-bg: light-dark(var(--warn-bg-l), var(--warn-bg-d));
+        --err: light-dark(var(--err-l), var(--err-d));
+        --err-bg: light-dark(var(--err-bg-l), var(--err-bg-d));
+        --gutter-bg: light-dark(var(--gutter-bg-l), var(--gutter-bg-d));
+        --hl-key: light-dark(var(--hl-key-l), var(--hl-key-d));
+        --hl-str: light-dark(var(--hl-str-l), var(--hl-str-d));
+        --hl-num: light-dark(var(--hl-num-l), var(--hl-num-d));
+        --hl-bool: light-dark(var(--hl-bool-l), var(--hl-bool-d));
+        --hl-comment: light-dark(var(--hl-comment-l), var(--hl-comment-d));
+        --hl-punct: light-dark(var(--hl-punct-l), var(--hl-punct-d));
+        --hl-err-bg: light-dark(var(--hl-err-bg-l), var(--hl-err-bg-d));
+        --hl-sel-bg: light-dark(var(--hl-sel-bg-l), var(--hl-sel-bg-d));
+        --selection-bg: light-dark(var(--selection-bg-l), var(--selection-bg-d));
+        --scrollbar-thumb: light-dark(var(--scrollbar-thumb-l), var(--scrollbar-thumb-d));
+        --scrollbar-track: light-dark(var(--scrollbar-track-l), var(--scrollbar-track-d));
+        --floating-bg: light-dark(var(--floating-bg-l), var(--floating-bg-d));
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    html {
+      accent-color: var(--accent);
+    }
+
     body {
       margin: 0;
-      font-family: 'Inter', 'Noto Sans SC', -apple-system, sans-serif;
+      font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
       background: var(--bg);
       color: var(--ink);
-      height: 100vh;
+      block-size: 100dvh;
+      inline-size: 100%;
       display: flex;
       flex-direction: column;
       overflow: hidden;
     }
-    header {
+
+    /* Header / Topbar: compact single-row on desktop, clean wrap only on narrow viewports */
+    .topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 10px 18px;
+      gap: 10px;
+      padding: 8px 14px;
       background: var(--surface);
-      border-bottom: 1px solid var(--border);
+      border-block-end: 1px solid var(--border);
       flex-shrink: 0;
+      min-inline-size: 0;
     }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .brand-icon { width: 28px; height: 28px; flex: none; display: block; }
-    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; font-family: 'Inter', -apple-system, sans-serif; letter-spacing: -0.02em; }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      min-inline-size: 0;
+    }
+    .brand-icon {
+      inline-size: 26px;
+      block-size: 26px;
+      flex: none;
+      display: block;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 700;
+      font-family: 'Inter', -apple-system, sans-serif;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
     .brand h1 .accent { color: var(--accent); }
-    .brand span { font-size: 12px; color: var(--muted); }
+    .brand-pill {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
     .brand-link {
       font-size: 12px;
       font-weight: 600;
       color: var(--muted);
       text-decoration: none;
-      padding: 3px 8px;
+      padding: 4px 8px;
       border-radius: 6px;
       border: 1px solid var(--border);
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
     }
-    .brand-link:hover { color: var(--ink); background: #f1f5f9; }
-    .brand-link:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
-    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .brand-link:hover { color: var(--ink); background: var(--hover); }
+    .brand-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-inline-size: 0;
+      flex-wrap: nowrap;
+    }
+    .topbar-sep {
+      inline-size: 1px;
+      block-size: 18px;
+      background: var(--border);
+      flex-shrink: 0;
+      margin-inline: 2px;
+    }
+
     select, button {
       font: inherit;
-      font-size: 13px;
-      padding: 6px 11px;
+      font-size: 12.5px;
+      line-height: 1.2;
+      min-block-size: 30px;
+      padding: 5px 10px;
       border-radius: 7px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--ink);
       cursor: pointer;
+      white-space: nowrap;
     }
-    button:hover { background: #f1f5f9; }
+    select {
+      max-inline-size: 188px;
+      text-overflow: ellipsis;
+    }
+    #theme-select { max-inline-size: 136px; }
+    #flow-select { max-inline-size: 116px; }
+    @media (hover: hover) {
+      button:hover, select:hover { background: var(--hover); }
+    }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
-    button:focus-visible, select:focus-visible, textarea:focus-visible {
-      outline: 2px solid #2563eb;
+    button:focus-visible, select:focus-visible, textarea:focus-visible, .pane-splitter:focus-visible {
+      outline: 2px solid var(--focus);
       outline-offset: 1px;
     }
     button.primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: #fff;
+      color: #ffffff;
       font-weight: 600;
     }
-    button.primary:hover { background: #c2410c; }
-    .copy-status {
-      font-size: 12px;
-      color: var(--ok);
-      font-weight: 600;
-      min-inline-size: 1ch;
-      opacity: 0;
-      transition: opacity 140ms ease;
+    @media (hover: hover) {
+      button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
     }
-    .copy-status[data-visible] { opacity: 1; }
-    .copy-status[data-failed] { color: var(--err); }
-    @media (prefers-reduced-motion: reduce) {
-      .copy-status { transition: none; }
+    button.compact {
+      min-block-size: 26px;
+      padding: 3px 8px;
+      font-size: 11.5px;
+      border-radius: 6px;
     }
-    main {
-      flex: 1;
-      min-height: 0;
-      display: grid;
-      grid-template-columns: minmax(340px, 42%) 1fr;
+    button.icon-btn {
+      min-inline-size: 30px;
+      padding: 5px 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
-    .pane-editor {
+
+    /* Pure-CSS Light/Dark icon branching matching meta[name="color-scheme"] */
+    .icon-sun { display: none; }
+    .icon-moon { display: block; }
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .icon-sun { display: block; }
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .icon-moon { display: none; }
+    }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .icon-sun { display: block; }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .icon-moon { display: none; }
+
+    /* Native Popover Export Action Panel */
+    .export-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .action-panel {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px;
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow);
+      min-inline-size: 184px;
+    }
+    .action-panel-list {
       display: flex;
       flex-direction: column;
-      border-right: 1px solid var(--border);
-      background: var(--surface);
-      min-height: 0;
+      gap: 3px;
     }
+    .action-panel-btn {
+      inline-size: 100%;
+      border: 0;
+      background: transparent;
+      text-align: start;
+      padding: 7px 10px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+    @media (hover: hover) {
+      .action-panel-btn:hover { background: var(--hover); }
+    }
+    .action-panel-btn.is-primary {
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .action-panel-sep {
+      block-size: 1px;
+      background: var(--border);
+      margin: 3px 4px;
+    }
+    @supports (position-area: block-end) {
+      .action-panel[popover] {
+        inset: auto;
+        margin: 6px 0 0 0;
+        position-area: block-end span-inline-start;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      }
+    }
+    @supports not (position-area: block-end) {
+      .action-panel[popover] {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+      }
+    }
+    .action-panel.fallback-open {
+      display: block;
+      position: fixed;
+      z-index: 60;
+    }
+
+    /* Main Workspace Grid with Resizable Splitter */
+    .workspace {
+      --editor-width: 43%;
+      flex: 1;
+      min-block-size: 0;
+      min-inline-size: 0;
+      display: grid;
+      grid-template-columns: minmax(280px, var(--editor-width)) 5px minmax(0, 1fr);
+    }
+
+    .pane-editor,
+    .pane-preview {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
+      min-inline-size: 0;
+    }
+    .pane-editor {
+      background: var(--surface);
+    }
+    .pane-preview {
+      background: var(--stage-bg);
+    }
+
+    .pane-splitter {
+      background: var(--border);
+      cursor: col-resize;
+      position: relative;
+      touch-action: none;
+      transition: background-color 120ms ease;
+    }
+    .pane-splitter::after {
+      content: '';
+      position: absolute;
+      inset-block: 0;
+      inset-inline: -3px;
+    }
+    @media (hover: hover) {
+      .pane-splitter:hover,
+      .pane-splitter.is-dragging {
+        background: var(--accent);
+      }
+    }
+
     .pane-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 14px;
+      padding: 6px 12px;
       font-size: 12px;
       color: var(--muted);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-    textarea {
-      flex: 1;
-      width: 100%;
-      border: 0;
-      resize: none;
-      padding: 14px;
-      font-family: 'JetBrains Mono', 'Noto Sans SC', monospace;
-      font-size: 12.5px;
-      line-height: 1.55;
-      color: var(--ink);
       background: var(--surface);
-      outline: none;
-      tab-size: 2;
-    }
-    .diagnostics {
-      max-height: 140px;
-      overflow: auto;
-      padding: 8px 14px;
-      border-top: 1px solid var(--border);
-      font-size: 12px;
-      background: #f8fafc;
+      border-block-end: 1px solid var(--border);
       flex-shrink: 0;
+      min-inline-size: 0;
     }
-    .diag-row {
-      margin: 2px 0;
-      line-height: 1.45;
+    .pane-bar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-inline-size: 0;
+      flex-wrap: nowrap;
     }
+    .pane-bar-meta {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-inline-size: 0;
+    }
+    .latency-readout {
+      flex-shrink: 0;
+      font-family: var(--code-font);
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+
+    /* Segmented YAML / JSON toggle */
+    .seg-group {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      min-block-size: 22px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .seg-btn[aria-pressed="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    .upgrade-pill {
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+      font-weight: 600;
+    }
+
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       padding: 2px 8px;
       border-radius: 999px;
       font-weight: 600;
-      font-size: 11.5px;
+      font-size: 11px;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
-    .badge.ok { background: #ecfdf5; color: var(--ok); }
-    .badge.err { background: #fef2f2; color: var(--err); }
-    .pane-preview {
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.err { background: var(--err-bg); color: var(--err); }
+
+    /* Pixel-Locked Syntax-Highlighted Code Editor (Studio parity) */
+    .code-shell {
+      flex: 1;
+      min-block-size: 0;
+      min-inline-size: 0;
       display: flex;
-      flex-direction: column;
-      min-height: 0;
-      background: var(--stage-bg);
+      background: var(--surface);
+      overflow: hidden;
+      position: relative;
     }
+    .code-gutter {
+      flex: none;
+      min-inline-size: 42px;
+      padding: 12px 8px 40px 6px;
+      background: var(--gutter-bg);
+      border-inline-end: 1px solid var(--border);
+      color: var(--muted);
+      font-family: var(--code-font);
+      font-size: 11.5px;
+      line-height: var(--code-line-height);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+      -webkit-user-select: none;
+      overflow: hidden;
+    }
+    .hl-ln {
+      block-size: var(--code-line-height);
+      line-height: var(--code-line-height);
+    }
+    .hl-ln.is-selected {
+      color: var(--focus);
+      font-weight: 700;
+    }
+    .hl-ln.is-err {
+      color: var(--err);
+      font-weight: 700;
+    }
+
+    .code-stack {
+      position: relative;
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      min-block-size: 0;
+      overflow: hidden;
+    }
+    .code-pre,
+    .code-textarea {
+      position: absolute;
+      inset: 0;
+      inline-size: 100%;
+      block-size: 100%;
+      margin: 0;
+      padding: 12px 24px 40px 14px;
+      border: 0;
+      font-family: var(--code-font);
+      font-size: var(--code-size);
+      line-height: var(--code-line-height);
+      letter-spacing: 0;
+      font-kerning: none;
+      font-variant-ligatures: none;
+      white-space: pre;
+      word-wrap: normal;
+      tab-size: 2;
+    }
+    .code-pre code {
+      display: inline-block;
+      min-inline-size: 100%;
+      font-family: var(--code-font);
+      font-size: var(--code-size);
+      line-height: var(--code-line-height);
+      letter-spacing: 0;
+      font-kerning: none;
+      font-variant-ligatures: none;
+      tab-size: 2;
+    }
+    .code-pre {
+      pointer-events: none;
+      overflow: hidden;
+      color: var(--ink);
+      background: transparent;
+    }
+    .code-textarea {
+      resize: none;
+      overflow: auto;
+      overscroll-behavior: contain;
+      background: transparent;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: var(--ink);
+      outline: none;
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+    .code-textarea::selection {
+      background: var(--selection-bg);
+    }
+    .code-textarea::placeholder {
+      color: var(--muted);
+      -webkit-text-fill-color: var(--muted);
+      opacity: 0.9;
+    }
+
+    .hl-line {
+      display: inline-block;
+      min-inline-size: 100%;
+      min-block-size: var(--code-line-height);
+    }
+    .hl-line.is-selected {
+      background: var(--hl-sel-bg);
+      border-radius: 2px;
+    }
+    .hl-line.is-err {
+      background: var(--hl-err-bg);
+      border-radius: 2px;
+    }
+    .hl-key { color: var(--hl-key); }
+    .hl-str { color: var(--hl-str); }
+    .hl-num { color: var(--hl-num); }
+    .hl-bool { color: var(--hl-bool); }
+    .hl-comment { color: var(--hl-comment); font-style: italic; }
+    .hl-punct { color: var(--hl-punct); }
+
+    /* Diagnostics Footer */
+    .diagnostics {
+      max-block-size: 132px;
+      overflow: auto;
+      overscroll-behavior: contain;
+      padding: 7px 12px;
+      border-block-start: 1px solid var(--border);
+      font-size: 12px;
+      background: var(--gutter-bg);
+      color: var(--muted);
+      flex-shrink: 0;
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+    .diag-row {
+      display: block;
+      inline-size: 100%;
+      text-align: start;
+      margin: 2px 0;
+      padding: 3px 6px;
+      border: 0;
+      min-block-size: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--ink);
+      line-height: 1.45;
+      white-space: normal;
+      font-size: 12px;
+    }
+    .diag-row.is-clickable { cursor: pointer; }
+    @media (hover: hover) {
+      .diag-row.is-clickable:hover { background: var(--hover); }
+    }
+    .diag-code {
+      font-family: var(--code-font);
+      font-size: 11px;
+      font-weight: 700;
+      margin-inline-end: 5px;
+    }
+    .diag-code.is-err { color: var(--err); }
+    .diag-code.is-warn { color: var(--warn); }
+    .diag-code.is-info { color: var(--focus); }
+    .diag-sug { color: var(--muted); font-style: normal; }
+
+    /* Legacy scrollbar fallback gated cleanly via @supports */
+    @supports not (scrollbar-color: auto) {
+      .code-textarea,
+      .diagnostics {
+        scrollbar-width: auto;
+      }
+      .code-textarea::-webkit-scrollbar,
+      .diagnostics::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      .code-textarea::-webkit-scrollbar-thumb,
+      .diagnostics::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 999px;
+      }
+      .code-textarea::-webkit-scrollbar-track,
+      .diagnostics::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+      }
+    }
+
+    /* Preview Canvas Stage with Diagram-Theme Backdrop Adaptation */
     .canvas-stage {
       position: relative;
       flex: 1;
-      min-height: 0;
+      min-block-size: 0;
+      min-inline-size: 0;
       overflow: hidden;
       background-color: var(--stage-bg);
       background-image: radial-gradient(circle, var(--stage-dot) 1px, transparent 1px);
@@ -185,77 +785,157 @@
       user-select: none;
       touch-action: none;
     }
+    .canvas-stage[data-canvas-theme="light"] {
+      --stage-bg: #eef2f6;
+      --stage-dot: rgba(15, 23, 42, 0.12);
+    }
+    .canvas-stage[data-canvas-theme="dark"] {
+      --stage-bg: #090e1a;
+      --stage-dot: rgba(148, 163, 184, 0.16);
+    }
+    .canvas-stage[data-canvas-theme="blueprint"] {
+      --stage-bg: #08172e;
+      --stage-dot: rgba(56, 189, 248, 0.2);
+    }
     .canvas-stage:active { cursor: grabbing; }
     .canvas-transform {
       position: absolute;
-      top: 0;
-      left: 0;
+      inset-block-start: 0;
+      inset-inline-start: 0;
       transform-origin: 0 0;
       will-change: transform;
     }
     #svg-host svg {
       display: block;
       border-radius: 10px;
-      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+      box-shadow: var(--shadow);
     }
+    #svg-host [data-node] {
+      cursor: pointer;
+    }
+
+    /* Floating Stage Toast (always in DOM for live announcements) */
+    .stage-toast {
+      position: absolute;
+      inset-block-start: 12px;
+      inset-inline-start: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      pointer-events: none;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--floating-bg);
+      color: var(--ok);
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      transition: opacity 150ms ease;
+      max-inline-size: calc(100% - 24px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .stage-toast[data-visible] { opacity: 1; }
+    .stage-toast[data-failed] { color: var(--err); }
+    @media (prefers-reduced-motion: reduce) {
+      .stage-toast { transition: none; }
+    }
+
+    /* Cold-Start Loading Overlay */
+    .stage-loader {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: color-mix(in srgb, var(--stage-bg) 88%, transparent);
+      color: var(--ink);
+      text-align: center;
+      padding: 20px;
+    }
+    .stage-loader-title {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .stage-loader-detail {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--code-font);
+    }
+
     .viewport-bar {
       position: absolute;
-      bottom: 14px;
-      left: 50%;
+      inset-block-end: 14px;
+      inset-inline-start: 50%;
       transform: translateX(-50%);
       z-index: 10;
       display: flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 8px;
+      gap: 4px;
+      padding: 4px 6px;
       border-radius: 10px;
       border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.96);
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+      background: var(--floating-bg);
+      box-shadow: var(--shadow);
     }
     .viewport-bar button {
-      padding: 4px 9px;
+      min-block-size: 26px;
+      padding: 3px 9px;
       font-size: 12px;
       border-radius: 6px;
     }
     .zoom-readout {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-      min-width: 48px;
+      font-family: var(--code-font);
+      font-size: 11.5px;
+      min-inline-size: 42px;
+      display: inline-block;
       text-align: center;
     }
+
+    /* Drag-and-Drop Overlay */
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.56);
+      pointer-events: none;
+    }
+    .drop-card {
+      padding: 24px 32px;
+      border-radius: 14px;
+      border: 2px dashed var(--accent);
+      background: var(--surface);
+      color: var(--ink);
+      text-align: center;
+      box-shadow: var(--shadow);
+    }
+    .drop-card h2 { margin: 0 0 6px; font-size: 16px; }
+    .drop-card p { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+    /* Native Modal Mermaid Dialog with Highlighted Code Editor */
     dialog.mermaid-dialog {
-      width: min(640px, calc(100vw - 32px));
+      inline-size: min(680px, calc(100vw - 28px));
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 0;
       background: var(--surface);
       color: var(--ink);
-      box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+      box-shadow: var(--shadow);
     }
     dialog.mermaid-dialog:modal {
       overscroll-behavior: contain;
     }
     dialog.mermaid-dialog::backdrop {
-      background: rgba(15, 23, 42, 0.48);
-      overflow: hidden;
+      background: rgba(15, 23, 42, 0.52);
       overscroll-behavior: contain;
-    }
-    .dialog-options {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: #f8fafc;
-      font-size: 12.5px;
-    }
-    .dialog-option {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
     }
     .dialog-body {
       display: flex;
@@ -267,21 +947,45 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
     }
     .dialog-head h2 { margin: 0; font-size: 15px; }
-    .dialog-desc { margin: 0; font-size: 12.5px; color: var(--muted); }
-    .dialog-textarea {
-      min-height: 220px;
+    .dialog-samples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .dialog-desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .mermaid-editor-shell {
+      block-size: 248px;
       border: 1px solid var(--border);
       border-radius: 8px;
-      resize: vertical;
-      padding: 10px 12px;
+    }
+    .dialog-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--gutter-bg);
+      font-size: 12.5px;
+    }
+    .dialog-option {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
     }
     .dialog-error {
       font-size: 12px;
       color: var(--err);
-      min-height: 16px;
+      min-block-size: 16px;
     }
     .dialog-actions {
       display: flex;
@@ -289,14 +993,26 @@
       justify-content: flex-end;
       gap: 8px;
     }
+
+    @media (max-width: 1180px) {
+      .brand-pill { display: none; }
+    }
+    @media (max-width: 980px) {
+      .topbar { flex-wrap: wrap; gap: 8px; }
+      .topbar-controls { flex-wrap: wrap; }
+    }
     @media (max-width: 860px) {
-      main { grid-template-columns: 1fr; grid-template-rows: 45% 55%; }
-      .pane-editor { border-right: 0; border-bottom: 1px solid var(--border); }
+      .workspace {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: 46% 54%;
+      }
+      .pane-splitter { display: none; }
+      .pane-editor { border-block-end: 1px solid var(--border); }
     }
   </style>
 </head>
 <body>
-  <header>
+  <header class="topbar">
     <div class="brand">
       <svg class="brand-icon" viewBox="0 0 1024 1024" aria-hidden="true">
         <defs>
@@ -327,61 +1043,126 @@
         <circle cx="516" cy="724" r="18" fill="#0EA5E9"/>
       </svg>
       <h1>Spec<span class="accent">Draw</span></h1>
-      <span>Zero-Backend Pure-Rust WASM Playground (IR v0.1)</span>
-      <a class="brand-link" href="https://github.com/specdraw/specdraw" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <span class="brand-pill" data-i18n="subtitle">WASM Playground</span>
+      <a class="brand-link" href="https://github.com/specdraw/specdraw" target="_blank" rel="noopener noreferrer" data-i18n="githubLink">GitHub</a>
     </div>
-    <div class="controls">
+
+    <div class="topbar-controls">
       <select id="preset-select" aria-label="Example diagram">
-        <option value="arch-engine.specdraw.yaml">Architecture (arch)</option>
-        <option value="c4-ecommerce-containers.specdraw.yaml">C4 Model (c4)</option>
-        <option value="mindmap-roadmap.specdraw.yaml">Mindmap (mindmap)</option>
-        <option value="sequence-self-heal.specdraw.yaml">UML Sequence (sequence)</option>
-        <option value="flowchart-ecommerce.specdraw.yaml">Flowchart (flowchart)</option>
-        <option value="class-order-domain.specdraw.yaml">UML Class (class)</option>
-        <option value="er-saas-billing.specdraw.yaml">ER Schema (er)</option>
-        <option value="state-order-lifecycle.specdraw.yaml">State Machine (state)</option>
-        <option value="gantt-release-roadmap.specdraw.yaml">Gantt Roadmap (gantt)</option>
+        <option value="arch-engine.specdraw.yaml" data-i18n="presetArch">Architecture (arch)</option>
+        <option value="c4-ecommerce-containers.specdraw.yaml" data-i18n="presetC4">C4 Model (c4)</option>
+        <option value="mindmap-roadmap.specdraw.yaml" data-i18n="presetMindmap">Mindmap (mindmap)</option>
+        <option value="sequence-self-heal.specdraw.yaml" data-i18n="presetSequence">UML Sequence (sequence)</option>
+        <option value="flowchart-ecommerce.specdraw.yaml" data-i18n="presetFlowchart">Flowchart (flowchart)</option>
+        <option value="class-order-domain.specdraw.yaml" data-i18n="presetClass">UML Class (class)</option>
+        <option value="er-saas-billing.specdraw.yaml" data-i18n="presetEr">ER Schema (er)</option>
+        <option value="state-order-lifecycle.specdraw.yaml" data-i18n="presetState">State Machine (state)</option>
+        <option value="gantt-release-roadmap.specdraw.yaml" data-i18n="presetGantt">Gantt Roadmap (gantt)</option>
       </select>
-      <select id="theme-select" aria-label="Theme">
-        <option value="1">Editorial Light</option>
-        <option value="2">Editorial Dark</option>
-        <option value="3">Blueprint</option>
-        <option value="4">Academic</option>
-        <option value="5">Sketch</option>
+      <select id="theme-select" aria-label="Diagram theme">
+        <option value="1" data-i18n="themeLight">Editorial Light</option>
+        <option value="2" data-i18n="themeDark">Editorial Dark</option>
+        <option value="3" data-i18n="themeBlueprint">Blueprint</option>
+        <option value="4" data-i18n="themeAcademic">Academic</option>
+        <option value="5" data-i18n="themeSketch">Sketch</option>
       </select>
       <select id="flow-select" aria-label="Edge flow animation">
-        <option value="auto" selected>Flow: Auto</option>
-        <option value="all">Flow: All</option>
-        <option value="marked">Flow: Marked</option>
-        <option value="off">Flow: Off</option>
+        <option value="auto" selected data-i18n="flowAuto">Flow: Auto</option>
+        <option value="all" data-i18n="flowAll">Flow: All</option>
+        <option value="marked" data-i18n="flowMarked">Flow: Marked</option>
+        <option value="off" data-i18n="flowOff">Flow: Off</option>
       </select>
-      <button id="import-mmd-btn" type="button">Import Mermaid</button>
-      <button id="upgrade-arch-btn" type="button" hidden title="Upgrade active Flowchart to 12-column Layered Architecture">Upgrade → Arch</button>
-      <button id="share-link-btn" type="button">Share Link</button>
-      <button id="copy-ir-btn" type="button">Copy IR</button>
-      <button id="copy-svg-btn" type="button">Copy SVG</button>
-      <button id="download-png-btn" type="button">Download PNG (2×)</button>
-      <button id="download-btn" class="primary" type="button">Download SVG</button>
-      <span id="copy-status" class="copy-status" role="status"></span>
+      <button id="import-mmd-btn" type="button" data-i18n="importMermaid">Import Mermaid</button>
+      <button id="share-link-btn" type="button" data-i18n="shareLink">Share</button>
+      <button id="export-btn" class="primary export-trigger" type="button" popovertarget="export-panel">
+        <span data-i18n="exportMenu">Export</span>
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <span class="topbar-sep" aria-hidden="true"></span>
+      <button id="lang-btn" type="button" aria-label="Switch language">中文</button>
+      <button id="ui-theme-btn" class="icon-btn" type="button" aria-label="Toggle light/dark UI" title="Toggle light/dark UI">
+        <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+        </svg>
+        <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+      </button>
     </div>
   </header>
 
-  <main>
+  <!-- Native Popover Export Button Group -->
+  <div id="export-panel" popover="auto" class="action-panel">
+    <div class="action-panel-list">
+      <button id="download-btn" class="action-panel-btn is-primary" type="button" data-i18n="downloadSvg">Download SVG</button>
+      <button id="download-png-btn" class="action-panel-btn" type="button" data-i18n="downloadPng">Download PNG (2×)</button>
+      <div class="action-panel-sep" aria-hidden="true"></div>
+      <button id="copy-svg-btn" class="action-panel-btn" type="button" data-i18n="copySvg">Copy SVG</button>
+      <button id="copy-ir-menu-btn" class="action-panel-btn" type="button" data-i18n="copyIr">Copy IR</button>
+    </div>
+  </div>
+
+  <main id="workspace" class="workspace">
     <section class="pane-editor">
       <div class="pane-bar">
-        <span>Declarative IR (`.specdraw.yaml` / `.specdraw.json`)</span>
+        <div class="pane-bar-group">
+          <div class="seg-group" role="group" aria-label="IR format">
+            <button id="fmt-yaml-btn" class="seg-btn" type="button" aria-pressed="true" data-i18n="formatYaml">YAML</button>
+            <button id="fmt-json-btn" class="seg-btn" type="button" aria-pressed="false" data-i18n="formatJson">JSON</button>
+          </div>
+          <button id="open-file-btn" class="compact" type="button" data-i18n="openFile">Open</button>
+          <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.mmd,.mermaid,.txt" hidden />
+          <button id="copy-ir-btn" class="compact" type="button" data-i18n="copyIr">Copy IR</button>
+          <button id="upgrade-arch-btn" class="compact upgrade-pill" type="button" hidden data-i18n="upgradeArch">Upgrade → Arch</button>
+        </div>
         <span id="status-badge" class="badge ok">Loading WASM...</span>
       </div>
-      <textarea id="ir-input" spellcheck="false" aria-label="Declarative IR YAML or JSON"></textarea>
+
+      <div class="code-shell">
+        <div id="ir-gutter" class="code-gutter" aria-hidden="true"><div class="hl-ln">1</div></div>
+        <div class="code-stack">
+          <pre id="ir-pre" class="code-pre" aria-hidden="true"><code id="ir-code"></code></pre>
+          <textarea
+            id="ir-input"
+            class="code-textarea"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            wrap="off"
+            aria-label="Declarative IR YAML or JSON"
+          ></textarea>
+        </div>
+      </div>
+
       <div id="diag-box" class="diagnostics" role="status" aria-live="polite">Initializing Pure-Rust WASM core...</div>
     </section>
 
+    <div
+      id="pane-splitter"
+      class="pane-splitter"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize editor and preview panes"
+      aria-valuemin="22"
+      aria-valuemax="68"
+      aria-valuenow="43"
+      tabindex="0"
+    ></div>
+
     <section class="pane-preview">
       <div class="pane-bar">
-        <span id="metrics-label">Pure SVG Preview (Zero &lt;foreignObject&gt;)</span>
-        <span id="latency-label">—</span>
+        <span id="metrics-label" class="pane-bar-meta">Pure SVG Preview</span>
+        <span id="latency-label" class="latency-readout">—</span>
       </div>
-      <div id="canvas-stage" class="canvas-stage">
+      <div id="canvas-stage" class="canvas-stage" data-canvas-theme="light">
+        <div id="stage-toast" class="stage-toast" role="status" aria-live="polite"></div>
+        <div id="stage-loader" class="stage-loader" role="status">
+          <div id="stage-loader-title" class="stage-loader-title">Loading Pure-Rust WASM Engine</div>
+          <div id="stage-loader-detail" class="stage-loader-detail">Fetching specdraw_core.wasm &amp; bundled fonts (0/6)...</div>
+        </div>
         <div id="canvas-transform" class="canvas-transform">
           <div id="svg-host" data-flow-mode="auto"></div>
         </div>
@@ -389,49 +1170,84 @@
           <button id="zoom-out-btn" type="button" aria-label="Zoom out">−</button>
           <button id="zoom-reset-btn" type="button" aria-label="Reset zoom to 100%"><span id="zoom-readout" class="zoom-readout">100%</span></button>
           <button id="zoom-in-btn" type="button" aria-label="Zoom in">+</button>
-          <button id="fit-btn" type="button">Fit</button>
+          <button id="fit-btn" type="button" data-i18n="fitView">Fit</button>
         </div>
       </div>
     </section>
   </main>
 
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-card">
+      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .specdraw.json, or .mmd</h2>
+      <p data-i18n="dropHintDesc">Parsed locally in WebAssembly — zero files uploaded.</p>
+    </div>
+  </div>
+
   <dialog id="mermaid-dialog" class="mermaid-dialog" closedby="any" aria-labelledby="mermaid-dialog-title">
     <div class="dialog-body">
       <div class="dialog-head">
-        <h2 id="mermaid-dialog-title">Import from Mermaid</h2>
-        <div class="controls">
-          <button id="mmd-sample-flow" type="button">Flow</button>
-          <button id="mmd-sample-seq" type="button">Sequence</button>
-          <button id="mmd-sample-mindmap" type="button">Mindmap</button>
-          <button id="mmd-sample-class" type="button">Class</button>
-          <button id="mmd-sample-er" type="button">ER</button>
-          <button id="mmd-sample-state" type="button">State</button>
-          <button id="mmd-sample-c4" type="button">C4</button>
-          <button id="mmd-sample-gantt" type="button">Gantt</button>
+        <h2 id="mermaid-dialog-title" data-i18n="mermaidTitle">Import from Mermaid</h2>
+        <button id="mermaid-close-x" class="icon-btn" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="dialog-samples">
+        <button id="mmd-sample-flow" class="compact" type="button">Flow</button>
+        <button id="mmd-sample-seq" class="compact" type="button">Sequence</button>
+        <button id="mmd-sample-mindmap" class="compact" type="button">Mindmap</button>
+        <button id="mmd-sample-class" class="compact" type="button">Class</button>
+        <button id="mmd-sample-er" class="compact" type="button">ER</button>
+        <button id="mmd-sample-state" class="compact" type="button">State</button>
+        <button id="mmd-sample-c4" class="compact" type="button">C4</button>
+        <button id="mmd-sample-gantt" class="compact" type="button">Gantt</button>
+      </div>
+      <p class="dialog-desc" data-i18n="mermaidDesc">Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Context/C4Container/C4Component, or gantt to convert into canonical .specdraw.yaml.</p>
+      <div class="code-shell mermaid-editor-shell">
+        <div id="mmd-gutter" class="code-gutter" aria-hidden="true"><div class="hl-ln">1</div></div>
+        <div class="code-stack">
+          <pre id="mmd-pre" class="code-pre" aria-hidden="true"><code id="mmd-code"></code></pre>
+          <textarea
+            id="mermaid-input"
+            class="code-textarea"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            wrap="off"
+            aria-label="Mermaid source"
+          ></textarea>
         </div>
       </div>
-      <p class="dialog-desc">Paste Mermaid <code>flowchart</code>/<code>graph</code>, <code>sequenceDiagram</code>, <code>mindmap</code>, <code>classDiagram</code>, <code>erDiagram</code>, <code>stateDiagram-v2</code>, <code>C4Context</code>/<code>C4Container</code>/<code>C4Component</code>, or <code>gantt</code> to convert into canonical <code>.specdraw.yaml</code> and run all 8 geometric lint gates.</p>
-      <textarea id="mermaid-input" class="dialog-textarea" spellcheck="false" aria-label="Mermaid source"></textarea>
       <div class="dialog-options">
         <label class="dialog-option">
           <input id="mermaid-enhance-cb" type="checkbox" checked />
-          <span>SpecDraw Auto-Enhance (semantic tones &amp; main-path flow)</span>
+          <span data-i18n="mermaidEnhance">SpecDraw Auto-Enhance (semantic tones &amp; main-path flow)</span>
         </label>
         <label class="dialog-option">
           <input id="mermaid-as-arch-cb" type="checkbox" />
-          <span>Upgrade Flowchart → Layered Arch</span>
+          <span data-i18n="mermaidAsArch">Upgrade Flowchart → Layered Arch</span>
         </label>
       </div>
       <div id="mermaid-error" class="dialog-error" role="alert"></div>
       <div class="dialog-actions">
-        <button id="mermaid-cancel-btn" type="button">Cancel</button>
-        <button id="mermaid-convert-btn" class="primary" type="button">Convert &amp; Render</button>
+        <button id="mermaid-cancel-btn" type="button" data-i18n="mermaidCancel">Cancel</button>
+        <button id="mermaid-convert-btn" class="primary" type="button" data-i18n="mermaidConvert">Convert &amp; Render</button>
       </div>
     </div>
   </dialog>
 
   <script type="module">
     import { decodeShareHash, encodeShareHash, hasShareHash } from './share.mjs';
+    import {
+      applyEnterIndent,
+      applyTabIndent,
+      detectHighlightFormat,
+      extractDocumentSlug,
+      extractErrorLine,
+      highlightIrHtml,
+      highlightMermaidHtml,
+      locateEntityLineRange,
+      renderGutterHtml,
+    } from './highlight.mjs';
+    import { detectInitialLocale, t } from './i18n.mjs';
 
     const FONT_SPECS = [
       { family: 'Inter', weight: 400, format: 'truetype', mime: 'font/ttf', url: './dist/fonts/Inter-Regular.ttf' },
@@ -441,30 +1257,42 @@
       { family: 'Noto Sans SC', weight: 700, format: 'opentype', mime: 'font/otf', url: './dist/fonts/NotoSansSC-Bold.otf' },
     ];
 
-    const MERMAID_FLOW_SAMPLE =
-      'flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| pay{Risk Check}\n  pay -->|Low| db[(Orders DB)]\n  pay -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> finish([Complete])';
-    const MERMAID_SEQ_SAMPLE =
-      'sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  participant DB as Postgres\n  User->>API: POST /orders\n  activate API\n  API->>DB: INSERT order\n  DB-->>API: order_id\n  API-->>User: 201 Created\n  deactivate API';
-    const MERMAID_MINDMAP_SAMPLE =
-      'mindmap\n  root((SpecDraw))\n    ir[Declarative IR]\n      :::blue\n      YAML / JSON Lossless\n      JSON Schema 2020-12\n    core{{Pure-Rust Engine}}\n      :::teal\n      cosmic-text Typography\n      8px A* Orthogonal Routing\n    agent)AI Agent Loop(\n      :::purple\n      CLI + stdio MCP\n      8-Gate Geometric Lint';
-    const MERMAID_CLASS_SAMPLE =
-      'classDiagram\n  direction TB\n  namespace domain {\n    class Order {\n      +id: OrderId\n      -total_cents: i64\n      +mark_paid(tx_id: String)\n    }\n    class OrderItem {\n      <<struct>>\n      +sku: String\n      +qty: u32\n    }\n  }\n  class PaymentGateway {\n    <<interface>>\n    +charge(req: ChargeReq) Receipt\n  }\n  PaymentGateway <|.. StripeAdapter : implements\n  Order "1" *-- "1..*" OrderItem : owns\n  Order ..> PaymentGateway : invokes';
-    const MERMAID_ER_SAMPLE =
-      'erDiagram\n  direction TB\n  ORGANIZATIONS["Tenant"] {\n    uuid id PK\n    varchar(64) slug UK\n  }\n  SUBSCRIPTIONS["Active Plan"] {\n    uuid id PK\n    uuid org_id FK\n    timestamptz renew_at "nullable"\n  }\n  INVOICES["Billing"] {\n    uuid id PK\n    uuid sub_id FK\n    bigint amount_cents\n  }\n  ORGANIZATIONS ||--o{ SUBSCRIPTIONS : owns\n  SUBSCRIPTIONS ||--o{ INVOICES : generates';
-    const MERMAID_STATE_SAMPLE =
-      'stateDiagram-v2\n  direction TB\n  [*] --> Created\n  state "Payment Phase" as Payment {\n    Authorizing --> Authorizing : retry [attempts < 3] / switchChannel()\n    state PayCheck <<choice>>\n    Authorizing --> PayCheck : webhook_recv\n    PayCheck --> Paid : [verified == true]\n  }\n  Created --> Authorizing : submit_pay\n  PayCheck --> Cancelled : [timeout]\n  Paid --> Fulfilled : ship_confirmed\n  Fulfilled --> [*]\n  Cancelled --> [*]\n  classDef ok fill:#dcfce7\n  class Paid,Fulfilled ok';
-    const MERMAID_C4_SAMPLE =
-      'C4Container\n  title Online Banking C4 Container Architecture\n  Person(customer, "Banking Customer", "Personal banking account holder")\n  System_Boundary(c1, "Internet Banking System") {\n    Container(web_app, "Web Application", "React, TypeScript", "Delivers customer SPA")\n    Container(api_app, "API Application", "Rust, Axum", "Provides JSON/HTTPS API")\n    ContainerDb(db, "Database", "PostgreSQL", "Stores accounts and credentials")\n    ContainerQueue(events, "Audit Event Bus", "Kafka", "Streams settlement events")\n  }\n  System_Ext(mainframe, "Mainframe Banking System", "Core ledger balances")\n  Rel(customer, web_app, "Visits & signs in", "HTTPS")\n  Rel(web_app, api_app, "Makes API calls", "JSON / HTTPS")\n  Rel(api_app, db, "Reads & writes", "SQL / TLS")\n  Rel(api_app, events, "Publishes events", "Kafka Async")\n  Rel(api_app, mainframe, "Queries ledger", "XML / HTTPS")';
-    const MERMAID_GANTT_SAMPLE =
-      'gantt\n  title Cloud Platform v2.0 Migration Roadmap\n  dateFormat YYYY-MM-DD\n  axisFormat %b %d\n  excludes weekends\n  section Foundation\n  Architecture RFC & Signoff :done, rfc, 2026-02-02, 14d\n  Multi-Region VPC & Mesh    :done, vpc, after rfc, 18d\n  Zero-Downtime DB Sharding  :crit, active, db, after vpc, 24d\n  section Application Cutover\n  Gateway Canary Routing     :active, gw, 2026-03-02, 21d\n  Payment Service Cutover    :crit, pay, after db gw, 16d\n  Full Traffic Cutover       :milestone, cutover, after pay, 0d';
+    const MERMAID_SAMPLES = {
+      flow: 'flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| pay{Risk Check}\n  pay -->|Low| db[(Orders DB)]\n  pay -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> finish([Complete])',
+      seq: 'sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  participant DB as Postgres\n  User->>API: POST /orders\n  activate API\n  API->>DB: INSERT order\n  DB-->>API: order_id\n  API-->>User: 201 Created\n  deactivate API',
+      mindmap: 'mindmap\n  root((SpecDraw))\n    ir[Declarative IR]\n      :::blue\n      YAML / JSON Lossless\n      JSON Schema 2020-12\n    core{{Pure-Rust Engine}}\n      :::teal\n      cosmic-text Typography\n      8px A* Orthogonal Routing\n    agent)AI Agent Loop(\n      :::purple\n      CLI + stdio MCP\n      8-Gate Geometric Lint',
+      class: 'classDiagram\n  direction TB\n  namespace domain {\n    class Order {\n      +id: OrderId\n      -total_cents: i64\n      +mark_paid(tx_id: String)\n    }\n    class OrderItem {\n      <<struct>>\n      +sku: String\n      +qty: u32\n    }\n  }\n  class PaymentGateway {\n    <<interface>>\n    +charge(req: ChargeReq) Receipt\n  }\n  PaymentGateway <|.. StripeAdapter : implements\n  Order "1" *-- "1..*" OrderItem : owns\n  Order ..> PaymentGateway : invokes',
+      er: 'erDiagram\n  direction TB\n  ORGANIZATIONS["Tenant"] {\n    uuid id PK\n    varchar(64) slug UK\n  }\n  SUBSCRIPTIONS["Active Plan"] {\n    uuid id PK\n    uuid org_id FK\n    timestamptz renew_at "nullable"\n  }\n  INVOICES["Billing"] {\n    uuid id PK\n    uuid sub_id FK\n    bigint amount_cents\n  }\n  ORGANIZATIONS ||--o{ SUBSCRIPTIONS : owns\n  SUBSCRIPTIONS ||--o{ INVOICES : generates',
+      state: 'stateDiagram-v2\n  direction TB\n  [*] --> Created\n  state "Payment Phase" as Payment {\n    Authorizing --> Authorizing : retry [attempts < 3] / switchChannel()\n    state PayCheck <<choice>>\n    Authorizing --> PayCheck : webhook_recv\n    PayCheck --> Paid : [verified == true]\n  }\n  Created --> Authorizing : submit_pay\n  PayCheck --> Cancelled : [timeout]\n  Paid --> Fulfilled : ship_confirmed\n  Fulfilled --> [*]\n  Cancelled --> [*]\n  classDef ok fill:#dcfce7\n  class Paid,Fulfilled ok',
+      c4: 'C4Container\n  title Online Banking C4 Container Architecture\n  Person(customer, "Banking Customer", "Personal banking account holder")\n  System_Boundary(c1, "Internet Banking System") {\n    Container(web_app, "Web Application", "React, TypeScript", "Delivers customer SPA")\n    Container(api_app, "API Application", "Rust, Axum", "Provides JSON/HTTPS API")\n    ContainerDb(db, "Database", "PostgreSQL", "Stores accounts and credentials")\n    ContainerQueue(events, "Audit Event Bus", "Kafka", "Streams settlement events")\n  }\n  System_Ext(mainframe, "Mainframe Banking System", "Core ledger balances")\n  Rel(customer, web_app, "Visits & signs in", "HTTPS")\n  Rel(web_app, api_app, "Makes API calls", "JSON / HTTPS")\n  Rel(api_app, db, "Reads & writes", "SQL / TLS")\n  Rel(api_app, events, "Publishes events", "Kafka Async")\n  Rel(api_app, mainframe, "Queries ledger", "XML / HTTPS")',
+      gantt: 'gantt\n  title Cloud Platform v2.0 Migration Roadmap\n  dateFormat YYYY-MM-DD\n  axisFormat %b %d\n  excludes weekends\n  section Foundation\n  Architecture RFC & Signoff :done, rfc, 2026-02-02, 14d\n  Multi-Region VPC & Mesh    :done, vpc, after rfc, 18d\n  Zero-Downtime DB Sharding  :crit, active, db, after vpc, 24d\n  section Application Cutover\n  Gateway Canary Routing     :active, gw, 2026-03-02, 21d\n  Payment Service Cutover    :crit, pay, after db gw, 16d\n  Full Traffic Cutover       :milestone, cutover, after pay, 0d',
+    };
 
+    const COLOR_SCHEME_KEY = 'specdraw-color-scheme';
+    const LOCALE_KEY = 'specdraw-playground-locale';
+    const SPLIT_KEY = 'specdraw-playground-split';
+    const LINE_HEIGHT_PX = 20;
+
+    const workspace = document.getElementById('workspace');
+    const splitter = document.getElementById('pane-splitter');
     const editor = document.getElementById('ir-input');
+    const irCode = document.getElementById('ir-code');
+    const irPre = document.getElementById('ir-pre');
+    const irGutter = document.getElementById('ir-gutter');
     const presetSelect = document.getElementById('preset-select');
     const themeSelect = document.getElementById('theme-select');
     const flowSelect = document.getElementById('flow-select');
+    const fmtYamlBtn = document.getElementById('fmt-yaml-btn');
+    const fmtJsonBtn = document.getElementById('fmt-json-btn');
+    const openFileBtn = document.getElementById('open-file-btn');
+    const openFileInput = document.getElementById('open-file-input');
     const canvasStage = document.getElementById('canvas-stage');
     const canvasTransform = document.getElementById('canvas-transform');
     const svgHost = document.getElementById('svg-host');
+    const stageToast = document.getElementById('stage-toast');
+    const stageLoader = document.getElementById('stage-loader');
+    const stageLoaderTitle = document.getElementById('stage-loader-title');
+    const stageLoaderDetail = document.getElementById('stage-loader-detail');
     const statusBadge = document.getElementById('status-badge');
     const diagBox = document.getElementById('diag-box');
     const metricsLabel = document.getElementById('metrics-label');
@@ -472,37 +1300,44 @@
     const importMmdBtn = document.getElementById('import-mmd-btn');
     const upgradeArchBtn = document.getElementById('upgrade-arch-btn');
     const shareLinkBtn = document.getElementById('share-link-btn');
+    const exportBtn = document.getElementById('export-btn');
+    const exportPanel = document.getElementById('export-panel');
     const copyIrBtn = document.getElementById('copy-ir-btn');
+    const copyIrMenuBtn = document.getElementById('copy-ir-menu-btn');
     const copySvgBtn = document.getElementById('copy-svg-btn');
     const downloadPngBtn = document.getElementById('download-png-btn');
     const downloadBtn = document.getElementById('download-btn');
-    const copyStatus = document.getElementById('copy-status');
+    const langBtn = document.getElementById('lang-btn');
+    const uiThemeBtn = document.getElementById('ui-theme-btn');
     const zoomOutBtn = document.getElementById('zoom-out-btn');
     const zoomResetBtn = document.getElementById('zoom-reset-btn');
     const zoomInBtn = document.getElementById('zoom-in-btn');
     const fitBtn = document.getElementById('fit-btn');
     const zoomReadout = document.getElementById('zoom-readout');
+    const dropOverlay = document.getElementById('drop-overlay');
 
     const mermaidDialog = document.getElementById('mermaid-dialog');
+    const mermaidCloseX = document.getElementById('mermaid-close-x');
     const mermaidInput = document.getElementById('mermaid-input');
+    const mmdCode = document.getElementById('mmd-code');
+    const mmdPre = document.getElementById('mmd-pre');
+    const mmdGutter = document.getElementById('mmd-gutter');
     const mermaidEnhanceCb = document.getElementById('mermaid-enhance-cb');
     const mermaidAsArchCb = document.getElementById('mermaid-as-arch-cb');
     const mermaidError = document.getElementById('mermaid-error');
     const mermaidCancelBtn = document.getElementById('mermaid-cancel-btn');
     const mermaidConvertBtn = document.getElementById('mermaid-convert-btn');
-    const mmdSampleFlowBtn = document.getElementById('mmd-sample-flow');
-    const mmdSampleSeqBtn = document.getElementById('mmd-sample-seq');
-    const mmdSampleMindmapBtn = document.getElementById('mmd-sample-mindmap');
-    const mmdSampleClassBtn = document.getElementById('mmd-sample-class');
-    const mmdSampleErBtn = document.getElementById('mmd-sample-er');
-    const mmdSampleStateBtn = document.getElementById('mmd-sample-state');
-    const mmdSampleC4Btn = document.getElementById('mmd-sample-c4');
-    const mmdSampleGanttBtn = document.getElementById('mmd-sample-gantt');
 
     const enc = new TextEncoder();
     const dec = new TextDecoder();
     const MIN_ZOOM = 0.15;
     const MAX_ZOOM = 4.0;
+
+    let locale = (() => {
+      let saved = null;
+      try { saved = localStorage.getItem(LOCALE_KEY); } catch {}
+      return detectInitialLocale(saved, navigator.language);
+    })();
 
     let wasm = null;
     let loadedFonts = [];
@@ -510,14 +1345,316 @@
     let lastSvg = '';
     let lastWidth = 0;
     let lastHeight = 0;
+    let lastElapsedMs = null;
+    let lastReport = null;
+    let lastImportWarnings = [];
+    let currentErrorLine = null;
+    let selectedLineRange = null;
     let renderTimer = null;
     let rafId = null;
     let panState = null;
     let hoveredNodeId = null;
     let wheelGestureMode = null;
     let wheelGestureTimer = null;
+    let splitPct = 43;
+    let dragDepth = 0;
     const camera = { zoom: 1.0, panX: 24.0, panY: 24.0 };
 
+    // -------------------------------------------------------------------------
+    // Bilingual Localization (EN / ZH)
+    // -------------------------------------------------------------------------
+    function tr(key, params) {
+      return t(locale, key, params);
+    }
+
+    function applyTranslations() {
+      document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+      for (const el of document.querySelectorAll('[data-i18n]')) {
+        el.textContent = tr(el.dataset.i18n);
+      }
+      presetSelect.setAttribute('aria-label', tr('presetLabel'));
+      themeSelect.setAttribute('aria-label', tr('themeLabel'));
+      flowSelect.setAttribute('aria-label', tr('flowLabel'));
+      upgradeArchBtn.title = tr('upgradeArchTitle');
+      langBtn.textContent = tr('langButton');
+      langBtn.setAttribute('aria-label', tr('toggleLang'));
+      langBtn.title = tr('toggleLang');
+      uiThemeBtn.setAttribute('aria-label', tr('toggleUiTheme'));
+      uiThemeBtn.title = tr('toggleUiTheme');
+      zoomOutBtn.setAttribute('aria-label', tr('zoomOut'));
+      zoomOutBtn.title = tr('zoomOut');
+      zoomResetBtn.setAttribute('aria-label', tr('zoomReset'));
+      zoomResetBtn.title = tr('zoomReset');
+      zoomInBtn.setAttribute('aria-label', tr('zoomIn'));
+      zoomInBtn.title = tr('zoomIn');
+      splitter.setAttribute('aria-label', tr('resizePanes'));
+      stageLoaderTitle.textContent = tr('loadingStageTitle');
+
+      if (!wasm) {
+        statusBadge.textContent = tr('loadingWasm');
+        diagBox.textContent = tr('initializingCore');
+        metricsLabel.textContent = tr('previewTitle');
+      } else {
+        refreshStatusAndMetrics();
+        if (lastReport) renderDiagnosticsSafe(lastReport.diagnostics);
+      }
+    }
+
+    langBtn.addEventListener('click', () => {
+      locale = locale === 'zh' ? 'en' : 'zh';
+      try { localStorage.setItem(LOCALE_KEY, locale); } catch {}
+      applyTranslations();
+    });
+
+    // -------------------------------------------------------------------------
+    // Two-State Color Scheme Toggle (Modern Web Guidance `dark-mode-toggle`)
+    // -------------------------------------------------------------------------
+    const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+    const systemDarkMql = window.matchMedia('(prefers-color-scheme: dark)');
+
+    function getStoredScheme() {
+      try {
+        const v = localStorage.getItem(COLOR_SCHEME_KEY);
+        return v === 'light' || v === 'dark' ? v : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function applySchemeMeta(stored) {
+      if (schemeMeta) {
+        schemeMeta.content = stored === 'light' || stored === 'dark' ? stored : 'light dark';
+      }
+    }
+
+    uiThemeBtn.addEventListener('click', () => {
+      const stored = getStoredScheme();
+      const systemScheme = systemDarkMql.matches ? 'dark' : 'light';
+      const rendered = stored || systemScheme;
+      const target = rendered === 'dark' ? 'light' : 'dark';
+      if (target === systemScheme) {
+        try { localStorage.removeItem(COLOR_SCHEME_KEY); } catch {}
+        applySchemeMeta(null);
+      } else {
+        try { localStorage.setItem(COLOR_SCHEME_KEY, target); } catch {}
+        applySchemeMeta(target);
+      }
+    });
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === COLOR_SCHEME_KEY) {
+        applySchemeMeta(e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : null);
+      }
+    });
+
+    function syncCanvasStageTheme() {
+      const val = String(themeSelect.value);
+      canvasStage.dataset.canvasTheme = val === '2' ? 'dark' : val === '3' ? 'blueprint' : 'light';
+    }
+
+    // -------------------------------------------------------------------------
+    // Export Popover Positioning Fallback (when CSS position-area unsupported)
+    // -------------------------------------------------------------------------
+    const hasPopoverApi = Object.hasOwn(HTMLElement.prototype, 'popover');
+    if (hasPopoverApi) {
+      exportPanel.addEventListener('toggle', (e) => {
+        if (e.newState !== 'open' || CSS.supports('position-area', 'block-end')) return;
+        const tRect = exportBtn.getBoundingClientRect();
+        const mRect = exportPanel.getBoundingClientRect();
+        const below = tRect.bottom + 6 + mRect.height <= window.innerHeight;
+        exportPanel.style.top = `${below ? tRect.bottom + 6 : Math.max(8, tRect.top - mRect.height - 6)}px`;
+        exportPanel.style.left = `${Math.max(8, Math.min(tRect.right - mRect.width, window.innerWidth - mRect.width - 8))}px`;
+      });
+    } else {
+      exportBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = exportPanel.classList.toggle('fallback-open');
+        if (open) {
+          const tRect = exportBtn.getBoundingClientRect();
+          exportPanel.style.top = `${tRect.bottom + 6}px`;
+          exportPanel.style.left = `${Math.max(8, tRect.right - 188)}px`;
+        }
+      });
+      document.addEventListener('click', (e) => {
+        if (!exportPanel.contains(e.target) && e.target !== exportBtn) {
+          exportPanel.classList.remove('fallback-open');
+        }
+      });
+    }
+
+    function closeExportPanel() {
+      if (hasPopoverApi && exportPanel.matches(':popover-open')) {
+        exportPanel.hidePopover();
+      } else {
+        exportPanel.classList.remove('fallback-open');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Syntax Highlighting, Line Gutter & Keyboard Indentation Sync
+    // -------------------------------------------------------------------------
+    function syncFormatToggleUi() {
+      const fmt = detectHighlightFormat(editor.value);
+      fmtYamlBtn.setAttribute('aria-pressed', fmt === 'yaml' ? 'true' : 'false');
+      fmtJsonBtn.setAttribute('aria-pressed', fmt === 'json' ? 'true' : 'false');
+    }
+
+    function syncIrHighlight() {
+      const text = editor.value;
+      const fmt = detectHighlightFormat(text);
+      irCode.innerHTML = highlightIrHtml(text, {
+        format: fmt,
+        errorLine: currentErrorLine,
+        selectedRange: selectedLineRange,
+      });
+      irGutter.innerHTML = renderGutterHtml(text, {
+        errorLine: currentErrorLine,
+        selectedRange: selectedLineRange,
+      });
+      irPre.scrollTop = editor.scrollTop;
+      irPre.scrollLeft = editor.scrollLeft;
+      irGutter.scrollTop = editor.scrollTop;
+      syncFormatToggleUi();
+    }
+
+    function syncMermaidHighlight(errorLine = null) {
+      const text = mermaidInput.value;
+      mmdCode.innerHTML = highlightMermaidHtml(text, { errorLine });
+      mmdGutter.innerHTML = renderGutterHtml(text, { errorLine });
+      mmdPre.scrollTop = mermaidInput.scrollTop;
+      mmdPre.scrollLeft = mermaidInput.scrollLeft;
+      mmdGutter.scrollTop = mermaidInput.scrollTop;
+    }
+
+    function scrollEditorToLine(lineNo) {
+      if (!lineNo || lineNo < 1) return;
+      const targetTop = Math.max(0, (lineNo - 3) * LINE_HEIGHT_PX);
+      editor.scrollTop = targetTop;
+      irPre.scrollTop = editor.scrollTop;
+      irGutter.scrollTop = editor.scrollTop;
+    }
+
+    function bindCodeEditorBehavior(textareaEl, preEl, gutterEl, onChange, onSubmit) {
+      textareaEl.addEventListener('scroll', () => {
+        preEl.scrollTop = textareaEl.scrollTop;
+        preEl.scrollLeft = textareaEl.scrollLeft;
+        gutterEl.scrollTop = textareaEl.scrollTop;
+      });
+      textareaEl.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && onSubmit) {
+          e.preventDefault();
+          onSubmit();
+          return;
+        }
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const next = applyTabIndent(
+            textareaEl.value,
+            textareaEl.selectionStart,
+            textareaEl.selectionEnd,
+            e.shiftKey,
+          );
+          textareaEl.value = next.value;
+          textareaEl.setSelectionRange(next.selectionStart, next.selectionEnd);
+          onChange();
+          return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          const next = applyEnterIndent(
+            textareaEl.value,
+            textareaEl.selectionStart,
+            textareaEl.selectionEnd,
+          );
+          textareaEl.value = next.value;
+          textareaEl.setSelectionRange(next.selectionStart, next.selectionEnd);
+          onChange();
+        }
+      });
+    }
+
+    bindCodeEditorBehavior(
+      editor,
+      irPre,
+      irGutter,
+      () => {
+        selectedLineRange = null;
+        syncIrHighlight();
+        clearTimeout(renderTimer);
+        renderTimer = setTimeout(() => renderNow(false), 120);
+      },
+      null,
+    );
+
+    bindCodeEditorBehavior(
+      mermaidInput,
+      mmdPre,
+      mmdGutter,
+      () => {
+        mermaidError.textContent = '';
+        syncMermaidHighlight(null);
+      },
+      () => mermaidConvertBtn.click(),
+    );
+
+    // -------------------------------------------------------------------------
+    // Resizable Split Pane
+    // -------------------------------------------------------------------------
+    function setSplitPct(pct) {
+      splitPct = Math.max(22, Math.min(68, Math.round(pct * 10) / 10));
+      workspace.style.setProperty('--editor-width', `${splitPct}%`);
+      splitter.setAttribute('aria-valuenow', String(Math.round(splitPct)));
+      try { localStorage.setItem(SPLIT_KEY, String(splitPct)); } catch {}
+    }
+
+    (() => {
+      try {
+        const saved = Number.parseFloat(localStorage.getItem(SPLIT_KEY) || '');
+        if (Number.isFinite(saved) && saved >= 22 && saved <= 68) {
+          splitPct = saved;
+          workspace.style.setProperty('--editor-width', `${splitPct}%`);
+          splitter.setAttribute('aria-valuenow', String(Math.round(splitPct)));
+        }
+      } catch {}
+    })();
+
+    let splitDrag = null;
+    splitter.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      splitter.classList.add('is-dragging');
+      try { splitter.setPointerCapture(e.pointerId); } catch {}
+      splitDrag = { pointerId: e.pointerId };
+    });
+    splitter.addEventListener('pointermove', (e) => {
+      if (!splitDrag || e.pointerId !== splitDrag.pointerId) return;
+      const rect = workspace.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const nextPct = ((e.clientX - rect.left) / rect.width) * 100;
+      setSplitPct(nextPct);
+    });
+    function endSplitDrag(e) {
+      if (!splitDrag || (e.pointerId !== undefined && e.pointerId !== splitDrag.pointerId)) return;
+      const pid = splitDrag.pointerId;
+      splitDrag = null;
+      splitter.classList.remove('is-dragging');
+      try {
+        if (splitter.hasPointerCapture(pid)) splitter.releasePointerCapture(pid);
+      } catch {}
+    }
+    splitter.addEventListener('pointerup', endSplitDrag);
+    splitter.addEventListener('pointercancel', endSplitDrag);
+    splitter.addEventListener('dblclick', () => setSplitPct(43));
+    splitter.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); setSplitPct(splitPct - 2); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); setSplitPct(splitPct + 2); }
+      else if (e.key === 'Home') { e.preventDefault(); setSplitPct(22); }
+      else if (e.key === 'End') { e.preventDefault(); setSplitPct(68); }
+    });
+
+    // -------------------------------------------------------------------------
+    // Embedded Font CSS for Self-Contained 2x PNG Export
+    // -------------------------------------------------------------------------
     function bytesToBase64(bytes) {
       const CHUNK = 0x8000;
       let binary = '';
@@ -546,6 +1683,15 @@
       return `${svgMarkup.slice(0, openEnd + 1)}<style>${css}</style>${svgMarkup.slice(openEnd + 1)}`;
     }
 
+    function getExportFilename(ext) {
+      const slug = extractDocumentSlug(editor.value);
+      const base = slug || presetSelect.value.replace(/\.(specdraw|darch)\.(yaml|json)$/, '');
+      return `${base}.${ext}`;
+    }
+
+    // -------------------------------------------------------------------------
+    // Hover Dependency Focus & Camera Controls
+    // -------------------------------------------------------------------------
     function clearHoverFocus() {
       hoveredNodeId = null;
       const svg = svgHost.querySelector('svg');
@@ -564,19 +1710,19 @@
       let edgeCount = 0;
       for (const el of svg.querySelectorAll('[data-from], [data-to]')) {
         const f = el.getAttribute('data-from');
-        const t = el.getAttribute('data-to');
-        if (f === nodeId || t === nodeId) {
+        const tAttr = el.getAttribute('data-to');
+        if (f === nodeId || tAttr === nodeId) {
           if (f) connected.add(f);
-          if (t) connected.add(t);
+          if (tAttr) connected.add(tAttr);
           edgeCount += 1;
         }
       }
       for (const el of svg.querySelectorAll('[data-branch-from], [data-branch-to]')) {
         const f = el.getAttribute('data-branch-from');
-        const t = el.getAttribute('data-branch-to');
-        if (f === nodeId || t === nodeId) {
+        const tAttr = el.getAttribute('data-branch-to');
+        if (f === nodeId || tAttr === nodeId) {
           if (f) connected.add(f);
-          if (t) connected.add(t);
+          if (tAttr) connected.add(tAttr);
           edgeCount += 1;
         }
       }
@@ -589,14 +1735,14 @@
       }
       for (const el of svg.querySelectorAll('.specdraw-edge, .specdraw-pulse, [data-edge-halo], [data-edge-label], [data-seq-arrow]')) {
         const f = el.getAttribute('data-from');
-        const t = el.getAttribute('data-to');
-        if (f === nodeId || t === nodeId) el.classList.add('specdraw-edge-related');
+        const tAttr = el.getAttribute('data-to');
+        if (f === nodeId || tAttr === nodeId) el.classList.add('specdraw-edge-related');
         else el.classList.add('specdraw-dimmed');
       }
       for (const el of svg.querySelectorAll('[data-branch-from], [data-branch-to]')) {
         const f = el.getAttribute('data-branch-from');
-        const t = el.getAttribute('data-branch-to');
-        if (f !== nodeId && t !== nodeId) el.classList.add('specdraw-dimmed');
+        const tAttr = el.getAttribute('data-branch-to');
+        if (f !== nodeId && tAttr !== nodeId) el.classList.add('specdraw-dimmed');
       }
     }
 
@@ -641,35 +1787,111 @@
       scheduleCameraFrame();
     }
 
-    function renderDiagnosticsSafe(diagnostics) {
-      diagBox.replaceChildren();
-      if (!diagnostics || diagnostics.length === 0) {
-        diagBox.textContent = 'All 8 deterministic geometric lint gates passed.';
-        return;
-      }
-      const frag = document.createDocumentFragment();
-      for (const d of diagnostics) {
-        const row = document.createElement('div');
-        row.className = 'diag-row';
-        const code = document.createElement('strong');
-        code.textContent = `[${d.code || 'LINT'}] `;
-        const msg = document.createTextNode(`${d.message || ''} — `);
-        const sug = document.createElement('em');
-        sug.textContent = d.suggestion || '';
-        row.append(code, msg, sug);
-        frag.appendChild(row);
-      }
-      diagBox.appendChild(frag);
-    }
-
+    // -------------------------------------------------------------------------
+    // WASM Bridge & Render Loop
+    // -------------------------------------------------------------------------
     function writeBytes(bytes) {
       const ptr = wasm.wasm_alloc(bytes.length);
       new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
       return ptr;
     }
 
+    function readWasmJsonResult() {
+      const outPtr = wasm.wasm_result_ptr();
+      const outLen = wasm.wasm_result_len();
+      return JSON.parse(dec.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen)));
+    }
+
+    function refreshStatusAndMetrics() {
+      if (lastElapsedMs !== null) {
+        latencyLabel.textContent = tr('wasmLatency', { ms: lastElapsedMs.toFixed(1) });
+      }
+      if (!lastReport) return;
+      if (lastReport.error_count > 0 || !lastReport.ok) {
+        statusBadge.className = 'badge err';
+        statusBadge.textContent = tr('errBadge', {
+          err: lastReport.error_count ?? 1,
+          warn: lastReport.warning_count ?? 0,
+        });
+      } else if ((lastReport.warning_count ?? 0) > 0) {
+        statusBadge.className = 'badge warn';
+        statusBadge.textContent = tr('warnBadge', { warn: lastReport.warning_count });
+      } else {
+        statusBadge.className = 'badge ok';
+        statusBadge.textContent = tr('passBadge', { warn: 0 });
+      }
+      const m = lastReport.metrics || {};
+      metricsLabel.textContent = tr('metricsSummary', {
+        w: lastWidth || 0,
+        h: lastHeight || 0,
+        nodes: m.node_count ?? 0,
+        edges: m.edge_count ?? 0,
+        crossings: m.crossings ?? 0,
+      });
+    }
+
+    function renderDiagnosticsSafe(diagnostics) {
+      diagBox.replaceChildren();
+      const frag = document.createDocumentFragment();
+
+      if (lastImportWarnings.length > 0) {
+        const noteRow = document.createElement('div');
+        noteRow.className = 'diag-row';
+        const code = document.createElement('span');
+        code.className = 'diag-code is-info';
+        code.textContent = `[IMPORT]`;
+        const msg = document.createTextNode(
+          tr('mermaidWarningsTitle', { count: lastImportWarnings.length }) +
+          lastImportWarnings.map((w) => w.message || w.code).join(' · '),
+        );
+        noteRow.append(code, msg);
+        frag.appendChild(noteRow);
+      }
+
+      if (!diagnostics || diagnostics.length === 0) {
+        const okRow = document.createElement('div');
+        okRow.className = 'diag-row';
+        okRow.textContent = tr('allGatesPassed');
+        frag.appendChild(okRow);
+        diagBox.appendChild(frag);
+        return;
+      }
+
+      for (const d of diagnostics) {
+        const lineFromMsg = extractErrorLine(d.message || '');
+        const entityRange = d.entity_id ? locateEntityLineRange(editor.value, d.entity_id) : null;
+        const targetRange = lineFromMsg ? [lineFromMsg, lineFromMsg] : entityRange;
+
+        const row = document.createElement(targetRange ? 'button' : 'div');
+        if (targetRange) row.type = 'button';
+        row.className = targetRange ? 'diag-row is-clickable' : 'diag-row';
+
+        const code = document.createElement('span');
+        const sev = String(d.severity || '').toLowerCase();
+        code.className = `diag-code ${sev === 'error' ? 'is-err' : sev === 'warning' ? 'is-warn' : 'is-info'}`;
+        code.textContent = `[${d.code || 'LINT'}]`;
+
+        const msg = document.createTextNode(`${d.message || ''}${d.suggestion ? ' — ' : ''}`);
+        const sug = document.createElement('span');
+        sug.className = 'diag-sug';
+        sug.textContent = d.suggestion || '';
+        row.append(code, msg, sug);
+
+        if (targetRange) {
+          row.addEventListener('click', () => {
+            selectedLineRange = targetRange;
+            syncIrHighlight();
+            scrollEditorToLine(targetRange[0]);
+          });
+        }
+        frag.appendChild(row);
+      }
+      diagBox.appendChild(frag);
+    }
+
     function renderNow(shouldFit = false) {
       if (!wasm) return;
+      syncCanvasStageTheme();
       const srcBytes = enc.encode(editor.value);
       const ptr = writeBytes(srcBytes);
       const themeMode = Number(themeSelect.value);
@@ -678,12 +1900,15 @@
       const elapsed = performance.now() - t0;
       wasm.wasm_dealloc(ptr, srcBytes.length);
 
-      const outPtr = wasm.wasm_result_ptr();
-      const outLen = wasm.wasm_result_len();
-      const jsonStr = dec.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen));
-      const payload = JSON.parse(jsonStr);
+      const payload = readWasmJsonResult();
+      lastElapsedMs = elapsed;
+      lastReport = payload.report;
 
-      latencyLabel.textContent = `WASM render: ${elapsed.toFixed(1)} ms`;
+      const rep = payload.report || { ok: false, error_count: 1, warning_count: 0, diagnostics: [] };
+      const errDiags = (rep.diagnostics || []).filter((d) => String(d.severity || '').toLowerCase() === 'error');
+      currentErrorLine = extractErrorLine(errDiags);
+      syncIrHighlight();
+
       if (payload.svg) {
         lastSvg = payload.svg;
         lastWidth = Number(payload.width) || 0;
@@ -697,20 +1922,17 @@
         }
       }
 
-      const rep = payload.report;
-      if (rep.ok) {
-        statusBadge.className = 'badge ok';
-        statusBadge.textContent = `PASS · 0 errors (${rep.warning_count} warn)`;
-      } else {
-        statusBadge.className = 'badge err';
-        statusBadge.textContent = `${rep.error_count} errors · ${rep.warning_count} warn`;
-      }
-
-      const m = rep.metrics || {};
-      metricsLabel.textContent =
-        `${payload.width || 0}×${payload.height || 0} · nodes=${m.node_count ?? 0} · edges=${m.edge_count ?? 0} · crossings=${m.crossings ?? 0}`;
-
+      refreshStatusAndMetrics();
       renderDiagnosticsSafe(rep.diagnostics);
+    }
+
+    function setIrSource(text, { shouldFit = true, clearImportNotes = true } = {}) {
+      if (clearImportNotes) lastImportWarnings = [];
+      selectedLineRange = null;
+      currentErrorLine = null;
+      editor.value = text;
+      syncIrHighlight();
+      renderNow(shouldFit);
     }
 
     async function loadPreset(filename, { clearHash = false } = {}) {
@@ -718,72 +1940,132 @@
         history.replaceState(null, '', window.location.pathname + window.location.search);
       }
       const res = await fetch(`./dist/examples/${filename}`);
-      editor.value = await res.text();
-      renderNow(true);
+      const text = await res.text();
+      setIrSource(text, { shouldFit: true });
     }
 
     async function applyShareHash(hash) {
       const decoded = await decodeShareHash(hash);
       if (!decoded.ok) {
-        reportActionStatus(decoded.error || 'Invalid share link', false);
+        reportActionStatus(decoded.error || tr('statusInvalidShare'), false);
         return false;
       }
       if (decoded.theme) {
         themeSelect.value = decoded.theme;
+        syncCanvasStageTheme();
       }
       if (decoded.flow) {
         flowSelect.value = decoded.flow;
         svgHost.dataset.flowMode = decoded.flow;
       }
-      editor.value = decoded.source;
-      renderNow(true);
-      reportActionStatus('Shared diagram loaded', true);
+      setIrSource(decoded.source, { shouldFit: true });
+      reportActionStatus(tr('statusSharedLoaded'), true);
       return true;
     }
 
-    async function boot() {
-      const wasmRes = await fetch('./dist/specdraw_core.wasm');
-      const { instance } = await WebAssembly.instantiate(await wasmRes.arrayBuffer(), {});
-      wasm = instance.exports;
+    async function instantiateWasmStreaming(url) {
+      const res = await fetch(url);
+      if (typeof WebAssembly.instantiateStreaming === 'function') {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('application/wasm')) {
+          try {
+            const { instance } = await WebAssembly.instantiateStreaming(res.clone(), {});
+            return instance;
+          } catch {
+            // Fall through to arrayBuffer instantiation on non-streaming hosts.
+          }
+        }
+      }
+      const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
+      return instance;
+    }
 
-      const fontBuffers = await Promise.all(
-        FONT_SPECS.map((spec) => fetch(spec.url).then((r) => r.arrayBuffer()))
+    async function boot() {
+      applyTranslations();
+      syncCanvasStageTheme();
+      mermaidInput.value = MERMAID_SAMPLES.flow;
+      syncMermaidHighlight(null);
+
+      const hasInitialShare = hasShareHash(window.location.hash);
+      const totalAssets = 1 + FONT_SPECS.length + (hasInitialShare ? 0 : 1);
+      let loadedCount = 0;
+      const markAssetDone = () => {
+        loadedCount += 1;
+        stageLoaderDetail.textContent = tr('loadingStageDetail', { done: loadedCount, total: totalAssets });
+      };
+      stageLoaderDetail.textContent = tr('loadingStageDetail', { done: 0, total: totalAssets });
+
+      // Parallel cold-start fetch: WASM streaming + all 5 fonts + initial preset concurrently.
+      const wasmPromise = instantiateWasmStreaming('./dist/specdraw_core.wasm').then((inst) => {
+        markAssetDone();
+        return inst;
+      });
+      const fontPromises = FONT_SPECS.map((spec) =>
+        fetch(spec.url)
+          .then((r) => r.arrayBuffer())
+          .then((buf) => {
+            markAssetDone();
+            return { spec, bytes: new Uint8Array(buf) };
+          }),
       );
-      loadedFonts = [];
-      for (let i = 0; i < fontBuffers.length; i += 1) {
-        const bytes = new Uint8Array(fontBuffers[i]);
-        loadedFonts.push({ spec: FONT_SPECS[i], bytes });
+      const presetPromise = hasInitialShare
+        ? Promise.resolve(null)
+        : fetch(`./dist/examples/${presetSelect.value}`)
+            .then((r) => r.text())
+            .then((txt) => {
+              markAssetDone();
+              return txt;
+            });
+
+      const [instance, fonts, initialPresetText] = await Promise.all([
+        wasmPromise,
+        Promise.all(fontPromises),
+        presetPromise,
+      ]);
+
+      wasm = instance.exports;
+      loadedFonts = fonts;
+      for (const { bytes } of loadedFonts) {
         const ptr = writeBytes(bytes);
         wasm.wasm_load_font(ptr, bytes.length);
         wasm.wasm_dealloc(ptr, bytes.length);
       }
       wasm.wasm_init_engine();
-      mermaidInput.value = MERMAID_FLOW_SAMPLE;
-      if (hasShareHash(window.location.hash)) {
+
+      if (hasInitialShare) {
         const restored = await applyShareHash(window.location.hash);
         if (!restored) {
           await loadPreset(presetSelect.value);
         }
-      } else {
-        await loadPreset(presetSelect.value);
+      } else if (initialPresetText !== null) {
+        setIrSource(initialPresetText, { shouldFit: true });
       }
+      stageLoader.hidden = true;
     }
 
-    // Pan / wheel-zoom / hover dependency focus / double-click Fit on preview stage.
+    // -------------------------------------------------------------------------
+    // Canvas Pan / Zoom / Hover Focus / Click-to-Locate IR Source
+    // -------------------------------------------------------------------------
     canvasStage.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
       if (e.target.closest('[data-no-pan]')) return;
       clearHoverFocus();
       e.preventDefault();
       try { canvasStage.setPointerCapture(e.pointerId); } catch {}
+      const nodeEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-node]') : null;
+      const rawNode = nodeEl && svgHost.contains(nodeEl) ? nodeEl.getAttribute('data-node') || '' : '';
+      const clickedNodeId = rawNode.endsWith('_footer') ? rawNode.slice(0, -7) : rawNode;
       panState = {
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
         panX: camera.panX,
         panY: camera.panY,
+        moved: false,
+        clickedNodeId: clickedNodeId || null,
       };
     });
+
     canvasStage.addEventListener('pointermove', (e) => {
       if (!panState) {
         const nodeEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-node]') : null;
@@ -796,26 +2078,44 @@
         return;
       }
       if (e.pointerId !== panState.pointerId) return;
-      camera.panX = panState.panX + (e.clientX - panState.startX);
-      camera.panY = panState.panY + (e.clientY - panState.startY);
+      const dx = e.clientX - panState.startX;
+      const dy = e.clientY - panState.startY;
+      if (Math.hypot(dx, dy) > 4) panState.moved = true;
+      camera.panX = panState.panX + dx;
+      camera.panY = panState.panY + dy;
       scheduleCameraFrame();
     });
-    function endPan(e) {
+
+    function endPan(e, isUp) {
       if (!panState || (e.pointerId !== undefined && e.pointerId !== panState.pointerId)) return;
-      const pid = panState.pointerId;
+      const finished = panState;
       panState = null;
       try {
-        if (canvasStage.hasPointerCapture(pid)) {
-          canvasStage.releasePointerCapture(pid);
+        if (canvasStage.hasPointerCapture(finished.pointerId)) {
+          canvasStage.releasePointerCapture(finished.pointerId);
         }
       } catch {}
+      if (isUp && !finished.moved) {
+        if (finished.clickedNodeId) {
+          const range = locateEntityLineRange(editor.value, finished.clickedNodeId, 'node');
+          if (range) {
+            selectedLineRange = range;
+            syncIrHighlight();
+            scrollEditorToLine(range[0]);
+          }
+        } else if (selectedLineRange !== null) {
+          selectedLineRange = null;
+          syncIrHighlight();
+        }
+      }
     }
-    canvasStage.addEventListener('pointerup', endPan);
-    canvasStage.addEventListener('pointercancel', endPan);
-    canvasStage.addEventListener('lostpointercapture', endPan);
+    canvasStage.addEventListener('pointerup', (e) => endPan(e, true));
+    canvasStage.addEventListener('pointercancel', (e) => endPan(e, false));
+    canvasStage.addEventListener('lostpointercapture', (e) => endPan(e, false));
     canvasStage.addEventListener('pointerleave', () => {
       if (!panState) clearHoverFocus();
     });
+
     canvasStage.addEventListener('wheel', (e) => {
       e.preventDefault();
       const dx = Number(e.deltaX) || 0;
@@ -848,6 +2148,7 @@
       clearTimeout(wheelGestureTimer);
       wheelGestureTimer = setTimeout(() => { wheelGestureMode = null; }, 180);
     }, { passive: false });
+
     canvasStage.addEventListener('dblclick', (e) => {
       if (!e.target.closest('[data-no-pan]')) fitCanvas();
     });
@@ -868,10 +2169,36 @@
     });
     fitBtn.addEventListener('click', fitCanvas);
 
+    // -------------------------------------------------------------------------
+    // Editor Input, YAML/JSON Switch, Presets & Hash Restoration
+    // -------------------------------------------------------------------------
     editor.addEventListener('input', () => {
+      selectedLineRange = null;
+      syncIrHighlight();
       clearTimeout(renderTimer);
       renderTimer = setTimeout(() => renderNow(false), 120);
     });
+
+    function convertIrFormat(toJson) {
+      if (!wasm || !wasm.wasm_convert_format) return;
+      const currentFmt = detectHighlightFormat(editor.value);
+      if ((toJson && currentFmt === 'json') || (!toJson && currentFmt === 'yaml')) return;
+      const srcBytes = enc.encode(editor.value);
+      const ptr = writeBytes(srcBytes);
+      wasm.wasm_convert_format(ptr, srcBytes.length, toJson ? 1 : 0);
+      wasm.wasm_dealloc(ptr, srcBytes.length);
+      const payload = readWasmJsonResult();
+      if (payload.ok && payload.output) {
+        setIrSource(payload.output, { shouldFit: false, clearImportNotes: false });
+        reportActionStatus(tr('statusConvertedFormat', { fmt: toJson ? 'JSON' : 'YAML' }), true);
+      } else {
+        reportActionStatus(tr('statusConvertFormatFailed'), false);
+      }
+    }
+
+    fmtYamlBtn.addEventListener('click', () => convertIrFormat(false));
+    fmtJsonBtn.addEventListener('click', () => convertIrFormat(true));
+
     presetSelect.addEventListener('change', () => loadPreset(presetSelect.value, { clearHash: true }));
     window.addEventListener('hashchange', () => {
       if (wasm && hasShareHash(window.location.hash)) {
@@ -883,13 +2210,100 @@
       svgHost.dataset.flowMode = flowSelect.value;
     });
 
-    // Native <dialog closedby="any"> Mermaid importer with Safari pointer-bounds light-dismiss fallback.
+    // -------------------------------------------------------------------------
+    // Local File Open & Drag-and-Drop (.specdraw.yaml / .specdraw.json / .mmd)
+    // -------------------------------------------------------------------------
+    function importMermaidSource(source, { enhance = true, asArch = false, closeDialog = false } = {}) {
+      if (!wasm || (!wasm.wasm_import_mermaid_opts && !wasm.wasm_import_mermaid)) return false;
+      const srcBytes = enc.encode(source);
+      const ptr = writeBytes(srcBytes);
+      const flags = (enhance ? 1 : 0) | (asArch ? 2 : 0);
+      if (wasm.wasm_import_mermaid_opts) {
+        wasm.wasm_import_mermaid_opts(ptr, srcBytes.length, flags);
+      } else {
+        wasm.wasm_import_mermaid(ptr, srcBytes.length);
+      }
+      wasm.wasm_dealloc(ptr, srcBytes.length);
+      const payload = readWasmJsonResult();
+      if (payload.ok && payload.yaml) {
+        mermaidError.textContent = '';
+        if (closeDialog) mermaidDialog.close();
+        lastImportWarnings = Array.isArray(payload.warnings) ? payload.warnings : [];
+        setIrSource(payload.yaml, { shouldFit: true, clearImportNotes: false });
+        reportActionStatus(
+          asArch ? tr('statusMermaidImportedArch') : tr('statusMermaidImported'),
+          true,
+        );
+        return true;
+      }
+      const errMsg = `${tr('mermaidErrorPrefix')}${payload.error || 'unknown'}`;
+      if (closeDialog) {
+        mermaidError.textContent = errMsg;
+        syncMermaidHighlight(extractErrorLine(payload.error || ''));
+      } else {
+        reportActionStatus(errMsg, false);
+      }
+      return false;
+    }
+
+    async function loadLocalFile(file) {
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.mmd') || lower.endsWith('.mermaid')) {
+          importMermaidSource(text, { enhance: true, asArch: false, closeDialog: false });
+        } else {
+          setIrSource(text, { shouldFit: true });
+          reportActionStatus(tr('statusFileLoaded', { name: file.name }), true);
+        }
+      } catch {
+        reportActionStatus(tr('statusFileFailed'), false);
+      }
+    }
+
+    openFileBtn.addEventListener('click', () => openFileInput.click());
+    openFileInput.addEventListener('change', () => {
+      const file = openFileInput.files && openFileInput.files[0];
+      openFileInput.value = '';
+      if (file) loadLocalFile(file);
+    });
+
+    window.addEventListener('dragenter', (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      e.preventDefault();
+      dragDepth += 1;
+      dropOverlay.hidden = false;
+    });
+    window.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    window.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dropOverlay.hidden = true;
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      dropOverlay.hidden = true;
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) loadLocalFile(file);
+    });
+
+    // -------------------------------------------------------------------------
+    // Native <dialog closedby="any"> Mermaid Importer with Syntax Highlighting
+    // -------------------------------------------------------------------------
     importMmdBtn.addEventListener('click', () => {
       mermaidError.textContent = '';
-      if (!mermaidInput.value.trim()) mermaidInput.value = MERMAID_FLOW_SAMPLE;
+      if (!mermaidInput.value.trim()) mermaidInput.value = MERMAID_SAMPLES.flow;
+      syncMermaidHighlight(null);
       mermaidDialog.showModal();
     });
     mermaidCancelBtn.addEventListener('click', () => mermaidDialog.close());
+    mermaidCloseX.addEventListener('click', () => mermaidDialog.close());
+
     if (!('closedBy' in HTMLDialogElement.prototype)) {
       const outside = (e, dialog) => {
         const r = dialog.getBoundingClientRect();
@@ -903,61 +2317,40 @@
         if (pressedOutside && outside(e, mermaidDialog)) mermaidDialog.close();
       });
     }
-    mmdSampleFlowBtn.addEventListener('click', () => {
+
+    mermaidInput.addEventListener('input', () => {
       mermaidError.textContent = '';
-      mermaidInput.value = MERMAID_FLOW_SAMPLE;
+      syncMermaidHighlight(null);
     });
-    mmdSampleSeqBtn.addEventListener('click', () => {
-      mermaidError.textContent = '';
-      mermaidInput.value = MERMAID_SEQ_SAMPLE;
-    });
-    mmdSampleMindmapBtn.addEventListener('click', () => {
-      mermaidError.textContent = '';
-      mermaidInput.value = MERMAID_MINDMAP_SAMPLE;
-    });
-    mmdSampleClassBtn.addEventListener('click', () => {
-      mermaidError.textContent = '';
-      mermaidInput.value = MERMAID_CLASS_SAMPLE;
-    });
-    mmdSampleErBtn.addEventListener('click', () => {
-      mermaidError.textContent = '';
-      mermaidInput.value = MERMAID_ER_SAMPLE;
-    });
-    mmdSampleStateBtn.addEventListener('click', () => {
-      mermaidError.textContent = '';
-      mermaidInput.value = MERMAID_STATE_SAMPLE;
-    });
-    mmdSampleC4Btn.addEventListener('click', () => {
-      mermaidError.textContent = '';
-      mermaidInput.value = MERMAID_C4_SAMPLE;
-    });
-    mmdSampleGanttBtn.addEventListener('click', () => {
-      mermaidError.textContent = '';
-      mermaidInput.value = MERMAID_GANTT_SAMPLE;
-    });
+
+    const sampleBindings = [
+      ['mmd-sample-flow', 'flow'],
+      ['mmd-sample-seq', 'seq'],
+      ['mmd-sample-mindmap', 'mindmap'],
+      ['mmd-sample-class', 'class'],
+      ['mmd-sample-er', 'er'],
+      ['mmd-sample-state', 'state'],
+      ['mmd-sample-c4', 'c4'],
+      ['mmd-sample-gantt', 'gantt'],
+    ];
+    for (const [btnId, sampleKey] of sampleBindings) {
+      const btn = document.getElementById(btnId);
+      if (btn) {
+        btn.addEventListener('click', () => {
+          mermaidError.textContent = '';
+          mermaidInput.value = MERMAID_SAMPLES[sampleKey];
+          mermaidInput.scrollTop = 0;
+          syncMermaidHighlight(null);
+        });
+      }
+    }
+
     mermaidConvertBtn.addEventListener('click', () => {
-      if (!wasm || (!wasm.wasm_import_mermaid_opts && !wasm.wasm_import_mermaid)) return;
-      const srcBytes = enc.encode(mermaidInput.value);
-      const ptr = writeBytes(srcBytes);
-      const flags = (mermaidEnhanceCb.checked ? 1 : 0) | (mermaidAsArchCb.checked ? 2 : 0);
-      if (wasm.wasm_import_mermaid_opts) {
-        wasm.wasm_import_mermaid_opts(ptr, srcBytes.length, flags);
-      } else {
-        wasm.wasm_import_mermaid(ptr, srcBytes.length);
-      }
-      wasm.wasm_dealloc(ptr, srcBytes.length);
-      const outPtr = wasm.wasm_result_ptr();
-      const outLen = wasm.wasm_result_len();
-      const payload = JSON.parse(dec.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen)));
-      if (payload.ok && payload.yaml) {
-        mermaidError.textContent = '';
-        mermaidDialog.close();
-        editor.value = payload.yaml;
-        renderNow(true);
-        reportActionStatus(flags & 2 ? 'Imported as Layered Arch' : 'Mermaid imported', true);
-      } else {
-        mermaidError.textContent = `Mermaid import error: ${payload.error || 'unknown'}`;
-      }
+      importMermaidSource(mermaidInput.value, {
+        enhance: mermaidEnhanceCb.checked,
+        asArch: mermaidAsArchCb.checked,
+        closeDialog: true,
+      });
     });
 
     upgradeArchBtn.addEventListener('click', () => {
@@ -966,45 +2359,46 @@
       const ptr = writeBytes(srcBytes);
       wasm.wasm_convert_to_arch(ptr, srcBytes.length);
       wasm.wasm_dealloc(ptr, srcBytes.length);
-      const outPtr = wasm.wasm_result_ptr();
-      const outLen = wasm.wasm_result_len();
-      const payload = JSON.parse(dec.decode(new Uint8Array(wasm.memory.buffer, outPtr, outLen)));
+      const payload = readWasmJsonResult();
       if (payload.ok && payload.yaml) {
-        editor.value = payload.yaml;
-        renderNow(true);
-        reportActionStatus('Upgraded to Layered Arch', true);
+        setIrSource(payload.yaml, { shouldFit: true });
+        reportActionStatus(tr('statusUpgradedArch'), true);
       } else {
-        reportActionStatus(payload.error || 'Upgrade failed', false);
+        reportActionStatus(payload.error || tr('statusUpgradeFailed'), false);
       }
     });
 
+    // -------------------------------------------------------------------------
+    // Live Toast Status, Share Link, Clipboard & Export Actions
+    // -------------------------------------------------------------------------
     let statusTimer = null;
     let lastStatusAnnouncement = '';
     function reportActionStatus(message, ok = true) {
       clearTimeout(statusTimer);
-      copyStatus.removeAttribute('data-visible');
-      copyStatus.removeAttribute('data-failed');
+      stageToast.removeAttribute('data-visible');
+      stageToast.removeAttribute('data-failed');
       let announced = message;
       if (announced === lastStatusAnnouncement) announced += '\u00A0';
       lastStatusAnnouncement = announced;
-      copyStatus.textContent = '';
-      if (!ok) copyStatus.setAttribute('data-failed', '');
-      copyStatus.setAttribute('data-visible', '');
-      requestAnimationFrame(() => { copyStatus.textContent = announced; });
+      stageToast.textContent = '';
+      if (!ok) stageToast.setAttribute('data-failed', '');
+      stageToast.setAttribute('data-visible', '');
+      requestAnimationFrame(() => { stageToast.textContent = announced; });
       statusTimer = setTimeout(() => {
-        copyStatus.removeAttribute('data-visible');
-        copyStatus.removeAttribute('data-failed');
-        copyStatus.textContent = '';
-      }, 2200);
+        stageToast.removeAttribute('data-visible');
+        stageToast.removeAttribute('data-failed');
+        stageToast.textContent = '';
+      }, 2400);
     }
 
-    async function writeTextClipboard(text, label) {
+    async function writeTextClipboard(text, labelKey) {
       if (!text) return;
+      const label = tr(labelKey);
       try {
         await navigator.clipboard.writeText(text);
-        reportActionStatus(`${label} copied`, true);
+        reportActionStatus(tr('statusCopied', { label }), true);
       } catch {
-        reportActionStatus(`${label} copy failed`, false);
+        reportActionStatus(tr('statusCopyFailed', { label }), false);
       }
     }
 
@@ -1015,22 +2409,25 @@
         flow: flowSelect.value,
       });
       if (!encoded.ok) {
-        reportActionStatus(encoded.error || 'Share failed', false);
+        reportActionStatus(encoded.error || tr('statusShareFailed'), false);
         return;
       }
       history.replaceState(null, '', encoded.hash);
-      await writeTextClipboard(window.location.href, 'Share link');
+      await writeTextClipboard(window.location.href, 'labelShareLink');
     });
 
-    copyIrBtn.addEventListener('click', () => {
-      writeTextClipboard(editor.value, 'IR');
+    copyIrBtn.addEventListener('click', () => writeTextClipboard(editor.value, 'labelIr'));
+    copyIrMenuBtn.addEventListener('click', () => {
+      closeExportPanel();
+      writeTextClipboard(editor.value, 'labelIr');
     });
-
     copySvgBtn.addEventListener('click', () => {
-      writeTextClipboard(lastSvg, 'SVG');
+      closeExportPanel();
+      writeTextClipboard(lastSvg, 'labelSvg');
     });
 
     downloadPngBtn.addEventListener('click', async () => {
+      closeExportPanel();
       if (!lastSvg || !lastWidth || !lastHeight) return;
       downloadPngBtn.disabled = true;
       const selfContainedSvg = embedFontsInSvg(lastSvg);
@@ -1061,14 +2458,14 @@
         try {
           const a = document.createElement('a');
           a.href = pngUrl;
-          a.download = presetSelect.value.replace(/\.(specdraw|darch)\.yaml$/, '.png');
+          a.download = getExportFilename('png');
           a.click();
-          reportActionStatus('PNG (2×) downloaded', true);
+          reportActionStatus(tr('statusPngDownloaded'), true);
         } finally {
           URL.revokeObjectURL(pngUrl);
         }
       } catch {
-        reportActionStatus('PNG export failed', false);
+        reportActionStatus(tr('statusPngFailed'), false);
       } finally {
         URL.revokeObjectURL(svgUrl);
         downloadPngBtn.disabled = false;
@@ -1076,20 +2473,22 @@
     });
 
     downloadBtn.addEventListener('click', () => {
+      closeExportPanel();
       if (!lastSvg) return;
       const blob = new Blob([lastSvg], { type: 'image/svg+xml;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = presetSelect.value.replace(/\.(specdraw|darch)\.yaml$/, '.svg');
+      a.download = getExportFilename('svg');
       a.click();
       URL.revokeObjectURL(url);
-      reportActionStatus('SVG downloaded', true);
+      reportActionStatus(tr('statusSvgDownloaded'), true);
     });
 
     boot().catch((err) => {
+      stageLoader.hidden = true;
       statusBadge.className = 'badge err';
-      statusBadge.textContent = 'Boot error';
+      statusBadge.textContent = tr('bootError');
       diagBox.textContent = String(err);
     });
   </script>
