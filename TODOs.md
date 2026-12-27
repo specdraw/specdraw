@@ -304,6 +304,24 @@
   - 升级 `docs/ir-spec-v0.1.md` 覆盖全部 9 大图种（补充 `class`/`er`/`state`/`c4`/`gantt`）、云原生形态（`cloud`/`gateway`/`cache`/`user`）、5 套主题、内联连线样式与 `overrides` 完整契约
   - 更新 `docs/vision-and-roadmap.md` 同步 Stage 11 已落地的 Studio 中英双语界面与 v0.7 现状；跑通全部 6 项强制门禁、`share_test.mjs`、`install.sh --dry-run`、`cargo doc -D warnings` 与 `cargo publish --dry-run`
 
+---
+
+## Stage 15 — Live WASM Playground 语法高亮、顶栏与响应式布局修复、深色模式、交互体验与双语升级
+
+- [x] **S15.1** *(DONE)*: 在 `specdraw-core::wasm` 补充零增量 `wasm_convert_format`（YAML ↔ JSON 无损互转）及原生单元测试（提交 `ad5b3d0`；复用 `Document::parse` / `to_yaml` / `to_json_pretty`，覆盖 YAML → JSON → YAML 无损往返与非法语法反向校验，通过 `fmt`/`clippy -D warnings`/`wasm::tests` 与 `wasm32` 检查）
+  - 在 `crates/specdraw-core/src/wasm.rs` 暴露 `wasm_convert_format(ptr, len, to_json)` 与纯 Rust 内核 `convert_format_json_payload`，复用已有 `Document::parse` / `to_yaml` / `to_json_pretty`
+  - 覆盖 YAML → JSON → YAML 无损往返及非法语法报错反向测试
+- [x] **S15.2** *(DONE)*: 实现零依赖语法高亮模块 `playground/highlight.mjs`、中英双语模块 `playground/i18n.mjs` 及完整 Node 单元测试 `playground/highlight_test.mjs`（提交 `1652c1c`；覆盖 9 份黄金 IR 样例、全量 Mermaid 语料、XSS 反向转义、安全 `meta.slug` 提取、实体行定位、键盘缩进及中英词条键一致性校验，Node 测试全绿）
+  - 复刻 Studio 同款 YAML / JSON 及全 8 种 Mermaid 方言高亮词法、错误行号提取、实体源码定位、`meta.slug` 提取与 `Tab`/`Shift+Tab`/`Enter` 缩进逻辑，严格 HTML 转义防 XSS
+  - 编写 `playground/highlight_test.mjs` 覆盖 9 份黄金 IR 样例、8 份 Mermaid 语料、XSS 反向用例与 `en`/`zh` 词条键完整性校验
+- [x] **S15.3** *(DONE)*: 全面升级 `playground/index.html`（P0 顶栏防裁切与语法高亮 + P1 深色模式/舞台自适应/拖拽分栏/节点定位/文件拖入/并行流式启动 + P2 中英双语切换）（提交 `9588bb2`；重构顶栏与原生 Popover 导出面板，接入 YAML/JSON/Mermaid 实时语法高亮、行号槽、错误行标红与缩进快捷键，落地防闪双态深色模式与画布主题舞台自适应、可拖拽分栏、节点/诊断定位源码、按 `meta.slug` 命名导出、本地文件拖入、并行 `Promise.all` 流式启动及中英双语切换）
+  - 重构顶栏与编辑器工具栏消除折行与右边缘截断；为主 IR 编辑器与 Mermaid 弹窗落地行号槽、同步滚动高亮叠加层、错误行标红与缩进快捷键
+  - 按 Modern Web Guidance 落地 `<meta name="color-scheme">` + FOUC 防闪 + `light-dark()` 双态深色模式与画布主题舞台自适应、原生 Popover 导出面板、可拖拽分隔条、点击节点/诊断跳转源码、按 `meta.slug` 导出文件名、拖拽导入本地文件、并行 `Promise.all` + `instantiateStreaming` 冷启动及中英双语切换
+- [x] **S15.4** *(DONE)*: 重编 WASM Playground 产物、同步 CI/Pages/Release 工作流与文档，完成全仓门禁与真实浏览器视觉验收（提交 `56fcce8`；`specdraw_core.wasm` 实测 `2.82 MiB` / gzip `0.99 MiB`，全仓 198/198 Rust 测试 + `wasm::tests`、`fmt`/`clippy -D warnings`、双 `wasm32` 检查、三项 JS 单测及 Playwright `1280×800` 明暗/中英文/YAML↔JSON/Mermaid 弹窗/节点定位/错误行标红实机视觉验收全绿且 0 控制台报错）
+  - 同步 `.github/workflows/{ci,pages,release}.yml` 与 `playground/README.md` 纳入 `highlight.mjs` / `i18n.mjs` 及 `node playground/highlight_test.mjs` 门禁
+  - 执行 `./playground/build-wasm.sh` 验证 `specdraw_core.wasm` 体积，通过全仓 6 项强制门禁 + Node 测试 + 本地真实浏览器明暗/双语视觉截图验收
+
+
 
 
 
