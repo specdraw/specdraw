@@ -7,6 +7,13 @@ Zero Node.js, zero Chromium, zero external process dependencies. Ships with bund
 ## Installation
 
 ```bash
+# Prebuilt binary via cargo-binstall (no Rust compilation wait)
+cargo binstall specdraw-cli
+
+# Or one-liner shell installer (macOS arm64/x86_64 & Linux x86_64, with SHA-256 verification)
+curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+
+# Or compile from crates.io (Rust 1.89+)
 cargo install specdraw-cli
 ```
 
@@ -34,8 +41,14 @@ specdraw validate order.specdraw.yaml flow.specdraw.yaml --strict
 specdraw render order.specdraw.yaml --out-dir ./exports --formats svg,png,pdf --themes both
 specdraw render order.specdraw.yaml --stdout > order.svg
 
-# 7. Export Draft 2020-12 JSON Schema for the canonical IR v0.1 contract
+# 7. Watch files for instant debounced re-renders on save (reuses one bundled engine)
+specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes both
+
+# 8. Export Draft 2020-12 JSON Schema for the canonical IR v0.1 contract
 specdraw schema --kind flowchart
+
+# 9. Generate shell completions (bash | zsh | fish | powershell)
+specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
 ## AI Agent Stdio MCP Server

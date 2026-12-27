@@ -9,6 +9,7 @@
 **English** | [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/specdraw/specdraw/actions/workflows/ci.yml/badge.svg)](https://github.com/specdraw/specdraw/actions/workflows/ci.yml)
+[![Live Playground](https://img.shields.io/badge/Live%20Playground-WASM-ea580c.svg)](https://specdraw.github.io/specdraw/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
@@ -52,31 +53,40 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` �
   - Topology edits (adding/deleting edges or nodes) automatically freeze existing node coordinates via backward-compatible `overrides.nodes.<id>.{x, y}` for `0px` jump stability, paired with one-click `Auto-Layout` and 60fps interactive edge waypoints (`overrides.edges[*].waypoints`).
 - **Native Dioxus 0.7 Desktop App & Zero-Backend WASM Playground**:
   - **SpecDraw Desktop** (`crates/specdraw-studio`, built with Dioxus 0.7 & [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)) delivers a native bilingual (**English / 简体中文**) 3-pane workbench with `Settings (⌘,)` (locale, chrome appearance decoupling, bundled `Maple Mono CN` / custom code font & size, defaults), collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, syntax-highlighted IR & Mermaid editors with Canvas ↔ IR line sync & debounced Auto-Apply, 4-way node port drag-to-connect & edge endpoint reconnect/disconnect, SVG visual connector builder, 5 compact context menus, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, macOS trackpad 2-finger pan & pinch/`⌘+wheel` zoom, toggleable pure-SVG Minimap (`M`), non-blocking background **Copy 2× PNG** (`⇧⌘C`) & multi-theme **Export Bundle**, OS **Copy SVG** (`⌥⌘C`) / **Copy IR**, native Save As (SVG / PNG / PDF), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
-  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`4.84 MiB` optimized, `< 5 MiB` budget, zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/) with all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
+  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`2.79 MiB` raw / `0.98 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.github.io/specdraw/)** (source in [playground/](playground/)) with all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
 
 ---
 
 ## Quick Start
 
-### 1. Build CLI & Render a Diagram
+### 1. Install CLI & Render a Diagram
 
 ```bash
-cargo build --release -p specdraw-cli
+# Prebuilt binary (no Rust compilation wait): cargo-binstall or curl installer (SHA-256 verified)
+cargo binstall specdraw-cli
+# curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# Or from crates.io / source: cargo install specdraw-cli
 
 # Generate a starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
-./target/release/specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
+specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
 # Run layout + A* routing + all 8 deterministic geometric lint gates (supports batch multi-file input)
-./target/release/specdraw validate order.specdraw.yaml --strict
+specdraw validate order.specdraw.yaml --strict
 
 # Render Light & Dark SVG + 2x PNG + vector PDF (or --themes blueprint|academic|sketch|all, or --stdout for SVG piping)
-./target/release/specdraw render order.specdraw.yaml \
+specdraw render order.specdraw.yaml \
   --out-dir ./exports \
   --formats svg,png,pdf \
   --themes both
 
 # Format canonical YAML/JSON and prune orphan overrides in place
-./target/release/specdraw fmt order.specdraw.yaml --prune-overrides --in-place
+specdraw fmt order.specdraw.yaml --prune-overrides --in-place
+
+# Watch files for instant debounced re-renders on save (reuses one bundled engine)
+specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes both
+
+# Generate shell completions (bash | zsh | fish | powershell)
+specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
 ### 2. Import Existing Mermaid Diagrams & Upgrade Flowchart → Layered Arch
@@ -121,7 +131,9 @@ Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Ap
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 ```
 
-### 5. Build Zero-Backend Browser WASM Playground
+### 5. Try or Build the Zero-Backend Browser WASM Playground
+
+Open the live deployment at **<https://specdraw.github.io/specdraw/>** (with one-click `#v=1&z=...` shareable links), or build locally:
 
 ```bash
 ./playground/build-wasm.sh
@@ -155,7 +167,7 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 | Crate / Path | Role | Boundary |
 | :--- | :--- | :--- |
 | `crates/specdraw-core` | IR v0.1, Mermaid importer, `cosmic-text` shaper, 9 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
-| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`render`/`schema`) & 7-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
+| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`render`/`watch`/`schema`/`completions`) & 7-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
 | `crates/specdraw-studio` | Native bilingual **SpecDraw** Desktop App (Dioxus 0.7 + `dioxus-shadcn`) with `Settings (⌘,)`, live watching, background PNG/PDF export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
 | `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 9 zero-lint examples) | Strictly synced with `specdraw-core` schema |
 | `playground/` | Zero-backend WASM browser playground (all 9 kinds, 5 themes, Mermaid import + enhance/arch upgrade, font-consistent 2× PNG download) | Strict no-`'unsafe-eval'` CSP |

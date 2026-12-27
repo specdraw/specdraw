@@ -34,3 +34,11 @@ expect_used = "deny"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -3,6 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Zero-backend Pure-Rust WASM Playground for SpecDraw — compile declarative YAML/JSON IR or Mermaid into publication-grade SVG & 2x PNG across 9 engineering diagram kinds and 5 WCAG-AA themes." />
+  <meta property="og:title" content="SpecDraw — Pure-Rust WASM Playground" />
+  <meta property="og:description" content="Zero-backend declarative engineering diagram engine in WebAssembly: 9 diagram kinds, 5 themes, 8-gate geometric lint, Mermaid import, and shareable URLs." />
+  <meta property="og:image" content="./specdraw-og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
   <title>SpecDraw — Pure-Rust WASM Playground</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='7' fill='%230f172a' stroke='%23475569' stroke-width='0.8'/%3E%3Cpath d='M14 9H9.5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h13a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H21' fill='none' stroke='%23f97316' stroke-width='2.4' stroke-linecap='butt' stroke-linejoin='round'/%3E%3Cpolygon points='18.6,23 21.3,21.1 21.3,24.9' fill='%23ea580c'/%3E%3Crect x='13.8' y='6.2' width='12.4' height='5.6' rx='1.5' fill='%2338bdf8'/%3E%3Crect x='5.8' y='20.2' width='12.4' height='5.6' rx='1.5' fill='%23f8fafc'/%3E%3C/svg%3E" />
   <style>
@@ -51,6 +56,17 @@
     .brand h1 { margin: 0; font-size: 16px; font-weight: 700; font-family: 'Inter', -apple-system, sans-serif; letter-spacing: -0.02em; }
     .brand h1 .accent { color: var(--accent); }
     .brand span { font-size: 12px; color: var(--muted); }
+    .brand-link {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-decoration: none;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .brand-link:hover { color: var(--ink); background: #f1f5f9; }
+    .brand-link:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
     .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     select, button {
       font: inherit;
@@ -312,6 +328,7 @@
       </svg>
       <h1>Spec<span class="accent">Draw</span></h1>
       <span>Zero-Backend Pure-Rust WASM Playground (IR v0.1)</span>
+      <a class="brand-link" href="https://github.com/specdraw/specdraw" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
     <div class="controls">
       <select id="preset-select" aria-label="Example diagram">
@@ -340,6 +357,7 @@
       </select>
       <button id="import-mmd-btn" type="button">Import Mermaid</button>
       <button id="upgrade-arch-btn" type="button" hidden title="Upgrade active Flowchart to 12-column Layered Architecture">Upgrade → Arch</button>
+      <button id="share-link-btn" type="button">Share Link</button>
       <button id="copy-ir-btn" type="button">Copy IR</button>
       <button id="copy-svg-btn" type="button">Copy SVG</button>
       <button id="download-png-btn" type="button">Download PNG (2×)</button>
@@ -413,6 +431,8 @@
   </dialog>
 
   <script type="module">
+    import { decodeShareHash, encodeShareHash, hasShareHash } from './share.mjs';
+
     const FONT_SPECS = [
       { family: 'Inter', weight: 400, format: 'truetype', mime: 'font/ttf', url: './dist/fonts/Inter-Regular.ttf' },
       { family: 'Inter', weight: 700, format: 'truetype', mime: 'font/ttf', url: './dist/fonts/Inter-Bold.ttf' },
@@ -451,6 +471,7 @@
     const latencyLabel = document.getElementById('latency-label');
     const importMmdBtn = document.getElementById('import-mmd-btn');
     const upgradeArchBtn = document.getElementById('upgrade-arch-btn');
+    const shareLinkBtn = document.getElementById('share-link-btn');
     const copyIrBtn = document.getElementById('copy-ir-btn');
     const copySvgBtn = document.getElementById('copy-svg-btn');
     const downloadPngBtn = document.getElementById('download-png-btn');
@@ -692,10 +713,32 @@
       renderDiagnosticsSafe(rep.diagnostics);
     }
 
-    async function loadPreset(filename) {
+    async function loadPreset(filename, { clearHash = false } = {}) {
+      if (clearHash && hasShareHash(window.location.hash)) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
       const res = await fetch(`./dist/examples/${filename}`);
       editor.value = await res.text();
       renderNow(true);
+    }
+
+    async function applyShareHash(hash) {
+      const decoded = await decodeShareHash(hash);
+      if (!decoded.ok) {
+        reportActionStatus(decoded.error || 'Invalid share link', false);
+        return false;
+      }
+      if (decoded.theme) {
+        themeSelect.value = decoded.theme;
+      }
+      if (decoded.flow) {
+        flowSelect.value = decoded.flow;
+        svgHost.dataset.flowMode = decoded.flow;
+      }
+      editor.value = decoded.source;
+      renderNow(true);
+      reportActionStatus('Shared diagram loaded', true);
+      return true;
     }
 
     async function boot() {
@@ -716,7 +759,14 @@
       }
       wasm.wasm_init_engine();
       mermaidInput.value = MERMAID_FLOW_SAMPLE;
-      await loadPreset(presetSelect.value);
+      if (hasShareHash(window.location.hash)) {
+        const restored = await applyShareHash(window.location.hash);
+        if (!restored) {
+          await loadPreset(presetSelect.value);
+        }
+      } else {
+        await loadPreset(presetSelect.value);
+      }
     }
 
     // Pan / wheel-zoom / hover dependency focus / double-click Fit on preview stage.
@@ -822,7 +872,12 @@
       clearTimeout(renderTimer);
       renderTimer = setTimeout(() => renderNow(false), 120);
     });
-    presetSelect.addEventListener('change', () => loadPreset(presetSelect.value));
+    presetSelect.addEventListener('change', () => loadPreset(presetSelect.value, { clearHash: true }));
+    window.addEventListener('hashchange', () => {
+      if (wasm && hasShareHash(window.location.hash)) {
+        applyShareHash(window.location.hash);
+      }
+    });
     themeSelect.addEventListener('change', () => renderNow(false));
     flowSelect.addEventListener('change', () => {
       svgHost.dataset.flowMode = flowSelect.value;
@@ -952,6 +1007,20 @@
         reportActionStatus(`${label} copy failed`, false);
       }
     }
+
+    shareLinkBtn.addEventListener('click', async () => {
+      const encoded = await encodeShareHash({
+        source: editor.value,
+        theme: themeSelect.value,
+        flow: flowSelect.value,
+      });
+      if (!encoded.ok) {
+        reportActionStatus(encoded.error || 'Share failed', false);
+        return;
+      }
+      history.replaceState(null, '', encoded.hash);
+      await writeTextClipboard(window.location.href, 'Share link');
+    });
 
     copyIrBtn.addEventListener('click', () => {
       writeTextClipboard(editor.value, 'IR');

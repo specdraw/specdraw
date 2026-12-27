@@ -1,0 +1,93 @@
+name: Deploy WASM Playground to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "playground/**"
+      - "crates/specdraw-core/**"
+      - "fixtures/**"
+      - "assets/brand/specdraw-og.png"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/pages.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build Zero-Backend WASM Playground
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Install binaryen (wasm-opt)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+          wasm-opt --version
+
+      - name: Install Rust wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: pages-wasm-playground
+
+      - name: Build WASM Playground
+        run: ./playground/build-wasm.sh
+
+      - name: Verify WASM bundle size and URL share codec tests
+        run: |
+          WASM_SIZE=$(stat -c%s playground/dist/specdraw_core.wasm)
+          GZIP_SIZE=$(gzip -9 -c playground/dist/specdraw_core.wasm | wc -c)
+          echo "Pages specdraw_core.wasm size: ${WASM_SIZE} bytes raw / ${GZIP_SIZE} bytes gzip"
+          test "$WASM_SIZE" -lt 4194304
+          node playground/share_test.mjs
+
+      - name: Assemble static site bundle
+        run: |
+          mkdir -p _site
+          cp playground/index.html playground/share.mjs _site/
+          cp -r playground/dist _site/dist
+          cp assets/brand/specdraw-og.png _site/specdraw-og.png
+          touch _site/.nojekyll
+          ls -la _site _site/dist
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 10
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

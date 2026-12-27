@@ -4781,6 +4781,7 @@ dependencies = [
 name = "specdraw-cli"
 version = "0.7.0"
 dependencies = [
+ "notify",
  "serde",
  "serde_json",
  "specdraw-core",

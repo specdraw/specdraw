@@ -10,7 +10,8 @@ pub mod validate;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use schemars::{JsonSchema, Schema, schema_for};
+#[cfg(feature = "schema")]
+use schemars::{Schema, schema_for};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -31,7 +32,8 @@ pub enum IrError {
 }
 
 /// Top-level declarative diagram document envelope (`ir-spec-v0.1` section 2).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Document {
   /// IR schema version. Must equal `"0.1"`.
@@ -235,17 +237,20 @@ impl Document {
 }
 
 /// Returns the canonical JSON Schema (Draft 2020-12) for a full IR v0.1 `Document`.
+#[cfg(feature = "schema")]
 #[must_use]
 pub fn document_json_schema() -> Schema {
   schema_for!(Document)
 }
 
 /// Returns a pretty-printed JSON Schema string for a full IR v0.1 `Document`.
+#[cfg(feature = "schema")]
 pub fn document_json_schema_pretty() -> Result<String, IrError> {
   Ok(serde_json::to_string_pretty(&document_json_schema())?)
 }
 
 /// Returns the JSON Schema for a specific diagram kind's payload struct.
+#[cfg(feature = "schema")]
 #[must_use]
 pub fn diagram_kind_schema(kind: DiagramKind) -> Schema {
   match kind {
@@ -338,7 +343,8 @@ fn is_false(v: &bool) -> bool {
 }
 
 /// Document metadata and publication/SEO fields.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Meta {
   #[serde(default = "default_slug", skip_serializing_if = "is_default_slug")]
@@ -359,7 +365,8 @@ pub struct Meta {
 }
 
 /// Built-in aesthetic theme preset.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ThemePreset {
   #[default]
   #[serde(rename = "editorial-light")]
@@ -441,7 +448,8 @@ impl ThemePreset {
 }
 
 /// Whitelisted visual token overrides (`ir-spec-v0.1` section 2).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ThemeTokens {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -472,7 +480,8 @@ impl ThemeTokens {
 }
 
 /// Document theme selection and optional token overrides.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ThemeConfig {
   #[serde(default)]
@@ -497,7 +506,8 @@ impl Default for ThemeConfig {
 }
 
 /// Canvas dimension hints and outer padding.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CanvasConfig {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -548,7 +558,8 @@ pub fn normalize_hex_color(raw: &str) -> Option<String> {
 }
 
 /// Shared cross-diagram semantic color tone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Tone {
   Blue,
@@ -622,7 +633,8 @@ impl Tone {
 }
 
 /// Shared connector line semantics.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeKind {
   Main,
@@ -695,7 +707,8 @@ fn is_dashed_edge_kind(k: &EdgeKind) -> bool {
 }
 
 /// Explicit connector stroke style usable across all 7 diagram kinds.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeLineStyle {
   #[default]
@@ -743,7 +756,8 @@ impl EdgeLineStyle {
 
 /// Explicit connector endpoint marker usable symmetrically on both start and end
 /// of any edge across all 7 diagram kinds.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeMarker {
   #[default]
@@ -952,7 +966,8 @@ impl EdgeMarker {
 }
 
 /// Node attachment port side.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
   Top,
@@ -962,7 +977,8 @@ pub enum Side {
 }
 
 /// Outer routing corridor for long skip or back-edges.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Corridor {
   Left,
@@ -972,7 +988,8 @@ pub enum Corridor {
 }
 
 /// Interactive visual adjustments decoupled from semantic `diagram` content.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Overrides {
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -992,7 +1009,8 @@ impl Overrides {
 }
 
 /// Per-node absolute position pin, layout delta, and interactive state override.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct NodeOverride {
   /// Optional pinned pre-expansion top-left X coordinate in canvas pixels.
@@ -1014,7 +1032,8 @@ pub struct NodeOverride {
 }
 
 /// Explicit orthogonal bend point in pre-expansion canvas coordinates.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Waypoint {
   pub x: f64,
@@ -1022,7 +1041,8 @@ pub struct Waypoint {
 }
 
 /// Per-edge routing, waypoints, color, flow animation, and label offset override.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct EdgeOverride {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1052,7 +1072,8 @@ pub struct EdgeOverride {
 }
 
 /// Saved Desktop Studio viewport zoom and pan state (ignored by headless CLI export).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ViewportState {
   #[serde(default = "default_zoom")]
@@ -1074,7 +1095,8 @@ impl Default for ViewportState {
 }
 
 /// Discriminator enum identifying all supported diagram types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum DiagramKind {
   Arch,
@@ -1175,7 +1197,8 @@ impl DiagramKind {
 }
 
 /// Tagged union of all declarative diagram payloads.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Diagram {
   Arch(ArchDiagram),
@@ -1212,7 +1235,8 @@ impl Diagram {
 // ============================================================================
 
 /// Layered architecture diagram (`kind: "arch"`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ArchDiagram {
   pub layers: Vec<ArchLayer>,
@@ -1223,7 +1247,8 @@ pub struct ArchDiagram {
 }
 
 /// Horizontal swimlane inside an architecture diagram.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ArchLayer {
   pub id: String,
@@ -1238,7 +1263,8 @@ pub struct ArchLayer {
 }
 
 /// Semantic visual shape for an architecture node.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ArchShape {
   #[default]
@@ -1329,7 +1355,8 @@ fn is_default_arch_shape(s: &ArchShape) -> bool {
 }
 
 /// Node placed on the 12-column grid of an `ArchLayer`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ArchNode {
   pub id: String,
@@ -1353,7 +1380,8 @@ pub struct ArchNode {
 }
 
 /// Orthogonal edge connecting nodes or whole layers (`"layer:<layer_id>"`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ArchEdge {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1391,7 +1419,8 @@ pub struct ArchEdge {
 }
 
 /// Legend entry displayed at the bottom-right corner of an architecture diagram.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct LegendItem {
   pub kind: EdgeKind,
@@ -1403,7 +1432,8 @@ pub struct LegendItem {
 // ============================================================================
 
 /// Overall mindmap growth direction.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum MindmapLayout {
   #[default]
@@ -1450,7 +1480,8 @@ fn is_default_mindmap_layout(l: &MindmapLayout) -> bool {
 }
 
 /// Explicit branch side for top-level mindmap children.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum MindmapSide {
   Left,
@@ -1477,7 +1508,8 @@ impl MindmapSide {
 }
 
 /// Recursive mindmap diagram (`kind: "mindmap"`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct MindmapDiagram {
   #[serde(default, skip_serializing_if = "is_default_mindmap_layout")]
@@ -1488,7 +1520,8 @@ pub struct MindmapDiagram {
 }
 
 /// Recursive node inside a mindmap outline tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct MindmapNode {
   pub id: String,
@@ -1508,7 +1541,8 @@ pub struct MindmapNode {
 }
 
 /// Cross-branch association between two mindmap nodes (dashed by default).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct MindmapRelation {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1541,7 +1575,8 @@ pub struct MindmapRelation {
 // ============================================================================
 
 /// UML sequence diagram (`kind: "sequence"`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SequenceDiagram {
   #[serde(default, skip_serializing_if = "is_false")]
@@ -1551,7 +1586,8 @@ pub struct SequenceDiagram {
 }
 
 /// Visual role icon / header style for a sequence lifeline participant.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ParticipantKind {
   Actor,
@@ -1617,7 +1653,8 @@ fn is_default_participant_kind(k: &ParticipantKind) -> bool {
 }
 
 /// Ordered lifeline participant from left to right.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Participant {
   pub id: String,
@@ -1631,7 +1668,8 @@ pub struct Participant {
 }
 
 /// Sequence interaction event discriminated by `type`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SeqEvent {
   Message(SeqMessage),
@@ -1641,7 +1679,8 @@ pub enum SeqEvent {
 }
 
 /// Message arrow style.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum MessageKind {
   #[default]
@@ -1702,7 +1741,8 @@ fn is_default_message_kind(k: &MessageKind) -> bool {
 }
 
 /// Message passing between two participants (or self-call when `from == to`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SeqMessage {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1731,7 +1771,8 @@ pub struct SeqMessage {
 }
 
 /// Combined fragment operator kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum SeqGroupKind {
   Alt,
@@ -1743,7 +1784,8 @@ pub enum SeqGroupKind {
 }
 
 /// Combined fragment (`alt`/`opt`/`loop`/`par`/`critical`/`break`) with optional branches.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SeqGroup {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1756,7 +1798,8 @@ pub struct SeqGroup {
 }
 
 /// Secondary branch inside an `alt` or `par` combined fragment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SeqBranch {
   pub label: String,
@@ -1764,7 +1807,8 @@ pub struct SeqBranch {
 }
 
 /// Relative placement of a sequence note.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum NotePosition {
   #[default]
@@ -1778,7 +1822,8 @@ fn is_default_note_position(p: &NotePosition) -> bool {
 }
 
 /// Annotation note placed over or beside one or more participants.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SeqNote {
   pub over: Vec<String>,
@@ -1788,7 +1833,8 @@ pub struct SeqNote {
 }
 
 /// Full-width phase separator across all lifelines.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SeqDivider {
   pub label: String,
@@ -1799,7 +1845,8 @@ pub struct SeqDivider {
 // ============================================================================
 
 /// Primary flow direction for a flowchart.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum FlowDirection {
   #[default]
@@ -1860,7 +1907,8 @@ fn is_default_flow_direction(d: &FlowDirection) -> bool {
 }
 
 /// Flowchart diagram (`kind: "flowchart"`), supporting nested subgraphs and cycles.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct FlowchartDiagram {
   #[serde(default, skip_serializing_if = "is_default_flow_direction")]
@@ -1873,7 +1921,8 @@ pub struct FlowchartDiagram {
 }
 
 /// Nestable subgraph container inside a flowchart.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct FlowGroup {
   pub id: String,
@@ -1885,7 +1934,8 @@ pub struct FlowGroup {
 }
 
 /// Semantic flowchart node shape.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum FlowShape {
   Start,
@@ -1981,7 +2031,8 @@ fn is_default_flow_shape(s: &FlowShape) -> bool {
 }
 
 /// Node inside a flowchart.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct FlowNode {
   pub id: String,
@@ -1997,7 +2048,8 @@ pub struct FlowNode {
 }
 
 /// Directed edge between two flowchart nodes (including retry / back-edges).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct FlowEdge {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2036,7 +2088,8 @@ pub struct FlowEdge {
 
 /// UML class diagram (`kind: "class"`), supporting packages, stereotypes,
 /// visibility-prefixed attributes/methods, and UML relationship markers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClassDiagram {
   #[serde(default, skip_serializing_if = "is_default_flow_direction")]
@@ -2049,7 +2102,8 @@ pub struct ClassDiagram {
 }
 
 /// Nestable package container grouping related classes or traits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClassPackage {
   pub id: String,
@@ -2061,7 +2115,8 @@ pub struct ClassPackage {
 }
 
 /// Semantic UML stereotype displayed in a class header.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ClassStereotype {
   #[default]
@@ -2132,7 +2187,8 @@ fn is_default_class_stereotype(s: &ClassStereotype) -> bool {
 }
 
 /// UML member visibility marker (`+`, `-`, `#`, `~`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Visibility {
   #[default]
@@ -2184,7 +2240,8 @@ impl Visibility {
 }
 
 /// Single attribute or method entry inside a UML class compartment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClassMember {
   #[serde(default, skip_serializing_if = "is_default_visibility")]
@@ -2195,7 +2252,8 @@ pub struct ClassMember {
 }
 
 /// Compartmentalized UML class / interface / trait / enum box.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClassNode {
   pub id: String,
@@ -2213,7 +2271,8 @@ pub struct ClassNode {
 }
 
 /// UML structural relationship kind with dedicated endpoint markers.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ClassRelationKind {
   Inheritance,
@@ -2297,7 +2356,8 @@ fn is_default_class_relation_kind(k: &ClassRelationKind) -> bool {
 }
 
 /// Relationship edge between two UML classes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ClassRelation {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2337,7 +2397,8 @@ pub struct ClassRelation {
 // ============================================================================
 
 /// Entity-Relationship schema diagram (`kind: "er"`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ErDiagram {
   #[serde(default, skip_serializing_if = "is_default_flow_direction")]
@@ -2350,7 +2411,8 @@ pub struct ErDiagram {
 }
 
 /// Optional domain / schema grouping frame for ER entities.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ErGroup {
   pub id: String,
@@ -2362,7 +2424,8 @@ pub struct ErGroup {
 }
 
 /// Relational key constraint badge displayed on an ER column row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ErKeyKind {
   Pk,
@@ -2403,7 +2466,8 @@ impl ErKeyKind {
 }
 
 /// Single column / attribute row inside an ER entity table.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ErColumn {
   pub name: String,
@@ -2417,7 +2481,8 @@ pub struct ErColumn {
 }
 
 /// Database table / entity node in an ER diagram.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ErEntity {
   pub id: String,
@@ -2433,7 +2498,8 @@ pub struct ErEntity {
 }
 
 /// Crow's-foot cardinality notation at each end of an ER relationship.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Cardinality {
   #[default]
@@ -2517,7 +2583,8 @@ fn is_true(v: &bool) -> bool {
 }
 
 /// Crow's-foot relationship connecting two ER entities.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ErRelation {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2560,7 +2627,8 @@ pub struct ErRelation {
 // ============================================================================
 
 /// UML finite state machine diagram (`kind: "state"`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct StateDiagram {
   #[serde(default, skip_serializing_if = "is_default_flow_direction")]
@@ -2573,7 +2641,8 @@ pub struct StateDiagram {
 }
 
 /// Composite parent state / orthogonal region enclosing nested child states.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct StateRegion {
   pub id: String,
@@ -2585,7 +2654,8 @@ pub struct StateRegion {
 }
 
 /// UML state or pseudostate node kind.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum StateKind {
   Initial,
@@ -2646,7 +2716,8 @@ fn is_default_state_kind(k: &StateKind) -> bool {
 }
 
 /// State or pseudostate inside a state machine diagram.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct StateNode {
   pub id: String,
@@ -2664,7 +2735,8 @@ pub struct StateNode {
 }
 
 /// Directed state transition supporting UML `event [guard] / action` triggers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct StateTransition {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2731,7 +2803,8 @@ impl StateTransition {
 // ============================================================================
 
 /// Abstraction zoom level of a C4 software architecture diagram.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum C4Level {
   Context,
@@ -2778,7 +2851,8 @@ fn is_default_c4_level(l: &C4Level) -> bool {
 }
 
 /// Semantic scope kind for a dashed C4 boundary frame.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum C4BoundaryKind {
   Enterprise,
@@ -2833,7 +2907,8 @@ fn is_default_c4_boundary_kind(k: &C4BoundaryKind) -> bool {
 }
 
 /// Dashed scope boundary enclosing C4 elements or nested boundaries.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct C4Boundary {
   pub id: String,
@@ -2847,7 +2922,8 @@ pub struct C4Boundary {
 }
 
 /// Semantic architectural element kind in a C4 diagram.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum C4ElementKind {
   Person,
@@ -2929,7 +3005,8 @@ fn is_default_c4_element_kind(k: &C4ElementKind) -> bool {
 }
 
 /// Architectural node inside a C4 diagram (Person, System, Container, Component, Database, or Queue).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct C4Element {
   pub id: String,
@@ -2985,7 +3062,8 @@ impl C4Element {
 }
 
 /// Directed relationship between two C4 elements with optional protocol/transport tag.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct C4Relation {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3044,7 +3122,8 @@ impl C4Relation {
 }
 
 /// C4 Software Architecture Model diagram (`kind: "c4"`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct C4Diagram {
   #[serde(default, skip_serializing_if = "is_default_c4_level")]
@@ -3063,7 +3142,8 @@ pub struct C4Diagram {
 // ============================================================================
 
 /// Scale / tick granularity hint for a Gantt chart time axis.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum GanttTickUnit {
   #[default]
@@ -3124,7 +3204,8 @@ fn is_default_gantt_tick_unit(u: &GanttTickUnit) -> bool {
 }
 
 /// Lifecycle status of a Gantt task bar or milestone.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum GanttTaskStatus {
   #[default]
@@ -3185,7 +3266,8 @@ fn is_default_gantt_task_status(s: &GanttTaskStatus) -> bool {
 }
 
 /// Horizontal swimlane grouping related tasks in a Gantt roadmap.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct GanttSection {
   pub id: String,
@@ -3195,7 +3277,8 @@ pub struct GanttSection {
 }
 
 /// Single task bar or milestone diamond placed along the Gantt timeline.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct GanttTask {
   pub id: String,
@@ -3223,7 +3306,8 @@ pub struct GanttTask {
 }
 
 /// Optional explicit dependency connector between two Gantt tasks with full inline styling.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct GanttDependency {
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3266,7 +3350,8 @@ pub struct EffectiveGanttEdge {
 }
 
 /// Publication-grade Gantt chart / engineering roadmap (`kind: "gantt"`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct GanttDiagram {
   /// Optional vertical today / reference date baseline (`YYYY-MM-DD`).

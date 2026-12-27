@@ -1,7 +1,7 @@
 # 统一声明式工程图 IR 规格说明书 (`ir-spec-v0.1`)
 
-> 对应任务：`TODOs.md` -> `S0.3`
-> 状态：**v0.1 锁定（Stage 1 编码唯一真相源）**
+> 对应任务：`TODOs.md` -> `S0.3`（已同步至 `v0.7.1` 全 9 大图种、5 套主题、云原生节点形态与内联连线样式契约）
+> 状态：**v0.1 向后兼容演进中（`specdraw-core` 唯一真相源）**
 > 关联实测依据：[01-text-and-svg-parity.md](spikes/01-text-and-svg-parity.md)、[02-flowchart-layout-eval.md](spikes/02-flowchart-layout-eval.md)
 
 ---
@@ -33,17 +33,17 @@ meta:                       # 必填，文档元数据与出版/SEO 属性
   forbidden: []             # 可选，禁用词列表（命中即触发 FORBIDDEN_TOKEN 错误）
 
 theme:                      # 可选，缺省全部走默认 Light 主题
-  preset: "editorial-light" # "editorial-light" | "editorial-dark"
+  preset: "editorial-light" # "editorial-light" | "editorial-dark" | "blueprint" | "academic" | "sketch"
   palette: "default"        # 可选，默认 "default"
   tokens: {}                # 可选，白名单视觉覆盖（bg / surface / border / ink / muted / accent）
 
 canvas:                     # 可选，未指定维度时由布局引擎紧凑自动计算
-  width: null               # 可选 u32（arch 默认 1440；其他图种默认 auto）
-  height: null              # 可选 u32（默认 auto）
-  padding: 36               # 可选 u32（默认 36px，对齐 8px 网格）
+  width: null               # 可选 u32（120..=32000；arch 默认 1440；其他图种默认 auto）
+  height: null              # 可选 u32（120..=32000；默认 auto）
+  padding: 36               # 可选 u32（0..=512；默认 36px，对齐 8px 网格）
 
 diagram:                    # 必填，按 kind 字段判别（#[serde(tag = "kind")]）
-  kind: "arch"              # "arch" | "mindmap" | "sequence" | "flowchart"
+  kind: "arch"              # "arch" | "c4" | "gantt" | "mindmap" | "sequence" | "flowchart" | "class" | "er" | "state"
   # ... 各图种专属语义结构 ...
 
 overrides:                  # 可选，通常由 specdraw-studio 交互微调写入
@@ -58,8 +58,8 @@ overrides:                  # 可选，通常由 specdraw-studio 交互微调写
 | :--- | :--- | :--- |
 | `Tone` | `blue` \| `green` \| `purple` \| `amber` \| `red` \| `teal` \| `slate` \| `neutral` | 统一跨图种语义色板，自动映射到当前 Light/Dark 主题的 fill/border/ink token |
 | `EdgeKind` | `main` \| `normal` \| `dashed` \| `error` | `main`: 主链路高亮强调；`normal`: 常规实线；`dashed`: 虚线/异步/编译期依赖；`error`: 异常/重试/回滚红线 |
-| `EdgeLineStyle` | `solid` \| `dashed` \| `dotted` \| `thick` | 可选显式线型覆盖（支持写在 7 类图种边结构内联字段或 `overrides.edges`，优先级 `overrides > inline > semantic default`） |
-| `EdgeMarker` | `none` \| `arrow` \| `open_arrow` \| `hollow_triangle` \| `filled_diamond` \| `hollow_diamond` \| `cross` \| `dot` \| `er_one` \| `er_zero_one` \| `er_one_more` \| `er_zero_more` | 可选对称起终点端头（`start_marker` / `end_marker`），支持写在 7 类图种边结构内联字段或 `overrides.edges` |
+| `EdgeLineStyle` | `solid` \| `dashed` \| `dotted` \| `thick` | 可选显式线型覆盖（支持写在全 9 类图种边结构内联字段或 `overrides.edges`，优先级 `overrides > inline > semantic default`） |
+| `EdgeMarker` | `none` \| `arrow` \| `open_arrow` \| `hollow_triangle` \| `filled_diamond` \| `hollow_diamond` \| `cross` \| `dot` \| `er_one` \| `er_zero_one` \| `er_one_more` \| `er_zero_more` | 可选对称起终点端头（`start_marker` / `end_marker`），支持写在全 9 类图种边结构内联字段或 `overrides.edges` |
 | `Side` | `top` \| `bottom` \| `left` \| `right` | 节点连接端口侧边 |
 | `Corridor` | `left` \| `right` \| `top` \| `bottom` | 长跨层/回环边外侧绕行走廊 |
 
@@ -69,10 +69,13 @@ overrides:                  # 可选，通常由 specdraw-studio 交互微调写
 overrides:
   nodes:
     order_svc:
-      dx: 16.0              # 相对自动布局结果的 X 偏移（px，推荐 8px 倍数）
-      dy: -8.0              # 相对自动布局结果的 Y 偏移（px）
-      width: 240.0          # 可选显式覆盖节点宽度
+      x: 420.0              # 可选，绝对坐标锁定 X（px，±32000 内；桌面端拓扑编辑前自动冻结防整图跳变）
+      y: 240.0              # 可选，绝对坐标锁定 Y（px，±32000 内）
+      dx: 16.0              # 相对自动布局或锁定坐标的 X 偏移（px，±32000 内，推荐 8px 倍数）
+      dy: -8.0              # 相对自动布局或锁定坐标的 Y 偏移（px，±32000 内）
+      width: 240.0          # 可选显式覆盖节点宽度（<= 8000）
       collapsed: false      # 可选，mindmap 折叠状态覆盖
+      tone: "teal"          # 可选，局部语义色调覆盖
   edges:
     e_retry:                # 优先匹配显式 edge.id；若边未设 id，则使用确定性键 "{from}->{to}" 或 "{from}->{to}#{index}"
       from_side: "right"
@@ -80,6 +83,14 @@ overrides:
       corridor: "right"
       label_dx: 8.0
       label_dy: -12.0
+      tone: "amber"         # 可选，局部连线语义色调覆盖
+      color: "#EA580C"      # 可选，局部 #RRGGBB 显式色值覆盖
+      animated: true        # 可选，单边脉冲动画开关
+      line_style: "dashed"  # 可选，显式线型覆盖
+      start_marker: "dot"   # 可选，起点对称端头覆盖
+      end_marker: "arrow"   # 可选，终点对称端头覆盖
+      waypoints:            # 可选，多段正交自定义拐点（展开前画布坐标）
+        - { x: 640.0, y: 312.0 }
   viewport:
     zoom: 1.0
     pan_x: 0.0
@@ -88,7 +99,9 @@ overrides:
 
 ---
 
-## 3. 四大图种语义规格 (`diagram`)
+## 3. 九大图种语义规格 (`diagram`)
+
+> **全图种统一边样式字段**：全部 9 类图种的连线结构（`ArchEdge`、`MindmapRelation`、`SeqMessage`、`FlowEdge`、`ClassRelation`、`ErRelation`、`StateTransition`、`C4Relation`、`GanttDependency`）均统一支持可选内联字段 `tone?: Tone`、`color?: "#RRGGBB"`、`animated?: bool`、`line_style?: EdgeLineStyle`、`start_marker?: EdgeMarker`、`end_marker?: EdgeMarker`；渲染严格遵循 `overrides.edges.<key> > inline > semantic default` 优先级。
 
 ### 3.1 架构分层图 (`kind: "arch"`)
 
@@ -107,7 +120,7 @@ overrides:
 - `id` (`string`, 必填，全局唯一)
 - `title` (`string`, 必填，支持 `` `mono` `` 内联等宽)
 - `subtitle` (`string?`, 可选次级说明)
-- `shape` (`"auto" | "card" | "queue" | "macro" | "kernel" | "database" | "container"`, 默认 `"auto"`)
+- `shape` (`"auto" | "card" | "queue" | "macro" | "kernel" | "database" | "container" | "cloud" | "gateway" | "cache" | "user"`, 默认 `"auto"`；其中 `cloud`/`gateway`/`cache`/`user` 为高频云原生矢量形态)
 - `row` (`u8`, 默认 `0`，同泳道内多子行堆叠)
 - `col` (`f32?`, `0.0..12.0`) & `span` (`f32?`, `1.2..12.0`)：同行全省略则引擎自动均匀分布；显式指定用于跨层主链路垂直零折弯对齐
 - `featured` (`bool`, 默认 `false`，热点卡片边框+顶色条+阴影)
@@ -115,8 +128,7 @@ overrides:
 - `enclose` (`string[]`, 默认 `[]`，容器节点视觉包裹的子节点 ID 列表)
 
 **`ArchEdge` 字段**：
-- `id` (`string?`), `from` (`string`), `to` (`string`), `label` (`string?`, 建议 ≤ 22 字), `kind` (`EdgeKind`, 默认 `"normal"`), `step` (`u8?`, `1..=20` 编号徽章), `bidirectional` (`bool`, 默认 `false`), `via` (`string?`, 中转节点 ID), `from_side` (`Side?`), `to_side` (`Side?`), `corridor` (`Corridor?`), `tone` (`Tone?`), `color` (`string?`, `#RRGGBB`), `animated` (`bool?`), `line_style` (`EdgeLineStyle?`), `start_marker` (`EdgeMarker?`), `end_marker` (`EdgeMarker?`)。
-- 全 7 类图种边结构（`ArchEdge`、`MindmapRelation`、`SeqMessage`、`FlowEdge`、`ClassRelation`、`ErRelation`、`StateTransition`）均统一支持上述可选内联 `tone`/`color`/`animated`/`line_style`/`start_marker`/`end_marker`，渲染按 `overrides.edges.<key> > inline > 语义默认` 解析。
+- `id` (`string?`), `from` (`string`), `to` (`string`), `label` (`string?`, 建议 ≤ 22 字), `kind` (`EdgeKind`, 默认 `"normal"`), `step` (`u8?`, `1..=20` 编号徽章), `bidirectional` (`bool`, 默认 `false`), `via` (`string?`, 中转节点 ID), `from_side` (`Side?`), `to_side` (`Side?`), `corridor` (`Corridor?`) + 全图种统一内联视觉字段（`tone`/`color`/`animated`/`line_style`/`start_marker`/`end_marker`）。
 
 ---
 
@@ -128,7 +140,7 @@ overrides:
 | :--- | :--- | :---: | :--- | :--- |
 | `layout` | `"balanced" \| "right" \| "left"` | 否 | `"balanced"` | 双向平衡或单向展开 |
 | `root` | `MindmapNode` | 是 | — | 中心主题根节点（递归树） |
-| `relations` | `MindmapRelation[]` | 否 | `[]` | 可选跨分支虚线关联 `{ id?, from, to, label? }` |
+| `relations` | `MindmapRelation[]` | 否 | `[]` | 可选跨分支 A* 关联 `{ id?, from, to, label?, kind?: "dashed" \| "normal" \| "main" \| "error", ...内联视觉字段 }`（默认 `dashed`） |
 
 **`MindmapNode` 字段**：
 - `id` (`string`, 必填，全局唯一)
@@ -182,10 +194,92 @@ overrides:
 - `id` (`string`, 必填，全局唯一，不得与节点 ID 冲突)、`title` (`string`, 必填)、`parent` (`string?`, 父子图 ID)、`tone` (`Tone?`)。
 
 **`FlowNode` 字段**：
-- `id` (`string`, 必填，全局唯一)、`label` (`string`, 必填)、`subtitle` (`string?`)、`shape` (`"start" | "end" | "process" | "decision" | "io" | "database" | "queue" | "subroutine"`, 默认 `"process"`)、`group` (`string?`, 所属子图 ID)、`tone` (`Tone?`)。
+- `id` (`string`, 必填，全局唯一)、`label` (`string`, 必填)、`subtitle` (`string?`)、`shape` (`"start" | "end" | "process" | "decision" | "io" | "database" | "queue" | "subroutine" | "cloud" | "gateway" | "cache" | "user"`, 默认 `"process"`)、`group` (`string?`, 所属子图 ID)、`tone` (`Tone?`)。
 
 **`FlowEdge` 字段**：
-- `id` (`string?`), `from` (`string`), `to` (`string`), `label` (`string?`), `kind` (`EdgeKind`, 默认 `"normal"`), `from_side` (`Side?`), `to_side` (`Side?`), `corridor` (`Corridor?`)。
+- `id` (`string?`), `from` (`string`), `to` (`string`), `label` (`string?`), `kind` (`EdgeKind`, 默认 `"normal"`), `bidirectional` (`bool`, 默认 `false`), `from_side` (`Side?`), `to_side` (`Side?`), `corridor` (`Corridor?`) + 全图种统一内联视觉字段。
+
+---
+
+### 3.5 UML 类图 (`kind: "class"`)
+
+分栏 UML 类 / 接口 / Trait / 枚举卡片、标签式包容器与标准 UML 关系端头，复用 `layout::layered`（`dagre`）+ 8px A* 正交路由。
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `direction` | `"tb" \| "lr" \| "bt" \| "rl"` | 否 | `"tb"` | 主流向 |
+| `packages` | `ClassPackage[]` | 否 | `[]` | 可嵌套包容器 `{ id, title, parent?, tone? }` |
+| `classes` | `ClassEntity[]` | 是 | — | 类/接口实体列表（至少 1 个） |
+| `relations` | `ClassRelation[]` | 否 | `[]` | 类间关系列表 |
+
+- **`ClassEntity`**：`id`, `name`, `stereotype` (`"class" | "interface" | "abstract" | "enum" | "struct" | "trait" | "service"`, 默认 `"class"`), `package?`, `tone?`, `attributes[]` & `methods[]` (`{ visibility?: "public" | "private" | "protected" | "package", name, is_static?: false }`)。
+- **`ClassRelation`**：`id?`, `from`, `to`, `kind` (`"inheritance" | "realization" | "composition" | "aggregation" | "association" | "link" | "dependency"`, 默认 `"association"`；`link` 为无箭头实线), `label?`, `from_cardinality?`, `to_cardinality?`, `from_side?`, `to_side?`, `corridor?` + 统一内联视觉字段。
+
+---
+
+### 3.6 ER 实体关系图 (`kind: "er"`)
+
+数据库表卡片（`PK`/`FK`/`UK` 徽标与斑马纹行）+ 乌鸦脚（Crow's-Foot）双向基数端头。
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `direction` | `"tb" \| "lr" \| "bt" \| "rl"` | 否 | `"tb"` | 主流向 |
+| `groups` | `ErGroup[]` | 否 | `[]` | 可嵌套领域分组 `{ id, title, parent?, tone? }` |
+| `entities` | `ErEntity[]` | 是 | — | 数据表实体列表（至少 1 个） |
+| `relations` | `ErRelation[]` | 否 | `[]` | 实体关联列表 |
+
+- **`ErEntity`**：`id`, `name`, `subtitle?`, `group?`, `tone?`, `columns[]` (`{ name, data_type, key?: "pk" | "fk" | "uk", nullable?: false, note? }`)。
+- **`ErRelation`**：`id?`, `from`, `to`, `from_card` & `to_card` (`"one" | "zero_or_one" | "one_or_more" | "zero_or_more"`, 默认 `"one"` / `"zero_or_more"`), `label?`, `identifying` (`bool`, 默认 `true` 实线，`false` 虚线), `from_side?`, `to_side?`, `corridor?` + 统一内联视觉字段。
+
+---
+
+### 3.7 有限状态机 (`kind: "state"`)
+
+支持初始实心点（`●`）、终态牛眼（`◉`）、条件菱形（`◇`）、分叉/汇合条（`fork_join`）、嵌套复合状态区域与右侧自环。
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `direction` | `"tb" \| "lr" \| "bt" \| "rl"` | 否 | `"tb"` | 主流向 |
+| `regions` | `StateRegion[]` | 否 | `[]` | 可嵌套复合状态区 `{ id, title, parent?, tone? }` |
+| `states` | `StateNode[]` | 是 | — | 状态节点列表（至少 1 个） |
+| `transitions` | `StateTransition[]` | 否 | `[]` | 状态迁移列表（`from == to` 渲染右侧自环） |
+
+- **`StateNode`**：`id`, `label`, `kind` (`"initial" | "final" | "normal" | "choice" | "fork_join"`, 默认 `"normal"`), `region?`, `tone?`, `entry_action?`, `exit_action?`。
+- **`StateTransition`**：`id?`, `from`, `to`, `event?`, `guard?`, `action?`, `kind` (`EdgeKind`, 默认 `"normal"`), `from_side?`, `to_side?`, `corridor?` + 统一内联视觉字段。
+
+---
+
+### 3.8 C4 软件架构模型 (`kind: "c4"`)
+
+支持 Context / Container / Component 三级抽象视图、人物/内外部系统/容器/组件/数据库/队列专用轮廓、虚线边界容器、技术栈徽标与协议标注连线。
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `level` | `"context" \| "container" \| "component"` | 否 | `"container"` | C4 抽象层级 |
+| `direction` | `"tb" \| "lr" \| "bt" \| "rl"` | 否 | `"tb"` | 主流向 |
+| `boundaries` | `C4Boundary[]` | 否 | `[]` | 虚线范围边界 `{ id, title, kind?: "enterprise" \| "system" \| "container" \| "boundary", parent?, tone? }` |
+| `elements` | `C4Element[]` | 是 | — | 架构元素列表（至少 1 个） |
+| `relations` | `C4Relation[]` | 否 | `[]` | 协议/交互关系列表 |
+
+- **`C4Element`**：`id`, `name`, `kind` (`"person" | "external_person" | "system" | "external_system" | "container" | "component" | "database" | "queue"`, 默认 `"container"`), `technology?`, `description?`, `boundary?`, `tone?`, `external` (`bool`, 默认 `false`)。
+- **`C4Relation`**：`id?`, `from`, `to`, `label?`, `technology?`（合并展示为 `label [technology]`）, `kind` (`EdgeKind`, 默认 `"normal"`), `bidirectional` (`bool`, 默认 `false`), `from_side?`, `to_side?`, `corridor?` + 统一内联视觉字段。
+
+---
+
+### 3.9 出版级甘特图 / 演进路线图 (`kind: "gantt"`)
+
+基于零依赖公历与工期计算引擎（`ir::gantt_time`）的纯 Rust 时间轴排版器，支持分组泳道、进度填充条、菱形里程碑、前置依赖自动排期与 A* 依赖连线及今日基线。
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `today` | `string?` (`YYYY-MM-DD`) | 否 | `null` | 可选垂直今日参考基线与表头胶囊 |
+| `tick_unit` | `"auto" \| "day" \| "week" \| "month" \| "quarter"` | 否 | `"auto"` | 时间轴刻度粒度 |
+| `sections` | `GanttSection[]` | 否 | `[]` | 可选水平分组泳道 `{ id, title, tone? }` |
+| `tasks` | `GanttTask[]` | 是 | — | 任务条与里程碑列表（至少 1 个） |
+| `dependencies` | `GanttDependency[]` | 否 | `[]` | 可选显式/自定义样式的依赖连线（与 `task.after` 自动去重） |
+
+- **`GanttTask`**：`id`, `label`, `section?`, `start?` (`YYYY-MM-DD`), `end?` (`YYYY-MM-DD`), `duration?`（如 `"14d"`/`"2w"`/`"1m"`/`"12h"`）, `after[]`（前置任务 ID 列表，自动紧接最晚前置结束日排期并绘制完成-开始箭头）, `status` (`"planned" | "active" | "done" | "critical" | "milestone"`, 默认 `"planned"`), `progress` (`u8?`, `0..=100`), `owner?`, `tone?`。
+- **`GanttDependency`**：`id?`, `from`, `to`, `label?`, `kind` (`EdgeKind`, 默认 `"normal"`) + 统一内联视觉字段。
 
 ---
 
@@ -246,7 +340,20 @@ CLI `validate` 与 MCP `validate` 工具统一返回如下结构化诊断 JSON�
 
 ---
 
-## 5. 四类图标准黄金样例集 (Golden Fixtures)
+## 5. 标准黄金样例集 (Golden Fixtures)
+
+全 9 类图种的零告警黄金样例均以 `fixtures/*.specdraw.yaml` 作为仓库唯一运行测试集：
+- `arch`：[fixtures/arch-engine.specdraw.yaml](../fixtures/arch-engine.specdraw.yaml)
+- `c4`：[fixtures/c4-ecommerce-containers.specdraw.yaml](../fixtures/c4-ecommerce-containers.specdraw.yaml)
+- `gantt`：[fixtures/gantt-release-roadmap.specdraw.yaml](../fixtures/gantt-release-roadmap.specdraw.yaml)
+- `mindmap`：[fixtures/mindmap-roadmap.specdraw.yaml](../fixtures/mindmap-roadmap.specdraw.yaml)
+- `sequence`：[fixtures/sequence-self-heal.specdraw.yaml](../fixtures/sequence-self-heal.specdraw.yaml)
+- `flowchart`：[fixtures/flowchart-ecommerce.specdraw.yaml](../fixtures/flowchart-ecommerce.specdraw.yaml)
+- `class`：[fixtures/class-order-domain.specdraw.yaml](../fixtures/class-order-domain.specdraw.yaml)
+- `er`：[fixtures/er-saas-billing.specdraw.yaml](../fixtures/er-saas-billing.specdraw.yaml)
+- `state`：[fixtures/state-order-lifecycle.specdraw.yaml](../fixtures/state-order-lifecycle.specdraw.yaml)
+
+以下保留核心 4 类图种的完整内联样例以供快速阅读：
 
 ### 样例 1：架构分层图 (`arch`)
 

@@ -9,6 +9,7 @@
 [English](README.md) | **简体中文**
 
 [![CI](https://github.com/specdraw/specdraw/actions/workflows/ci.yml/badge.svg)](https://github.com/specdraw/specdraw/actions/workflows/ci.yml)
+[![Live Playground](https://img.shields.io/badge/Live%20Playground-WASM-ea580c.svg)](https://specdraw.github.io/specdraw/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
@@ -52,31 +53,40 @@
   - 增删连线与节点前自动以向后兼容的 `overrides.nodes.<id>.{x, y}` 冻结节点坐标实现 `0px` 零漂移，搭配一键 `Auto-Layout` 与 60fps 交互连线拐点拖拽（`overrides.edges[*].waypoints`）。
 - **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
   - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号）、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
-  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `4.84 MiB`、严守 `< 5 MiB` 预算，零 host import、零 `'unsafe-eval'`），[playground/](playground/) 开箱支持全 9 类图种、平移/缩放/自适应预览、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
+  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `2.79 MiB` / gzip `0.98 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.github.io/specdraw/)**（源码见 [playground/](playground/)）：开箱支持全 9 类图种、平移/缩放/自适应预览、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
 
 ---
 
 ## 快速开始
 
-### 1. 编译单二进制 CLI 并渲染图表
+### 1. 安装单二进制 CLI 并渲染图表
 
 ```bash
-cargo build --release -p specdraw-cli
+# 免编译预构建安装：cargo-binstall 或带 SHA-256 校验的一键安装脚本
+cargo binstall specdraw-cli
+# curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# 或通过 crates.io 源码安装：cargo install specdraw-cli
 
 # 生成零告警起步模板（arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state）
-./target/release/specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
+specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
 # 执行排版 + A* 路由 + 全部 8 项确定性几何质检（支持多文件批量复用单引擎）
-./target/release/specdraw validate order.specdraw.yaml --strict
+specdraw validate order.specdraw.yaml --strict
 
 # 一次导出浅色/深色 SVG + 2x PNG + 矢量 PDF（也支持 --themes blueprint|academic|sketch|all 或 --stdout 管道输出纯 SVG）
-./target/release/specdraw render order.specdraw.yaml \
+specdraw render order.specdraw.yaml \
   --out-dir ./exports \
   --formats svg,png,pdf \
   --themes both
 
 # 规范化 YAML/JSON 格式并原地清理孤立 overrides
-./target/release/specdraw fmt order.specdraw.yaml --prune-overrides --in-place
+specdraw fmt order.specdraw.yaml --prune-overrides --in-place
+
+# 事件驱动监听文件并在保存时毫秒级防抖重渲染（跨保存复用单引擎）
+specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes both
+
+# 生成主流 Shell 自动补全脚本（bash | zsh | fish | powershell）
+specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
 ### 2. 一键导入存量 Mermaid 并升格分层架构图
@@ -121,7 +131,9 @@ cargo build --release -p specdraw-cli
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 ```
 
-### 5. 构建零后端浏览器 WASM Playground
+### 5. 在线体验或本地构建零后端浏览器 WASM Playground
+
+直接访问在线版本 **<https://specdraw.github.io/specdraw/>**（支持一键生成 `#v=1&z=...` 零后端分享链接），或本地构建：
 
 ```bash
 ./playground/build-wasm.sh
@@ -155,7 +167,7 @@ python3 -m http.server 8080 --directory playground
 | Crate / 目录 | 职责 | 架构硬边界 |
 | :--- | :--- | :--- |
 | `crates/specdraw-core` | IR v0.1、Mermaid 导入器、`cosmic-text` 排版、9 图种布局、8px A* 路由与拐点、8 项几何质检、5 套主题、SVG/PNG/PDF/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
-| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`render`/`schema`）与 7 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
+| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`render`/`watch`/`schema`/`completions`）与 7 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
 | `crates/specdraw-studio` | 原生中英双语 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，含 `设置 ⌘,`、文件热重载、后台非阻塞导出与零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
 | `skills/specdraw` | 开源 AI Agent Skill（`SKILL.md`、字段速查表与 9 类零告警样例） | 与 `specdraw-core` Schema 严格同步 |
 | `playground/` | 零后端浏览器 WASM Playground（9 图种、5 主题、Mermaid 导入含 Enhance 与升格架构图、字体一致 2× PNG 下载） | 严格兼容无 `'unsafe-eval'` CSP |
