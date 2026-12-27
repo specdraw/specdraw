@@ -36,6 +36,14 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 - **Manual Edge Waypoints (`overrides.edges.<key>`)**: `waypoints?: [{ x, y }, ...]` (explicit orthogonal bend points in pre-expansion canvas coordinates; interactive drag handles in Desktop Studio)
 - **`Side`**: `top | bottom | left | right`
 - **`Corridor`**: `left | right | top | bottom`
+- **Built-in Tech-Stack Vector Icons (`icon`, optional on `arch` / `flowchart` / `c4` nodes — 33 pure SVG `<path>` emblems, zero `<foreignObject>`, auto-themed across all 5 presets)**:
+  - Languages: `rust`, `python`, `typescript`, `go`, `java`, `wasm`
+  - Databases & Storage: `postgres`, `redis`, `mysql`, `mongodb`, `sqlite`, `s3`
+  - Messaging & RPC: `kafka`, `rabbitmq`, `grpc`
+  - Cloud & Infra: `kubernetes`, `docker`, `aws`, `gcp`, `cloudflare`
+  - Network & Security: `nginx`, `envoy`, `graphql`, `api`, `auth`
+  - Clients: `browser`, `mobile`, `terminal`
+  - AI / Compute / Observability: `llm`, `agent`, `vector`, `gpu`, `observability`
 
 ---
 
@@ -43,7 +51,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 
 ### `kind: "arch"` (12-Column Layered Swimlanes)
 - `layers[]`: `{ id, name, tone, height_weight?: 1.0, nodes[] }`
-  - `nodes[]`: `{ id, title, subtitle?, shape?: auto|card|queue|macro|kernel|database|container|cloud|gateway|cache|user, row?: 0, col?: 0..12, span?: 1.2..12, featured?: false, dashed?: false, enclose?: [] }`
+  - `nodes[]`: `{ id, title, subtitle?, shape?: auto|card|queue|macro|kernel|database|container|cloud|gateway|cache|user, icon?, row?: 0, col?: 0..12, span?: 1.2..12, featured?: false, dashed?: false, enclose?: [] }`
 - `edges[]`: `{ id?, from, to, label?, kind?, step?: 1..20, bidirectional?: false, via?, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }` (`from`/`to` accept node ID or `"layer:<layer_id>"`)
 - `legend[]`: `{ kind, label }`
 
@@ -64,7 +72,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 ### `kind: "flowchart"` (Nested Subgraphs + Cycles + 8px A* Routing)
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `groups[]`: `{ id, title, parent?, tone? }` (must form an acyclic forest; IDs must not collide with node IDs)
-- `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine|cloud|gateway|cache|user, group?, tone? }`
+- `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine|cloud|gateway|cache|user, icon?, group?, tone? }`
 - `edges[]`: `{ id?, from, to, label?, kind?, bidirectional?: false, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }`
 
 ### `kind: "class"` (UML Class & Package Diagram)
@@ -89,7 +97,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 - `level`: `context` | `container` (default) | `component`
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
 - `boundaries[]`: `{ id, title, kind?: enterprise|system|container|boundary, parent?, tone? }` (dashed scope boundary containers)
-- `elements[]`: `{ id, name, kind?: person|external_person|system|external_system|container|component|database|queue, technology?, description?, boundary?, tone?, external?: false }`
+- `elements[]`: `{ id, name, kind?: person|external_person|system|external_system|container|component|database|queue, icon?, technology?, description?, boundary?, tone?, external?: false }`
 - `relations[]`: `{ id?, from, to, label?, technology?, kind?, bidirectional?: false, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }` (`label` + `technology` format as `label [technology]`)
 
 ### `kind: "gantt"` (Publication-Grade Gantt / Engineering Roadmap)

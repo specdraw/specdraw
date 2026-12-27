@@ -330,6 +330,7 @@ pub enum NodeSemantics {
     shape: ArchShape,
     featured: bool,
     dashed: bool,
+    icon: Option<String>,
   },
   Mindmap {
     is_top_level: bool,
@@ -341,6 +342,7 @@ pub enum NodeSemantics {
   },
   Flowchart {
     shape: FlowShape,
+    icon: Option<String>,
   },
   Class {
     stereotype: ClassStereotype,
@@ -359,6 +361,7 @@ pub enum NodeSemantics {
     kind: C4ElementKind,
     technology: Option<String>,
     external: bool,
+    icon: Option<String>,
   },
   Gantt {
     status: GanttTaskStatus,
@@ -2138,6 +2141,7 @@ pub fn build_stress_arch_document(node_count: usize) -> Document {
           title: format!("Service {created:03}"),
           subtitle: None,
           shape: ArchShape::Card,
+          icon: None,
           row: ri as u8,
           col: Some(0.2 + (ci as f32) * 2.3),
           span: Some(2.1),

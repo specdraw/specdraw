@@ -1386,6 +1386,9 @@ pub struct ArchNode {
   pub subtitle: Option<String>,
   #[serde(default, skip_serializing_if = "is_default_arch_shape")]
   pub shape: ArchShape,
+  /// Optional built-in pure-SVG tech-stack vector icon identifier (e.g. `"rust"`, `"postgres"`, `"kafka"`, `"kubernetes"`, `"llm"`).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub icon: Option<String>,
   #[serde(default, skip_serializing_if = "is_zero_u8")]
   pub row: u8,
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2062,6 +2065,9 @@ pub struct FlowNode {
   pub subtitle: Option<String>,
   #[serde(default, skip_serializing_if = "is_default_flow_shape")]
   pub shape: FlowShape,
+  /// Optional built-in pure-SVG tech-stack vector icon identifier (e.g. `"rust"`, `"postgres"`, `"kafka"`, `"kubernetes"`, `"llm"`).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub icon: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub group: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3034,6 +3040,9 @@ pub struct C4Element {
   pub name: String,
   #[serde(default, skip_serializing_if = "is_default_c4_element_kind")]
   pub kind: C4ElementKind,
+  /// Optional built-in pure-SVG tech-stack vector icon identifier (e.g. `"rust"`, `"postgres"`, `"kafka"`, `"kubernetes"`, `"llm"`).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub icon: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub technology: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]

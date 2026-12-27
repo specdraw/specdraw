@@ -20,6 +20,7 @@ use crate::ir::{
 };
 use crate::lint::{LintEdge, LintGroup, LintLabel, LintNode, LintScene, TextBoxCheck};
 use crate::render::RenderTarget;
+use crate::render::icons;
 use crate::render::svg::{
   EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height, render_cache_node_shape,
   render_cloud_node_shape, render_gateway_node_shape, render_user_node_shape,
@@ -96,7 +97,8 @@ pub fn render_flowchart(
   let mut measured_nodes: Vec<(&FlowNode, f64, f64, ShapedText, Option<ShapedText>)> =
     Vec::with_capacity(flow.nodes.len());
   for node in &flow.nodes {
-    let (extra_left, extra_right) = flow_shape_text_insets(node.shape);
+    let has_icon = node.icon.as_deref().and_then(icons::lookup_icon).is_some();
+    let (extra_left, extra_right) = flow_node_text_insets(node.shape, has_icon);
     let extra_w = extra_left + extra_right;
     let extra_h = match node.shape {
       FlowShape::Database => 14.0,
@@ -762,7 +764,13 @@ fn build_lint_scene(
   let mut lint_nodes = Vec::with_capacity(nodes.len());
 
   for pn in nodes {
-    let (extra_left, extra_right) = flow_shape_text_insets(pn.node.shape);
+    let has_icon = pn
+      .node
+      .icon
+      .as_deref()
+      .and_then(icons::lookup_icon)
+      .is_some();
+    let (extra_left, extra_right) = flow_node_text_insets(pn.node.shape, has_icon);
     let extra_w = extra_left + extra_right;
     let avail_w = (pn.rect.w - NODE_PAD_X * 2.0 - extra_w + 6.0) as f32;
     let content_h =
@@ -921,6 +929,8 @@ fn render_flow_node(
   let shadow = theme.card_shadow_attr();
   let r = pn.rect;
   let id_attr = xml_escape(&pn.node.id);
+  let tech_icon = pn.node.icon.as_deref().and_then(icons::lookup_icon);
+  let has_icon = tech_icon.is_some();
   canvas.push_raw(&format!(r#"    <g data-node="{id_attr}">"#));
   canvas.push_raw("\n");
 
@@ -1045,16 +1055,56 @@ fn render_flow_node(
       ));
     }
     FlowShape::Cloud => {
-      render_cloud_node_shape(canvas, r, &pal.fill, &pal.accent, 1.5, pal, "", shadow);
+      render_cloud_node_shape(
+        canvas,
+        r,
+        &pal.fill,
+        &pal.accent,
+        1.5,
+        pal,
+        "",
+        shadow,
+        !has_icon,
+      );
     }
     FlowShape::Gateway => {
-      render_gateway_node_shape(canvas, r, &pal.fill, &pal.accent, 1.6, pal, "", shadow);
+      render_gateway_node_shape(
+        canvas,
+        r,
+        &pal.fill,
+        &pal.accent,
+        1.6,
+        pal,
+        "",
+        shadow,
+        !has_icon,
+      );
     }
     FlowShape::Cache => {
-      render_cache_node_shape(canvas, r, &theme.surface, &pal.accent, 1.5, pal, "", shadow);
+      render_cache_node_shape(
+        canvas,
+        r,
+        &theme.surface,
+        &pal.accent,
+        1.5,
+        pal,
+        "",
+        shadow,
+        !has_icon,
+      );
     }
     FlowShape::User => {
-      render_user_node_shape(canvas, r, &pal.fill, &pal.accent, 1.5, pal, "", shadow);
+      render_user_node_shape(
+        canvas,
+        r,
+        &pal.fill,
+        &pal.accent,
+        1.5,
+        pal,
+        "",
+        shadow,
+        !has_icon,
+      );
     }
     FlowShape::Process => {
       canvas.push_raw(&format!(
@@ -1075,7 +1125,24 @@ fn render_flow_node(
     }
   }
 
-  let (extra_left, extra_right) = flow_shape_text_insets(pn.node.shape);
+  if let Some(icon) = tech_icon {
+    let cx = match pn.node.shape {
+      FlowShape::Decision => r.x + DECISION_TIP_W + 14.0,
+      FlowShape::Io => r.x + IO_SKEW_W + 14.0,
+      FlowShape::Subroutine => r.x + 26.0,
+      FlowShape::Start | FlowShape::End => r.x + 26.0,
+      _ => r.x + 24.0,
+    };
+    let cy = match pn.node.shape {
+      FlowShape::Database => r.center_y() + 4.0,
+      FlowShape::Cache => r.center_y() - 2.0,
+      FlowShape::Gateway => r.center_y() + 1.0,
+      _ => r.center_y(),
+    };
+    icons::render_icon_medallion(canvas, icon, cx, cy, 24.0, 15.0, pal);
+  }
+
+  let (extra_left, extra_right) = flow_node_text_insets(pn.node.shape, has_icon);
   let left_pad = NODE_PAD_X + extra_left;
   let right_pad = NODE_PAD_X + extra_right;
   let text_x = r.x + left_pad;
@@ -1131,6 +1198,20 @@ fn flow_shape_text_insets(shape: FlowShape) -> (f64, f64) {
     FlowShape::Cache => (26.0, 2.0),
     FlowShape::User => (28.0, 2.0),
     _ => (0.0, 0.0),
+  }
+}
+
+fn flow_node_text_insets(shape: FlowShape, has_icon: bool) -> (f64, f64) {
+  let (left, right) = flow_shape_text_insets(shape);
+  if !has_icon {
+    return (left, right);
+  }
+  match shape {
+    FlowShape::Decision => (DECISION_TIP_W + 26.0, right),
+    FlowShape::Io => (IO_SKEW_W + 24.0, right),
+    FlowShape::Subroutine => (32.0, right),
+    FlowShape::Start | FlowShape::End => (30.0, right),
+    _ => (left.max(30.0), right),
   }
 }
 

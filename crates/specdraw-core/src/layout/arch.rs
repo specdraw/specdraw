@@ -14,6 +14,7 @@ use crate::ir::{
 };
 use crate::lint::{LintEdge, LintLabel, LintNode, LintScene, TextBoxCheck};
 use crate::render::RenderTarget;
+use crate::render::icons;
 use crate::render::svg::{
   EdgeFlowState, EdgeVisual, SvgCanvas, measure_header_height, render_cache_node_shape,
   render_cloud_node_shape, render_gateway_node_shape, render_user_node_shape,
@@ -157,7 +158,8 @@ pub fn render_arch(
         let w = ov.and_then(|o| o.width).unwrap_or(base_w).max(88.0);
         let x = base_x;
 
-        let (extra_left, extra_right) = arch_shape_text_insets(node.shape);
+        let has_icon = node.icon.as_deref().and_then(icons::lookup_icon).is_some();
+        let (extra_left, extra_right) = arch_node_text_insets(node.shape, has_icon, is_container);
         let avail_text_w = (w - NODE_PAD_X * 2.0 - extra_left - extra_right).max(48.0) as f32;
         let title_shaped = text_engine.shape(&node.title, title_style, Some(avail_text_w));
         let subtitle_shaped = node
@@ -322,7 +324,14 @@ pub fn render_arch(
           other => other,
         };
 
-        let (extra_left, extra_right) = arch_shape_text_insets(resolved_shape);
+        let has_icon = dn
+          .node
+          .icon
+          .as_deref()
+          .and_then(icons::lookup_icon)
+          .is_some();
+        let (extra_left, extra_right) =
+          arch_node_text_insets(resolved_shape, has_icon, dn.is_container);
         let avail_w = (rect.w - NODE_PAD_X * 2.0 - extra_left - extra_right + 4.0) as f32;
         let title_h = dn.title_shaped.total_height;
         let sub_h = dn
@@ -887,6 +896,9 @@ fn render_arch_node(
     ""
   };
 
+  let tech_icon = pn.node.icon.as_deref().and_then(icons::lookup_icon);
+  let has_icon = tech_icon.is_some();
+
   canvas.push_raw(&format!(r#"    <g data-node="{id_attr}">"#));
   canvas.push_raw("\n");
 
@@ -981,6 +993,7 @@ fn render_arch_node(
         palette,
         dash_attr,
         shadow_attr,
+        !has_icon,
       );
       if pn.node.featured {
         render_featured_top_bar_inset(canvas, r, &palette.accent, 16.0);
@@ -996,6 +1009,7 @@ fn render_arch_node(
         palette,
         dash_attr,
         shadow_attr,
+        !has_icon,
       );
     }
     ArchShape::Cache => {
@@ -1008,6 +1022,7 @@ fn render_arch_node(
         palette,
         dash_attr,
         shadow_attr,
+        !has_icon,
       );
       if pn.node.featured {
         render_featured_top_bar(canvas, r, &palette.accent);
@@ -1023,6 +1038,7 @@ fn render_arch_node(
         palette,
         dash_attr,
         shadow_attr,
+        !has_icon,
       );
       if pn.node.featured {
         render_featured_top_bar_inset(canvas, r, &palette.accent, 14.0);
@@ -1040,8 +1056,30 @@ fn render_arch_node(
     }
   }
 
+  if let Some(icon) = tech_icon {
+    if pn.is_container {
+      icons::render_icon_inline(
+        canvas,
+        icon,
+        r.x + NODE_PAD_X + 8.0,
+        r.y + 15.0,
+        15.0,
+        palette,
+      );
+    } else {
+      let cx = r.x + 24.0;
+      let cy = match pn.shape {
+        ArchShape::Database => r.center_y() + 4.0,
+        ArchShape::Cache => r.center_y() - 2.0,
+        ArchShape::Gateway => r.center_y() + 1.0,
+        _ => r.center_y(),
+      };
+      icons::render_icon_medallion(canvas, icon, cx, cy, 26.0, 16.0, palette);
+    }
+  }
+
   // Render node title + optional subtitle vertically centered inside the card.
-  let (extra_left, extra_right) = arch_shape_text_insets(pn.shape);
+  let (extra_left, extra_right) = arch_node_text_insets(pn.shape, has_icon, pn.is_container);
   let left_inset = NODE_PAD_X + extra_left;
   let right_inset = NODE_PAD_X + extra_right;
   let text_x = r.x + left_inset;
@@ -1113,6 +1151,18 @@ fn arch_shape_text_insets(shape: ArchShape) -> (f64, f64) {
     ArchShape::Cache => (26.0, 2.0),
     ArchShape::User => (28.0, 2.0),
     _ => (0.0, 0.0),
+  }
+}
+
+fn arch_node_text_insets(shape: ArchShape, has_icon: bool, is_container: bool) -> (f64, f64) {
+  if is_container {
+    return if has_icon { (22.0, 0.0) } else { (0.0, 0.0) };
+  }
+  let (left, right) = arch_shape_text_insets(shape);
+  if has_icon {
+    (left.max(32.0), right)
+  } else {
+    (left, right)
   }
 }
 

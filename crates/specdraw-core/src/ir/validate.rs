@@ -13,6 +13,7 @@ use crate::ir::{
   SequenceDiagram, StateDiagram, StateKind, ViewportState, deterministic_edge_key,
   normalize_hex_color,
 };
+use crate::render::icons;
 
 /// Minimum allowed explicit `canvas.width` / `canvas.height` in SVG px.
 pub const MIN_CANVAS_DIM: u32 = 120;
@@ -331,6 +332,40 @@ fn validate_optional_hex_color(
   }
 }
 
+fn validate_optional_icon(
+  target_id: Option<String>,
+  field_path: &str,
+  icon: Option<&str>,
+  out: &mut Vec<Diagnostic>,
+) {
+  let Some(raw) = icon else {
+    return;
+  };
+  if icons::lookup_icon(raw).is_some() {
+    return;
+  }
+  let suggestion = match icons::suggest_icon(raw) {
+    Some(cand) => format!(
+      "Did you mean \"{cand}\"? Built-in icons include: rust, python, typescript, go, postgres, redis, kafka, kubernetes, docker, aws, gcp, nginx, envoy, api, auth, browser, mobile, llm, agent, vector, gpu, observability."
+    ),
+    None => "Use a built-in lowercase icon name such as \"rust\", \"postgres\", \"redis\", \"kafka\", \"kubernetes\", \"docker\", \"aws\", \"nginx\", \"api\", \"auth\", \"llm\", or \"gpu\", or omit `icon`.".to_owned(),
+  };
+  let message = if raw.trim().is_empty() {
+    format!("{field_path} must not be empty when specified")
+  } else {
+    format!("{field_path} references unknown built-in icon '{raw}'")
+  };
+  out.push(
+    Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      target_id,
+      message,
+      suggestion,
+    )
+    .with_field_path(field_path),
+  );
+}
+
 fn validate_arch(arch: &ArchDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
   if arch.layers.is_empty() {
     out.push(Diagnostic::error(
@@ -446,6 +481,12 @@ fn validate_arch(arch: &ArchDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize
           "Reduce `col` or `span` so `col + span <= 12.0`.",
         ));
       }
+      validate_optional_icon(
+        Some(node.id.clone()),
+        &format!("diagram.layers.{}.nodes.{}.icon", layer.id, node.id),
+        node.icon.as_deref(),
+        out,
+      );
     }
   }
 
@@ -833,6 +874,12 @@ fn validate_flowchart(flow: &FlowchartDiagram, out: &mut Vec<Diagnostic>) -> (us
     } else {
       node_ids.insert(node.id.as_str());
     }
+    validate_optional_icon(
+      Some(node.id.clone()),
+      &format!("diagram.nodes.{}.icon", node.id),
+      node.icon.as_deref(),
+      out,
+    );
   }
 
   // Validate group parents and detect any parent cycle (guards dagre `set_parent` panic).
@@ -1202,6 +1249,14 @@ fn validate_c4(c4: &C4Diagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
     .iter()
     .map(|r| (r.id.as_deref(), r.from.as_str(), r.to.as_str()))
     .collect();
+  for el in &c4.elements {
+    validate_optional_icon(
+      Some(el.id.clone()),
+      &format!("diagram.elements.{}.icon", el.id),
+      el.icon.as_deref(),
+      out,
+    );
+  }
   for rel in &c4.relations {
     let target = rel
       .id
@@ -3618,5 +3673,102 @@ diagram:
       .expect("parse")
       .validate();
     assert_eq!(ph_green.warning_count, 0);
+  }
+
+  #[test]
+  fn tech_icon_validation_red_to_green_with_did_you_mean_across_arch_flow_c4() {
+    // 1. RED: unknown aliases & typos across Arch, Flowchart, and C4.
+    let arch_bad = r#"
+version: "0.1"
+meta: { title: "Icon Check Arch" }
+diagram:
+  kind: "arch"
+  layers:
+    - id: "core"
+      name: "Core"
+      tone: "blue"
+      nodes:
+        - { id: "api", title: "API", icon: "rost" }
+        - { id: "db", title: "DB", icon: "postgresql" }
+  edges:
+    - { from: "api", to: "db" }
+"#;
+    let rep_arch = Document::from_yaml(arch_bad).expect("parse").validate();
+    assert!(!rep_arch.ok);
+    assert_eq!(rep_arch.error_count, 2);
+    assert!(rep_arch.diagnostics.iter().any(|d| {
+      d.code == DiagnosticCode::IrSyntaxError
+        && d.target_id.as_deref() == Some("api")
+        && d.suggestion.contains("Did you mean \"rust\"")
+    }));
+    assert!(rep_arch.diagnostics.iter().any(|d| {
+      d.code == DiagnosticCode::IrSyntaxError
+        && d.target_id.as_deref() == Some("db")
+        && d.suggestion.contains("Did you mean \"postgres\"")
+    }));
+
+    // GREEN after fixing to canonical names.
+    let arch_good = arch_bad
+      .replace("\"rost\"", "\"rust\"")
+      .replace("\"postgresql\"", "\"postgres\"");
+    let rep_arch_ok = Document::from_yaml(&arch_good).expect("parse").validate();
+    assert!(
+      rep_arch_ok.ok,
+      "unexpected errors: {:?}",
+      rep_arch_ok.diagnostics
+    );
+
+    // 2. RED -> GREEN on Flowchart (`k8s` -> `kubernetes` and empty string rejected).
+    let flow_bad = r#"
+version: "0.1"
+meta: { title: "Icon Check Flow" }
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "a", label: "Deploy", icon: "k8s" }
+    - { id: "b", label: "Observe", icon: "   " }
+  edges:
+    - { from: "a", to: "b" }
+"#;
+    let rep_flow = Document::from_yaml(flow_bad).expect("parse").validate();
+    assert!(!rep_flow.ok);
+    assert_eq!(rep_flow.error_count, 2);
+    assert!(rep_flow.diagnostics.iter().any(|d| {
+      d.target_id.as_deref() == Some("a") && d.suggestion.contains("Did you mean \"kubernetes\"")
+    }));
+    assert!(
+      rep_flow.diagnostics.iter().any(|d| {
+        d.target_id.as_deref() == Some("b") && d.message.contains("must not be empty")
+      })
+    );
+    let flow_good = flow_bad
+      .replace("\"k8s\"", "\"kubernetes\"")
+      .replace("\"   \"", "\"observability\"");
+    assert!(
+      Document::from_yaml(&flow_good)
+        .expect("parse")
+        .validate()
+        .ok
+    );
+
+    // 3. RED -> GREEN on C4 (`openai` -> `llm`).
+    let c4_bad = r#"
+version: "0.1"
+meta: { title: "Icon Check C4" }
+diagram:
+  kind: "c4"
+  elements:
+    - { id: "u", name: "User", kind: "person", icon: "browser" }
+    - { id: "ai", name: "Model", kind: "container", icon: "openai" }
+  relations:
+    - { from: "u", to: "ai", label: "Prompt" }
+"#;
+    let rep_c4 = Document::from_yaml(c4_bad).expect("parse").validate();
+    assert!(!rep_c4.ok);
+    assert!(rep_c4.diagnostics.iter().any(|d| {
+      d.target_id.as_deref() == Some("ai") && d.suggestion.contains("Did you mean \"llm\"")
+    }));
+    let c4_good = c4_bad.replace("\"openai\"", "\"llm\"");
+    assert!(Document::from_yaml(&c4_good).expect("parse").validate().ok);
   }
 }

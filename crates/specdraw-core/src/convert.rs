@@ -317,6 +317,7 @@ pub fn convert_flowchart_to_arch(doc: &Document) -> Result<Document, String> {
           title: node.label.clone(),
           subtitle,
           shape: map_flow_shape_to_arch(node.shape),
+          icon: node.icon.clone(),
           row: 0,
           col: Some(col),
           span: Some(span),

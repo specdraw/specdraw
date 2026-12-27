@@ -2,6 +2,7 @@
 //! generation, and headless PNG / PDF export.
 
 pub mod export;
+pub mod icons;
 pub mod svg;
 
 #[cfg(feature = "export-raster")]

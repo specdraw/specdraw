@@ -710,6 +710,7 @@ fn upsert_flow_node(
       label,
       subtitle: nref.subtitle.clone(),
       shape,
+      icon: None,
       group: active_group.map(ToOwned::to_owned),
       tone: None,
     });

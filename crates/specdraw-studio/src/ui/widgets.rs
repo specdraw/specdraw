@@ -1,14 +1,17 @@
 //! Stateless Studio visual widgets, SVG connector icons, and pure layout/formatting helpers.
 
 use dioxus::prelude::*;
-use dioxus_shadcn::{SonnerVariant, Theme, TreeItem};
+use dioxus_shadcn::{
+  NativeSelect, NativeSelectOption, NativeSelectSize, SonnerVariant, Theme, TreeItem,
+};
 use specdraw_core::ir::{
   Cardinality, ClassRelationKind, Corridor, DiagramKind, EdgeKind, EdgeLineStyle, EdgeMarker,
   ErKeyKind, MessageKind, Side, ThemePreset, Visibility,
 };
+use specdraw_core::render::icons::{PathPaint, TECH_ICONS, lookup_icon};
 
 use crate::fonts::bundled_font_face_css;
-use crate::i18n::UiLocale;
+use crate::i18n::{self, UiLocale};
 use crate::preferences::UiAppearance;
 use crate::state::{
   BuiltInSample, EdgeSemantics, EntitySelection, NewEdgeStyle, NodeSemantics, NoticeLevel,
@@ -268,6 +271,134 @@ pub(crate) const fn line_style_svg_attrs(
     EdgeLineStyle::Dashed => ("1.8", Some("5 3.5")),
     EdgeLineStyle::Dotted => ("2.1", Some("1.6 3.8")),
     EdgeLineStyle::Thick => ("3.0", None),
+  }
+}
+
+/// Inline pure-SVG `<path>` vector preview for a built-in `TechIcon`.
+#[component]
+pub(crate) fn TechIconSvg(icon_id: String, #[props(default = 16)] size: u32) -> Element {
+  let Some(icon) = lookup_icon(&icon_id) else {
+    return rsx! {};
+  };
+  rsx! {
+    svg {
+      width: "{size}",
+      height: "{size}",
+      view_box: "0 0 24 24",
+      fill: "none",
+      "aria-hidden": "true",
+      for (idx, p) in icon.paths.iter().enumerate() {
+        match p.paint {
+          PathPaint::Stroke => rsx! {
+            path {
+              key: "{icon.id}-{idx}",
+              d: "{p.d}",
+              fill: "none",
+              stroke: "currentColor",
+              stroke_width: "1.8",
+              stroke_linecap: "round",
+              stroke_linejoin: "round",
+            }
+          },
+          PathPaint::StrokeThin => rsx! {
+            path {
+              key: "{icon.id}-{idx}",
+              d: "{p.d}",
+              fill: "none",
+              stroke: "currentColor",
+              stroke_width: "1.35",
+              stroke_linecap: "round",
+              stroke_linejoin: "round",
+            }
+          },
+          PathPaint::Fill => rsx! {
+            path {
+              key: "{icon.id}-{idx}",
+              d: "{p.d}",
+              fill: "currentColor",
+            }
+          },
+          PathPaint::SoftFillStroke => rsx! {
+            path {
+              key: "{icon.id}-{idx}",
+              d: "{p.d}",
+              fill: "currentColor",
+              fill_opacity: "0.14",
+              stroke: "currentColor",
+              stroke_width: "1.6",
+              stroke_linecap: "round",
+              stroke_linejoin: "round",
+            }
+          },
+        }
+      }
+    }
+  }
+}
+
+/// Compact Inspector selector for choosing or clearing a built-in pure-SVG tech-stack icon.
+#[component]
+pub(crate) fn TechIconPicker(
+  locale: UiLocale,
+  current: Option<String>,
+  on_change: EventHandler<Option<String>>,
+) -> Element {
+  let current_val = current.clone().unwrap_or_default();
+  let has_icon = !current_val.is_empty();
+  rsx! {
+    div {
+      class: "flex flex-col gap-1",
+      div {
+        class: "flex items-center justify-between gap-2",
+        label { class: "studio-kv-label", {locale.t("Tech Icon", "技术栈图标")} }
+        if has_icon {
+          button {
+            r#type: "button",
+            class: "text-xs text-muted-foreground hover:text-foreground",
+            "data-testid": "node-icon-clear",
+            onclick: move |_| on_change.call(None),
+            {locale.t("Clear", "清除")}
+          }
+        }
+      }
+      div {
+        class: "flex items-center gap-2",
+        div {
+          class: "flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40 text-foreground",
+          "data-testid": "node-icon-preview",
+          if let Some(ref icon_id) = current {
+            TechIconSvg { icon_id: icon_id.clone(), size: 16 }
+          } else {
+            span { class: "text-[11px] text-muted-foreground", "—" }
+          }
+        }
+        div {
+          class: "flex-1 min-w-0",
+          NativeSelect {
+            size: NativeSelectSize::Sm,
+            "aria-label": locale.t("Node tech-stack icon", "节点技术栈图标"),
+            "data-testid": "node-tech-icon",
+            on_value_change: move |v: String| {
+              let next = (!v.trim().is_empty()).then_some(v);
+              on_change.call(next);
+            },
+            NativeSelectOption {
+              value: String::new(),
+              selected: current_val.is_empty(),
+              {locale.t("None (Default)", "无图标（默认）")}
+            }
+            for icon in TECH_ICONS {
+              NativeSelectOption {
+                key: "icon-{icon.id}",
+                value: icon.id.to_owned(),
+                selected: current_val == icon.id,
+                "[{i18n::icon_category_label(locale, icon.category)}] {icon.label} ({icon.id})"
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }
 
