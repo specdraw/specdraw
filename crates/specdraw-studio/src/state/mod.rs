@@ -330,6 +330,7 @@ pub enum NodeSemantics {
     shape: ArchShape,
     featured: bool,
     dashed: bool,
+    icon: Option<String>,
   },
   Mindmap {
     is_top_level: bool,
@@ -341,6 +342,7 @@ pub enum NodeSemantics {
   },
   Flowchart {
     shape: FlowShape,
+    icon: Option<String>,
   },
   Class {
     stereotype: ClassStereotype,
@@ -359,6 +361,7 @@ pub enum NodeSemantics {
     kind: C4ElementKind,
     technology: Option<String>,
     external: bool,
+    icon: Option<String>,
   },
   Gantt {
     status: GanttTaskStatus,
@@ -656,13 +659,14 @@ impl ExportThemeMode {
   }
 }
 
-/// Configuration for exporting SVG / PNG / PDF artifacts from Desktop Studio.
+/// Configuration for exporting SVG / PNG / PDF / PPTX artifacts from Desktop Studio.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExportOptions {
   pub output_dir: PathBuf,
   pub svg: bool,
   pub png: bool,
   pub pdf: bool,
+  pub pptx: bool,
   pub png_scale: f32,
   pub themes: ExportThemeMode,
 }
@@ -674,6 +678,7 @@ impl Default for ExportOptions {
       svg: true,
       png: true,
       pdf: true,
+      pptx: false,
       png_scale: 2.0,
       themes: ExportThemeMode::Both,
     }
@@ -686,6 +691,7 @@ pub enum SingleExportFormat {
   Svg,
   Png,
   Pdf,
+  Pptx,
 }
 
 impl SingleExportFormat {
@@ -695,6 +701,7 @@ impl SingleExportFormat {
       Self::Svg => "svg",
       Self::Png => "png",
       Self::Pdf => "pdf",
+      Self::Pptx => "pptx",
     }
   }
 
@@ -704,6 +711,7 @@ impl SingleExportFormat {
       Self::Svg => "SVG",
       Self::Png => "PNG",
       Self::Pdf => "PDF",
+      Self::Pptx => "PPTX",
     }
   }
 
@@ -713,6 +721,7 @@ impl SingleExportFormat {
       Self::Svg => "Scalable Vector Graphics (.svg)",
       Self::Png => "Portable Network Graphics (.png)",
       Self::Pdf => "Vector PDF Document (.pdf)",
+      Self::Pptx => "Editable PowerPoint Slide (.pptx)",
     }
   }
 }
@@ -2138,6 +2147,7 @@ pub fn build_stress_arch_document(node_count: usize) -> Document {
           title: format!("Service {created:03}"),
           subtitle: None,
           shape: ArchShape::Card,
+          icon: None,
           row: ri as u8,
           col: Some(0.2 + (ci as f32) * 2.3),
           span: Some(2.1),

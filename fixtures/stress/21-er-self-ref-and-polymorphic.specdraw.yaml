@@ -1,0 +1,53 @@
+version: "0.1"
+meta:
+  slug: "stress-21-er-parallel-fks"
+  title: "Document Approval Schema — Self-Reference, Parallel FKs & M:N Tags"
+  subtitle: "Parallel distinct FK roles between same tables, self-ref hierarchy, and join table"
+diagram:
+  kind: "er"
+  direction: "tb"
+  entities:
+    - id: "org_units"
+      name: "org_units"
+      subtitle: "Self-referencing org tree"
+      tone: "blue"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "parent_unit_id", data_type: "uuid", key: "fk", nullable: true }
+        - { name: "name", data_type: "varchar(80)" }
+    - id: "employees"
+      name: "employees"
+      tone: "teal"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "unit_id", data_type: "uuid", key: "fk" }
+        - { name: "email", data_type: "varchar(140)", key: "uk" }
+    - id: "change_requests"
+      name: "change_requests"
+      subtitle: "Dual FK to employees"
+      tone: "purple"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "author_id", data_type: "uuid", key: "fk" }
+        - { name: "approver_id", data_type: "uuid", key: "fk", nullable: true }
+        - { name: "title", data_type: "varchar(200)" }
+    - id: "cr_tags"
+      name: "cr_tags"
+      subtitle: "Join Table (M:N)"
+      tone: "amber"
+      columns:
+        - { name: "cr_id", data_type: "uuid", key: "pk" }
+        - { name: "tag_id", data_type: "uuid", key: "pk" }
+    - id: "tags"
+      name: "tags"
+      tone: "green"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "label", data_type: "varchar(48)", key: "uk" }
+  relations:
+    - { from: "org_units", to: "org_units", from_card: "zero_or_one", to_card: "zero_or_more", identifying: false, label: "parent_of" }
+    - { from: "org_units", to: "employees", from_card: "one", to_card: "zero_or_more", label: "contains" }
+    - { from: "employees", to: "change_requests", from_card: "one", to_card: "zero_or_more", label: "authored" }
+    - { from: "employees", to: "change_requests", from_card: "zero_or_one", to_card: "zero_or_more", identifying: false, label: "approved" }
+    - { from: "change_requests", to: "cr_tags", from_card: "one", to_card: "zero_or_more", label: "tagged" }
+    - { from: "tags", to: "cr_tags", from_card: "one", to_card: "zero_or_more", label: "applied" }

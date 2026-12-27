@@ -10,6 +10,7 @@ use specdraw_core::ir::{
   GanttTaskStatus, GanttTickUnit, MessageKind, MindmapLayout, MindmapSide, ParticipantKind, Side,
   StateKind, ThemePreset, Tone, Visibility,
 };
+use specdraw_core::render::icons::IconCategory;
 
 use crate::preferences::{CodeFontPreset, LocalePreference, UiAppearance};
 use crate::state::{
@@ -470,6 +471,26 @@ pub const fn edge_line_style_label(locale: UiLocale, style: EdgeLineStyle) -> &'
 }
 
 #[must_use]
+pub const fn icon_category_label(locale: UiLocale, cat: IconCategory) -> &'static str {
+  match (locale, cat) {
+    (UiLocale::En, IconCategory::Language) => "Language",
+    (UiLocale::En, IconCategory::Database) => "Database",
+    (UiLocale::En, IconCategory::Messaging) => "Messaging",
+    (UiLocale::En, IconCategory::Cloud) => "Cloud",
+    (UiLocale::En, IconCategory::Network) => "Network",
+    (UiLocale::En, IconCategory::Client) => "Client",
+    (UiLocale::En, IconCategory::AiInfra) => "AI & Infra",
+    (UiLocale::ZhCn, IconCategory::Language) => "语言",
+    (UiLocale::ZhCn, IconCategory::Database) => "数据库",
+    (UiLocale::ZhCn, IconCategory::Messaging) => "消息/RPC",
+    (UiLocale::ZhCn, IconCategory::Cloud) => "云原生",
+    (UiLocale::ZhCn, IconCategory::Network) => "网关/安全",
+    (UiLocale::ZhCn, IconCategory::Client) => "终端",
+    (UiLocale::ZhCn, IconCategory::AiInfra) => "AI/算力",
+  }
+}
+
+#[must_use]
 pub const fn edge_marker_label(locale: UiLocale, marker: EdgeMarker) -> &'static str {
   match (locale, marker) {
     (UiLocale::En, EdgeMarker::None) => "None",
@@ -849,9 +870,11 @@ pub const fn single_export_filter_name(locale: UiLocale, fmt: SingleExportFormat
     (UiLocale::En, SingleExportFormat::Svg) => "Scalable Vector Graphics (.svg)",
     (UiLocale::En, SingleExportFormat::Png) => "Portable Network Graphics (.png)",
     (UiLocale::En, SingleExportFormat::Pdf) => "Vector PDF Document (.pdf)",
+    (UiLocale::En, SingleExportFormat::Pptx) => "Editable PowerPoint Slide (.pptx)",
     (UiLocale::ZhCn, SingleExportFormat::Svg) => "SVG 矢量图 (.svg)",
     (UiLocale::ZhCn, SingleExportFormat::Png) => "PNG 位图 (.png)",
     (UiLocale::ZhCn, SingleExportFormat::Pdf) => "PDF 矢量文档 (.pdf)",
+    (UiLocale::ZhCn, SingleExportFormat::Pptx) => "可编辑 PPTX 幻灯片 (.pptx)",
   }
 }
 

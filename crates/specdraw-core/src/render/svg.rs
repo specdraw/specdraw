@@ -1083,17 +1083,15 @@ pub(crate) fn render_cloud_node_shape(
   pal: &crate::theme::TonePalette,
   dash_attr: &str,
   shadow_attr: &str,
+  draw_default_emblem: bool,
 ) {
   let rx = 16.0_f64.min(r.h * 0.42);
   let inner_w = (r.w - 7.0).max(8.0);
   let inner_h = (r.h - 7.0).max(8.0);
   let inner_rx = (rx - 3.0).max(4.0);
-  let ex = r.x + 22.0;
-  let ey = r.center_y() + 0.8;
   canvas.push_raw(&format!(
     r#"      <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" rx="{rx:.1}" fill="{fill}" stroke="{stroke}" stroke-width="{stroke_w:.1}"{dash_attr}{shadow_attr}/>
       <rect x="{ix:.1}" y="{iy:.1}" width="{iw:.1}" height="{ih:.1}" rx="{irx:.1}" fill="none" stroke="{bd}" stroke-width="0.9" stroke-dasharray="4 3" opacity="0.55"/>
-      <path d="M {c0:.1} {cb:.1} H {c1:.1} C {c2:.1} {cb:.1} {c2:.1} {cm:.1} {c3:.1} {cm:.1} C {c3:.1} {ct:.1} {c4:.1} {ct2:.1} {c5:.1} {cl:.1} C {c6:.1} {cl2:.1} {c7:.1} {cb:.1} {c0:.1} {cb:.1} Z" fill="{hbg}" stroke="{acc}" stroke-width="1.45" stroke-linejoin="round"/>
 "#,
     x = r.x,
     y = r.y,
@@ -1105,27 +1103,35 @@ pub(crate) fn render_cloud_node_shape(
     ih = inner_h,
     irx = inner_rx,
     bd = pal.border,
-    hbg = pal.header_bg,
-    acc = pal.accent,
-    c0 = ex - 6.4,
-    c1 = ex + 6.6,
-    c2 = ex + 10.6,
-    c3 = ex + 6.0,
-    c4 = ex - 2.0,
-    c5 = ex - 4.0,
-    c6 = ex - 9.0,
-    c7 = ex - 10.6,
-    cb = ey + 5.2,
-    cm = ey - 0.8,
-    ct = ey - 6.6,
-    ct2 = ey - 7.4,
-    cl = ey - 2.1,
-    cl2 = ey - 2.5,
   ));
+  if draw_default_emblem {
+    let ex = r.x + 22.0;
+    let ey = r.center_y() + 0.8;
+    canvas.push_raw(&format!(
+      r#"      <path d="M {c0:.1} {cb:.1} H {c1:.1} C {c2:.1} {cb:.1} {c2:.1} {cm:.1} {c3:.1} {cm:.1} C {c3:.1} {ct:.1} {c4:.1} {ct2:.1} {c5:.1} {cl:.1} C {c6:.1} {cl2:.1} {c7:.1} {cb:.1} {c0:.1} {cb:.1} Z" fill="{hbg}" stroke="{acc}" stroke-width="1.45" stroke-linejoin="round"/>
+"#,
+      hbg = pal.header_bg,
+      acc = pal.accent,
+      c0 = ex - 6.4,
+      c1 = ex + 6.6,
+      c2 = ex + 10.6,
+      c3 = ex + 6.0,
+      c4 = ex - 2.0,
+      c5 = ex - 4.0,
+      c6 = ex - 9.0,
+      c7 = ex - 10.6,
+      cb = ey + 5.2,
+      cm = ey - 0.8,
+      ct = ey - 6.6,
+      ct2 = ey - 7.4,
+      cl = ey - 2.1,
+      cl2 = ey - 2.5,
+    ));
+  }
 }
 
 /// Renders a pure-SVG octagonal `gateway` card strictly inside `r` with chamfered ingress/egress
-/// corners, a top accent rail, and a left-anchored bidirectional routing emblem.
+/// corners, a top accent rail, and an optional left-anchored bidirectional routing emblem.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_gateway_node_shape(
   canvas: &mut SvgCanvas,
@@ -1136,15 +1142,12 @@ pub(crate) fn render_gateway_node_shape(
   pal: &crate::theme::TonePalette,
   dash_attr: &str,
   shadow_attr: &str,
+  draw_default_emblem: bool,
 ) {
   let cut = 9.0_f64.min(r.h * 0.24);
-  let ex = r.x + 21.0;
-  let ey = r.center_y();
   canvas.push_raw(&format!(
     r#"      <polygon points="{x1:.1},{y:.1} {x2:.1},{y:.1} {rgt:.1},{y1:.1} {rgt:.1},{y2:.1} {x2:.1},{bot:.1} {x1:.1},{bot:.1} {x:.1},{y2:.1} {x:.1},{y1:.1}" fill="{fill}" stroke="{stroke}" stroke-width="{stroke_w:.1}"{dash_attr}{shadow_attr}/>
       <line x1="{tx1:.1}" y1="{ty:.1}" x2="{tx2:.1}" y2="{ty:.1}" stroke="{acc}" stroke-width="2.6" stroke-linecap="round"/>
-      <rect x="{bx:.1}" y="{by:.1}" width="20" height="20" rx="5" fill="{hbg}" stroke="{bd}" stroke-width="0.9"/>
-      <path d="M {al:.1} {au:.1} H {ar:.1} M {ah1:.1} {au1:.1} L {ar:.1} {au:.1} L {ah1:.1} {au2:.1} M {ar:.1} {ad:.1} H {al:.1} M {ah2:.1} {ad1:.1} L {al:.1} {ad:.1} L {ah2:.1} {ad2:.1}" fill="none" stroke="{acc}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
 "#,
     x = r.x,
     x1 = r.x + cut,
@@ -1157,26 +1160,36 @@ pub(crate) fn render_gateway_node_shape(
     tx1 = r.x + cut + 4.0,
     tx2 = (r.right() - cut - 4.0).max(r.x + cut + 12.0),
     ty = r.y + 2.6,
-    bx = ex - 10.0,
-    by = ey - 10.0,
-    al = ex - 5.8,
-    ar = ex + 5.8,
-    ah1 = ex + 2.4,
-    ah2 = ex - 2.4,
-    au = ey - 3.2,
-    au1 = ey - 6.0,
-    au2 = ey - 0.4,
-    ad = ey + 3.2,
-    ad1 = ey + 0.4,
-    ad2 = ey + 6.0,
-    hbg = pal.header_bg,
-    bd = pal.border,
     acc = pal.accent,
   ));
+  if draw_default_emblem {
+    let ex = r.x + 21.0;
+    let ey = r.center_y();
+    canvas.push_raw(&format!(
+      r#"      <rect x="{bx:.1}" y="{by:.1}" width="20" height="20" rx="5" fill="{hbg}" stroke="{bd}" stroke-width="0.9"/>
+      <path d="M {al:.1} {au:.1} H {ar:.1} M {ah1:.1} {au1:.1} L {ar:.1} {au:.1} L {ah1:.1} {au2:.1} M {ar:.1} {ad:.1} H {al:.1} M {ah2:.1} {ad1:.1} L {al:.1} {ad:.1} L {ah2:.1} {ad2:.1}" fill="none" stroke="{acc}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+"#,
+      bx = ex - 10.0,
+      by = ey - 10.0,
+      al = ex - 5.8,
+      ar = ex + 5.8,
+      ah1 = ex + 2.4,
+      ah2 = ex - 2.4,
+      au = ey - 3.2,
+      au1 = ey - 6.0,
+      au2 = ey - 0.4,
+      ad = ey + 3.2,
+      ad1 = ey + 0.4,
+      ad2 = ey + 6.0,
+      hbg = pal.header_bg,
+      bd = pal.border,
+      acc = pal.accent,
+    ));
+  }
 }
 
 /// Renders a pure-SVG twin-layer in-memory `cache` card strictly inside `r` with a bottom depth
-/// plate and a left-anchored lightning-bolt halo emblem.
+/// plate and an optional left-anchored lightning-bolt halo emblem.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_cache_node_shape(
   canvas: &mut SvgCanvas,
@@ -1187,16 +1200,13 @@ pub(crate) fn render_cache_node_shape(
   pal: &crate::theme::TonePalette,
   dash_attr: &str,
   shadow_attr: &str,
+  draw_default_emblem: bool,
 ) {
   let plate_offset = 4.0;
   let front_h = (r.h - plate_offset).max(24.0);
-  let ex = r.x + 21.0;
-  let ey = r.y + front_h * 0.5;
   canvas.push_raw(&format!(
     r#"      <rect x="{px:.1}" y="{py:.1}" width="{pw:.1}" height="{ph:.1}" rx="9" fill="{hbg}" stroke="{bd}" stroke-width="1.2"/>
       <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{fh:.1}" rx="9" fill="{fill}" stroke="{stroke}" stroke-width="{stroke_w:.1}"{dash_attr}{shadow_attr}/>
-      <circle cx="{ex:.1}" cy="{ey:.1}" r="10.5" fill="{hbg}" stroke="{bd}" stroke-width="0.9"/>
-      <polygon points="{b0x:.1},{b0y:.1} {b1x:.1},{b1y:.1} {b2x:.1},{b2y:.1} {b3x:.1},{b3y:.1} {b4x:.1},{b4y:.1} {b5x:.1},{b5y:.1}" fill="{acc}"/>
 "#,
     px = r.x + 4.0,
     py = r.y + plate_offset,
@@ -1208,24 +1218,35 @@ pub(crate) fn render_cache_node_shape(
     fh = front_h,
     hbg = pal.header_bg,
     bd = pal.border,
-    acc = pal.accent,
-    b0x = ex + 1.2,
-    b0y = ey - 6.8,
-    b1x = ex - 4.6,
-    b1y = ey + 0.8,
-    b2x = ex - 0.3,
-    b2y = ey + 0.8,
-    b3x = ex - 1.6,
-    b3y = ey + 6.8,
-    b4x = ex + 4.8,
-    b4y = ey - 0.9,
-    b5x = ex + 0.4,
-    b5y = ey - 0.9,
   ));
+  if draw_default_emblem {
+    let ex = r.x + 21.0;
+    let ey = r.y + front_h * 0.5;
+    canvas.push_raw(&format!(
+      r#"      <circle cx="{ex:.1}" cy="{ey:.1}" r="10.5" fill="{hbg}" stroke="{bd}" stroke-width="0.9"/>
+      <polygon points="{b0x:.1},{b0y:.1} {b1x:.1},{b1y:.1} {b2x:.1},{b2y:.1} {b3x:.1},{b3y:.1} {b4x:.1},{b4y:.1} {b5x:.1},{b5y:.1}" fill="{acc}"/>
+"#,
+      hbg = pal.header_bg,
+      bd = pal.border,
+      acc = pal.accent,
+      b0x = ex + 1.2,
+      b0y = ey - 6.8,
+      b1x = ex - 4.6,
+      b1y = ey + 0.8,
+      b2x = ex - 0.3,
+      b2y = ey + 0.8,
+      b3x = ex - 1.6,
+      b3y = ey + 6.8,
+      b4x = ex + 4.8,
+      b4y = ey - 0.9,
+      b5x = ex + 0.4,
+      b5y = ey - 0.9,
+    ));
+  }
 }
 
-/// Renders a pure-SVG persona `user` card strictly inside `r` with a left-anchored circular
-/// avatar medallion matching the C4 Person visual language.
+/// Renders a pure-SVG persona `user` card strictly inside `r` with an optional left-anchored
+/// circular avatar medallion matching the C4 Person visual language.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_user_node_shape(
   canvas: &mut SvgCanvas,
@@ -1236,25 +1257,31 @@ pub(crate) fn render_user_node_shape(
   pal: &crate::theme::TonePalette,
   dash_attr: &str,
   shadow_attr: &str,
+  draw_default_emblem: bool,
 ) {
-  let ex = r.x + 22.0;
-  let ey = r.center_y();
   canvas.push_raw(&format!(
     r#"      <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" rx="14" fill="{fill}" stroke="{stroke}" stroke-width="{stroke_w:.1}"{dash_attr}{shadow_attr}/>
-      <circle cx="{ex:.1}" cy="{ey:.1}" r="11.5" fill="{hbg}" stroke="{acc}" stroke-width="1.35"/>
-      <circle cx="{ex:.1}" cy="{hy:.1}" r="3.4" fill="{acc}"/>
-      <path d="M {sl:.1} {sb:.1} C {sl:.1} {sc:.1} {sr:.1} {sc:.1} {sr:.1} {sb:.1} Z" fill="{acc}"/>
 "#,
     x = r.x,
     y = r.y,
     w = r.w,
     h = r.h,
-    hbg = pal.header_bg,
-    acc = pal.accent,
-    hy = ey - 3.2,
-    sl = ex - 6.2,
-    sr = ex + 6.2,
-    sb = ey + 6.6,
-    sc = ey + 1.2,
   ));
+  if draw_default_emblem {
+    let ex = r.x + 22.0;
+    let ey = r.center_y();
+    canvas.push_raw(&format!(
+      r#"      <circle cx="{ex:.1}" cy="{ey:.1}" r="11.5" fill="{hbg}" stroke="{acc}" stroke-width="1.35"/>
+      <circle cx="{ex:.1}" cy="{hy:.1}" r="3.4" fill="{acc}"/>
+      <path d="M {sl:.1} {sb:.1} C {sl:.1} {sc:.1} {sr:.1} {sc:.1} {sr:.1} {sb:.1} Z" fill="{acc}"/>
+"#,
+      hbg = pal.header_bg,
+      acc = pal.accent,
+      hy = ey - 3.2,
+      sl = ex - 6.2,
+      sr = ex + 6.2,
+      sb = ey + 6.6,
+      sc = ey + 1.2,
+    ));
+  }
 }

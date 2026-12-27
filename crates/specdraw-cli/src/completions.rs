@@ -60,7 +60,7 @@ _specdraw_completions() {
   local subcommands="init import convert fmt validate render md watch schema completions mcp help"
   local kinds="arch c4 gantt mindmap sequence flowchart class er state"
   local formats="yaml json"
-  local render_formats="svg png pdf svg,png svg,png,pdf"
+  local render_formats="svg png pdf pptx svg,png svg,png,pdf svg,png,pdf,pptx"
   local themes="doc light dark both blueprint academic sketch all"
   local theme_presets="editorial-light editorial-dark light dark blueprint academic sketch"
   local shells="bash zsh fish powershell"
@@ -191,7 +191,7 @@ _specdraw() {
     'convert:Upgrade canonical IR diagrams (e.g. flowchart -> arch)'
     'fmt:Canonicalize YAML/JSON formatting and prune orphan overrides'
     'validate:Run IR + layout + A* routing + 8-gate geometric lint'
-    'render:Render SVG / PNG / PDF artifacts'
+    'render:Render SVG / PNG / PDF / PPTX artifacts'
     'md:Render and CI-check specdraw fenced blocks in Markdown'
     'watch:Watch diagram files and re-render on save'
     'schema:Export canonical IR v0.1 JSON Schema'
@@ -201,7 +201,7 @@ _specdraw() {
   kinds=(arch c4 gantt mindmap sequence flowchart class er state)
   themes=(doc light dark both blueprint academic sketch all)
   theme_presets=(editorial-light editorial-dark light dark blueprint academic sketch)
-  render_formats=(svg png pdf svg,png svg,png,pdf)
+  render_formats=(svg png pdf pptx svg,png svg,png,pdf svg,png,pdf,pptx)
   shells=(bash zsh fish powershell)
 
   if (( CURRENT == 2 )); then
@@ -328,7 +328,7 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a impo
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a convert -d "Upgrade canonical IR diagrams"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a fmt -d "Canonicalize YAML/JSON formatting"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a validate -d "Run IR + layout + 8-gate geometric lint"
-complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a render -d "Render SVG / PNG / PDF artifacts"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a render -d "Render SVG / PNG / PDF / PPTX artifacts"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a md -d "Render and CI-check specdraw fenced blocks in Markdown"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a watch -d "Watch diagram files and re-render on save"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a schema -d "Export IR v0.1 JSON Schema"
@@ -350,7 +350,7 @@ complete -c specdraw -n "__fish_seen_subcommand_from validate" -l fix -d "Apply 
 complete -c specdraw -n "__fish_seen_subcommand_from validate" -l dry-run -d "Preview auto-fixes without writing"
 complete -c specdraw -n "__fish_seen_subcommand_from import convert validate md watch" -l strict -d "Fail on warnings"
 complete -c specdraw -n "__fish_seen_subcommand_from render md watch" -s o -l out-dir -r
-complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s f -l formats -x -a "svg png pdf svg,png svg,png,pdf"
+complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s f -l formats -x -a "svg png pdf pptx svg,png svg,png,pdf svg,png,pdf,pptx"
 complete -c specdraw -n "__fish_seen_subcommand_from render md watch" -s t -l themes -x -a "$specdraw_themes"
 complete -c specdraw -n "__fish_seen_subcommand_from md" -l embed -x -a "picture dioxuspress markdown"
 complete -c specdraw -n "__fish_seen_subcommand_from md" -s w -l write -d "Write or refresh managed embed blocks"
@@ -382,7 +382,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     { $_ -in @('--kind', '-k') } { $kinds; break }
     { $_ -in @('--themes', '-t') } { $themes; break }
     '--format' { @('yaml', 'json'); break }
-    '--formats' { @('svg', 'png', 'pdf', 'svg,png', 'svg,png,pdf'); break }
+    '--formats' { @('svg', 'png', 'pdf', 'pptx', 'svg,png', 'svg,png,pdf', 'svg,png,pdf,pptx'); break }
     '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi'); break }
     '--to' { if ($tokens[1] -eq 'import') { @('auto', 'arch', 'c4', 'sequence', 'er') } else { @('arch') }; break }
     '--embed' { @('picture', 'dioxuspress', 'markdown'); break }

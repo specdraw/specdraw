@@ -211,7 +211,12 @@ pub fn suggest_closest<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a st
       let replace = match best {
         None => true,
         Some((prev_cand, prev_dist)) => {
-          dist < prev_dist || (dist == prev_dist && cand.len() < prev_cand.len())
+          let cand_len_diff = cand.len().abs_diff(lowered.len());
+          let prev_len_diff = prev_cand.len().abs_diff(lowered.len());
+          dist < prev_dist
+            || (dist == prev_dist
+              && (cand_len_diff < prev_len_diff
+                || (cand_len_diff == prev_len_diff && cand.len() < prev_cand.len())))
         }
       };
       if replace {
@@ -233,6 +238,10 @@ const AI_SYNONYM_MAP: &[(&str, &[&str])] = &[
   ("dst", &["to"]),
   ("dest", &["to"]),
   ("color", &["tone", "color"]),
+  ("logo", &["icon"]),
+  ("glyph", &["icon"]),
+  ("avatar", &["icon"]),
+  ("tech_icon", &["icon"]),
   ("subgraphs", &["groups", "boundaries"]),
   ("clusters", &["groups", "boundaries"]),
   ("connections", &["edges", "relations", "transitions"]),

@@ -284,6 +284,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let export_svg = use_signal(|| true);
   let export_png = use_signal(|| true);
   let export_pdf = use_signal(|| true);
+  let export_pptx = use_signal(|| false);
   let export_scale = use_signal(move || f32::from(editor_prefs.peek().default_png_scale));
   let export_themes = use_signal(move || editor_prefs.peek().default_export_themes);
   let last_exports = use_signal(Vec::<ExportArtifact>::new);
@@ -359,6 +360,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     export_svg,
     export_png,
     export_pdf,
+    export_pptx,
     export_scale,
     export_themes,
     last_exports,

@@ -16,9 +16,12 @@ repository = "https://github.com/specdraw/specdraw"
 
 [workspace.dependencies]
 cosmic-text = { version = "0.19", default-features = false, features = ["std"] }
+crc32fast = "1.5"
 dagre = "0.1"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 specdraw-core = { version = "0.8.0", path = "crates/specdraw-core" }
 resvg = { version = "0.45", default-features = false, features = ["text"] }
+roxmltree = "0.21"
 schemars = "1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde-saphyr = { version = "3.1", default-features = false, features = ["serialize", "deserialize"] }

@@ -1,0 +1,41 @@
+version: "0.1"
+meta:
+  slug: "stress-15-mindmap-left-taxonomy"
+  title: "大模型推理优化技术谱系（向左展开拓扑）"
+  subtitle: "Left-growing technical taxonomy with long bilingual notes & cross-branch links"
+diagram:
+  kind: "mindmap"
+  layout: "left"
+  root:
+    id: "infer_root"
+    title: "LLM 推理加速谱系"
+    badge: "2026"
+    children:
+      - id: "mem"
+        title: "显存与 KV Cache 优化"
+        tone: "purple"
+        children:
+          - { id: "paged", title: "PagedAttention 分页管理", note: "消除连续显存碎片，提升 Batch 吞吐" }
+          - { id: "gqa", title: "GQA / MLA 潜空间压缩", badge: "Arch" }
+          - { id: "prefix", title: "Radix 前缀复用缓存", note: "共享 System Prompt 与历史上下文" }
+      - id: "quant"
+        title: "低比特量化压缩"
+        tone: "amber"
+        children:
+          - { id: "fp8", title: "FP8 W8A8 在线动态缩放", badge: "Hopper" }
+          - { id: "int4", title: "AWQ / GPTQ W4A16 权重量化", note: "端侧与中小显存部署主力" }
+      - id: "decode"
+        title: "解码并发与投机采样"
+        tone: "teal"
+        children:
+          - { id: "spec", title: "MTP / Eagle 投机解码", note: "单步验证多 Token 降低首字与步间延迟" }
+          - { id: "pd", title: "Prefill / Decode 分离部署", badge: "PD-Split" }
+      - id: "kernel"
+        title: "底层算子融合"
+        tone: "blue"
+        children:
+          - { id: "fa", title: "FlashAttention-3 异步流水" }
+          - { id: "graph", title: "CUDA Graph 零启动开销" }
+  relations:
+    - { from: "prefix", to: "pd", label: "KV 迁移复用" }
+    - { from: "fp8", to: "fa", label: "TensorCore 融合" }

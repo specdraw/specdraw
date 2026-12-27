@@ -1,0 +1,31 @@
+version: "0.1"
+meta:
+  slug: "stress-06-c4-component-compiler"
+  title: "`specdraw-core` Internal Component Pipeline (C4 Component)"
+  subtitle: "Fine-grained Rust component graph with parallel importers, typography/theme engines & exporters"
+diagram:
+  kind: "c4"
+  level: "component"
+  direction: "tb"
+  boundaries:
+    - { id: "b_core", title: "specdraw-core Crate", kind: "container", tone: "teal" }
+  elements:
+    - { id: "cli_in", name: "CLI / MCP Caller", kind: "person", icon: "terminal", description: "Submits YAML/JSON IR or external specs" }
+    - { id: "c_import", name: "Multi-Format Importers", kind: "component", icon: "api", technology: "Mermaid/SQL/Cargo/OAS", description: "Deterministic code & schema projection", boundary: "b_core", tone: "blue" }
+    - { id: "c_parser", name: "IR Parser & Validator", kind: "component", icon: "rust", technology: "serde-saphyr + lint", description: "Strict schema, Did-you-mean & auto-fix", boundary: "b_core", tone: "blue" }
+    - { id: "c_text", name: "Typography & Icons", kind: "component", icon: "browser", technology: "cosmic-text + 33 SVG", description: "Exact CJK+Latin metrics & vector emblems", boundary: "b_core", tone: "teal" }
+    - { id: "c_layout", name: "9-Kind Layout + A* Router", kind: "component", icon: "envoy", technology: "dagre + tidy + routing", description: "8px grid layout, bridges & pill labels", boundary: "b_core", tone: "green" }
+    - { id: "c_lint", name: "8-Gate Geometric Linter", kind: "component", icon: "observability", technology: "lint.rs", description: "Overflow, overlap & boundary audit", boundary: "b_core", tone: "amber" }
+    - { id: "c_svg", name: "Dual-Mode SVG Emitter", kind: "component", icon: "wasm", technology: "BrowserClean + UsvgExact", description: "Zero-foreignObject pure SVG output", boundary: "b_core", tone: "purple" }
+    - { id: "c_raster", name: "PNG / PDF Exporter", kind: "component", icon: "s3", technology: "resvg + svg2pdf", description: "Headless 2x PNG and vector PDF", boundary: "b_core", tone: "purple" }
+    - { id: "c_pptx", name: "DrawingML Exporter", kind: "component", icon: "aws", technology: "OOXML zip", description: "Editable native PowerPoint slides", boundary: "b_core", tone: "purple" }
+  relations:
+    - { from: "cli_in", to: "c_import", label: "Import Spec", kind: "normal" }
+    - { from: "cli_in", to: "c_parser", label: "Parse IR", technology: "YAML / JSON", kind: "main" }
+    - { from: "c_import", to: "c_parser", label: "Canonical IR", kind: "normal" }
+    - { from: "c_parser", to: "c_layout", label: "Validated AST", kind: "main" }
+    - { from: "c_text", to: "c_layout", label: "Glyph Metrics", kind: "dashed" }
+    - { from: "c_layout", to: "c_lint", label: "LintScene", kind: "main" }
+    - { from: "c_lint", to: "c_svg", label: "Emit SVG", kind: "main" }
+    - { from: "c_svg", to: "c_raster", label: "PNG / PDF", kind: "main" }
+    - { from: "c_svg", to: "c_pptx", label: "PPTX Slide", kind: "normal" }

@@ -1,0 +1,33 @@
+version: "0.1"
+meta:
+  slug: "stress-25-gantt-multi-quarter"
+  title: "SpecDraw 2026 跨三季度平台级演进路线图"
+  subtitle: "9-month multi-quarter Gantt · 5 swimlanes · 16 tasks & milestones · explicit dependencies"
+diagram:
+  kind: "gantt"
+  tick_unit: "month"
+  today: "2026-06-15"
+  sections:
+    - { id: "s_core", title: "核心引擎 Kernel", tone: "blue" }
+    - { id: "s_import", title: "代码转图导入器", tone: "teal" }
+    - { id: "s_visual", title: "视觉审美与导出", tone: "purple" }
+    - { id: "s_eco", title: "IDE 与文档生态", tone: "green" }
+    - { id: "s_rel", title: "发版里程碑", tone: "amber" }
+  tasks:
+    - { id: "t_val", label: "IR 校验器 2.0 & 语义质检", section: "s_core", start: "2026-03-01", duration: "28d", status: "done", progress: 100, owner: "Core" }
+    - { id: "t_fix", label: "确定性安全自修 (--fix)", section: "s_core", after: ["t_val"], duration: "21d", status: "done", progress: 100, owner: "Core" }
+    - { id: "t_route", label: "A* 路由精修 & 200N 锁基准", section: "s_core", after: ["t_fix"], duration: "35d", status: "active", progress: 70, owner: "Layout" }
+    - { id: "t_sql", label: "SQL DDL 三方言 → ER", section: "s_import", start: "2026-04-15", duration: "24d", status: "done", progress: 100, owner: "Import" }
+    - { id: "t_cargo", label: "Cargo Workspace → Arch/C4", section: "s_import", after: ["t_sql"], duration: "20d", status: "done", progress: 100, owner: "Import" }
+    - { id: "t_oas", label: "OpenAPI 3.x → Arch/Seq", section: "s_import", after: ["t_cargo"], duration: "21d", status: "active", progress: 90, owner: "Import" }
+    - { id: "t_icons", label: "33 枚纯 SVG 技术栈图标库", section: "s_visual", start: "2026-06-01", duration: "24d", status: "active", progress: 85, owner: "Design" }
+    - { id: "t_stress", label: "27 份高压大图视觉回归库", section: "s_visual", after: ["t_icons", "t_route"], duration: "26d", status: "critical", progress: 40, owner: "QA" }
+    - { id: "t_pptx", label: "原生 DrawingML 矢量 PPTX", section: "s_visual", after: ["t_stress"], duration: "35d", status: "critical", progress: 15, owner: "Export" }
+    - { id: "t_md", label: "specdraw md 文档围栏管线", section: "s_eco", start: "2026-04-01", duration: "30d", status: "done", progress: 100, owner: "CLI" }
+    - { id: "t_vsc", label: "VS Code / Cursor 零后端扩展", section: "s_eco", after: ["t_md"], duration: "36d", status: "done", progress: 100, owner: "IDE" }
+    - { id: "t_play", label: "Live Playground v2 & 分享", section: "s_eco", after: ["t_vsc"], duration: "32d", status: "planned", progress: 0, owner: "Web" }
+    - { id: "m_08", label: "v0.8.0 正式发版", section: "s_rel", after: ["t_vsc"], status: "milestone" }
+    - { id: "m_09", label: "v0.9.0 代码转图发版", section: "s_rel", after: ["t_oas"], status: "milestone" }
+    - { id: "m_10", label: "v0.10.0 GA 里程碑", section: "s_rel", after: ["t_pptx", "t_play"], status: "milestone" }
+  dependencies:
+    - { from: "t_icons", to: "t_play", kind: "dashed", label: "WASM Sync" }

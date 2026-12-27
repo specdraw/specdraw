@@ -2,7 +2,7 @@
 
 Pure-Rust declarative engineering diagram engine for **[SpecDraw](https://github.com/specdraw/specdraw)**.
 
-Compile a single semantic IR (`.specdraw.yaml` / `.specdraw.json`) into publication-grade **SVG, 2× PNG, RGBA, and vector PDF** diagrams across **9 engineering diagram kinds** and **5 WCAG-AA verified themes**, backed by **`cosmic-text`** typography, an **8px-grid A\* orthogonal obstacle-avoiding router**, and **8 deterministic geometric lint gates**.
+Compile a single semantic IR (`.specdraw.yaml` / `.specdraw.json`) into publication-grade **SVG, 2× PNG, RGBA, vector PDF, and native editable DrawingML PPTX** diagrams across **9 engineering diagram kinds**, **33 built-in pure-SVG tech-stack vector icons**, and **5 WCAG-AA verified themes**, backed by **`cosmic-text`** typography, an **8px-grid A\* orthogonal obstacle-avoiding router**, and **8 deterministic geometric lint gates**.
 
 Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknown` compatibility (zero host imports, zero `'unsafe-eval'`).
 
@@ -55,12 +55,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `bundled-fonts` | Yes | Embeds 5 SIL OFL 1.1 fonts (`Inter`, `JetBrains Mono`, GB2312-subset `Noto Sans SC`) for zero-setup cross-platform text parity (`<= 1.06px`). |
 | `export-raster` | Yes | Enables `resvg` 2× PNG and RGBA rasterization (`Engine::export_png`, `Engine::export_rgba`). |
 | `export-pdf` | Yes | Enables `svg2pdf` vector PDF export (`Engine::export_pdf`, `Engine::export_png_and_pdf`). |
+| `export-pptx` | Yes | Enables pure-Rust native editable DrawingML `.pptx` slide export (`Engine::export_pptx`, zero rasterization; excluded from `wasm`). |
 | `schema` | Yes | Enables Draft 2020-12 JSON Schema export via `schemars` (disable for lean WASM builds). |
 | `wasm` | No | Exposes the zero-host-import `extern "C"` WASM ABI for browser playgrounds and IDE extensions. |
 
 ## Key Capabilities
 
 - **9 Diagram Kinds**: `arch`, `c4`, `gantt`, `mindmap`, `sequence`, `flowchart`, `class`, `er`, `state`
+- **33 Built-In Pure-SVG Tech-Stack Icons (`icon`)**: 24×24 zero-`<foreignObject>` `<path>` emblems across 7 categories (`rust`, `python`, `typescript`, `postgres`, `redis`, `kafka`, `kubernetes`, `docker`, `aws`, `envoy`, `llm`, `gpu`, `observability`, etc.) for `arch`, `flowchart`, and `c4` with `Did you mean` validation
+- **Native Editable DrawingML `.pptx` Export (`export-pptx`)**: Maps pure-SVG shapes, connectors, native PowerPoint arrowheads / synthesized UML & Crow's-Foot markers, tech-stack icons, and grouped editable multi-line text boxes to 16:9 widescreen OOXML slides with deterministic PKZIP 2.0 packaging
 - **Cloud-Native Semantic Shapes**: Built-in `cloud`, `gateway`, `cache`, and `user` pure-SVG shapes across `arch` (10 explicit shapes) and `flowchart` (12 shapes), preserved 1:1 during `flowchart → arch` conversion
 - **5 WCAG-AA Themes**: `editorial-light`, `editorial-dark`, `blueprint`, `academic`, `sketch`
 - **Unified Edge Visual Styling**: Inline `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), custom `tone` / `#RRGGBB` `color`, and `override > inline > semantic default` resolution across connector-based kinds

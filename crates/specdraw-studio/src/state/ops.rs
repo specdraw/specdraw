@@ -1887,6 +1887,7 @@ impl StudioWorkspace {
           title: format!("Service {ordinal}"),
           subtitle: Some("New component".to_owned()),
           shape: ArchShape::Card,
+          icon: None,
           row,
           col,
           span,
@@ -1941,6 +1942,7 @@ impl StudioWorkspace {
           label,
           subtitle: None,
           shape,
+          icon: None,
           group: explicit_group,
           tone: None,
         });
@@ -2001,6 +2003,7 @@ impl StudioWorkspace {
           id: new_id.clone(),
           name: format!("Container {ordinal}"),
           kind: default_kind,
+          icon: None,
           technology: Some("Service".to_owned()),
           description: Some("Core responsibility".to_owned()),
           boundary: explicit_group,
@@ -4034,6 +4037,7 @@ impl StudioWorkspace {
               shape: n.shape,
               featured: n.featured,
               dashed: n.dashed,
+              icon: n.icon.clone(),
             });
           }
         }
@@ -4052,11 +4056,16 @@ impl StudioWorkspace {
         .iter()
         .find(|p| p.id == id)
         .map(|p| NodeSemantics::Sequence { kind: p.kind }),
-      Diagram::Flowchart(flow) => flow
-        .nodes
-        .iter()
-        .find(|n| n.id == id)
-        .map(|n| NodeSemantics::Flowchart { shape: n.shape }),
+      Diagram::Flowchart(flow) => {
+        flow
+          .nodes
+          .iter()
+          .find(|n| n.id == id)
+          .map(|n| NodeSemantics::Flowchart {
+            shape: n.shape,
+            icon: n.icon.clone(),
+          })
+      }
       Diagram::Class(cd) => cd
         .classes
         .iter()
@@ -4090,6 +4099,7 @@ impl StudioWorkspace {
           kind: e.kind,
           technology: e.technology.clone(),
           external: e.external,
+          icon: e.icon.clone(),
         }),
       Diagram::Gantt(gantt) => {
         gantt
@@ -4620,6 +4630,69 @@ impl StudioWorkspace {
           return Err(err);
         }
         self.history.push(before, format!("Update C4 Element {id}"));
+        Ok(true)
+      }
+    }
+  }
+
+  /// Sets or clears the optional built-in pure-SVG tech-stack icon on an `arch`,
+  /// `flowchart`, or `c4` node with single-step Undo.
+  pub fn set_node_icon(&mut self, node_id: &str, icon: Option<&str>) -> Result<bool, String> {
+    self.flush_pending_history();
+    let id = node_id.trim();
+    let normalized = match icon.map(str::trim).filter(|s| !s.is_empty()) {
+      None => None,
+      Some(raw) => {
+        let Some(found) = specdraw_core::render::icons::lookup_icon(raw) else {
+          return Err(format!("Unknown built-in icon '{raw}'."));
+        };
+        Some((found.id.to_owned(), found.label))
+      }
+    };
+    let next_icon = normalized.as_ref().map(|(k, _)| k.clone());
+    let before = self.doc.clone();
+    let updated = match &mut self.doc.diagram {
+      Diagram::Arch(arch) => {
+        let mut found = None;
+        for layer in &mut arch.layers {
+          if let Some(n) = layer.nodes.iter_mut().find(|n| n.id == id) {
+            let changed = n.icon != next_icon;
+            n.icon = next_icon.clone();
+            found = Some(changed);
+            break;
+          }
+        }
+        found
+      }
+      Diagram::Flowchart(flow) => flow.nodes.iter_mut().find(|n| n.id == id).map(|n| {
+        let changed = n.icon != next_icon;
+        n.icon = next_icon.clone();
+        changed
+      }),
+      Diagram::C4(c4) => c4.elements.iter_mut().find(|e| e.id == id).map(|e| {
+        let changed = e.icon != next_icon;
+        e.icon = next_icon.clone();
+        changed
+      }),
+      _ => {
+        return Err(
+          "Tech-stack icons are supported on arch, flowchart, and c4 diagrams.".to_owned(),
+        );
+      }
+    };
+    match updated {
+      None => Err(format!("Node '{id}' was not found.")),
+      Some(false) => Ok(false),
+      Some(true) => {
+        if let Err(err) = self.rerender_from_doc(true) {
+          self.doc = before;
+          return Err(err);
+        }
+        let label = match normalized {
+          Some((_, name)) => format!("Icon {id} -> {name}"),
+          None => format!("Clear Icon {id}"),
+        };
+        self.history.push(before, label);
         Ok(true)
       }
     }

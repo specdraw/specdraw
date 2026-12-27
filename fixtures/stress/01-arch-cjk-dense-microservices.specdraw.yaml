@@ -1,0 +1,71 @@
+version: "0.1"
+meta:
+  slug: "stress-01-arch-cjk-dense"
+  title: "大规模分布式交易与风控中台分层架构（`Rust` + `Go` 混合内核）"
+  subtitle: "5 层泳道 · 多行节点 · `enclose` 容器分组 · 跨层外走廊与高密中英混排"
+  domain: "Core Financial Platform"
+  stack: "Rust / Go / Kafka / PostgreSQL"
+canvas:
+  width: 1440
+diagram:
+  kind: "arch"
+  layers:
+    - id: "access"
+      name: "接入与边缘层"
+      tone: "blue"
+      nodes:
+        - { id: "web", title: "Web 商户工作台", subtitle: "`TypeScript` + SSR", shape: "user", icon: "browser", col: 0.2, span: 2.6 }
+        - { id: "app", title: "移动端 SDK 网关", subtitle: "iOS / Android QUIC", shape: "user", icon: "mobile", col: 3.1, span: 2.6 }
+        - { id: "waf", title: "全球边缘 WAF / CDN", subtitle: "DDoS 清洗 · TLS 1.3", shape: "cloud", icon: "cloudflare", col: 6.0, span: 2.7 }
+        - { id: "gw", title: "统一 API 网关", subtitle: "`Envoy` 限流与熔断", shape: "gateway", icon: "envoy", col: 9.0, span: 2.8, featured: true }
+    - id: "domain"
+      name: "核心业务域"
+      tone: "teal"
+      height_weight: 1.55
+      nodes:
+        - { id: "auth", title: "统一鉴权中心", subtitle: "OAuth2 · mTLS 签名", shape: "card", icon: "auth", row: 0, col: 0.3, span: 2.5 }
+        - { id: "order", title: "订单撮合引擎", subtitle: "`Rust` 零拷贝状态机", shape: "card", icon: "rust", row: 0, col: 3.2, span: 2.7, featured: true }
+        - { id: "risk", title: "实时风控决策", subtitle: "规则引擎 + 特征评分", shape: "card", icon: "llm", row: 0, col: 6.3, span: 2.6, featured: true }
+        - { id: "settle", title: "清结算账务核销", subtitle: "双录分户账 · 幂等保障", shape: "card", icon: "go", row: 0, col: 9.3, span: 2.5 }
+        - { id: "audit_wrap", title: "核心账务安全域", shape: "container", enclose: ["order", "risk"] }
+    - id: "async_bus"
+      name: "异步事件总线"
+      tone: "amber"
+      nodes:
+        - { id: "kafka_tx", title: "交易事件总流", subtitle: "`Kafka` 128 分区顺序日志", shape: "queue", icon: "kafka", col: 0.4, span: 3.6 }
+        - { id: "flink_rt", title: "实时流式风控计算", subtitle: "滑动窗口反欺诈聚合", shape: "kernel", icon: "gpu", col: 4.3, span: 3.4 }
+        - { id: "mq_notify", title: "异步回调与补偿队列", subtitle: "`RabbitMQ` 延迟死信重试", shape: "queue", icon: "rabbitmq", col: 8.0, span: 3.6 }
+    - id: "storage"
+      name: "多模存储层"
+      tone: "purple"
+      nodes:
+        - { id: "redis_hot", title: "热点限流与幂等缓存", subtitle: "`Redis` 集群亚毫秒读写", shape: "cache", icon: "redis", col: 0.3, span: 2.7 }
+        - { id: "pg_ledger", title: "分片账务主库", subtitle: "`PostgreSQL 16` 强一致事务", shape: "database", icon: "postgres", col: 3.3, span: 2.8 }
+        - { id: "vec_feat", title: "风控特征向量库", subtitle: "黑产图谱 HNSW 检索", shape: "database", icon: "vector", col: 6.4, span: 2.6 }
+        - { id: "s3_arch", title: "合规归档对象存储", subtitle: "`S3` WORM 审计快照", shape: "database", icon: "s3", col: 9.3, span: 2.5 }
+    - id: "obs"
+      name: "可观测治理"
+      tone: "slate"
+      nodes:
+        - { id: "otel", title: "全链路追踪与指标平台", subtitle: "`OpenTelemetry` · Prometheus · 告警自愈", shape: "card", icon: "observability", col: 1.5, span: 9.0 }
+  edges:
+    - { from: "web", to: "waf", kind: "main", label: "HTTPS" }
+    - { from: "app", to: "waf", kind: "normal", label: "HTTP/3" }
+    - { from: "waf", to: "gw", kind: "main", label: "回源转发" }
+    - { from: "gw", to: "auth", kind: "dashed", label: "JWT 校验" }
+    - { from: "gw", to: "order", kind: "main", label: "下单请求" }
+    - { from: "order", to: "risk", kind: "main", label: "同步风控" }
+    - { from: "risk", to: "settle", kind: "main", label: "放行记账" }
+    - { from: "order", to: "kafka_tx", kind: "main", label: "落盘事件" }
+    - { from: "kafka_tx", to: "flink_rt", kind: "normal", label: "流式消费" }
+    - { from: "flink_rt", to: "vec_feat", kind: "normal", label: "特征更新" }
+    - { from: "settle", to: "mq_notify", kind: "dashed", label: "商户回调" }
+    - { from: "order", to: "redis_hot", kind: "normal", corridor: "left", label: "幂等锁" }
+    - { from: "settle", to: "pg_ledger", kind: "main", label: "分录事务" }
+    - { from: "mq_notify", to: "s3_arch", kind: "dashed", label: "回执归档" }
+    - { from: "pg_ledger", to: "otel", kind: "dashed", label: "慢 SQL 采样" }
+    - { from: "gw", to: "otel", kind: "dashed", corridor: "right", label: "全量 Trace" }
+  legend:
+    - { kind: "main", label: "核心交易主链路" }
+    - { kind: "normal", label: "特征与读写同步" }
+    - { kind: "dashed", label: "鉴权 / 补偿 / 观测" }

@@ -19,6 +19,7 @@ use crate::layout::layered::{
 };
 use crate::lint::{LintScene, TextBoxCheck};
 use crate::render::RenderTarget;
+use crate::render::icons;
 use crate::render::svg::{EdgeFlowState, EdgeVisual, SvgCanvas};
 use crate::text::{
   FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
@@ -30,6 +31,7 @@ const CARD_PAD_Y: f64 = 12.0;
 const MIN_CARD_W: f64 = 192.0;
 const MAX_BODY_W: f64 = 224.0;
 const PERSON_ICON_H: f64 = 26.0;
+const C4_TECH_ICON_EXTRA_H: f64 = 34.0;
 const DB_CAP_RY: f64 = 10.0;
 const QUEUE_RIM_W: f64 = 14.0;
 
@@ -101,12 +103,14 @@ pub fn render_c4(
     } else {
       0.0
     };
+    let has_icon = el.icon.as_deref().and_then(icons::lookup_icon).is_some();
+    let icon_extra = if has_icon { C4_TECH_ICON_EXTRA_H } else { 0.0 };
     let top_inset = match el.kind {
       C4ElementKind::Person | C4ElementKind::ExternalPerson => CARD_PAD_Y + PERSON_ICON_H + 4.0,
-      C4ElementKind::Database => DB_CAP_RY * 2.0 + 10.0,
-      C4ElementKind::System | C4ElementKind::ExternalSystem => CARD_PAD_Y + 4.0,
+      C4ElementKind::Database => DB_CAP_RY * 2.0 + 10.0 + icon_extra,
+      C4ElementKind::System | C4ElementKind::ExternalSystem => CARD_PAD_Y + 4.0 + icon_extra,
       C4ElementKind::Container | C4ElementKind::Component | C4ElementKind::Queue => {
-        CARD_PAD_Y + 2.0
+        CARD_PAD_Y + 2.0 + icon_extra
       }
     };
     let bottom_inset = match el.kind {
@@ -407,19 +411,15 @@ fn render_c4_element(
     ""
   };
   let fill = if is_ext { &pal.lane_bg } else { &theme.surface };
+  let tech_icon = me.el.icon.as_deref().and_then(icons::lookup_icon);
 
   canvas.push_raw(&format!(r#"    <g data-node="{id_esc}"{shadow}>"#));
   canvas.push_raw("\n");
 
   match me.el.kind {
     C4ElementKind::Person | C4ElementKind::ExternalPerson => {
-      let cx = rect.x + rect.w * 0.5;
-      let head_cy = rect.y + 18.0;
-      let shoulder_y = rect.y + 34.0;
       canvas.push_raw(&format!(
         r#"      <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" rx="14" fill="{fill}" stroke="{bd}" stroke-width="1.5"{dash}/>
-      <circle cx="{cx:.1}" cy="{hcy:.1}" r="6.2" fill="{hbg}" stroke="{acc}" stroke-width="1.5"/>
-      <path d="M {sx1:.1} {sy:.1} C {sx1:.1} {scy:.1} {sx2:.1} {scy:.1} {sx2:.1} {sy:.1} Z" fill="{hbg}" stroke="{acc}" stroke-width="1.4" stroke-linejoin="round"/>
 "#,
         x = rect.x,
         y = rect.y,
@@ -428,15 +428,25 @@ fn render_c4_element(
         fill = fill,
         bd = pal.border,
         dash = dash,
-        cx = cx,
-        hcy = head_cy,
-        sx1 = cx - 11.5,
-        sx2 = cx + 11.5,
-        sy = shoulder_y,
-        scy = shoulder_y - 10.0,
-        hbg = pal.header_bg,
-        acc = pal.accent,
       ));
+      if tech_icon.is_none() {
+        let cx = rect.x + rect.w * 0.5;
+        let head_cy = rect.y + 18.0;
+        let shoulder_y = rect.y + 34.0;
+        canvas.push_raw(&format!(
+          r#"      <circle cx="{cx:.1}" cy="{hcy:.1}" r="6.2" fill="{hbg}" stroke="{acc}" stroke-width="1.5"/>
+      <path d="M {sx1:.1} {sy:.1} C {sx1:.1} {scy:.1} {sx2:.1} {scy:.1} {sx2:.1} {sy:.1} Z" fill="{hbg}" stroke="{acc}" stroke-width="1.4" stroke-linejoin="round"/>
+"#,
+          cx = cx,
+          hcy = head_cy,
+          sx1 = cx - 11.5,
+          sx2 = cx + 11.5,
+          sy = shoulder_y,
+          scy = shoulder_y - 10.0,
+          hbg = pal.header_bg,
+          acc = pal.accent,
+        ));
+      }
     }
     C4ElementKind::Database => {
       let rx = rect.w * 0.5;
@@ -556,6 +566,21 @@ fn render_c4_element(
         dash = dash,
       ));
     }
+  }
+
+  if let Some(icon) = tech_icon {
+    let icon_cx = if me.el.kind == C4ElementKind::Queue {
+      rect.x + (rect.w - QUEUE_RIM_W) * 0.5
+    } else {
+      rect.center_x()
+    };
+    let icon_cy = match me.el.kind {
+      C4ElementKind::Person | C4ElementKind::ExternalPerson => rect.y + 23.0,
+      C4ElementKind::Database => rect.y + DB_CAP_RY * 2.0 + 21.0,
+      C4ElementKind::Queue => rect.y + 24.0,
+      _ => rect.y + 25.0,
+    };
+    icons::render_icon_medallion(canvas, icon, icon_cx, icon_cy, 28.0, 17.0, pal);
   }
 
   // Render centered text stack: Name -> [Kind: Tech] -> optional Description.

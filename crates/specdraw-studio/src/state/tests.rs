@@ -288,6 +288,7 @@ fn export_bundle_writes_valid_dual_theme_svg_png_and_pdf_for_all_four_samples() 
       svg: true,
       png: true,
       pdf: true,
+      pptx: false,
       png_scale: 2.0,
       themes: ExportThemeMode::Both,
     };
@@ -339,6 +340,7 @@ fn export_bundle_writes_valid_dual_theme_svg_png_and_pdf_for_all_four_samples() 
     svg: false,
     png: false,
     pdf: false,
+    pptx: false,
     png_scale: 2.0,
     themes: ExportThemeMode::Current,
   };
@@ -677,6 +679,7 @@ fn live_ir_editor_format_switch_mermaid_import_and_all_themes_export_work() {
     svg: true,
     png: false,
     pdf: false,
+    pptx: false,
     png_scale: 2.0,
     themes: ExportThemeMode::All,
   };
@@ -863,6 +866,16 @@ fn single_file_export_and_clipboard_payloads_produce_valid_outputs() {
   assert_eq!(pdf_art.format, "pdf");
   let pdf_bytes = fs::read(&pdf_path).expect("read pdf");
   assert!(pdf_bytes.starts_with(b"%PDF-"));
+
+  let pptx_name = ws.suggested_single_export_filename(SingleExportFormat::Pptx);
+  assert!(pptx_name.ends_with(".light.pptx"));
+  let pptx_path = dir.path().join(&pptx_name);
+  let pptx_art = ws
+    .export_single_file(&pptx_path, SingleExportFormat::Pptx, 2.0)
+    .expect("single pptx");
+  assert_eq!(pptx_art.format, "pptx");
+  let pptx_bytes = fs::read(&pptx_path).expect("read pptx");
+  assert!(pptx_bytes.starts_with(b"PK\x03\x04"));
 
   // Invalid scale must fail fast.
   assert!(
@@ -1985,7 +1998,7 @@ fn stage9_edge_and_node_semantics_members_columns_and_layout_direction_across_al
       .expect("flow cloud-native shape");
     assert_eq!(
       flow_ws.node_semantics(&fl_node),
-      Some(NodeSemantics::Flowchart { shape })
+      Some(NodeSemantics::Flowchart { shape, icon: None })
     );
     assert_eq!(flow_ws.rendered.report.error_count, 0);
   }
@@ -2031,6 +2044,7 @@ fn stage9_edge_and_node_semantics_members_columns_and_layout_direction_across_al
         shape,
         featured: true,
         dashed: true,
+        icon: None,
       })
     );
     assert_eq!(arch_ws.rendered.report.error_count, 0);
@@ -2550,6 +2564,7 @@ fn background_export_thread_produces_identical_png_and_bundle_off_ui_thread() {
     svg: true,
     png: true,
     pdf: true,
+    pptx: true,
     png_scale: 1.0,
     themes: ExportThemeMode::Current,
   };
@@ -2558,10 +2573,14 @@ fn background_export_thread_produces_identical_png_and_bundle_off_ui_thread() {
     export_bundle_with_engine(engine, &doc_for_bundle, &opts)
   }))
   .expect("background bundle export");
-  assert_eq!(artifacts.len(), 3);
+  assert_eq!(artifacts.len(), 4);
   for art in &artifacts {
     assert!(art.path.exists(), "missing exported {}", art.path.display());
     assert!(art.bytes > 0);
+    if art.format == "pptx" {
+      let bytes = fs::read(&art.path).expect("read pptx");
+      assert!(bytes.starts_with(b"PK\x03\x04"));
+    }
   }
 }
 
@@ -2621,6 +2640,7 @@ fn c4_full_studio_lifecycle_semantics_mermaid_import_and_undo() {
       kind: C4ElementKind::Component,
       technology: Some("Axum 0.8".to_owned()),
       external: true,
+      icon: None,
     })
   );
   let node_sel = EntitySelection {
@@ -2927,4 +2947,60 @@ fn s17_4_studio_imports_openapi_spec_into_zero_lint_arch_and_sequence_with_undo(
   assert_eq!(ws.doc.kind(), DiagramKind::Arch);
   assert!(ws.undo().expect("undo openapi arch").is_some());
   assert_eq!(ws.doc.kind(), DiagramKind::Flowchart);
+}
+
+#[test]
+fn s18_1_studio_sets_and_undoes_tech_icons_across_arch_flow_c4() {
+  // 1. Arch node icon + undo
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+  let first_id = match &ws.doc.diagram {
+    Diagram::Arch(a) => a.layers[0].nodes[0].id.clone(),
+    _ => panic!("expected arch"),
+  };
+  assert!(
+    ws.set_node_icon(&first_id, Some("rust"))
+      .expect("set rust icon")
+  );
+  assert!(ws.rendered.svg.contains(r#"data-icon="rust""#));
+  assert!(matches!(
+    ws.node_semantics(&first_id),
+    Some(NodeSemantics::Arch { icon: Some(ref i), .. }) if i == "rust"
+  ));
+  assert!(
+    ws.set_node_icon(&first_id, Some("invalid_icon_xyz"))
+      .is_err()
+  );
+  assert!(ws.undo().expect("undo arch icon").is_some());
+  assert!(!ws.rendered.svg.contains(r#"data-icon="rust""#));
+
+  // 2. Flowchart node icon + clear
+  let mut ws_flow = StudioWorkspace::from_sample(BuiltInSample::Flowchart).expect("load flow");
+  let f_id = match &ws_flow.doc.diagram {
+    Diagram::Flowchart(f) => f.nodes[0].id.clone(),
+    _ => panic!("expected flow"),
+  };
+  assert!(
+    ws_flow
+      .set_node_icon(&f_id, Some("kubernetes"))
+      .expect("set k8s icon")
+  );
+  assert!(ws_flow.rendered.svg.contains(r#"data-icon="kubernetes""#));
+  assert!(ws_flow.set_node_icon(&f_id, None).expect("clear icon"));
+  assert!(!ws_flow.rendered.svg.contains(r#"data-icon="kubernetes""#));
+
+  // 3. C4 element icon + undo
+  let mut ws_c4 = StudioWorkspace::from_sample(BuiltInSample::C4).expect("load c4");
+  let c4_id = match &ws_c4.doc.diagram {
+    Diagram::C4(c) => c.elements[0].id.clone(),
+    _ => panic!("expected c4"),
+  };
+  assert!(
+    ws_c4
+      .set_node_icon(&c4_id, Some("postgres"))
+      .expect("set pg icon")
+  );
+  assert!(ws_c4.rendered.svg.contains(r#"data-icon="postgres""#));
+  assert!(ws_c4.rendered.report.ok);
+  assert!(ws_c4.undo().expect("undo c4 icon").is_some());
+  assert!(!ws_c4.rendered.svg.contains(r#"data-icon="postgres""#));
 }

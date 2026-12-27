@@ -227,6 +227,13 @@
         "featured": {
           "type": "boolean"
         },
+        "icon": {
+          "description": "Optional built-in pure-SVG tech-stack vector icon identifier (e.g. `\"rust\"`, `\"postgres\"`, `\"kafka\"`, `\"kubernetes\"`, `\"llm\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -343,6 +350,13 @@
         },
         "external": {
           "type": "boolean"
+        },
+        "icon": {
+          "description": "Optional built-in pure-SVG tech-stack vector icon identifier (e.g. `\"rust\"`, `\"postgres\"`, `\"kafka\"`, `\"kubernetes\"`, `\"llm\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
           "type": "string"
@@ -1697,6 +1711,13 @@
       "type": "object",
       "properties": {
         "group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "description": "Optional built-in pure-SVG tech-stack vector icon identifier (e.g. `\"rust\"`, `\"postgres\"`, `\"kafka\"`, `\"kubernetes\"`, `\"llm\"`).",
           "type": [
             "string",
             "null"

@@ -269,9 +269,11 @@ pub fn render_gantt(
     ((plot_x0 + ((day - axis_start_day) / axis_span_days) * plot_w) * 2.0).round() * 0.5
   };
 
-  // Pre-scan outgoing edges so milestones with outgoing arrows avoid putting captions under arrows.
+  // Pre-scan incident edges so milestones and narrow task bars place external captions
+  // cleanly away from outgoing right-side stubs and incoming left-side arrowheads.
   let effective_deps = gantt.effective_dependencies();
   let outgoing_set: HashSet<&str> = effective_deps.iter().map(|d| d.from.as_str()).collect();
+  let incoming_set: HashSet<&str> = effective_deps.iter().map(|d| d.to.as_str()).collect();
 
   // 3. Position every section band and task bar / milestone diamond.
   let mut cursor_y = chart_y + AXIS_HDR_H;
@@ -356,11 +358,17 @@ pub fn render_gantt(
         if task.status != GanttTaskStatus::Milestone && rect.w >= cw + 14.0 + check_extra {
           (true, None)
         } else {
-          let prefer_left = task.status == GanttTaskStatus::Milestone
-            && outgoing_set.contains(task.id.as_str())
-            && rect.x - cw - 12.0 >= chart_x + left_col_w + 8.0;
+          let has_outgoing = outgoing_set.contains(task.id.as_str());
+          let has_incoming = incoming_set.contains(task.id.as_str());
+          let fits_left = rect.x - cw - 12.0 >= chart_x + left_col_w + 8.0;
+          let prefer_left = has_outgoing
+            && fits_left
+            && (task.status == GanttTaskStatus::Milestone || !has_incoming);
           let cx = if prefer_left {
             rect.x - cw - 10.0
+          } else if has_outgoing && task.status != GanttTaskStatus::Milestone {
+            // Clear the 16px right-side dependency stub + elbow so outgoing arrows never slice text.
+            rect.right() + 24.0
           } else {
             rect.right() + 10.0
           };
@@ -534,17 +542,31 @@ pub fn render_gantt(
       })
       .unwrap_or_default();
 
-    let default_from_side = Side::Right;
-    let default_to_side = if placed_tasks[ti].task.status == GanttTaskStatus::Milestone
+    let overlap_x = from_rect.right().min(to_rect.right()) - from_rect.x.max(to_rect.x);
+    let is_vertical_cross_sync = from_rect.y != to_rect.y
+      && placed_tasks[ti].task.status != GanttTaskStatus::Milestone
+      && to_rect.x < from_rect.right() - 12.0
+      && overlap_x >= 16.0;
+
+    let (default_from_side, default_to_side) = if is_vertical_cross_sync {
+      if from_rect.center_y() < to_rect.center_y() {
+        (Side::Bottom, Side::Top)
+      } else {
+        (Side::Top, Side::Bottom)
+      }
+    } else if placed_tasks[ti].task.status == GanttTaskStatus::Milestone
       && from_rect.right() >= to_rect.x - 18.0
     {
-      if from_rect.center_y() <= to_rect.center_y() {
-        Side::Top
-      } else {
-        Side::Bottom
-      }
+      (
+        Side::Right,
+        if from_rect.center_y() <= to_rect.center_y() {
+          Side::Top
+        } else {
+          Side::Bottom
+        },
+      )
     } else {
-      Side::Left
+      (Side::Right, Side::Left)
     };
 
     route_requests.push(RouteRequest {
@@ -1929,5 +1951,50 @@ mod tests {
       assert!(rendered.svg.contains(r#"data-node="ir_spec""#));
       assert!(rendered.svg.contains(r#"data-node="m_beta""#));
     }
+  }
+
+  #[test]
+  fn gantt_overlapping_cross_swimlane_deps_route_vertically_and_clear_narrow_captions() {
+    let raw =
+      include_str!("../../../../fixtures/stress/25-gantt-multi-quarter-platform.specdraw.yaml");
+    let doc = Document::from_yaml(raw).expect("parse gantt stress fixture");
+    let mut engine = Engine::bundled();
+    let rendered = engine.render(&doc).expect("render gantt stress fixture");
+
+    assert!(
+      rendered.report.ok && rendered.report.warning_count == 0,
+      "stress gantt must pass --strict with 0 warnings: {:?}",
+      rendered.report.diagnostics
+    );
+
+    // Overlapping cross-swimlane dependency `t_icons -> t_play` (both overlap in June 2026)
+    // must exit vertically from Bottom of `t_icons` and enter Top of `t_play`.
+    let t_icons = rendered
+      .scene
+      .nodes
+      .iter()
+      .find(|n| n.id == "t_icons")
+      .expect("t_icons bar");
+    let t_play = rendered
+      .scene
+      .nodes
+      .iter()
+      .find(|n| n.id == "t_play")
+      .expect("t_play bar");
+    let dep = rendered
+      .scene
+      .edges
+      .iter()
+      .find(|e| e.from_id == "t_icons" && e.to_id == "t_play")
+      .expect("t_icons->t_play dep");
+    let start = dep.points.first().expect("start pt");
+    let end = dep.points.last().expect("end pt");
+    assert!(
+      (start.y - t_icons.rect.bottom()).abs() < 1.5 && (end.y - t_play.rect.y).abs() < 1.5,
+      "overlapping cross-swimlane dep should route Bottom->Top: src={:?}, dst={:?}, pts={:?}",
+      t_icons.rect,
+      t_play.rect,
+      dep.points
+    );
   }
 }

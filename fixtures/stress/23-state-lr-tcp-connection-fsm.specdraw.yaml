@@ -1,0 +1,34 @@
+version: "0.1"
+meta:
+  slug: "stress-23-state-lr-tcp"
+  title: "QUIC / Stream Multiplexing Session Lifecycle FSM (LR)"
+  subtitle: "Horizontal multi-lane protocol FSM with handshake, parallel channel modes, self-loop & recovery"
+diagram:
+  kind: "state"
+  direction: "lr"
+  states:
+    - { id: "closed", label: "CLOSED", tone: "slate" }
+    - { id: "listen", label: "LISTENING", tone: "blue" }
+    - { id: "handshake", label: "TLS_HANDSHAKE", tone: "teal", entry_action: "verifyCert()" }
+    - { id: "zero_rtt", label: "EARLY_0RTT", tone: "teal" }
+    - { id: "est", label: "ESTABLISHED", tone: "green", entry_action: "enableStreams()" }
+    - { id: "draining", label: "DRAINING", tone: "amber", entry_action: "stopNewStreams()" }
+    - { id: "key_update", label: "KEY_UPDATE", tone: "blue", entry_action: "rotateAeadKey()" }
+    - { id: "migrating", label: "PATH_MIGRATE", tone: "purple", entry_action: "probeNewAddr()" }
+    - { id: "reset_wait", label: "STATELESS_RESET", tone: "red", entry_action: "flushBuffers()" }
+  transitions:
+    - { from: "closed", to: "listen", event: "bind_udp" }
+    - { from: "closed", to: "handshake", event: "connect", action: "send Initial", kind: "main" }
+    - { from: "closed", to: "zero_rtt", event: "resume_ticket", action: "send 0-RTT" }
+    - { from: "listen", to: "handshake", event: "rcv Initial", action: "send Handshake" }
+    - { from: "handshake", to: "est", event: "handshake_done", kind: "main" }
+    - { from: "zero_rtt", to: "est", event: "server_accept", kind: "normal" }
+    - { from: "est", to: "est", event: "stream_frame", action: "ackPacket()" }
+    - { from: "est", to: "draining", event: "app_close", action: "send CONN_CLOSE", kind: "main" }
+    - { from: "est", to: "key_update", event: "key_phase_flip", action: "deriveNextSecret()" }
+    - { from: "key_update", to: "est", event: "ack_new_phase", kind: "dashed" }
+    - { from: "est", to: "migrating", event: "nat_rebind", action: "send PATH_CHALLENGE" }
+    - { from: "migrating", to: "est", event: "path_response", kind: "dashed" }
+    - { from: "est", to: "reset_wait", event: "idle_timeout", kind: "error" }
+    - { from: "draining", to: "closed", event: "3x_pto", corridor: "top", kind: "main" }
+    - { from: "reset_wait", to: "closed", event: "cleanup", corridor: "bottom", kind: "error" }

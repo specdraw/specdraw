@@ -1,0 +1,68 @@
+version: "0.1"
+meta:
+  slug: "stress-17-class-lr-plugins"
+  title: "Pure-Rust Plugin Pipeline & Generic Trait Architecture (LR)"
+  subtitle: "Horizontal class layout with generic method signatures and package grouping"
+diagram:
+  kind: "class"
+  direction: "lr"
+  packages:
+    - { id: "p_api", title: "plugin_sdk", tone: "blue" }
+    - { id: "p_rt", title: "plugin_runtime", tone: "teal" }
+  classes:
+    - id: "Plugin"
+      name: "Plugin"
+      stereotype: "trait"
+      package: "p_api"
+      tone: "blue"
+      methods:
+        - { visibility: "public", name: "manifest() -> &PluginManifest" }
+        - { visibility: "public", name: "execute(ctx: &Context) -> Result<Output>" }
+    - id: "PluginManifest"
+      name: "PluginManifest"
+      stereotype: "struct"
+      package: "p_api"
+      tone: "blue"
+      attributes:
+        - { visibility: "public", name: "name: String" }
+        - { visibility: "public", name: "semver: Version" }
+        - { visibility: "public", name: "capabilities: Vec<Cap>" }
+    - id: "Registry"
+      name: "PluginRegistry"
+      stereotype: "service"
+      package: "p_rt"
+      tone: "teal"
+      attributes:
+        - { visibility: "private", name: "plugins: BTreeMap<String, Box<dyn Plugin>>" }
+      methods:
+        - { visibility: "public", name: "register(p: Box<dyn Plugin>) -> Result<()>" }
+        - { visibility: "public", name: "dispatch(name: &str, ctx: &Context)" }
+    - id: "WasmHost"
+      name: "WasmPluginHost"
+      stereotype: "class"
+      package: "p_rt"
+      tone: "purple"
+      attributes:
+        - { visibility: "private", name: "fuel_limit: u64" }
+      methods:
+        - { visibility: "public", name: "execute(ctx: &Context) -> Result<Output>" }
+    - id: "NativeHost"
+      name: "NativePluginHost"
+      stereotype: "class"
+      package: "p_rt"
+      tone: "green"
+      methods:
+        - { visibility: "public", name: "execute(ctx: &Context) -> Result<Output>" }
+    - id: "AuditLogger"
+      name: "AuditLogger"
+      stereotype: "service"
+      package: "p_rt"
+      tone: "amber"
+      methods:
+        - { visibility: "public", name: "record(ev: AuditEvent)" }
+  relations:
+    - { from: "Plugin", to: "PluginManifest", kind: "dependency", label: "exposes" }
+    - { from: "Registry", to: "Plugin", kind: "aggregation", from_cardinality: "1", to_cardinality: "0..*", label: "manages" }
+    - { from: "WasmHost", to: "Plugin", kind: "realization", label: "impl" }
+    - { from: "NativeHost", to: "Plugin", kind: "realization", label: "impl" }
+    - { from: "Registry", to: "AuditLogger", kind: "association", label: "emits" }

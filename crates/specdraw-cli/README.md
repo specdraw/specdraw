@@ -2,7 +2,7 @@
 
 Single-binary headless CLI and stdio **MCP Server** for **[SpecDraw](https://github.com/specdraw/specdraw)** — the Pure-Rust AI-native declarative engineering diagram engine.
 
-Zero Node.js, zero Chromium, zero external process dependencies. Ships with bundled SIL OFL 1.1 Latin/CJK/Mono fonts so rendered **SVG, 2× PNG, and vector PDF** diagrams stay pixel-consistent across macOS, Linux, and Windows.
+Zero Node.js, zero Chromium, zero external process dependencies. Ships with bundled SIL OFL 1.1 Latin/CJK/Mono fonts so rendered **SVG, 2× PNG, vector PDF, and native editable DrawingML PPTX** diagrams stay pixel-consistent across macOS, Linux, and Windows.
 
 ## Installation
 
@@ -41,8 +41,8 @@ specdraw fmt order.specdraw.yaml --prune-overrides --in-place
 specdraw validate order.specdraw.yaml flow.specdraw.yaml --strict
 specdraw validate order.specdraw.yaml --fix --in-place --strict
 
-# 6. Render SVG, 2x PNG (--scale 0.25..=8.0), and vector PDF across themes, or pipe single SVG via --stdout
-specdraw render order.specdraw.yaml --out-dir ./exports --formats svg,png,pdf --themes both
+# 6. Render SVG, 2x PNG (--scale 0.25..=8.0), vector PDF, and editable PPTX across themes, or pipe single SVG via --stdout
+specdraw render order.specdraw.yaml --out-dir ./exports --formats svg,png,pdf,pptx --themes both
 specdraw render order.specdraw.yaml --stdout > order.svg
 
 # 7. Render & CI-check ```specdraw fenced blocks inside Markdown / DioxusPress docs
@@ -80,7 +80,7 @@ Exposed MCP tools (7 tools, supporting token-saving local `path` inputs in addit
 - `specdraw_init` — generate a valid zero-lint starter `.specdraw.yaml` / `.specdraw.json`
 - `specdraw_import` — auto-detect and convert Mermaid, SQL DDL (→ `er`), `Cargo.toml`/`cargo metadata` (→ `arch`/`c4`), or OpenAPI 3.x YAML/JSON (→ `arch`/`sequence`) from `source` or `path` with optional `enhance`, `theme`, `target_kind`, and automatic 8-gate lint
 - `specdraw_validate` — validate IR (inline `source`, `path`, or `document`) through syntax `line`/`column`/`Did you mean` checks, 6 AI semantic rules, layout, A\* routing, and 8 geometric lint gates with `strict`, `include_summary`, and deterministic `fix` options
-- `specdraw_render` — render SVG / 2× PNG / vector PDF artifacts across themes, with optional `include_png_preview: true` returning a Base64 PNG `image` block for multimodal visual self-inspection
+- `specdraw_render` — render SVG / 2× PNG / vector PDF / editable PPTX artifacts across themes, with optional `include_png_preview: true` returning a Base64 PNG `image` block for multimodal visual self-inspection
 - `specdraw_convert` — deterministically upgrade an existing `flowchart` IR into a 12-column layered `arch` diagram
 - `specdraw_format` — canonicalize YAML/JSON IR formatting and optionally `prune_overrides`
 

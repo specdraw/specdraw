@@ -572,4 +572,43 @@ mod tests {
       assert!(!rendered.svg.contains("<foreignObject"));
     }
   }
+
+  #[test]
+  fn lr_state_machine_orients_self_loops_perpendicular_with_zero_crossings() {
+    let raw =
+      include_str!("../../../../fixtures/stress/23-state-lr-tcp-connection-fsm.specdraw.yaml");
+    let doc = Document::from_yaml(raw).expect("parse stress lr state fixture");
+    let mut engine = Engine::bundled();
+    let rendered = engine.render(&doc).expect("render stress lr state");
+
+    assert!(
+      rendered.report.ok && rendered.report.warning_count == 0,
+      "LR TCP/QUIC state machine must pass --strict cleanly: {:?}",
+      rendered.report.diagnostics
+    );
+    assert_eq!(
+      rendered.report.metrics.crossings,
+      Some(0),
+      "LR state machine with perpendicular self-loop and Right<->Left defaults should have 0 crossings"
+    );
+
+    let est_node = rendered
+      .scene
+      .nodes
+      .iter()
+      .find(|n| n.id == "est")
+      .expect("est node");
+    let self_loop = rendered
+      .scene
+      .edges
+      .iter()
+      .find(|e| e.from_id == "est" && e.to_id == "est")
+      .expect("est->est self-loop");
+    assert!(
+      self_loop.points.iter().any(|p| p.y < est_node.rect.y - 8.0),
+      "LR self-loop must arch perpendicularly above (Top) est node instead of colliding on Right: node={:?}, pts={:?}",
+      est_node.rect,
+      self_loop.points
+    );
+  }
 }

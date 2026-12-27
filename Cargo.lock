@@ -4792,8 +4792,11 @@ name = "specdraw-core"
 version = "0.8.0"
 dependencies = [
  "cosmic-text",
+ "crc32fast",
  "dagre",
+ "flate2",
  "resvg",
+ "roxmltree 0.21.3",
  "schemars",
  "serde",
  "serde-saphyr",

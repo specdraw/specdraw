@@ -1,0 +1,46 @@
+version: "0.1"
+meta:
+  slug: "stress-02-arch-corridor-mesh"
+  title: "Multi-Region Service Mesh & Dual-Corridor Traffic Control"
+  subtitle: "Parallel labeled edges, step badges, bidirectional sync, and outer corridors"
+canvas:
+  width: 1360
+diagram:
+  kind: "arch"
+  layers:
+    - id: "ingress"
+      name: "Global Ingress"
+      tone: "blue"
+      nodes:
+        - { id: "dns", title: "Anycast DNS", subtitle: "Geo-Routing", shape: "cloud", icon: "cloudflare", col: 0.4, span: 3.4 }
+        - { id: "edge_a", title: "Edge Proxy A", subtitle: "`NGINX` US-East", shape: "gateway", icon: "nginx", col: 4.3, span: 3.4, featured: true }
+        - { id: "edge_b", title: "Edge Proxy B", subtitle: "`Envoy` EU-West", shape: "gateway", icon: "envoy", col: 8.2, span: 3.4 }
+    - id: "mesh"
+      name: "Control & Data Mesh"
+      tone: "green"
+      nodes:
+        - { id: "cp", title: "Mesh Control Plane", subtitle: "xDS Config Push", shape: "macro", icon: "kubernetes", col: 0.4, span: 3.4 }
+        - { id: "svc_a", title: "Checkout Service", subtitle: "`Rust` Tonic gRPC", shape: "card", icon: "rust", col: 4.3, span: 3.4, featured: true }
+        - { id: "svc_b", title: "Inventory Service", subtitle: "`Go` Raft Quorum", shape: "card", icon: "go", col: 8.2, span: 3.4 }
+    - id: "state"
+      name: "Replicated State"
+      tone: "purple"
+      nodes:
+        - { id: "cache_l", title: "Local Read Cache", subtitle: "Redis Cluster", shape: "cache", icon: "redis", col: 0.4, span: 3.4 }
+        - { id: "db_pri", title: "Primary Ledger DB", subtitle: "PostgreSQL Primary", shape: "database", icon: "postgres", col: 4.3, span: 3.4 }
+        - { id: "db_rep", title: "Cross-Region Replica", subtitle: "Streaming WAL", shape: "database", icon: "postgres", col: 8.2, span: 3.4 }
+  edges:
+    - { from: "dns", to: "edge_a", kind: "main", step: 1, label: "Primary PoP" }
+    - { from: "dns", to: "edge_b", kind: "dashed", label: "Failover PoP" }
+    - { from: "edge_a", to: "svc_a", kind: "main", step: 2, label: "gRPC Stream" }
+    - { from: "edge_b", to: "svc_b", kind: "normal", label: "Read Query" }
+    - { from: "cp", to: "edge_a", kind: "dashed", label: "xDS Policy" }
+    - { from: "cp", to: "svc_a", kind: "dashed", label: "mTLS Certs" }
+    - { from: "svc_a", to: "svc_b", kind: "main", step: 3, label: "Reserve Stock" }
+    - { from: "svc_b", to: "svc_a", kind: "error", label: "Out of Stock" }
+    - { from: "svc_a", to: "cache_l", kind: "normal", label: "Session Get" }
+    - { from: "svc_a", to: "db_pri", kind: "main", step: 4, label: "Commit Tx" }
+    - { from: "db_pri", to: "db_rep", kind: "normal", bidirectional: true, label: "WAL Sync" }
+    - { from: "svc_b", to: "db_rep", kind: "normal", label: "Read Replica" }
+    - { from: "db_rep", to: "dns", kind: "dashed", corridor: "right", label: "Health Probe" }
+    - { from: "cache_l", to: "dns", kind: "dashed", corridor: "left", label: "Edge Warmup" }

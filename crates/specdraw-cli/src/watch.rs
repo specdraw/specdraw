@@ -43,6 +43,7 @@ struct WatchConfig {
   want_svg: bool,
   want_png: bool,
   want_pdf: bool,
+  want_pptx: bool,
   themes_arg: String,
   scale: f32,
   debounce: Duration,
@@ -67,7 +68,8 @@ pub(crate) fn cmd_watch(args: &[String]) -> Result<ExitCode, String> {
   }
 
   let mut engine = Engine::bundled();
-  let render_target = RenderTarget::from_outputs(cfg.want_svg, cfg.want_png || cfg.want_pdf);
+  let render_target =
+    RenderTarget::from_outputs(cfg.want_svg || cfg.want_pptx, cfg.want_png || cfg.want_pdf);
 
   let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
   let mut watcher = notify::recommended_watcher(move |res| {
@@ -180,7 +182,7 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw watch <INPUT>... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--debounce-ms 10..=10000] [--strict] [--json]"
+          "Usage: specdraw watch <INPUT>... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--debounce-ms 10..=10000] [--strict] [--json]"
         );
         return Ok(None);
       }
@@ -244,7 +246,7 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
     return Err("--stem cannot be used with multiple inputs in `watch`".into());
   }
 
-  let (want_svg, want_png, want_pdf) = parse_formats_arg(&formats_arg)?;
+  let (want_svg, want_png, want_pdf, want_pptx) = parse_formats_arg(&formats_arg)?;
   validate_themes_arg(&themes_arg)?;
 
   Ok(Some(WatchConfig {
@@ -254,6 +256,7 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
     want_svg,
     want_png,
     want_pdf,
+    want_pptx,
     themes_arg,
     scale,
     debounce: Duration::from_millis(debounce_ms),
@@ -415,6 +418,7 @@ fn render_watched_target(
     cfg.want_svg,
     cfg.want_png,
     cfg.want_pdf,
+    cfg.want_pptx,
     cfg.scale,
     render_target,
   ) {

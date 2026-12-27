@@ -1,0 +1,51 @@
+version: "0.1"
+meta:
+  slug: "stress-14-mindmap-right-rfc"
+  title: "RFC-042: Zero-Copy Storage Engine Migration Breakdown"
+  subtitle: "Unidirectional right-growing mindmap with collapsed subtrees and cross-links"
+diagram:
+  kind: "mindmap"
+  layout: "right"
+  root:
+    id: "rfc"
+    title: "RFC-042 Zero-Copy Engine"
+    badge: "Approved"
+    children:
+      - id: "io"
+        title: "Async Disk I/O"
+        tone: "blue"
+        children:
+          - { id: "uring", title: "io_uring Direct I/O", note: "Bypass page cache overhead", badge: "Linux" }
+          - { id: "aligned", title: "4KiB Aligned Buffers", note: "Pinned DMA slab allocator" }
+      - id: "wal"
+        title: "Group Commit WAL"
+        tone: "teal"
+        children:
+          - { id: "crc", title: "CRC32C Hardware Framing", badge: "SIMD" }
+          - id: "compaction"
+            title: "Background Compaction"
+            collapsed: true
+            children:
+              - { id: "c1", title: "L0 -> L1 Merge" }
+              - { id: "c2", title: "Bloom Filter Rebuild" }
+              - { id: "c3", title: "Tombstone GC" }
+      - id: "verify"
+        title: "Deterministic Verification"
+        tone: "amber"
+        children:
+          - { id: "sim", title: "Fault Injection Simulator", note: "Torn writes & power loss" }
+          - { id: "bench", title: "P99 Tail Latency Gate", badge: "< 2ms" }
+      - id: "rollout"
+        title: "Shadow Rollout"
+        tone: "green"
+        children:
+          - { id: "dual", title: "Dual-Write Parity Check" }
+          - id: "cutover"
+            title: "Zero-Downtime Cutover"
+            collapsed: true
+            children:
+              - { id: "k1", title: "1% Canary Shard" }
+              - { id: "k2", title: "100% Fleet Switch" }
+  relations:
+    - { from: "uring", to: "bench", label: "P99 target" }
+    - { from: "sim", to: "dual", label: "Pre-flight gate" }

@@ -16,7 +16,7 @@
 
 **AI-Native 统一声明式工程图引擎（纯 Rust）+ 单二进制 CLI 与 MCP Server + 原生 Dioxus 0.7 桌面端 + 零后端 WASM Playground 与 VS Code 扩展**
 
-只需在 `.specdraw.yaml` 或 `.specdraw.json`（同时兼容 `.specdraw` 可选单后缀别名）中描述**纯语义拓扑**，彻底告别手算像素坐标。**SpecDraw** 将同一份声明式 IR 编译为出版级 **SVG、2× PNG 与矢量 PDF**，内置 **9 大核心工程图种**、**5 套 WCAG-AA 数学校验主题**与 **IR 校验器 2.0**（精准行列/`Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、确定性安全自修 `--fix` 及 **8 项确定性几何质检门禁**）——让 AI Agent（通过 `specdraw` CLI / `specdraw mcp` 搭配 Skill 与 `PostToolUse` 强制护栏 Hook）在 1–2 轮内自动修复至零碰撞、零漏画，同时让工程师在原生 **SpecDraw** 桌面应用或 VS Code / Cursor 中无缝精修与实时预览。
+只需在 `.specdraw.yaml` 或 `.specdraw.json`（同时兼容 `.specdraw` 可选单后缀别名）中描述**纯语义拓扑**，彻底告别手算像素坐标。**SpecDraw** 将同一份声明式 IR 编译为出版级 **SVG、2× PNG、矢量 PDF 与原生可编辑 DrawingML PPTX**，内置 **9 大核心工程图种**、**33 枚纯 SVG 技术栈矢量图标**、**5 套 WCAG-AA 数学校验主题**与 **IR 校验器 2.0**（精准行列/`Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、确定性安全自修 `--fix` 及 **8 项确定性几何质检门禁**）——让 AI Agent（通过 `specdraw` CLI / `specdraw mcp` 搭配 Skill 与 `PostToolUse` 强制护栏 Hook）在 1–2 轮内自动修复至零碰撞、零漏画，同时让工程师在原生 **SpecDraw** 桌面应用或 VS Code / Cursor 中无缝精修与实时预览。
 
 ![SpecDraw 蓝图风架构图示例](docs/showcase/svg/arch-engine.blueprint.svg)
 
@@ -43,9 +43,10 @@
   - `class` — 分栏 UML 类 / Trait / 接口 / 枚举卡片、标签式包容器与标准 UML 关系箭头
   - `er` — 数据库表卡片（`PK`/`FK`/`UK` 徽标与斑马纹行）及乌鸦脚（Crow's-Foot）基数标记（`||`、`o|`、`|<`、`o<`）
   - `state` — 有限状态机，支持初始实心点（`●`）、终态牛眼（`◉`）、条件菱形（`◇`）、复合状态区域与右侧自环
-- **5 套 WCAG-AA 校验主题**：`editorial-light`、`editorial-dark`、`blueprint`、`academic`、`sketch`，全量 8 色语义调色板与 4 种连线样式均通过对比度数学检验。
+- **33 枚内置纯 SVG 技术栈图标（`icon`）与 5 套 WCAG-AA 校验主题**：在 `arch`、`flowchart` 与 `c4` 节点支持通过 `icon` 挂载 33 枚 24×24 纯 `<path>` 技术栈图标（涵盖语言、数据库、消息/RPC、云原生、网关/安全、终端与 AI/算力，含 `Did you mean` 纠偏与 Studio 实时矢量选择器），自适应 `editorial-light`、`editorial-dark`、`blueprint`、`academic` 与 `sketch` 全 5 套主题配色。
+- **原生可编辑矢量 `.pptx` 导出（`--formats pptx`）**：纯 Rust ECMA-376 PresentationML + DrawingML 导出器将语义节点、泳道、正交折线、原生 PowerPoint 箭头 / UML 与乌鸦脚矢量端头、技术栈图标及分组多行文本框直接映射至 16:9 幻灯片（零位图光栅化，可在 PowerPoint / Keynote / WPS 中直接选中编辑文字与图形，并放于可选 feature gate 保持 WASM 零增量）。
 - **零 `<foreignObject>` 跨端像素一致**：内置 5 款 SIL OFL 1.1 字体（`Inter`、`JetBrains Mono`、GB2312 子集 `Noto Sans SC`），由 `cosmic-text` 统一测量换行，CLI `resvg` PNG、`svg2pdf` 矢量 PDF、浏览器与 macOS `WKWebView` 实测误差 `<= 1.06px`。
-- **IR 校验器 2.0、8px 网格 A* 正交路由与 8 项几何质检**：自动端口分散、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查（`DISCONNECTED_NODE`、`DUPLICATE_EDGE`、`INCOMPLETE_DECISION`、`UNUSED_PARTICIPANT`、`PLACEHOLDER_TEXT`、`HIGH_EDGE_CROSSINGS`）、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 以及 8 项几何质检门禁（`TEXT_OVERFLOW`、`NODE_OVERLAP`、`EDGE_THROUGH_NODE`、`LABEL_COLLISION`、`SUBGRAPH_BOUNDARY_VIOLATION`、`FORBIDDEN_TOKEN`、`ASPECT_RATIO_OUT_OF_RANGE`、`ROUTING_FALLBACK`）。
+- **IR 校验器 2.0、8px 网格 A* 正交路由与 27 份高压回归语料库**：极坐标径向端口排序、直通 Z 通道最小交叉搜索、LR/RL 垂直自环与跨列水平默认端口、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 以及 8 项几何质检门禁，全 9 图种 27 份高压复杂大图回归库（`fixtures/stress/`）100% 以 0 错 0 警锁定并通过 200 节点 Release `~20ms` 性能基准。
 - **Markdown 围栏管线（`specdraw md`）与文档站集成**：直接在 Markdown / README / DioxusPress / mdBook 文档内编写 ```` ```specdraw ```` 代码块；`specdraw md --write` 按内容哈希增量生成 `.light.svg`/`.dark.svg` 并自动回写 `<picture>` 或 DioxusPress `ZoomableDiagram` 原生图片语法，`specdraw md --check` 作为只读 CI 门禁拦截过期或违规图表（详见 [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)）。
 - **零后端 VS Code / Cursor 扩展（`editors/vscode/`）**：直接复用 `specdraw_core.wasm`（`wasm_validate` + `wasm_render`）与 `specdraw.schema.json`，开箱支持 YAML/JSON 字段补全、Markdown ```` ```specdraw ```` 语法高亮注入、实时行列波浪线诊断及跟随 VS Code 明暗主题的严格 CSP 侧边实时预览与点击节点跳转源码。
 - **确定性多源导入管线（`import --from auto|mermaid|sql|cargo|openapi`）**：
@@ -58,7 +59,7 @@
   - 内置 SVG 依赖流向脉冲动画（桌面端默认 `悬停`，Playground 默认 `Auto`，支持 `悬停 / 自动 / 全部 / 仅标记 / 关闭` 切换，遵循 `prefers-reduced-motion`，且导出 PNG/PDF 保持 100% 静态清晰）。
   - 增删连线与节点前自动以向后兼容的 `overrides.nodes.<id>.{x, y}` 冻结节点坐标实现 `0px` 零漂移，搭配一键 `Auto-Layout` 与 60fps 交互连线拐点拖拽（`overrides.edges[*].waypoints`）。
 - **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
-  - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号）、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
+  - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号）、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器与技术栈图标选择器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为（SVG / PNG / PDF / 可编辑 PPTX）及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
   - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `2.87 MiB` / gzip `1.01 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.github.io/specdraw/)**（源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
 
 ---
@@ -80,10 +81,10 @@ specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 specdraw validate order.specdraw.yaml --strict
 specdraw validate order.specdraw.yaml --fix --in-place --strict
 
-# 一次导出浅色/深色 SVG + 2x PNG + 矢量 PDF（也支持 --themes blueprint|academic|sketch|all 或 --stdout 管道输出纯 SVG）
+# 一次导出浅色/深色 SVG + 2x PNG + 矢量 PDF + 可编辑 PPTX（也支持 --themes blueprint|academic|sketch|all 或 --stdout 管道输出纯 SVG）
 specdraw render order.specdraw.yaml \
   --out-dir ./exports \
-  --formats svg,png,pdf \
+  --formats svg,png,pdf,pptx \
   --themes both
 
 # 扫描 Markdown / DioxusPress 文档中的 ```specdraw 围栏并增量生成双主题 SVG 与 CI 校验

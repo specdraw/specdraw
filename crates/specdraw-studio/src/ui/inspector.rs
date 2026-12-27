@@ -946,8 +946,9 @@ pub(crate) fn InspectorTabBody() -> Element {
                                     class: "studio-section-card",
                                     "data-testid": "node-semantics-card",
                                     match nsem {
-                                      NodeSemantics::Flowchart { shape } => {
+                                      NodeSemantics::Flowchart { shape, icon } => {
                                         let id_sh = sel_id.clone();
+                                        let id_icon = sel_id.clone();
                                         rsx! {
                                           label { class: "studio-kv-label", {locale.t("Node Shape", "节点形态")} }
                                           NativeSelect {
@@ -973,10 +974,24 @@ pub(crate) fn InspectorTabBody() -> Element {
                                               }
                                             }
                                           }
+                                          TechIconPicker {
+                                            locale,
+                                            current: icon,
+                                            on_change: move |next_icon: Option<String>| {
+                                              if workspace
+                                                .write()
+                                                .set_node_icon(&id_icon, next_icon.as_deref())
+                                                .unwrap_or(false)
+                                              {
+                                                ctx.sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
+                                          }
                                         }
                                       }
-                                      NodeSemantics::Arch { shape, featured, dashed } => {
+                                      NodeSemantics::Arch { shape, featured, dashed, icon } => {
                                         let id_sh = sel_id.clone();
+                                        let id_icon = sel_id.clone();
                                         let id_feat = sel_id.clone();
                                         let id_dash = sel_id.clone();
                                         rsx! {
@@ -1003,6 +1018,19 @@ pub(crate) fn InspectorTabBody() -> Element {
                                                 "{i18n::arch_shape_label(locale, sh)}"
                                               }
                                             }
+                                          }
+                                          TechIconPicker {
+                                            locale,
+                                            current: icon,
+                                            on_change: move |next_icon: Option<String>| {
+                                              if workspace
+                                                .write()
+                                                .set_node_icon(&id_icon, next_icon.as_deref())
+                                                .unwrap_or(false)
+                                              {
+                                                ctx.sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
                                           }
                                           div {
                                             class: "studio-field-row",
@@ -1185,8 +1213,9 @@ pub(crate) fn InspectorTabBody() -> Element {
                                           }
                                         }
                                       }
-                                      NodeSemantics::C4 { kind, technology, external } => {
+                                      NodeSemantics::C4 { kind, technology, external, icon } => {
                                         let id_ck = sel_id.clone();
+                                        let id_icon = sel_id.clone();
                                         let id_ext = sel_id.clone();
                                         let id_tech_blur = sel_id.clone();
                                         let id_tech_enter = sel_id.clone();
@@ -1223,6 +1252,19 @@ pub(crate) fn InspectorTabBody() -> Element {
                                                 "{i18n::c4_element_kind_label(locale, ck)}"
                                               }
                                             }
+                                          }
+                                          TechIconPicker {
+                                            locale,
+                                            current: icon,
+                                            on_change: move |next_icon: Option<String>| {
+                                              if workspace
+                                                .write()
+                                                .set_node_icon(&id_icon, next_icon.as_deref())
+                                                .unwrap_or(false)
+                                              {
+                                                ctx.sync_peers_to_js(&workspace.read());
+                                              }
+                                            },
                                           }
                                           div {
                                             label { class: "studio-kv-label", {locale.t("Technology Stack", "技术栈标签")} }

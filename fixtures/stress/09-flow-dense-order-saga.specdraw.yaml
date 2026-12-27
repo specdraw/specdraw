@@ -1,0 +1,35 @@
+version: "0.1"
+meta:
+  slug: "stress-09-flow-order-saga"
+  title: "Distributed Order Saga with Parallel Fan-Out & Compensation"
+  subtitle: "Parallel branch convergence, compensation recovery, and mixed semantic shapes"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  groups:
+    - { id: "g_fan", title: "Parallel Reservation Phase", tone: "teal" }
+    - { id: "g_comp", title: "Compensation Recovery", tone: "red" }
+  nodes:
+    - { id: "n_in", label: "Saga Command In", shape: "start", icon: "api" }
+    - { id: "n_coord", label: "Saga Coordinator", subtitle: "Write Outbox Tx", shape: "process", icon: "rust" }
+    - { id: "n_inv", label: "Reserve Inventory", shape: "process", icon: "postgres", group: "g_fan" }
+    - { id: "n_pay", label: "Authorize Card", shape: "process", icon: "auth", group: "g_fan" }
+    - { id: "n_coupon", label: "Lock Promotion", shape: "cache", icon: "redis", group: "g_fan" }
+    - { id: "n_join", label: "All Succeeded?", shape: "decision" }
+    - { id: "n_confirm", label: "Emit OrderConfirmed", shape: "queue", icon: "kafka" }
+    - { id: "n_rel_inv", label: "Release Stock", shape: "process", group: "g_comp", tone: "red" }
+    - { id: "n_void_pay", label: "Void Authorization", shape: "process", group: "g_comp", tone: "red" }
+    - { id: "n_done", label: "Saga Finalized", shape: "end" }
+  edges:
+    - { from: "n_in", to: "n_coord", kind: "main", label: "CreateOrder" }
+    - { from: "n_coord", to: "n_inv", kind: "main", label: "Step 1a" }
+    - { from: "n_coord", to: "n_pay", kind: "main", label: "Step 1b" }
+    - { from: "n_coord", to: "n_coupon", kind: "normal", label: "Step 1c" }
+    - { from: "n_inv", to: "n_join", kind: "main" }
+    - { from: "n_pay", to: "n_join", kind: "main" }
+    - { from: "n_coupon", to: "n_join", kind: "normal" }
+    - { from: "n_join", to: "n_confirm", kind: "main", label: "Yes" }
+    - { from: "n_join", to: "n_rel_inv", kind: "error", label: "Abort" }
+    - { from: "n_rel_inv", to: "n_void_pay", kind: "error", label: "Compensate" }
+    - { from: "n_void_pay", to: "n_done", kind: "dashed", label: "Rolled Back" }
+    - { from: "n_confirm", to: "n_done", kind: "main", label: "Committed" }
