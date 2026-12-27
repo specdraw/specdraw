@@ -284,6 +284,26 @@
 - [x] **S13.5** *(DONE)*: 为 `arch` / `flowchart` 增强高频云原生语义节点形态（替代单开冗余 `deployment` 图种）（提交 `0f9b671`；向后兼容扩展 `ArchShape` 与 `FlowShape` 新增 `cloud`/`gateway`/`cache`/`user`，在 `render/svg.rs` 落地四类纯 SVG 矢量轮廓与徽章图元并在 `arch`/`flowchart` 统一文本留白与 Gate 1 测量，支持 `flowchart -> arch` 1:1 形状保真升格与 Mermaid v11 `@{ shape: ... }` 语法导入，同步 Studio 中英双语检查器与 Skill 速查卡，全 5 套主题 0 错误/0 告警且 2× PNG 视觉目检通过，全仓 193/193 测试、`RUSTDOCFLAGS="-D warnings" cargo doc` 与 6 项门禁全绿）
   - 向后兼容扩展常用工程与云原生节点形状/图标（如 `cloud`、`gateway`、`cache`、`user`），同步渲染器、Studio 检查器、Skill 速查卡与全量回归测试
 
+---
+
+## Stage 14 — WASM 瘦身、GitHub Pages Live Playground、CLI 分发与开发体验及文档同步 (`v0.7.1`)
+
+- [x] **S14.1** *(DONE)*: WASM Playground 体积深度优化 — 将 `schemars` 纳入默认开启的 `schema` feature、新增 `[profile.wasm-release]`（`opt-level = "z"`, `lto = "fat"`, `panic = "abort"`, `strip = true`）并实测验证 `specdraw_core.wasm` 远低于 `5 MiB` 红线（提交 `04dc946`；`specdraw_core.wasm` 由 `4.84 MiB` / gzip `1.56 MiB` 降至 `2.79 MiB` / gzip `0.98 MiB`，缩减 42.4%，0 host import 且 9/9 黄金样例 WASM 实机冒烟 0 错/0 警，全仓测试、三组 `wasm32` 检查、`clippy -D warnings` 与 `cargo doc -D warnings` 全绿）
+  - 在 `crates/specdraw-core/Cargo.toml` 新增可选 `schema = ["dep:schemars"]` 并纳入 `default` 保持 crates.io SemVer 100% 向后兼容；在 `diagnostics.rs` / `ir/mod.rs` / `ir/validate.rs` 正确按 `#[cfg(feature = "schema")]` 条件编译
+  - 在根 `Cargo.toml` 新增 `[profile.wasm-release]` 并更新 `playground/build-wasm.sh` 使用 `--profile wasm-release`；全量验证双 `wasm32` 检查、单测与实测优化前后原始/gzip 字节数
+- [x] **S14.2** *(DONE)*: 落地 GitHub Pages 自动部署 Live Playground 与零后端 URL Hash 分享链接 — 新增 `.github/workflows/pages.yml` 与 `playground/share.mjs`，补齐自动化测试与 README 入口（提交 `1a38006`；`playground/share.mjs` + `share_test.mjs` 通过全 9 份黄金样例压缩往返、中文降级编码、256 KiB zip-bomb 防护与非法 Hash 反向校验；`.github/workflows/pages.yml` 接入 Node 24 Pages Actions 并同步 `ci.yml`/`release.yml` 与中英文 README）
+  - 遵循 `modern-web-guidance` 规范在 `playground/share.mjs` 与 `playground/index.html` 实现 `CompressionStream('deflate-raw')` + base64url 分享链接（含降级无压缩编码、128 KiB 解压防炸上限、主题/流向还原、`hashchange` 监听与一键 Copy Share Link）并补齐 `node playground/share_test.mjs` 测试
+  - 新增 `.github/workflows/pages.yml` 自动构建并部署零后端 WASM Playground 至 GitHub Pages；同步 `.github/workflows/{ci,release}.yml`（打包 `share.mjs` 并跑 `share_test.mjs`）及中英文 README Live Playground 入口
+- [x] **S14.3** *(DONE)*: 完善 CLI 多渠道分发体验 — 配置 `crates/specdraw-cli/Cargo.toml` `[package.metadata.binstall]` 精确对齐 Release 产物，并新增带 SHA-256 校验的一键安装脚本 `scripts/install.sh`（提交 `723d1dd`；覆盖 macOS arm64/x86_64、Linux x86_64 与 Windows zip 产物，通过 `cargo metadata` 元数据校验与 `install.sh --dry-run`/反向平台拒绝校验，并同步中英文 README 与 `SKILL.md`）
+  - 为 macOS (`arm64`/`x86_64`) / Linux (`x86_64`) / Windows (`x86_64`) 配置精确 `cargo-binstall` 元数据；编写支持 `--version` / `--install-dir` / `--dry-run` / `SHA256SUMS.txt` 校验的 POSIX `scripts/install.sh` 并做本地干跑与校验测试
+  - 更新 `README.md`、`README.zh-CN.md`、`crates/specdraw-cli/README.md` 与 `skills/specdraw/SKILL.md` 安装方式，验证 `cargo publish --dry-run --locked -p specdraw-core -p specdraw-cli`
+- [x] **S14.4** *(DONE)*: 补齐 CLI 开发者体验命令 — 新增事件驱动防抖 `specdraw watch` 与多 Shell 自动补全 `specdraw completions <bash|zsh|fish|powershell>`（提交 `f7bcfd2`；复用 `notify = "8"` 落地父目录监听与单 `Engine::bundled()` 防抖重渲染，零依赖输出 4 大 Shell 补全脚本并过 `bash -n`/`zsh -n` 与实时原子写/错误恢复集成测试，7 项单测 + 6 项端到端集成测试及 `clippy -D warnings` 全绿）
+  - 在 `crates/specdraw-cli` 复用工作区 `notify = "8"` 落地父目录事件监听 + 零空闲轮询防抖 `specdraw watch <INPUT>...`（单 `Engine::bundled()` 跨保存复用、支持原子写重命名、错误不崩溃、支持 `--out-dir`/`--formats`/`--themes`/`--scale`/`--debounce-ms`/`--strict`/`--json`）
+  - 零新增依赖实现 `specdraw completions <bash|zsh|fish|powershell>` 覆盖全 10 项子命令与枚举参数，修复 `schema --help` 遗漏 `gantt`，同步 `SKILL.md` / `ir-quickref.md` / CLI README 并补齐端到端集成测试
+- [x] **S14.5** *(DONE)*: 同步真相源规格文档 (`docs/ir-spec-v0.1.md` & `docs/vision-and-roadmap.md`) 并完成 Stage 14 全仓门禁验收（提交 `8affce7`；全仓 198/198 Rust 测试 + 56/56 `wasm` feature 测试、`clippy -D warnings`、`fmt`、三组 `wasm32` 检查、`cargo doc -D warnings`、`cargo publish --dry-run`、`viewport_js_test.mjs`、`playground/share_test.mjs` 与 `scripts/install.sh` 干跑全绿）
+  - 升级 `docs/ir-spec-v0.1.md` 覆盖全部 9 大图种（补充 `class`/`er`/`state`/`c4`/`gantt`）、云原生形态（`cloud`/`gateway`/`cache`/`user`）、5 套主题、内联连线样式与 `overrides` 完整契约
+  - 更新 `docs/vision-and-roadmap.md` 同步 Stage 11 已落地的 Studio 中英双语界面与 v0.7 现状；跑通全部 6 项强制门禁、`share_test.mjs`、`install.sh --dry-run`、`cargo doc -D warnings` 与 `cargo publish --dry-run`
+
 
 
 
