@@ -105,7 +105,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 
 | Code | Severity | Exact Fix |
 | :--- | :--- | :--- |
-| `IR_SYNTAX_ERROR` | error | Fix YAML/JSON syntax, set `version: "0.1"`, remove unknown fields (verify via `specdraw schema`). |
+| `IR_SYNTAX_ERROR` | error | Fix YAML/JSON syntax using exact `line`/`column`, `field_path`, and `Did you mean` hint; verify via `specdraw schema`. |
 | `DUPLICATE_ID` | error | Rename colliding node, layer, group, participant, or explicit edge IDs. |
 | `UNKNOWN_REF` | error | Ensure `from`/`to`/`group`/`parent`/`over`/`via`/`enclose` reference existing IDs. |
 | `GROUP_CYCLE` | error | Break cyclic `parent` chain in `groups` (or `enclose` cycle in `arch`). |
@@ -116,9 +116,15 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 | `LABEL_COLLISION` | error | Shorten edge `label` (`<= 22` chars) or raise `height_weight`. |
 | `SUBGRAPH_BOUNDARY_VIOLATION` | error | Clear conflicting `overrides.nodes` or flip flowchart `direction`. |
 | `FORBIDDEN_TOKEN` | error | Remove or rephrase matched banned substring from `meta.forbidden`. |
-| `ASPECT_RATIO_OUT_OF_RANGE` | warning | Flip `direction` (`tb` ↔ `lr`), rebalance mindmap branches, or set `canvas.width: 1080` for compact 2–3 layer `arch` diagrams. |
+| `ASPECT_RATIO_OUT_OF_RANGE` | warning | Run `specdraw validate --fix`, flip `direction` (`tb` ↔ `lr`), rebalance mindmap branches, or tighten `arch` `canvas.width`. |
 | `ROUTING_FALLBACK` | error | Add `corridor: "left"|"right"` or increase lane spacing (`height_weight`). |
-| `ORPHAN_OVERRIDE` | warning | Safe to ignore while editing; clean with `specdraw fmt <file> --prune-overrides --in-place`. |
+| `ORPHAN_OVERRIDE` | warning | Clean with `specdraw validate --fix --in-place` or `specdraw fmt <file> --prune-overrides --in-place`. |
+| `DISCONNECTED_NODE` | warning | Connect the isolated node to the main flow with an edge, or remove it if unused. |
+| `DUPLICATE_EDGE` | warning | Merge redundant identical parallel edges (or run `specdraw validate --fix`), or differentiate labels/semantics. |
+| `INCOMPLETE_DECISION` | warning | Add at least 2 labeled outgoing branches from the `decision`/`choice` node, or change its shape/kind. |
+| `UNUSED_PARTICIPANT` | warning | Add sequence message(s) referencing the participant or remove it from `participants`. |
+| `PLACEHOLDER_TEXT` | warning | Replace `TODO` / `TBD` / `FIXME` / `...` / `待补充` with concrete domain labels. |
+| `HIGH_EDGE_CROSSINGS` | warning | Reorder nodes/groups, flip `direction` (`tb` ↔ `lr`), or route long jump edges via outer `corridor`. |
 
 ---
 
@@ -128,7 +134,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 - `specdraw import <in.mmd|-> --from mermaid [--theme <preset>] [--enhance] [--as-arch] [--out PATH] [--strict]`
 - `specdraw convert <in.yaml|-> --to arch [--format yaml|json] [--out PATH] [--strict]`
 - `specdraw fmt <file...> [--format yaml|json] [--prune-overrides] [--in-place]`
-- `specdraw validate <file...> [--strict]` (reuses one engine across multiple files)
+- `specdraw validate <file...> [--strict] [--fix [--in-place | --dry-run]]` (reuses one engine across multiple files; emits `summary` + semantic & geometric diagnostics)
 - `specdraw render <file...> [--out-dir DIR] [--formats svg,png,pdf] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--stdout]`
 - `specdraw watch <file...> [--out-dir DIR] [--formats svg,png,pdf] [--themes ...] [--scale 0.25..=8.0] [--debounce-ms 120] [--strict] [--json]`
 - `specdraw schema [--kind <kind>] [--out PATH]`

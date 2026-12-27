@@ -29,7 +29,7 @@ use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
-  syntax_error_report, syntax_error_report_from_message,
+  fix_document, syntax_error_report, syntax_error_report_from_message,
 };
 use specdraw_core::render::{Engine, RenderTarget};
 
@@ -556,16 +556,24 @@ fn cmd_fmt(args: &[String]) -> Result<ExitCode, String> {
 fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   let mut inputs: Vec<String> = Vec::new();
   let mut strict = false;
+  let mut auto_fix = false;
+  let mut in_place = false;
+  let mut dry_run = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
-        println!("Usage: specdraw validate <INPUT.specdraw.yaml|->... [--json] [--strict]");
+        println!(
+          "Usage: specdraw validate <INPUT.specdraw.yaml|->... [--json] [--strict] [--fix [--in-place|-i | --dry-run]]"
+        );
         return Ok(ExitCode::SUCCESS);
       }
       "--json" => {}
       "--strict" => strict = true,
+      "--fix" => auto_fix = true,
+      "--in-place" | "-i" => in_place = true,
+      "--dry-run" => dry_run = true,
       val if val.starts_with('-') && val != "-" => {
         return Err(format!("unknown option '{val}' in `validate`"));
       }
@@ -580,20 +588,43 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   if inputs.iter().filter(|p| p.as_str() == "-").count() > 1 {
     return Err("stdin (`-`) can only be specified once in `validate`".into());
   }
+  if (in_place || dry_run) && !auto_fix {
+    return Err("`--in-place` and `--dry-run` require `--fix` in `validate`".into());
+  }
+  if in_place && dry_run {
+    return Err("cannot combine `--in-place` and `--dry-run` in `validate`".into());
+  }
+  if in_place && inputs.iter().any(|p| p == "-") {
+    return Err("cannot use `--in-place` with stdin (`-`) in `validate`".into());
+  }
 
   let mut engine = Engine::bundled();
 
   if inputs.len() == 1 {
-    let raw = read_input(&inputs[0])?;
-    let report = match Document::parse(&raw) {
-      Ok(doc) => engine.validate(&doc),
-      Err(err) => syntax_error_report(&raw, &err),
-    };
+    let input_arg = &inputs[0];
+    let raw = read_input(input_arg)?;
+    if !auto_fix {
+      let report = match Document::parse(&raw) {
+        Ok(doc) => engine.validate(&doc),
+        Err(err) => syntax_error_report(&raw, &err),
+      };
+      println!(
+        "{}",
+        serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+      );
+      let passed = report.ok && (!strict || report.warning_count == 0);
+      return Ok(if passed {
+        ExitCode::SUCCESS
+      } else {
+        ExitCode::FAILURE
+      });
+    }
+
+    let (passed, payload) = validate_and_fix_one(&mut engine, input_arg, &raw, in_place, strict)?;
     println!(
       "{}",
-      serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+      serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
     );
-    let passed = report.ok && (!strict || report.warning_count == 0);
     return Ok(if passed {
       ExitCode::SUCCESS
     } else {
@@ -604,6 +635,33 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   let mut results = Vec::with_capacity(inputs.len());
   let mut passed_count = 0usize;
   for input_arg in &inputs {
+    if auto_fix {
+      match read_input(input_arg) {
+        Ok(raw) => {
+          let (passed, mut payload) =
+            validate_and_fix_one(&mut engine, input_arg, &raw, in_place, strict)?;
+          if passed {
+            passed_count += 1;
+          }
+          if let Some(obj) = payload.as_object_mut() {
+            obj.insert("input".to_owned(), json!(input_arg));
+          }
+          results.push(payload);
+        }
+        Err(err) => {
+          results.push(json!({
+            "input": input_arg,
+            "ok": false,
+            "changed": false,
+            "written": false,
+            "applied_fixes": [],
+            "report": syntax_error_report_from_message(None, err),
+          }));
+        }
+      }
+      continue;
+    }
+
     let report = match read_input(input_arg) {
       Ok(raw) => match Document::parse(&raw) {
         Ok(doc) => engine.validate(&doc),
@@ -642,6 +700,65 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   } else {
     ExitCode::FAILURE
   })
+}
+
+fn validate_and_fix_one(
+  engine: &mut Engine,
+  input_arg: &str,
+  raw: &str,
+  in_place: bool,
+  strict: bool,
+) -> Result<(bool, serde_json::Value), String> {
+  let doc = match Document::parse(raw) {
+    Ok(d) => d,
+    Err(err) => {
+      let report = syntax_error_report(raw, &err);
+      return Ok((
+        false,
+        json!({
+          "ok": false,
+          "changed": false,
+          "written": false,
+          "applied_fixes": [],
+          "report": report,
+        }),
+      ));
+    }
+  };
+
+  let fix_res = fix_document(engine, &doc);
+  let as_json = detect_is_json(input_arg, raw);
+  let serialized = if as_json {
+    let mut s = fix_res
+      .document
+      .to_json_pretty()
+      .map_err(|e| e.to_string())?;
+    if !s.ends_with('\n') {
+      s.push('\n');
+    }
+    s
+  } else {
+    fix_res.document.to_yaml().map_err(|e| e.to_string())?
+  };
+
+  let mut written = false;
+  if in_place && fix_res.changed {
+    fs::write(input_arg, &serialized)
+      .map_err(|e| format!("failed writing fixed IR to '{input_arg}': {e}"))?;
+    written = true;
+  }
+
+  let passed = fix_res.report.ok && (!strict || fix_res.report.warning_count == 0);
+  let payload = json!({
+    "ok": passed,
+    "changed": fix_res.changed,
+    "written": written,
+    "format": if as_json { "json" } else { "yaml" },
+    "applied_fixes": fix_res.applied_fixes,
+    "fixed_output": if !in_place && fix_res.changed { Some(&serialized) } else { None },
+    "report": fix_res.report,
+  });
+  Ok((passed, payload))
 }
 
 fn cmd_render(args: &[String]) -> Result<ExitCode, String> {

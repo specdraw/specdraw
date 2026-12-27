@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh skills/specdraw/hooks/post-write-validate.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

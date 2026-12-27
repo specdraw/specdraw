@@ -5,6 +5,7 @@
 //! validation, and clean separation between semantic topology (`diagram`) and
 //! interactive visual tweaks (`overrides`).
 
+pub mod fix;
 pub mod gantt_time;
 pub mod syntax;
 pub mod validate;
@@ -19,6 +20,7 @@ use thiserror::Error;
 use crate::IR_VERSION;
 use crate::diagnostics::{Diagnostic, ValidationReport};
 
+pub use fix::{FixAction, FixResult, fix_document};
 pub use syntax::{
   syntax_error_diagnostic, syntax_error_from_message, syntax_error_report,
   syntax_error_report_from_message,

@@ -480,3 +480,120 @@ diagram:
   let _ = reader_handle.join();
   let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cli_validate_fix_dry_run_and_in_place_heals_warnings_deterministically() {
+  let dir = temp_dir("validate-fix");
+  let src_path = dir.join("wide-pipeline.specdraw.yaml");
+  let broken_yaml = r#"version: "0.1"
+meta:
+  slug: "wide-pipeline"
+  title: "Wide Pipeline"
+diagram:
+  kind: "flowchart"
+  direction: "lr"
+  nodes:
+    - { id: "a", label: "Start", shape: "start" }
+    - { id: "b", label: "Parse" }
+    - { id: "c", label: "Validate" }
+    - { id: "d", label: "Store", shape: "database" }
+    - { id: "e", label: "Notify" }
+    - { id: "f", label: "Done", shape: "end" }
+  edges:
+    - { from: "a", to: "b", label: "req", kind: "main" }
+    - { from: "a", to: "b", label: "REQ" }
+    - { from: "b", to: "c", kind: "main" }
+    - { from: "c", to: "d", kind: "main" }
+    - { from: "d", to: "e", kind: "main" }
+    - { from: "e", to: "f", kind: "main" }
+overrides:
+  nodes:
+    stale_ghost: { dx: 12 }
+"#;
+  fs::write(&src_path, broken_yaml).expect("write broken yaml");
+
+  // 1. Plain `--strict` fails due to orphan override + duplicate edge + aspect ratio warning.
+  let before = Command::new(BIN)
+    .args(["validate", &src_path.display().to_string(), "--strict"])
+    .output()
+    .expect("run validate strict before");
+  assert!(!before.status.success());
+
+  // 2. `--fix --dry-run --strict` previews fixes and passes without mutating disk.
+  let dry = Command::new(BIN)
+    .args([
+      "validate",
+      &src_path.display().to_string(),
+      "--fix",
+      "--dry-run",
+      "--strict",
+    ])
+    .output()
+    .expect("run validate --fix --dry-run");
+  assert!(
+    dry.status.success(),
+    "dry-run fix failed: stdout={} stderr={}",
+    String::from_utf8_lossy(&dry.stdout),
+    String::from_utf8_lossy(&dry.stderr)
+  );
+  let dry_json: Value = serde_json::from_slice(&dry.stdout).expect("parse dry json");
+  assert_eq!(dry_json["ok"], true);
+  assert_eq!(dry_json["changed"], true);
+  assert_eq!(dry_json["written"], false);
+  assert!(dry_json["fixed_output"].as_str().is_some());
+  assert_eq!(
+    fs::read_to_string(&src_path).expect("read unchanged"),
+    broken_yaml
+  );
+
+  // 3. `--fix --in-place --strict` writes the healed IR to disk so subsequent `--strict` passes.
+  let applied = Command::new(BIN)
+    .args([
+      "validate",
+      &src_path.display().to_string(),
+      "--fix",
+      "--in-place",
+      "--strict",
+    ])
+    .output()
+    .expect("run validate --fix --in-place");
+  assert!(applied.status.success());
+  let applied_json: Value = serde_json::from_slice(&applied.stdout).expect("parse applied json");
+  assert_eq!(applied_json["ok"], true);
+  assert_eq!(applied_json["written"], true);
+
+  let after = Command::new(BIN)
+    .args(["validate", &src_path.display().to_string(), "--strict"])
+    .output()
+    .expect("run validate strict after");
+  assert!(after.status.success());
+  let after_json: Value = serde_json::from_slice(&after.stdout).expect("parse after json");
+  assert_eq!(after_json["warning_count"], 0);
+  assert_eq!(after_json["summary"]["kind"], "flowchart");
+
+  // 4. Reject invalid flag combinations (`--in-place` without `--fix`, or `--in-place --dry-run`).
+  assert!(
+    !Command::new(BIN)
+      .args(["validate", &src_path.display().to_string(), "--in-place"])
+      .output()
+      .expect("bad --in-place")
+      .status
+      .success()
+  );
+  assert!(
+    !Command::new(BIN)
+      .args([
+        "validate",
+        &src_path.display().to_string(),
+        "--fix",
+        "--in-place",
+        "--dry-run"
+      ])
+      .output()
+      .expect("bad --in-place --dry-run")
+      .status
+      .success()
+  );
+
+  let _ = fs::remove_dir_all(&dir);
+}

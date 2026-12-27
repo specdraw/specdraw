@@ -133,7 +133,7 @@ _specdraw_completions() {
       ;;
     validate)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--json --strict --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--json --strict --fix --in-place --dry-run --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -241,6 +241,9 @@ _specdraw() {
       _arguments \
         '--json[Emit JSON report]' \
         '--strict[Fail on warnings]' \
+        '--fix[Apply safe deterministic auto-fixes]' \
+        '(-i --in-place)'{-i,--in-place}'[Write auto-fixed IR back in place]' \
+        '--dry-run[Preview auto-fixes without writing to disk]' \
         '(-h --help)'{-h,--help}'[Print help]' \
         '*:input file:_files'
       ;;
@@ -310,7 +313,9 @@ complete -c specdraw -n "__fish_seen_subcommand_from import" -l enhance -d "Auto
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l as-arch -d "Upgrade flowchart into layered arch"
 complete -c specdraw -n "__fish_seen_subcommand_from convert" -l to -x -a "arch"
 complete -c specdraw -n "__fish_seen_subcommand_from fmt" -l prune-overrides -d "Remove orphan overrides"
-complete -c specdraw -n "__fish_seen_subcommand_from fmt" -s i -l in-place -d "Modify files in place"
+complete -c specdraw -n "__fish_seen_subcommand_from fmt validate" -s i -l in-place -d "Modify files in place"
+complete -c specdraw -n "__fish_seen_subcommand_from validate" -l fix -d "Apply safe deterministic auto-fixes"
+complete -c specdraw -n "__fish_seen_subcommand_from validate" -l dry-run -d "Preview auto-fixes without writing"
 complete -c specdraw -n "__fish_seen_subcommand_from import convert validate watch" -l strict -d "Fail on warnings"
 complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s o -l out-dir -r
 complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s f -l formats -x -a "svg png pdf svg,png svg,png,pdf"
@@ -351,7 +356,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
         'import' { @('--from', '--format', '--out', '--title', '--slug', '--theme', '--enhance', '--as-arch', '--json', '--strict', '--help') }
         'convert' { @('--to', '--format', '--out', '--json', '--strict', '--help') }
         'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
-        'validate' { @('--json', '--strict', '--help') }
+        'validate' { @('--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
         'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--stdout', '--json', '--help') }
         'watch' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
         'schema' { @('--kind', '--out', '--help') }
