@@ -1,0 +1,420 @@
+//! Zero-dependency shell completion generators (`bash`, `zsh`, `fish`, `powershell`)
+//! for `specdraw completions <SHELL>`.
+
+use std::process::ExitCode;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShellKind {
+  Bash,
+  Zsh,
+  Fish,
+  PowerShell,
+}
+
+impl ShellKind {
+  pub(crate) fn parse(raw: &str) -> Result<Self, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "bash" => Ok(Self::Bash),
+      "zsh" => Ok(Self::Zsh),
+      "fish" => Ok(Self::Fish),
+      "powershell" | "pwsh" => Ok(Self::PowerShell),
+      other => Err(format!(
+        "unsupported shell '{other}'; expected bash, zsh, fish, or powershell"
+      )),
+    }
+  }
+}
+
+pub(crate) fn cmd_completions(args: &[String]) -> Result<ExitCode, String> {
+  if let Some(first) = args.first().map(String::as_str)
+    && matches!(first, "-h" | "--help")
+  {
+    println!("Usage: specdraw completions <bash|zsh|fish|powershell>");
+    return Ok(ExitCode::SUCCESS);
+  }
+  if args.len() != 1 {
+    return Err("usage: specdraw completions <bash|zsh|fish|powershell>".into());
+  }
+  let shell = ShellKind::parse(&args[0])?;
+  print!("{}", render_completion_script(shell));
+  Ok(ExitCode::SUCCESS)
+}
+
+#[must_use]
+pub(crate) fn render_completion_script(shell: ShellKind) -> &'static str {
+  match shell {
+    ShellKind::Bash => BASH_COMPLETION,
+    ShellKind::Zsh => ZSH_COMPLETION,
+    ShellKind::Fish => FISH_COMPLETION,
+    ShellKind::PowerShell => POWERSHELL_COMPLETION,
+  }
+}
+
+const BASH_COMPLETION: &str = r#"# bash completion for specdraw
+_specdraw_completions() {
+  local cur prev cmd
+  COMPREPLY=()
+  cur="${COMP_WORDS[COMP_CWORD]}"
+  prev="${COMP_WORDS[COMP_CWORD-1]}"
+
+  local subcommands="init import convert fmt validate render watch schema completions mcp help"
+  local kinds="arch c4 gantt mindmap sequence flowchart class er state"
+  local formats="yaml json"
+  local render_formats="svg png pdf svg,png svg,png,pdf"
+  local themes="doc light dark both blueprint academic sketch all"
+  local theme_presets="editorial-light editorial-dark light dark blueprint academic sketch"
+  local shells="bash zsh fish powershell"
+
+  if [[ ${COMP_CWORD} -eq 1 ]]; then
+    COMPREPLY=( $(compgen -W "${subcommands} --help --version" -- "${cur}") )
+    return 0
+  fi
+
+  cmd="${COMP_WORDS[1]}"
+  case "${prev}" in
+    --kind|-k)
+      COMPREPLY=( $(compgen -W "${kinds}" -- "${cur}") )
+      return 0
+      ;;
+    --format)
+      COMPREPLY=( $(compgen -W "${formats}" -- "${cur}") )
+      return 0
+      ;;
+    --formats)
+      COMPREPLY=( $(compgen -W "${render_formats}" -- "${cur}") )
+      return 0
+      ;;
+    --themes)
+      COMPREPLY=( $(compgen -W "${themes}" -- "${cur}") )
+      return 0
+      ;;
+    --theme)
+      COMPREPLY=( $(compgen -W "${theme_presets}" -- "${cur}") )
+      return 0
+      ;;
+    --from)
+      COMPREPLY=( $(compgen -W "mermaid" -- "${cur}") )
+      return 0
+      ;;
+    --to)
+      COMPREPLY=( $(compgen -W "arch" -- "${cur}") )
+      return 0
+      ;;
+    --out|-o|--out-dir)
+      COMPREPLY=( $(compgen -f -- "${cur}") )
+      return 0
+      ;;
+  esac
+
+  case "${cmd}" in
+    init)
+      COMPREPLY=( $(compgen -W "--kind --format --slug --out --help" -- "${cur}") )
+      ;;
+    import)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--from --format --out --title --slug --theme --enhance --as-arch --json --strict --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
+    convert)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--to --format --out --json --strict --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
+    fmt)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--format --prune-overrides --in-place --out --json --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
+    validate)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--json --strict --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
+    render)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --stdout --json --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
+    watch)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --debounce-ms --strict --json --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
+    schema)
+      COMPREPLY=( $(compgen -W "--kind --out --help" -- "${cur}") )
+      ;;
+    completions)
+      COMPREPLY=( $(compgen -W "${shells} --help" -- "${cur}") )
+      ;;
+    mcp)
+      COMPREPLY=( $(compgen -W "--help" -- "${cur}") )
+      ;;
+  esac
+}
+complete -F _specdraw_completions specdraw
+"#;
+
+const ZSH_COMPLETION: &str = r#"#compdef specdraw
+
+_specdraw() {
+  local -a subcommands kinds themes theme_presets render_formats shells
+  subcommands=(
+    'init:Generate a valid starter template'
+    'import:Convert Mermaid syntax into canonical IR + auto-lint'
+    'convert:Upgrade canonical IR diagrams (e.g. flowchart -> arch)'
+    'fmt:Canonicalize YAML/JSON formatting and prune orphan overrides'
+    'validate:Run IR + layout + A* routing + 8-gate geometric lint'
+    'render:Render SVG / PNG / PDF artifacts'
+    'watch:Watch diagram files and re-render on save'
+    'schema:Export canonical IR v0.1 JSON Schema'
+    'completions:Generate shell completion script'
+    'mcp:Start stdio JSON-RPC 2.0 MCP server for AI agents'
+  )
+  kinds=(arch c4 gantt mindmap sequence flowchart class er state)
+  themes=(doc light dark both blueprint academic sketch all)
+  theme_presets=(editorial-light editorial-dark light dark blueprint academic sketch)
+  render_formats=(svg png pdf svg,png svg,png,pdf)
+  shells=(bash zsh fish powershell)
+
+  if (( CURRENT == 2 )); then
+    _describe 'subcommand' subcommands
+    return
+  fi
+
+  case "$words[2]" in
+    init)
+      _arguments \
+        '(-k --kind)'{-k,--kind}'[Diagram kind]:kind:('${(j: :)kinds}')' \
+        '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
+        '--slug[Output slug]:slug:' \
+        '(-o --out)'{-o,--out}'[Output file]:file:_files' \
+        '(-h --help)'{-h,--help}'[Print help]'
+      ;;
+    import)
+      _arguments \
+        '--from[Source syntax]:format:(mermaid)' \
+        '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
+        '(-o --out)'{-o,--out}'[Output file]:file:_files' \
+        '--title[Document title]:title:' \
+        '--slug[Document slug]:slug:' \
+        '(-t --theme)'{-t,--theme}'[Theme preset]:theme:('${(j: :)theme_presets}')' \
+        '--enhance[Auto-enhance semantic tones and main path]' \
+        '--as-arch[Upgrade flowchart into layered arch]' \
+        '--json[Emit JSON report]' \
+        '--strict[Fail on warnings]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '*:input file:_files'
+      ;;
+    convert)
+      _arguments \
+        '--to[Target diagram kind]:target:(arch)' \
+        '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
+        '(-o --out)'{-o,--out}'[Output file]:file:_files' \
+        '--json[Emit JSON report]' \
+        '--strict[Fail on warnings]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '*:input file:_files'
+      ;;
+    fmt)
+      _arguments \
+        '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
+        '--prune-overrides[Remove orphan overrides]' \
+        '(-i --in-place)'{-i,--in-place}'[Rewrite files in place]' \
+        '(-o --out)'{-o,--out}'[Output file]:file:_files' \
+        '--json[Emit JSON summary]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '*:input file:_files'
+      ;;
+    validate)
+      _arguments \
+        '--json[Emit JSON report]' \
+        '--strict[Fail on warnings]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '*:input file:_files'
+      ;;
+    render)
+      _arguments \
+        '(-o --out-dir)'{-o,--out-dir}'[Output directory]:dir:_directories' \
+        '--stem[Output file stem]:stem:' \
+        '(-f --formats)'{-f,--formats}'[Output formats]:formats:('${(j: :)render_formats}')' \
+        '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
+        '--scale[PNG raster scale 0.25..=8.0]:scale:(1 1.5 2 3)' \
+        '--stdout[Write single SVG to stdout]' \
+        '--json[Emit JSON manifest]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '*:input file:_files'
+      ;;
+    watch)
+      _arguments \
+        '(-o --out-dir)'{-o,--out-dir}'[Output directory]:dir:_directories' \
+        '--stem[Output file stem]:stem:' \
+        '(-f --formats)'{-f,--formats}'[Output formats]:formats:('${(j: :)render_formats}')' \
+        '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
+        '--scale[PNG raster scale 0.25..=8.0]:scale:(1 1.5 2 3)' \
+        '--debounce-ms[Debounce delay in ms]:ms:(60 120 250 500)' \
+        '--strict[Treat warnings as errors]' \
+        '--json[Emit NDJSON render events]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '*:input file:_files'
+      ;;
+    schema)
+      _arguments \
+        '(-k --kind)'{-k,--kind}'[Diagram kind]:kind:('${(j: :)kinds}')' \
+        '(-o --out)'{-o,--out}'[Output file]:file:_files' \
+        '(-h --help)'{-h,--help}'[Print help]'
+      ;;
+    completions)
+      _arguments '1:shell:('${(j: :)shells}')'
+      ;;
+  esac
+}
+
+_specdraw "$@"
+"#;
+
+const FISH_COMPLETION: &str = r#"# fish completion for specdraw
+set -l specdraw_cmds init import convert fmt validate render watch schema completions mcp
+set -l specdraw_kinds arch c4 gantt mindmap sequence flowchart class er state
+set -l specdraw_themes doc light dark both blueprint academic sketch all
+set -l specdraw_theme_presets editorial-light editorial-dark light dark blueprint academic sketch
+
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a init -d "Generate a valid starter template"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a import -d "Convert Mermaid syntax into canonical IR"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a convert -d "Upgrade canonical IR diagrams"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a fmt -d "Canonicalize YAML/JSON formatting"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a validate -d "Run IR + layout + 8-gate geometric lint"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a render -d "Render SVG / PNG / PDF artifacts"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a watch -d "Watch diagram files and re-render on save"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a schema -d "Export IR v0.1 JSON Schema"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a completions -d "Generate shell completions"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a mcp -d "Start stdio MCP server"
+
+complete -c specdraw -n "__fish_seen_subcommand_from init schema" -s k -l kind -x -a "$specdraw_kinds"
+complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt" -s f -l format -x -a "yaml json"
+complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt schema" -s o -l out -r
+complete -c specdraw -n "__fish_seen_subcommand_from import" -l from -x -a "mermaid"
+complete -c specdraw -n "__fish_seen_subcommand_from import" -s t -l theme -x -a "$specdraw_theme_presets"
+complete -c specdraw -n "__fish_seen_subcommand_from import" -l enhance -d "Auto-enhance semantic tones"
+complete -c specdraw -n "__fish_seen_subcommand_from import" -l as-arch -d "Upgrade flowchart into layered arch"
+complete -c specdraw -n "__fish_seen_subcommand_from convert" -l to -x -a "arch"
+complete -c specdraw -n "__fish_seen_subcommand_from fmt" -l prune-overrides -d "Remove orphan overrides"
+complete -c specdraw -n "__fish_seen_subcommand_from fmt" -s i -l in-place -d "Modify files in place"
+complete -c specdraw -n "__fish_seen_subcommand_from import convert validate watch" -l strict -d "Fail on warnings"
+complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s o -l out-dir -r
+complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s f -l formats -x -a "svg png pdf svg,png svg,png,pdf"
+complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s t -l themes -x -a "$specdraw_themes"
+complete -c specdraw -n "__fish_seen_subcommand_from render watch" -l scale -x -a "1 1.5 2 3"
+complete -c specdraw -n "__fish_seen_subcommand_from render" -l stdout -d "Write SVG to stdout"
+complete -c specdraw -n "__fish_seen_subcommand_from watch" -l debounce-ms -x -a "60 120 250 500"
+complete -c specdraw -n "__fish_seen_subcommand_from completions" -x -a "bash zsh fish powershell"
+"#;
+
+const POWERSHELL_COMPLETION: &str = r#"# PowerShell completion for specdraw
+Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
+  param($wordToComplete, $commandAst, $cursorPosition)
+
+  $tokens = $commandAst.CommandElements | ForEach-Object { $_.ToString() }
+  $subcommands = @('init', 'import', 'convert', 'fmt', 'validate', 'render', 'watch', 'schema', 'completions', 'mcp')
+  $kinds = @('arch', 'c4', 'gantt', 'mindmap', 'sequence', 'flowchart', 'class', 'er', 'state')
+  $themes = @('doc', 'light', 'dark', 'both', 'blueprint', 'academic', 'sketch', 'all')
+  $shells = @('bash', 'zsh', 'fish', 'powershell')
+
+  if ($tokens.Count -le 2 -and ($tokens.Count -eq 1 -or $wordToComplete -ne '')) {
+    return $subcommands | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
+      [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+    }
+  }
+
+  $prev = if ($tokens.Count -ge 2) { $tokens[-2] } else { '' }
+  $candidates = switch ($prev) {
+    { $_ -in @('--kind', '-k') } { $kinds; break }
+    { $_ -in @('--themes', '-t') } { $themes; break }
+    '--format' { @('yaml', 'json'); break }
+    '--formats' { @('svg', 'png', 'pdf', 'svg,png', 'svg,png,pdf'); break }
+    '--from' { @('mermaid'); break }
+    '--to' { @('arch'); break }
+    default {
+      switch ($tokens[1]) {
+        'init' { @('--kind', '--format', '--slug', '--out', '--help') }
+        'import' { @('--from', '--format', '--out', '--title', '--slug', '--theme', '--enhance', '--as-arch', '--json', '--strict', '--help') }
+        'convert' { @('--to', '--format', '--out', '--json', '--strict', '--help') }
+        'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
+        'validate' { @('--json', '--strict', '--help') }
+        'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--stdout', '--json', '--help') }
+        'watch' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
+        'schema' { @('--kind', '--out', '--help') }
+        'completions' { $shells }
+        default { @('--help', '--version') }
+      }
+    }
+  }
+
+  $candidates | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
+    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+  }
+}
+"#;
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn completion_scripts_cover_all_subcommands_and_nine_diagram_kinds() {
+    for shell in [
+      ShellKind::Bash,
+      ShellKind::Zsh,
+      ShellKind::Fish,
+      ShellKind::PowerShell,
+    ] {
+      let script = render_completion_script(shell);
+      for cmd in [
+        "init",
+        "import",
+        "convert",
+        "fmt",
+        "validate",
+        "render",
+        "watch",
+        "schema",
+        "completions",
+        "mcp",
+      ] {
+        assert!(
+          script.contains(cmd),
+          "{shell:?} completion missing subcommand '{cmd}'"
+        );
+      }
+      for kind in [
+        "arch",
+        "c4",
+        "gantt",
+        "mindmap",
+        "sequence",
+        "flowchart",
+        "class",
+        "er",
+        "state",
+      ] {
+        assert!(
+          script.contains(kind),
+          "{shell:?} completion missing diagram kind '{kind}'"
+        );
+      }
+    }
+    assert!(ShellKind::parse("tcsh").is_err());
+    assert_eq!(ShellKind::parse("pwsh"), Ok(ShellKind::PowerShell));
+  }
+}

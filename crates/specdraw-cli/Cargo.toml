@@ -30,6 +30,7 @@ pkg-url = "{repo}/releases/download/v{version}/specdraw-cli-{target}.zip"
 pkg-fmt = "zip"
 
 [dependencies]
+notify = "8"
 specdraw-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -299,3 +299,184 @@ fn all_skill_examples_pass_batch_validate_strict() {
   assert_eq!(json["total"], 9);
   assert_eq!(json["passed"], 9);
 }
+
+#[test]
+fn cli_completions_emits_valid_scripts_for_all_shells_and_rejects_unknown() {
+  for shell in ["bash", "zsh", "fish", "powershell"] {
+    let out = Command::new(BIN)
+      .args(["completions", shell])
+      .output()
+      .expect("run specdraw completions");
+    assert!(
+      out.status.success(),
+      "completions {shell} failed: {}",
+      String::from_utf8_lossy(&out.stderr)
+    );
+    let script = String::from_utf8(out.stdout).expect("utf8 completion script");
+    assert!(script.contains("watch"), "{shell} missing watch");
+    assert!(
+      script.contains("completions"),
+      "{shell} missing completions"
+    );
+    assert!(script.contains("gantt"), "{shell} missing gantt");
+
+    // Syntax-check generated shell scripts when bash/zsh binaries are present.
+    #[cfg(unix)]
+    if matches!(shell, "bash" | "zsh") {
+      let shell_bin = format!("/bin/{shell}");
+      if PathBuf::from(&shell_bin).exists() {
+        let mut child = Command::new(&shell_bin)
+          .arg("-n")
+          .stdin(Stdio::piped())
+          .stdout(Stdio::null())
+          .stderr(Stdio::piped())
+          .spawn()
+          .expect("spawn shell syntax check");
+        {
+          use std::io::Write;
+          let stdin = child.stdin.as_mut().expect("stdin");
+          stdin.write_all(script.as_bytes()).expect("write script");
+        }
+        let check = child.wait_with_output().expect("wait shell check");
+        assert!(
+          check.status.success(),
+          "{shell} -n syntax check failed: {}",
+          String::from_utf8_lossy(&check.stderr)
+        );
+      }
+    }
+  }
+
+  let bad = Command::new(BIN)
+    .args(["completions", "tcsh"])
+    .output()
+    .expect("run bad completions");
+  assert!(!bad.status.success());
+}
+
+#[test]
+fn cli_watch_renders_initial_and_atomic_updates_and_recovers_from_syntax_errors() {
+  use std::io::{BufRead, BufReader};
+  use std::sync::mpsc;
+  use std::time::Duration;
+
+  // Reject stdin and out-of-range debounce upfront.
+  assert!(
+    !Command::new(BIN)
+      .args(["watch", "-"])
+      .output()
+      .expect("watch stdin")
+      .status
+      .success()
+  );
+  assert!(
+    !Command::new(BIN)
+      .args(["watch", "missing.yaml", "--debounce-ms", "1"])
+      .output()
+      .expect("watch bad debounce")
+      .status
+      .success()
+  );
+
+  let dir = temp_dir("watch");
+  let src_path = dir.join("watch-smoke.specdraw.yaml");
+  let tmp_path = dir.join(".watch-smoke.specdraw.yaml.tmp");
+  let out_dir = dir.join("out");
+
+  let make_doc = |title: &str| {
+    format!(
+      r#"version: "0.1"
+meta:
+  slug: "watch-smoke"
+  title: "{title}"
+diagram:
+  kind: "flowchart"
+  nodes:
+    - {{ id: "a", label: "Start", shape: "start" }}
+    - {{ id: "b", label: "End", shape: "end" }}
+  edges:
+    - {{ from: "a", to: "b", kind: "main" }}
+"#
+    )
+  };
+  fs::write(&src_path, make_doc("Initial Watch Title")).expect("write initial doc");
+
+  let mut child = Command::new(BIN)
+    .args([
+      "watch",
+      &src_path.display().to_string(),
+      "--out-dir",
+      &out_dir.display().to_string(),
+      "--formats",
+      "svg",
+      "--themes",
+      "light",
+      "--debounce-ms",
+      "60",
+      "--json",
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()
+    .expect("spawn specdraw watch");
+
+  let stdout = child.stdout.take().expect("watch stdout");
+  let (tx, rx) = mpsc::channel::<Value>();
+  let reader_handle = std::thread::spawn(move || {
+    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+      if let Ok(val) = serde_json::from_str::<Value>(&line) {
+        let _ = tx.send(val);
+      }
+    }
+  });
+
+  // 1. Initial render arrives immediately.
+  let initial = rx
+    .recv_timeout(Duration::from_secs(10))
+    .expect("receive initial watch event");
+  assert_eq!(initial["event"], "render");
+  assert_eq!(initial["trigger"], "initial");
+  assert_eq!(initial["ok"], true);
+  let svg_path = out_dir.join("watch-smoke.light.svg");
+  let initial_svg = fs::read_to_string(&svg_path).expect("read initial svg");
+  assert!(initial_svg.contains("Initial Watch Title"));
+
+  // Allow macOS FSEvents startup events to settle before triggering edits.
+  while rx.recv_timeout(Duration::from_millis(250)).is_ok() {}
+
+  // 2. Broken syntax emits an error event without terminating watch mode.
+  fs::write(&src_path, "not: valid: [").expect("write broken yaml");
+  let mut saw_error = false;
+  for _ in 0..5 {
+    if let Ok(ev) = rx.recv_timeout(Duration::from_secs(5))
+      && ev["ok"] == false
+    {
+      saw_error = true;
+      break;
+    }
+  }
+  assert!(saw_error, "expected watch error event on broken YAML");
+
+  // 3. Atomic temp-file + rename restores valid YAML and re-renders SVG cleanly.
+  fs::write(&tmp_path, make_doc("Updated Watch Title")).expect("write atomic tmp");
+  fs::rename(&tmp_path, &src_path).expect("atomic rename");
+  let mut saw_updated = false;
+  for _ in 0..8 {
+    if let Ok(ev) = rx.recv_timeout(Duration::from_secs(5))
+      && ev["ok"] == true
+      && fs::read_to_string(&svg_path)
+        .map(|s| s.contains("Updated Watch Title"))
+        .unwrap_or(false)
+    {
+      saw_updated = true;
+      break;
+    }
+  }
+  assert!(saw_updated, "expected watch to re-render after atomic save");
+
+  let _ = child.kill();
+  let _ = child.wait();
+  let _ = reader_handle.join();
+  let _ = fs::remove_dir_all(&dir);
+}

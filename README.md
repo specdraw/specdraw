@@ -81,6 +81,12 @@ specdraw render order.specdraw.yaml \
 
 # Format canonical YAML/JSON and prune orphan overrides in place
 specdraw fmt order.specdraw.yaml --prune-overrides --in-place
+
+# Watch files for instant debounced re-renders on save (reuses one bundled engine)
+specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes both
+
+# Generate shell completions (bash | zsh | fish | powershell)
+specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
 ### 2. Import Existing Mermaid Diagrams & Upgrade Flowchart → Layered Arch
@@ -161,7 +167,7 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 | Crate / Path | Role | Boundary |
 | :--- | :--- | :--- |
 | `crates/specdraw-core` | IR v0.1, Mermaid importer, `cosmic-text` shaper, 9 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
-| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`render`/`schema`) & 7-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
+| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`render`/`watch`/`schema`/`completions`) & 7-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
 | `crates/specdraw-studio` | Native bilingual **SpecDraw** Desktop App (Dioxus 0.7 + `dioxus-shadcn`) with `Settings (⌘,)`, live watching, background PNG/PDF export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
 | `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 9 zero-lint examples) | Strictly synced with `specdraw-core` schema |
 | `playground/` | Zero-backend WASM browser playground (all 9 kinds, 5 themes, Mermaid import + enhance/arch upgrade, font-consistent 2× PNG download) | Strict no-`'unsafe-eval'` CSP |

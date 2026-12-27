@@ -81,6 +81,12 @@ specdraw render order.specdraw.yaml \
 
 # 规范化 YAML/JSON 格式并原地清理孤立 overrides
 specdraw fmt order.specdraw.yaml --prune-overrides --in-place
+
+# 事件驱动监听文件并在保存时毫秒级防抖重渲染（跨保存复用单引擎）
+specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes both
+
+# 生成主流 Shell 自动补全脚本（bash | zsh | fish | powershell）
+specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
 ### 2. 一键导入存量 Mermaid 并升格分层架构图
@@ -161,7 +167,7 @@ python3 -m http.server 8080 --directory playground
 | Crate / 目录 | 职责 | 架构硬边界 |
 | :--- | :--- | :--- |
 | `crates/specdraw-core` | IR v0.1、Mermaid 导入器、`cosmic-text` 排版、9 图种布局、8px A* 路由与拐点、8 项几何质检、5 套主题、SVG/PNG/PDF/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
-| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`render`/`schema`）与 7 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
+| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`render`/`watch`/`schema`/`completions`）与 7 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
 | `crates/specdraw-studio` | 原生中英双语 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，含 `设置 ⌘,`、文件热重载、后台非阻塞导出与零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
 | `skills/specdraw` | 开源 AI Agent Skill（`SKILL.md`、字段速查表与 9 类零告警样例） | 与 `specdraw-core` Schema 严格同步 |
 | `playground/` | 零后端浏览器 WASM Playground（9 图种、5 主题、Mermaid 导入含 Enhance 与升格架构图、字体一致 2× PNG 下载） | 严格兼容无 `'unsafe-eval'` CSP |

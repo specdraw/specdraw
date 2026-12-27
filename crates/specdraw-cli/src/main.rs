@@ -1,17 +1,21 @@
 //! Single-binary headless CLI and stdio MCP server for `specdraw`.
 //!
 //! Subcommands:
-//! - `init`     Generate a zero-lint starter `.specdraw.yaml` / `.specdraw.json`
-//! - `import`   Convert external syntax (`--from mermaid`) into canonical IR + auto-lint
-//! - `convert`  Transform canonical IR diagrams (e.g. `flowchart` -> `arch`)
-//! - `fmt`      Canonicalize YAML/JSON formatting and optionally prune orphan overrides
-//! - `validate` Validate one or more IR documents through layout, A* routing & 8 lint gates
-//! - `render`   Render SVG / PNG / PDF artifacts (supports batch files & `--stdout`)
-//! - `schema`   Export Draft 2020-12 JSON Schema for the IR v0.1 contract
-//! - `mcp`      Start the stdio JSON-RPC 2.0 MCP server for AI Agents
+//! - `init`        Generate a zero-lint starter `.specdraw.yaml` / `.specdraw.json`
+//! - `import`      Convert external syntax (`--from mermaid`) into canonical IR + auto-lint
+//! - `convert`     Transform canonical IR diagrams (e.g. `flowchart` -> `arch`)
+//! - `fmt`         Canonicalize YAML/JSON formatting and optionally prune orphan overrides
+//! - `validate`    Validate one or more IR documents through layout, A* routing & 8 lint gates
+//! - `render`      Render SVG / PNG / PDF artifacts (supports batch files & `--stdout`)
+//! - `watch`       Watch diagram file(s) and re-render on save reusing one bundled engine
+//! - `schema`      Export Draft 2020-12 JSON Schema for the IR v0.1 contract
+//! - `completions` Emit shell completion scripts (`bash`, `zsh`, `fish`, `powershell`)
+//! - `mcp`         Start the stdio JSON-RPC 2.0 MCP server for AI Agents
 
+mod completions;
 mod mcp;
 mod templates;
+mod watch;
 
 use std::env;
 use std::fs;
@@ -79,7 +83,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     "fmt" => cmd_fmt(&args[1..]),
     "validate" => cmd_validate(&args[1..]),
     "render" => cmd_render(&args[1..]),
+    "watch" => watch::cmd_watch(&args[1..]),
     "schema" => cmd_schema(&args[1..]),
+    "completions" => completions::cmd_completions(&args[1..]),
     "mcp" => {
       let stdin = io::stdin();
       let stdout = io::stdout();
@@ -100,14 +106,16 @@ USAGE:
   specdraw <SUBCOMMAND> [OPTIONS]
 
 SUBCOMMANDS:
-  init       Generate a valid starter template (--kind arch|c4|gantt|mindmap|sequence|flowchart|class|er|state)
-  import     Convert external syntax (--from mermaid) into canonical IR + auto-lint
-  convert    Upgrade canonical IR diagrams (e.g. --to arch for flowcharts) + auto-lint
-  fmt        Canonicalize YAML/JSON formatting and optionally --prune-overrides
-  validate   Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
-  render     Render SVG / PNG / PDF artifacts (--formats, --themes, --scale, --stdout, batch files)
-  schema     Export canonical IR v0.1 JSON Schema (--kind optional)
-  mcp        Start stdio JSON-RPC 2.0 MCP server for AI agents
+  init         Generate a valid starter template (--kind arch|c4|gantt|mindmap|sequence|flowchart|class|er|state)
+  import       Convert external syntax (--from mermaid) into canonical IR + auto-lint
+  convert      Upgrade canonical IR diagrams (e.g. --to arch for flowcharts) + auto-lint
+  fmt          Canonicalize YAML/JSON formatting and optionally --prune-overrides
+  validate     Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
+  render       Render SVG / PNG / PDF artifacts (--formats, --themes, --scale, --stdout, batch files)
+  watch        Watch one or more diagram files and re-render on save (reuses single engine)
+  schema       Export canonical IR v0.1 JSON Schema (--kind optional)
+  completions  Generate shell completions (bash | zsh | fish | powershell)
+  mcp          Start stdio JSON-RPC 2.0 MCP server for AI agents
 
 OPTIONS:
   -h, --help      Print help information
@@ -710,24 +718,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
       "svg,png".to_owned()
     }
   });
-  let fmt_tokens: Vec<String> = effective_formats
-    .split(',')
-    .map(|s| s.trim().to_ascii_lowercase())
-    .filter(|s| !s.is_empty())
-    .collect();
-  if fmt_tokens.is_empty() {
-    return Err("--formats must include at least one of svg, png, pdf".into());
-  }
-  for tok in &fmt_tokens {
-    if !matches!(tok.as_str(), "svg" | "png" | "pdf") {
-      return Err(format!(
-        "unsupported format '{tok}'; expected subset of svg,png,pdf"
-      ));
-    }
-  }
-  let want_svg = fmt_tokens.iter().any(|f| f == "svg");
-  let want_png = fmt_tokens.iter().any(|f| f == "png");
-  let want_pdf = fmt_tokens.iter().any(|f| f == "pdf");
+  let (want_svg, want_png, want_pdf) = parse_formats_arg(&effective_formats)?;
 
   if to_stdout && (!want_svg || want_png || want_pdf) {
     return Err("--stdout only supports SVG output (`--formats svg`)".into());
@@ -933,7 +924,30 @@ fn write_file_creating_parents(path: &Path, data: &[u8]) -> Result<(), String> {
   fs::write(path, data).map_err(|e| e.to_string())
 }
 
-fn validate_themes_arg(themes_arg: &str) -> Result<(), String> {
+pub(crate) fn parse_formats_arg(formats_arg: &str) -> Result<(bool, bool, bool), String> {
+  let fmt_tokens: Vec<String> = formats_arg
+    .split(',')
+    .map(|s| s.trim().to_ascii_lowercase())
+    .filter(|s| !s.is_empty())
+    .collect();
+  if fmt_tokens.is_empty() {
+    return Err("--formats must include at least one of svg, png, pdf".into());
+  }
+  for tok in &fmt_tokens {
+    if !matches!(tok.as_str(), "svg" | "png" | "pdf") {
+      return Err(format!(
+        "unsupported format '{tok}'; expected subset of svg,png,pdf"
+      ));
+    }
+  }
+  Ok((
+    fmt_tokens.iter().any(|f| f == "svg"),
+    fmt_tokens.iter().any(|f| f == "png"),
+    fmt_tokens.iter().any(|f| f == "pdf"),
+  ))
+}
+
+pub(crate) fn validate_themes_arg(themes_arg: &str) -> Result<(), String> {
   let _ = resolve_theme_variants(themes_arg, ThemePreset::EditorialLight)?;
   Ok(())
 }
@@ -963,7 +977,7 @@ pub(crate) fn resolve_theme_variants(
   }
 }
 
-fn batch_output_stem(doc: &Document, input_arg: &str) -> String {
+pub(crate) fn batch_output_stem(doc: &Document, input_arg: &str) -> String {
   if doc.meta.slug != "diagram" && !doc.meta.slug.trim().is_empty() {
     return doc.meta.slug.clone();
   }
@@ -988,7 +1002,7 @@ fn batch_output_stem(doc: &Document, input_arg: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_document_variants(
+pub(crate) fn render_document_variants(
   engine: &mut Engine,
   doc: &Document,
   variants: &[(Option<&'static str>, ThemePreset)],
@@ -1075,7 +1089,7 @@ fn cmd_schema(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw schema [--kind arch|c4|mindmap|sequence|flowchart|class|er|state] [--out PATH]"
+          "Usage: specdraw schema [--kind arch|c4|gantt|mindmap|sequence|flowchart|class|er|state] [--out PATH]"
         );
         return Ok(ExitCode::SUCCESS);
       }
