@@ -2200,6 +2200,7 @@ impl StudioCtx {
     let mut export_svg = ctx.export_svg;
     let mut export_png = ctx.export_png;
     let mut export_pdf = ctx.export_pdf;
+    let mut export_pptx = ctx.export_pptx;
     let mut export_scale = ctx.export_scale;
     let mut export_themes = ctx.export_themes;
     let mut last_exports = ctx.last_exports;
@@ -2224,6 +2225,7 @@ impl StudioCtx {
       svg: *export_svg.peek(),
       png: *export_png.peek(),
       pdf: *export_pdf.peek(),
+      pptx: *export_pptx.peek(),
       png_scale: *export_scale.peek(),
       themes: *export_themes.peek(),
     };
@@ -2313,6 +2315,7 @@ impl StudioCtx {
       "cmd:export-svg-as" => ctx.do_export_single_as(SingleExportFormat::Svg),
       "cmd:export-png-as" => ctx.do_export_single_as(SingleExportFormat::Png),
       "cmd:export-pdf-as" => ctx.do_export_single_as(SingleExportFormat::Pdf),
+      "cmd:export-pptx-as" => ctx.do_export_single_as(SingleExportFormat::Pptx),
       "cmd:export-dual" => {
         right_collapsed.set(false);
         right_tab.set("export".to_owned());

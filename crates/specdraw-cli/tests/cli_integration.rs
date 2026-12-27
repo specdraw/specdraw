@@ -839,3 +839,76 @@ fn cli_import_cargo_metadata_from_specdraw_workspace_passes_strict_arch_and_c4()
   assert_eq!(toml_json["source_kind"], "cargo_toml");
   assert_eq!(toml_json["report"]["warning_count"], 0);
 }
+
+#[test]
+fn cli_render_exports_editable_pptx_and_rejects_pptx_to_stdout() {
+  let tmp = std::env::temp_dir().join(format!("specdraw-cli-pptx-{}", std::process::id()));
+  let _ = fs::remove_dir_all(&tmp);
+  fs::create_dir_all(&tmp).expect("create temp dir");
+
+  let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+  let arch_fixture = manifest_dir.join("../../fixtures/arch-cloud-ai-icons.specdraw.yaml");
+  let er_fixture = manifest_dir.join("../../fixtures/er-saas-billing.specdraw.yaml");
+
+  // 1. Batch render dual-theme SVG + editable PPTX.
+  let out = Command::new(BIN)
+    .args([
+      "render",
+      &arch_fixture.display().to_string(),
+      &er_fixture.display().to_string(),
+      "--out-dir",
+      &tmp.display().to_string(),
+      "--formats",
+      "svg,pptx",
+      "--themes",
+      "both",
+    ])
+    .output()
+    .expect("run specdraw render --formats svg,pptx");
+  assert!(
+    out.status.success(),
+    "render pptx failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
+  let manifest: Value = serde_json::from_slice(&out.stdout).expect("parse render manifest");
+  assert_eq!(manifest["ok"], true);
+  assert_eq!(manifest["total"], 2);
+
+  for expected in [
+    "arch-cloud-ai-icons.light.pptx",
+    "arch-cloud-ai-icons.dark.pptx",
+    "er-saas-billing.light.pptx",
+    "er-saas-billing.dark.pptx",
+  ] {
+    let p = tmp.join(expected);
+    let data = fs::read(&p).unwrap_or_else(|e| panic!("missing {}: {e}", p.display()));
+    assert!(
+      data.starts_with(b"PK\x03\x04"),
+      "{expected} must be a valid PKZIP OOXML archive"
+    );
+    assert!(
+      data.len() > 2_000,
+      "{expected} unexpectedly small: {}",
+      data.len()
+    );
+  }
+
+  // 2. Reverse check: `--stdout` must reject `--formats pptx`.
+  let bad = Command::new(BIN)
+    .args([
+      "render",
+      &arch_fixture.display().to_string(),
+      "--formats",
+      "pptx",
+      "--stdout",
+    ])
+    .output()
+    .expect("run render pptx --stdout");
+  assert!(
+    !bad.status.success(),
+    "--formats pptx --stdout must be rejected"
+  );
+
+  let _ = fs::remove_dir_all(&tmp);
+}

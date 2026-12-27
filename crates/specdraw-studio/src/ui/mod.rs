@@ -225,6 +225,7 @@ pub(crate) struct StudioCtx {
   pub export_svg: Signal<bool>,
   pub export_png: Signal<bool>,
   pub export_pdf: Signal<bool>,
+  pub export_pptx: Signal<bool>,
   pub export_scale: Signal<f32>,
   pub export_themes: Signal<ExportThemeMode>,
   pub last_exports: Signal<Vec<ExportArtifact>>,

@@ -6,7 +6,7 @@
 //! - `convert`     Transform canonical IR diagrams (e.g. `flowchart` -> `arch`)
 //! - `fmt`         Canonicalize YAML/JSON formatting and optionally prune orphan overrides
 //! - `validate`    Validate one or more IR documents through layout, A* routing & 8 lint gates
-//! - `render`      Render SVG / PNG / PDF artifacts (supports batch files & `--stdout`)
+//! - `render`      Render SVG / PNG / PDF / PPTX artifacts (supports batch files & `--stdout`)
 //! - `md`          Render & CI-check ```` ```specdraw ```` fenced blocks inside Markdown docs
 //! - `watch`       Watch diagram file(s) and re-render on save reusing one bundled engine
 //! - `schema`      Export Draft 2020-12 JSON Schema for the IR v0.1 contract
@@ -115,7 +115,7 @@ SUBCOMMANDS:
   convert      Upgrade canonical IR diagrams (e.g. --to arch for flowcharts) + auto-lint
   fmt          Canonicalize YAML/JSON formatting and optionally --prune-overrides
   validate     Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
-  render       Render SVG / PNG / PDF artifacts (--formats, --themes, --scale, --stdout, batch files)
+  render       Render SVG / PNG / PDF / PPTX artifacts (--formats, --themes, --scale, --stdout, batch files)
   md           Render & CI-check ```specdraw fenced blocks in Markdown (--write, --check, --embed)
   watch        Watch one or more diagram files and re-render on save (reuses single engine)
   schema       Export canonical IR v0.1 JSON Schema (--kind optional)
@@ -800,7 +800,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--stdout]"
+          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--stdout]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -861,9 +861,9 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
       "svg,png".to_owned()
     }
   });
-  let (want_svg, want_png, want_pdf) = parse_formats_arg(&effective_formats)?;
+  let (want_svg, want_png, want_pdf, want_pptx) = parse_formats_arg(&effective_formats)?;
 
-  if to_stdout && (!want_svg || want_png || want_pdf) {
+  if to_stdout && (!want_svg || want_png || want_pdf || want_pptx) {
     return Err("--stdout only supports SVG output (`--formats svg`)".into());
   }
 
@@ -878,7 +878,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   }
 
   let mut engine = Engine::bundled();
-  let target = RenderTarget::from_outputs(want_svg, want_png || want_pdf);
+  let target = RenderTarget::from_outputs(want_svg || want_pptx, want_png || want_pdf);
 
   if inputs.len() == 1 {
     let raw = read_input(&inputs[0])?;
@@ -934,6 +934,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
       want_svg,
       want_png,
       want_pdf,
+      want_pptx,
       scale,
       target,
     )?;
@@ -1008,6 +1009,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
       want_svg,
       want_png,
       want_pdf,
+      want_pptx,
       scale,
       target,
     )?;
@@ -1067,19 +1069,19 @@ fn write_file_creating_parents(path: &Path, data: &[u8]) -> Result<(), String> {
   fs::write(path, data).map_err(|e| e.to_string())
 }
 
-pub(crate) fn parse_formats_arg(formats_arg: &str) -> Result<(bool, bool, bool), String> {
+pub(crate) fn parse_formats_arg(formats_arg: &str) -> Result<(bool, bool, bool, bool), String> {
   let fmt_tokens: Vec<String> = formats_arg
     .split(',')
     .map(|s| s.trim().to_ascii_lowercase())
     .filter(|s| !s.is_empty())
     .collect();
   if fmt_tokens.is_empty() {
-    return Err("--formats must include at least one of svg, png, pdf".into());
+    return Err("--formats must include at least one of svg, png, pdf, pptx".into());
   }
   for tok in &fmt_tokens {
-    if !matches!(tok.as_str(), "svg" | "png" | "pdf") {
+    if !matches!(tok.as_str(), "svg" | "png" | "pdf" | "pptx") {
       return Err(format!(
-        "unsupported format '{tok}'; expected subset of svg,png,pdf"
+        "unsupported format '{tok}'; expected subset of svg,png,pdf,pptx"
       ));
     }
   }
@@ -1087,6 +1089,7 @@ pub(crate) fn parse_formats_arg(formats_arg: &str) -> Result<(bool, bool, bool),
     fmt_tokens.iter().any(|f| f == "svg"),
     fmt_tokens.iter().any(|f| f == "png"),
     fmt_tokens.iter().any(|f| f == "pdf"),
+    fmt_tokens.iter().any(|f| f == "pptx"),
   ))
 }
 
@@ -1165,6 +1168,7 @@ pub(crate) fn render_document_variants(
   want_svg: bool,
   want_png: bool,
   want_pdf: bool,
+  want_pptx: bool,
   scale: f32,
   target: RenderTarget,
 ) -> Result<(bool, Vec<serde_json::Value>), String> {
@@ -1217,6 +1221,12 @@ pub(crate) fn render_document_variants(
       let pf = out_dir.join(format!("{base_name}.pdf"));
       fs::write(&pf, pdf).map_err(|e| e.to_string())?;
       files.push(pf.display().to_string());
+    }
+    if want_pptx {
+      let pptx = engine.export_pptx(&rendered).map_err(|e| e.to_string())?;
+      let px = out_dir.join(format!("{base_name}.pptx"));
+      fs::write(&px, pptx).map_err(|e| e.to_string())?;
+      files.push(px.display().to_string());
     }
     let export_ms = (t_exp.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
 

@@ -101,6 +101,13 @@ impl StudioWorkspace {
         None,
       ),
       mk(
+        "cmd:export-pptx-as",
+        "Actions",
+        "Export Editable PPTX As...",
+        "导出可编辑 PPTX 为…",
+        None,
+      ),
+      mk(
         "cmd:export-dual",
         "Actions",
         "Export Dual-Theme SVG + PNG + PDF",

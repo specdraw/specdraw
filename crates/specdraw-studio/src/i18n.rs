@@ -870,9 +870,11 @@ pub const fn single_export_filter_name(locale: UiLocale, fmt: SingleExportFormat
     (UiLocale::En, SingleExportFormat::Svg) => "Scalable Vector Graphics (.svg)",
     (UiLocale::En, SingleExportFormat::Png) => "Portable Network Graphics (.png)",
     (UiLocale::En, SingleExportFormat::Pdf) => "Vector PDF Document (.pdf)",
+    (UiLocale::En, SingleExportFormat::Pptx) => "Editable PowerPoint Slide (.pptx)",
     (UiLocale::ZhCn, SingleExportFormat::Svg) => "SVG 矢量图 (.svg)",
     (UiLocale::ZhCn, SingleExportFormat::Png) => "PNG 位图 (.png)",
     (UiLocale::ZhCn, SingleExportFormat::Pdf) => "PDF 矢量文档 (.pdf)",
+    (UiLocale::ZhCn, SingleExportFormat::Pptx) => "可编辑 PPTX 幻灯片 (.pptx)",
   }
 }
 

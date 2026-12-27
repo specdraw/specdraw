@@ -3,6 +3,8 @@
 
 pub mod export;
 pub mod icons;
+#[cfg(feature = "export-pptx")]
+pub mod pptx;
 pub mod svg;
 
 #[cfg(feature = "export-raster")]
@@ -29,6 +31,8 @@ pub enum RenderError {
   Raster(String),
   #[error("PDF export error: {0}")]
   Pdf(String),
+  #[error("PPTX export error: {0}")]
+  Pptx(String),
 }
 
 /// Selects which SVG outputs [`Engine::render_with_target`] emits after layout and routing.
@@ -253,6 +257,26 @@ impl Engine {
     let png = export::tree_to_png(&tree, scale)?;
     let pdf = export::tree_to_pdf(&tree)?;
     Ok((png, pdf))
+  }
+
+  /// Exports a rendered diagram to a native editable DrawingML `.pptx` slide deck.
+  ///
+  /// Maps pure-SVG shapes, orthogonal connectors, arrowheads/UML/ER markers, tech-stack
+  /// vector icons, and grouped text boxes into native PowerPoint/Keynote/WPS DrawingML
+  /// vector objects on a 16:9 widescreen slide (zero rasterization).
+  #[cfg(feature = "export-pptx")]
+  pub fn export_pptx(&self, rendered: &RenderedDiagram) -> Result<Vec<u8>, RenderError> {
+    let svg_src = if !rendered.svg.is_empty() {
+      &rendered.svg
+    } else if !rendered.svg_usvg.is_empty() {
+      &rendered.svg_usvg
+    } else {
+      return Err(RenderError::Pptx(
+        "rendered diagram has no SVG payload (render with RenderTarget::BrowserOnly, UsvgOnly, or Dual)"
+          .into(),
+      ));
+    };
+    pptx::svg_to_pptx(svg_src)
   }
 }
 

@@ -288,6 +288,7 @@ fn export_bundle_writes_valid_dual_theme_svg_png_and_pdf_for_all_four_samples() 
       svg: true,
       png: true,
       pdf: true,
+      pptx: false,
       png_scale: 2.0,
       themes: ExportThemeMode::Both,
     };
@@ -339,6 +340,7 @@ fn export_bundle_writes_valid_dual_theme_svg_png_and_pdf_for_all_four_samples() 
     svg: false,
     png: false,
     pdf: false,
+    pptx: false,
     png_scale: 2.0,
     themes: ExportThemeMode::Current,
   };
@@ -677,6 +679,7 @@ fn live_ir_editor_format_switch_mermaid_import_and_all_themes_export_work() {
     svg: true,
     png: false,
     pdf: false,
+    pptx: false,
     png_scale: 2.0,
     themes: ExportThemeMode::All,
   };
@@ -863,6 +866,16 @@ fn single_file_export_and_clipboard_payloads_produce_valid_outputs() {
   assert_eq!(pdf_art.format, "pdf");
   let pdf_bytes = fs::read(&pdf_path).expect("read pdf");
   assert!(pdf_bytes.starts_with(b"%PDF-"));
+
+  let pptx_name = ws.suggested_single_export_filename(SingleExportFormat::Pptx);
+  assert!(pptx_name.ends_with(".light.pptx"));
+  let pptx_path = dir.path().join(&pptx_name);
+  let pptx_art = ws
+    .export_single_file(&pptx_path, SingleExportFormat::Pptx, 2.0)
+    .expect("single pptx");
+  assert_eq!(pptx_art.format, "pptx");
+  let pptx_bytes = fs::read(&pptx_path).expect("read pptx");
+  assert!(pptx_bytes.starts_with(b"PK\x03\x04"));
 
   // Invalid scale must fail fast.
   assert!(
@@ -2551,6 +2564,7 @@ fn background_export_thread_produces_identical_png_and_bundle_off_ui_thread() {
     svg: true,
     png: true,
     pdf: true,
+    pptx: true,
     png_scale: 1.0,
     themes: ExportThemeMode::Current,
   };
@@ -2559,10 +2573,14 @@ fn background_export_thread_produces_identical_png_and_bundle_off_ui_thread() {
     export_bundle_with_engine(engine, &doc_for_bundle, &opts)
   }))
   .expect("background bundle export");
-  assert_eq!(artifacts.len(), 3);
+  assert_eq!(artifacts.len(), 4);
   for art in &artifacts {
     assert!(art.path.exists(), "missing exported {}", art.path.display());
     assert!(art.bytes > 0);
+    if art.format == "pptx" {
+      let bytes = fs::read(&art.path).expect("read pptx");
+      assert!(bytes.starts_with(b"PK\x03\x04"));
+    }
   }
 }
 

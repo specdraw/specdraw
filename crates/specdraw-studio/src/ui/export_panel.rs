@@ -57,6 +57,7 @@ pub(crate) fn ExportTabBody() -> Element {
   let mut export_svg = ctx.export_svg;
   let mut export_png = ctx.export_png;
   let mut export_pdf = ctx.export_pdf;
+  let mut export_pptx = ctx.export_pptx;
   let mut export_scale = ctx.export_scale;
   let mut export_themes = ctx.export_themes;
   let mut last_exports = ctx.last_exports;
@@ -119,7 +120,7 @@ pub(crate) fn ExportTabBody() -> Element {
                       }}
                     }
                     div {
-                      class: "studio-action-grid-3",
+                      class: "studio-actions-grid",
                       Button {
                         variant: ButtonVariant::Outline,
                         size: ButtonSize::Xs,
@@ -143,6 +144,14 @@ pub(crate) fn ExportTabBody() -> Element {
                         "data-testid": "btn-save-pdf",
                         onclick: move |_| ctx.do_export_single_as(SingleExportFormat::Pdf),
                         "PDF…"
+                      }
+                      Button {
+                        variant: ButtonVariant::Outline,
+                        size: ButtonSize::Xs,
+                        disabled: is_exporting,
+                        "data-testid": "btn-save-pptx",
+                        onclick: move |_| ctx.do_export_single_as(SingleExportFormat::Pptx),
+                        "PPTX…"
                       }
                     }
                   }
@@ -242,6 +251,16 @@ pub(crate) fn ExportTabBody() -> Element {
                         size: SwitchSize::Sm,
                         "aria-label": locale.t("Export PDF", "导出 PDF"),
                         on_checked_change: move |v| export_pdf.set(v),
+                      }
+                    }
+                    div {
+                      class: "studio-field-row",
+                      span { class: "text-xs", {locale.t("Editable PPTX (DrawingML)", "可编辑矢量 PPTX（DrawingML）")} }
+                      Switch {
+                        checked: export_pptx(),
+                        size: SwitchSize::Sm,
+                        "aria-label": locale.t("Export PPTX", "导出 PPTX"),
+                        on_checked_change: move |v| export_pptx.set(v),
                       }
                     }
                     div {

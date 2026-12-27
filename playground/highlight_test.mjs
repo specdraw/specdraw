@@ -88,14 +88,14 @@ function stripHtmlTags(html) {
   assert.equal(stripHtmlTags(jsonHtml), json);
 }
 
-// 2. All 9 golden YAML fixtures preserve exact character alignment and valid slugs.
+// 2. All golden YAML fixtures preserve exact character alignment and valid slugs.
 {
   const fixturesDir = path.join(repoRoot, 'fixtures');
   const yamlFiles = fs
     .readdirSync(fixturesDir)
     .filter((f) => f.endsWith('.specdraw.yaml'))
     .sort();
-  assert.equal(yamlFiles.length, 9, `Expected 9 golden YAML fixtures, found ${yamlFiles.length}`);
+  assert.ok(yamlFiles.length >= 10, `Expected >= 10 golden YAML fixtures, found ${yamlFiles.length}`);
 
   for (const file of yamlFiles) {
     const src = fs.readFileSync(path.join(fixturesDir, file), 'utf8');

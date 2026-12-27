@@ -10,8 +10,8 @@ description: >-
   with deterministic 8-gate geometric self-checking, Mermaid one-way import
   (`flowchart`/`graph`, `sequenceDiagram`, `mindmap`, `classDiagram`,
   `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`,
-  `gantt`), and multi-theme SVG, PNG, and vector PDF export. Use whenever the
-  user asks to draw a system architecture or C4 diagram, Gantt chart or release
+  `gantt`), and multi-theme SVG, PNG, vector PDF, and editable DrawingML PPTX
+  export. Use whenever the user asks to draw a system architecture or C4 diagram, Gantt chart or release
   roadmap, mindmap, UML sequence/class/state diagram, ER schema, flowchart,
   workflow, dataflow, or engineering illustration.
 ---
@@ -66,7 +66,7 @@ cargo install specdraw-cli
 
 ### Step 1 — Author Semantic IR (`.specdraw.yaml`, `.specdraw.json`, or optional `.specdraw`)
 - Start from `specdraw init --kind <kind>` (or MCP `specdraw_init`) or copy the closest example in [examples/](examples/).
-- Canonical source filenames are `.specdraw.yaml` (default) and `.specdraw.json`; `.specdraw` is also accepted as an optional single-extension alias (content-sniffed as YAML/JSON). Exports always use standard extensions (`.light.svg`, `.dark.svg`, `.png`, `.pdf`).
+- Canonical source filenames are `.specdraw.yaml` (default) and `.specdraw.json`; `.specdraw` is also accepted as an optional single-extension alias (content-sniffed as YAML/JSON). Exports always use standard extensions (`.light.svg`, `.dark.svg`, `.png`, `.pdf`, `.pptx`).
 - Consult [references/ir-quickref.md](references/ir-quickref.md) for exact allowed fields — **unknown fields are strictly rejected** (`deny_unknown_fields`) with exact `line`/`column`, `field_path`, and `Did you mean "..."?` suggestions.
 - Wrap code symbols, crate names, or CLI flags in backticks (e.g. `` "`specdraw` + MCP" ``) to automatically render inline `JetBrains Mono`.
 - For cloud-native, microservice, or AI architectures (`arch`, `flowchart`, `c4`), optionally attach built-in pure-SVG tech-stack icons via `icon` (33 crisp emblems: `rust`, `python`, `typescript`, `go`, `java`, `wasm`, `postgres`, `redis`, `mysql`, `mongodb`, `sqlite`, `s3`, `kafka`, `rabbitmq`, `grpc`, `kubernetes`, `docker`, `aws`, `gcp`, `cloudflare`, `nginx`, `envoy`, `graphql`, `api`, `auth`, `browser`, `mobile`, `terminal`, `llm`, `agent`, `vector`, `gpu`, `observability`) — validated with `Did you mean` hints and auto-adapted to all 5 themes.
@@ -97,10 +97,10 @@ Inspect the returned JSON report (`ok`, `error_count`, `warning_count`, `metrics
 5 built-in theme presets are available: `editorial-light` (`light`), `editorial-dark` (`dark`), `blueprint`, `academic`, and `sketch` — plus `doc`, `both` (light+dark), and `all` (all 5 presets).
 
 ```bash
-# Multi-theme file export (supports batching multiple input files in one call)
+# Multi-theme file export (supports batching multiple input files in one call; add `pptx` for editable PowerPoint/Keynote/WPS slides)
 specdraw render path/to/diagram.specdraw.yaml \
   --out-dir ./diagrams \
-  --formats svg,png,pdf \
+  --formats svg,png,pdf,pptx \
   --themes both \
   --scale 2.0
 
@@ -136,7 +136,7 @@ Exposed MCP tools (all document-consuming tools accept `path` in addition to `so
 - `specdraw_convert` — Upgrade canonical Flowchart IR into 12-column layered `arch` IR
 - `specdraw_format` — Canonicalize YAML ↔ JSON and optionally `prune_overrides: true`
 - `specdraw_validate` — Run IR + AI semantic lint + layout + A* routing + all geometric lint gates (supports `strict: true`, `include_summary: true`, and safe `fix: true`)
-- `specdraw_render` — Render SVG / PNG / PDF artifacts with optional `include_png_preview: true` for visual self-check
+- `specdraw_render` — Render SVG / PNG / PDF / editable PPTX artifacts with optional `include_png_preview: true` for visual self-check
 
 ### Automatic Post-Write Enforcement Hooks & CI
 To prevent any AI agent or contributor from skipping validation, install the ready-to-use templates in [hooks/](hooks/):

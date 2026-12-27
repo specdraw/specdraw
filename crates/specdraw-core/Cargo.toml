@@ -22,17 +22,21 @@ include = [
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
-default = ["bundled-fonts", "export-raster", "export-pdf", "schema"]
+default = ["bundled-fonts", "export-raster", "export-pdf", "export-pptx", "schema"]
 bundled-fonts = []
 export-raster = ["dep:resvg"]
 export-pdf = ["dep:resvg", "dep:svg2pdf"]
+export-pptx = ["dep:crc32fast", "dep:flate2", "dep:roxmltree"]
 schema = ["dep:schemars"]
 wasm = []
 
 [dependencies]
 cosmic-text.workspace = true
+crc32fast = { workspace = true, optional = true }
 dagre.workspace = true
+flate2 = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }
+roxmltree = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
 serde.workspace = true
 serde-saphyr.workspace = true

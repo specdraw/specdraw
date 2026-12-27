@@ -225,7 +225,7 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_render",
-      "description": "Render an IR v0.1 diagram from `path`, `source`, or `document` to SVG, PNG, and/or PDF across themes, returning validation metrics, file paths, optional inline SVG, and optional Base64 PNG `image` content blocks for multimodal visual self-checking.",
+      "description": "Render an IR v0.1 diagram from `path`, `source`, or `document` to SVG, PNG, PDF, and/or native editable DrawingML PPTX across themes, returning validation metrics, file paths, optional inline SVG, and optional Base64 PNG `image` content blocks for multimodal visual self-checking.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -251,7 +251,7 @@ fn tool_definitions() -> Value {
           },
           "formats": {
             "type": "array",
-            "items": { "type": "string", "enum": ["svg", "png", "pdf"] },
+            "items": { "type": "string", "enum": ["svg", "png", "pdf", "pptx"] },
             "default": ["svg"]
           },
           "themes": {
@@ -850,13 +850,13 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
       let Some(arr) = val.as_array() else {
         return tool_error(
           id,
-          "`formats` must be an array of strings (svg, png, pdf).".into(),
+          "`formats` must be an array of strings (svg, png, pdf, pptx).".into(),
         );
       };
       if arr.is_empty() {
         return tool_error(
           id,
-          "`formats` must include at least one of svg, png, pdf.".into(),
+          "`formats` must include at least one of svg, png, pdf, pptx.".into(),
         );
       }
       let mut parsed = Vec::with_capacity(arr.len());
@@ -865,10 +865,10 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
           return tool_error(id, "Every entry in `formats` must be a string.".into());
         };
         let norm = tok.trim().to_ascii_lowercase();
-        if !matches!(norm.as_str(), "svg" | "png" | "pdf") {
+        if !matches!(norm.as_str(), "svg" | "png" | "pdf" | "pptx") {
           return tool_error(
             id,
-            format!("Unsupported format '{tok}'; expected subset of svg, png, pdf."),
+            format!("Unsupported format '{tok}'; expected subset of svg, png, pdf, pptx."),
           );
         }
         parsed.push(norm);
@@ -879,6 +879,7 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
   let want_svg = formats.iter().any(|f| f == "svg");
   let want_png = formats.iter().any(|f| f == "png");
   let want_pdf = formats.iter().any(|f| f == "pdf");
+  let want_pptx = formats.iter().any(|f| f == "pptx");
 
   let themes_mode = args.get("themes").and_then(Value::as_str).unwrap_or("doc");
   let variants = match resolve_theme_variants(themes_mode, doc.theme.preset) {
@@ -896,7 +897,7 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
   let mut preview_images: Vec<String> = Vec::new();
   let mut all_ok = true;
 
-  let need_browser = include_svg || (out_dir.is_some() && want_svg);
+  let need_browser = include_svg || (out_dir.is_some() && (want_svg || want_pptx));
   let need_usvg = include_png_preview || (out_dir.is_some() && (want_png || want_pdf));
   let target = RenderTarget::from_outputs(need_browser, need_usvg);
 
@@ -962,6 +963,17 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
           return tool_error(id, format!("Failed writing PDF: {e}"));
         }
         files.push(pf.display().to_string());
+      }
+      if want_pptx {
+        let pptx_bytes = match engine.export_pptx(&rendered) {
+          Ok(bytes) => bytes,
+          Err(e) => return tool_error(id, e.to_string()),
+        };
+        let px = dir.join(format!("{base_name}.pptx"));
+        if let Err(e) = fs::write(&px, &pptx_bytes) {
+          return tool_error(id, format!("Failed writing PPTX: {e}"));
+        }
+        files.push(px.display().to_string());
       }
     }
 
@@ -1657,5 +1669,45 @@ overrides:
       let doc = Document::from_yaml(payload["output"].as_str().expect("yaml")).expect("parse doc");
       assert_eq!(doc.kind(), expected_kind);
     }
+  }
+
+  #[test]
+  fn mcp_render_writes_editable_pptx_slide_deck() {
+    let tmp = std::env::temp_dir().join(format!("specdraw-mcp-pptx-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).expect("mkdir");
+
+    let arch_yaml = include_str!("../../../fixtures/arch-cloud-ai-icons.specdraw.yaml");
+    let req = json!({
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "specdraw_render",
+        "arguments": {
+          "source": arch_yaml,
+          "out_dir": tmp.display().to_string(),
+          "stem": "mcp-deck",
+          "formats": ["pptx"],
+          "themes": "light"
+        }
+      }
+    });
+    let mut output = Vec::new();
+    serve_stdio(Cursor::new(format!("{req}\n")), &mut output).expect("serve stdio");
+    let resp: Value =
+      serde_json::from_str(String::from_utf8(output).expect("utf8").trim()).expect("jsonrpc");
+    assert_eq!(resp["result"]["isError"], false);
+    let payload: Value = serde_json::from_str(
+      resp["result"]["content"][0]["text"]
+        .as_str()
+        .expect("payload"),
+    )
+    .expect("parse payload");
+    assert_eq!(payload["ok"], true);
+    let pptx_path = tmp.join("mcp-deck.light.pptx");
+    let bytes = fs::read(&pptx_path).expect("read generated pptx");
+    assert!(bytes.starts_with(b"PK\x03\x04"));
+    let _ = fs::remove_dir_all(&tmp);
   }
 }

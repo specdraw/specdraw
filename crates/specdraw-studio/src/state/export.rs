@@ -84,8 +84,8 @@ pub fn export_bundle_with_engine(
   doc: &Document,
   opts: &ExportOptions,
 ) -> Result<Vec<ExportArtifact>, String> {
-  if !opts.svg && !opts.png && !opts.pdf {
-    return Err("Select at least one output format (SVG, PNG, or PDF).".to_owned());
+  if !opts.svg && !opts.png && !opts.pdf && !opts.pptx {
+    return Err("Select at least one output format (SVG, PNG, PDF, or PPTX).".to_owned());
   }
   if opts.png && (!opts.png_scale.is_finite() || opts.png_scale <= 0.0 || opts.png_scale > 8.0) {
     return Err(format!("Invalid PNG scale: {}", opts.png_scale));
@@ -117,7 +117,7 @@ pub fn export_bundle_with_engine(
 
   let slug = sanitize_file_slug(&doc.meta.slug);
   let mut artifacts = Vec::new();
-  let target = RenderTarget::from_outputs(opts.svg, opts.png || opts.pdf);
+  let target = RenderTarget::from_outputs(opts.svg || opts.pptx, opts.png || opts.pdf);
 
   for (preset, suffix) in presets {
     let mut themed_doc = doc.clone();
@@ -187,6 +187,21 @@ pub fn export_bundle_with_engine(
         bytes: pdf_bytes.len(),
       });
     }
+
+    if opts.pptx {
+      let pptx_bytes = engine
+        .export_pptx(&rendered)
+        .map_err(|e| format!("PPTX export failed for {suffix} theme: {e}"))?;
+      let pptx_path = opts.output_dir.join(format!("{slug}.{suffix}.pptx"));
+      fs::write(&pptx_path, &pptx_bytes)
+        .map_err(|e| format!("failed to write {}: {e}", pptx_path.display()))?;
+      artifacts.push(ExportArtifact {
+        path: pptx_path,
+        theme: suffix,
+        format: "pptx",
+        bytes: pptx_bytes.len(),
+      });
+    }
   }
 
   Ok(artifacts)
@@ -248,6 +263,17 @@ pub fn export_single_file_with_engine(
       fs::write(path, &pdf_bytes)
         .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
       pdf_bytes.len()
+    }
+    SingleExportFormat::Pptx => {
+      let rendered = engine
+        .render_with_target(doc, RenderTarget::BrowserOnly)
+        .map_err(|e| format!("export SVG generation failed: {e}"))?;
+      let pptx_bytes = engine
+        .export_pptx(&rendered)
+        .map_err(|e| format!("PPTX export failed: {e}"))?;
+      fs::write(path, &pptx_bytes)
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+      pptx_bytes.len()
     }
   };
 
@@ -477,6 +503,15 @@ impl StudioWorkspace {
         fs::write(path, &pdf_bytes)
           .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
         pdf_bytes.len()
+      }
+      SingleExportFormat::Pptx => {
+        let pptx_bytes = self
+          .engine
+          .export_pptx(&self.rendered)
+          .map_err(|e| format!("PPTX export failed: {e}"))?;
+        fs::write(path, &pptx_bytes)
+          .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        pptx_bytes.len()
       }
     };
 

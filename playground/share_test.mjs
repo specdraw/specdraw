@@ -15,12 +15,12 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixturesDir = path.resolve(__dirname, '../fixtures');
 
-// 1. Round-trip all 9 real golden fixtures (including Chinese UTF-8 & theme/flow metadata).
+// 1. Round-trip all golden fixtures (including Chinese UTF-8 & theme/flow metadata).
 const fixtureFiles = fs
   .readdirSync(fixturesDir)
   .filter((f) => f.endsWith('.specdraw.yaml'))
   .sort();
-assert.equal(fixtureFiles.length, 9, `expected 9 golden fixtures, got ${fixtureFiles.length}`);
+assert.ok(fixtureFiles.length >= 10, `expected >= 10 golden fixtures, got ${fixtureFiles.length}`);
 
 for (const [idx, file] of fixtureFiles.entries()) {
   const source = fs.readFileSync(path.join(fixturesDir, file), 'utf8');
@@ -129,5 +129,5 @@ for (const badHash of [
 }
 
 console.log(
-  `PASS: playground/share.mjs verified (${fixtureFiles.length}/9 golden fixtures compressed round-trip, CJK fallback, zip-bomb & malformed-hash guards).`,
+  `PASS: playground/share.mjs verified (${fixtureFiles.length} golden fixtures compressed round-trip, CJK fallback, zip-bomb & malformed-hash guards).`,
 );

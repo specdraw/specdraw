@@ -301,6 +301,10 @@ pub(crate) fn StudioTopbar() -> Element {
                   {locale.t("Export PDF As...", "导出 PDF 为…")}
                 }
                 MenubarItem {
+                  onclick: move |_| ctx.do_export_single_as(SingleExportFormat::Pptx),
+                  {locale.t("Export Editable PPTX As...", "导出可编辑 PPTX 为…")}
+                }
+                MenubarItem {
                   onclick: move |_| {
                     right_tab.set("export".to_owned());
                     ctx.do_export_bundle();
