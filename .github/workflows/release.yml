@@ -97,7 +97,7 @@ jobs:
           "$BIN" validate fixtures/arch-engine.specdraw.yaml --strict > /dev/null
           "$BIN" import fixtures/mermaid/specdraw-mindmap.mmd --from mermaid --out /tmp/release-smoke.specdraw.yaml > /dev/null
           "$BIN" validate /tmp/release-smoke.specdraw.yaml --strict > /dev/null
-          "$BIN" render /tmp/release-smoke.specdraw.yaml --out-dir /tmp/release-smoke-out --formats svg,png,pdf --themes light > /dev/null
+          "$BIN" render /tmp/release-smoke.specdraw.yaml --out-dir /tmp/release-smoke-out --formats svg,png,pdf,pptx --themes light > /dev/null
           ls -lh "$BIN" /tmp/release-smoke-out
 
       - name: Smoke-test native Windows CLI binary
@@ -109,7 +109,7 @@ jobs:
           & $bin validate fixtures/arch-engine.specdraw.yaml --strict | Out-Null
           & $bin import fixtures/mermaid/specdraw-mindmap.mmd --from mermaid --out "$env:TEMP\release-smoke.specdraw.yaml" | Out-Null
           & $bin validate "$env:TEMP\release-smoke.specdraw.yaml" --strict | Out-Null
-          & $bin render "$env:TEMP\release-smoke.specdraw.yaml" --out-dir "$env:TEMP\release-smoke-out" --formats svg,png,pdf --themes light | Out-Null
+          & $bin render "$env:TEMP\release-smoke.specdraw.yaml" --out-dir "$env:TEMP\release-smoke-out" --formats svg,png,pdf,pptx --themes light | Out-Null
           Get-Item $bin | Select-Object Name, Length
 
       - name: Package Unix archive

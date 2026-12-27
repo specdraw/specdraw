@@ -10,14 +10,14 @@ Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknow
 
 ```toml
 [dependencies]
-specdraw-core = "0.8"
+specdraw-core = "0.10"
 ```
 
 For minimal WASM or custom-font builds without PNG/PDF exporters, JSON Schema, or bundled fonts:
 
 ```toml
 [dependencies]
-specdraw-core = { version = "0.8", default-features = false }
+specdraw-core = { version = "0.10", default-features = false }
 ```
 
 ## Quick Example

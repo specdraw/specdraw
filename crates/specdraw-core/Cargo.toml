@@ -1,6 +1,6 @@
 [package]
 name = "specdraw-core"
-description = "Pure-Rust AI-native declarative engineering diagram IR, layout, orthogonal routing, linting, and SVG/PNG/PDF rendering engine"
+description = "Pure-Rust AI-native declarative engineering diagram IR, layout, orthogonal routing, linting, and SVG/PNG/PDF/PPTX rendering engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
