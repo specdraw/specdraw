@@ -7,3 +7,8 @@
 /out/
 *.swp
 *.swo
+/editors/vscode/node_modules/
+/editors/vscode/out/
+/editors/vscode/media/specdraw_core.wasm
+/editors/vscode/media/fonts/
+/editors/vscode/*.vsix

@@ -1,0 +1,203 @@
+// End-to-end Node test suite for the SpecDraw VS Code / Cursor extension.
+// Verifies the real compiled `specdraw_core.wasm` bridge (`wasm_validate` & `wasm_render`),
+// Markdown ```specdraw fence parsing, YAML/JSON entity-to-line locating, 0-based diagnostic
+// range mapping, strict WebView CSP, and extension manifest / JSON Schema integrity.
+
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
+import * as path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const extDir = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(extDir, '..', '..');
+
+const { SpecDrawWasmEngine } = require(path.join(extDir, 'out', 'wasmEngine.js'));
+const { extractSpecdrawFences, findFenceAtLine } = require(path.join(extDir, 'out', 'fences.js'));
+const { locateEntityLine } = require(path.join(extDir, 'out', 'locator.js'));
+const { mapReportDiagnostics, isSpecdrawIrFilename, isMarkdownFilename } = require(
+  path.join(extDir, 'out', 'diagnostics.js'),
+);
+const { buildPreviewHtml } = require(path.join(extDir, 'out', 'previewHtml.js'));
+
+const wasmPath = path.join(extDir, 'media', 'specdraw_core.wasm');
+const fontsDir = path.join(extDir, 'media', 'fonts');
+const schemaPath = path.join(extDir, 'media', 'specdraw.schema.json');
+
+test('manifest, TextMate grammar, and exported JSON Schema are valid and aligned', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(extDir, 'package.json'), 'utf-8'));
+  assert.equal(pkg.name, 'specdraw');
+  assert.equal(pkg.main, './out/extension.js');
+  assert.ok(pkg.contributes.jsonValidation.some((v) => v.fileMatch === '*.specdraw.json'));
+  assert.ok(
+    pkg.contributes.yamlValidation.some(
+      (v) => Array.isArray(v.fileMatch) && v.fileMatch.includes('*.specdraw'),
+    ),
+  );
+
+  const grammar = JSON.parse(
+    fs.readFileSync(path.join(extDir, 'syntaxes', 'specdraw-markdown.tmLanguage.json'), 'utf-8'),
+  );
+  assert.equal(grammar.scopeName, 'markdown.specdraw.codeblock');
+
+  assert.ok(fs.existsSync(schemaPath), 'media/specdraw.schema.json must exist');
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf-8'));
+  assert.equal(schema.title, 'Document');
+  assert.ok(schema.properties && schema.properties.diagram);
+
+  assert.equal(isSpecdrawIrFilename('arch.specdraw.yaml'), true);
+  assert.equal(isSpecdrawIrFilename('arch.specdraw.json'), true);
+  assert.equal(isSpecdrawIrFilename('arch.specdraw'), true);
+  assert.equal(isSpecdrawIrFilename('notes.txt'), false);
+  assert.equal(isMarkdownFilename('README.md'), true);
+  assert.equal(isMarkdownFilename('guide.mdx'), true);
+});
+
+test('real WASM engine validates syntax typos, semantic lint, summary, and renders dual themes', async () => {
+  assert.ok(fs.existsSync(wasmPath), 'media/specdraw_core.wasm must be synced before running tests');
+  const engine = await SpecDrawWasmEngine.loadFromMedia(wasmPath, fontsDir);
+  assert.ok(engine.loadedFontCount >= 5, `expected >= 5 bundled fonts, got ${engine.loadedFontCount}`);
+
+  // 1. Golden fixture validates with 0 errors, 0 warnings, and compact topology summary.
+  const archYaml = fs.readFileSync(
+    path.join(repoRoot, 'fixtures', 'arch-engine.specdraw.yaml'),
+    'utf-8',
+  );
+  const validRep = engine.validate(archYaml);
+  assert.equal(validRep.ok, true);
+  assert.equal(validRep.error_count, 0);
+  assert.equal(validRep.warning_count, 0);
+  assert.equal(validRep.summary.kind, 'arch');
+  assert.ok(validRep.summary.node_ids.length >= 10);
+
+  // 2. Syntax typo produces exact line, column, field_path, and Did you mean hint.
+  const typoYaml = [
+    'version: "0.1"',
+    'meta:',
+    '  titel: "Typo Title"',
+    'diagram:',
+    '  kind: "flowchart"',
+    '  nodes:',
+    '    - { id: "a", label: "Start", shape: "start" }',
+  ].join('\n');
+  const typoRep = engine.validate(typoYaml);
+  assert.equal(typoRep.ok, false);
+  assert.equal(typoRep.diagnostics[0].code, 'IR_SYNTAX_ERROR');
+  assert.equal(typoRep.diagnostics[0].line, 3);
+  assert.equal(typoRep.diagnostics[0].field_path, 'meta.titel');
+  assert.match(typoRep.diagnostics[0].suggestion, /Did you mean `title`\?/);
+
+  const mappedTypo = mapReportDiagnostics(typoYaml, typoRep, 0);
+  assert.equal(mappedTypo[0].line, 2); // 0-based line 2 == 1-based line 3
+  assert.equal(mappedTypo[0].severity, 'error');
+
+  // 3. Semantic warning (DISCONNECTED_NODE + PLACEHOLDER_TEXT) maps directly to node line.
+  const semYaml = [
+    'version: "0.1"',
+    'meta:',
+    '  title: "Auth Flow"',
+    'diagram:',
+    '  kind: "flowchart"',
+    '  nodes:',
+    '    - { id: "a", label: "Start", shape: "start" }',
+    '    - { id: "b", label: "Done", shape: "end" }',
+    '    - { id: "ghost", label: "TODO: wire me" }',
+    '  edges:',
+    '    - { from: "a", to: "b", kind: "main" }',
+  ].join('\n');
+  const semRep = engine.validate(semYaml);
+  assert.equal(semRep.ok, true);
+  assert.ok(semRep.diagnostics.some((d) => d.code === 'DISCONNECTED_NODE'));
+  assert.ok(semRep.diagnostics.some((d) => d.code === 'PLACEHOLDER_TEXT'));
+  const mappedSem = mapReportDiagnostics(semYaml, semRep, 0);
+  const ghostDiag = mappedSem.find((d) => d.code === 'DISCONNECTED_NODE');
+  assert.equal(ghostDiag.line, 8); // 0-based line 8 == line 9 (`ghost`)
+
+  // 4. Dual-theme render produces pure SVG with zero <foreignObject>.
+  const light = engine.render(archYaml, 'editorial-light');
+  const dark = engine.render(archYaml, 'editorial-dark');
+  assert.equal(light.ok, true);
+  assert.equal(dark.ok, true);
+  assert.ok(light.svg.startsWith('<svg '));
+  assert.ok(dark.svg.includes('#0B1120'));
+  assert.equal(light.svg.includes('<foreignObject'), false);
+  assert.equal(dark.svg.includes('<foreignObject'), false);
+});
+
+test('Markdown fence extraction, line-offset diagnostics, and entity locator work cleanly', async () => {
+  const md = [
+    '# System Design',
+    '',
+    '````markdown',
+    '```specdraw slug="nested-ignore"',
+    'not: valid: [',
+    '```',
+    '````',
+    '',
+    '```specdraw slug="checkout" theme="both"',
+    'version: "0.1"',
+    'meta:',
+    '  titel: "Checkout"',
+    'diagram:',
+    '  kind: "flowchart"',
+    '  nodes:',
+    '    - { id: "pay", label: "Pay" }',
+    '```',
+    '',
+    '```specdraw skip',
+    'ignored: true',
+    '```',
+  ].join('\n');
+
+  const fences = extractSpecdrawFences(md);
+  assert.equal(fences.length, 2);
+  assert.equal(fences[0].slug, 'checkout');
+  assert.equal(fences[0].fenceLine, 9);
+  assert.equal(fences[0].bodyStartLine, 10);
+  assert.equal(fences[1].skip, true);
+
+  const active = findFenceAtLine(fences, 14);
+  assert.equal(active.slug, 'checkout');
+
+  const engine = await SpecDrawWasmEngine.loadFromMedia(wasmPath, fontsDir);
+  const rep = engine.validate(fences[0].body);
+  const mapped = mapReportDiagnostics(
+    fences[0].body,
+    rep,
+    fences[0].bodyStartLine - 1,
+    md.split('\n'),
+  );
+  // `titel:` is body line 3 -> Markdown line 12 (0-based 11).
+  assert.equal(mapped[0].line, 11);
+
+  // Entity locator finds YAML and JSON node definitions accurately.
+  assert.equal(locateEntityLine(fences[0].body, 'pay'), 7);
+  const jsonDoc = JSON.stringify(
+    {
+      version: '0.1',
+      meta: { title: 'JSON' },
+      diagram: { kind: 'flowchart', nodes: [{ id: 'api_gw', label: 'Gateway' }] },
+    },
+    null,
+    2,
+  );
+  const apiLine = locateEntityLine(jsonDoc, 'api_gw');
+  assert.ok(apiLine !== null && jsonDoc.split('\n')[apiLine - 1].includes('"api_gw"'));
+});
+
+test('preview WebView HTML enforces strict nonce CSP, color-scheme, and zero unsafe-eval', () => {
+  const html = buildPreviewHtml({
+    cspSource: 'vscode-webview://test',
+    nonce: 'test-nonce-123',
+    initialThemeChoice: 'auto',
+  });
+  assert.ok(html.includes('<meta name="color-scheme" content="light dark" />'));
+  assert.ok(html.includes("script-src 'nonce-test-nonce-123'"));
+  assert.ok(html.includes('<script nonce="test-nonce-123">'));
+  assert.equal(html.includes('unsafe-eval'), false);
+  assert.ok(html.includes('jumpToNode'));
+  assert.ok(html.includes('exportSvg'));
+});
