@@ -9,6 +9,7 @@
 **English** | [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/specdraw/specdraw/actions/workflows/ci.yml/badge.svg)](https://github.com/specdraw/specdraw/actions/workflows/ci.yml)
+[![Live Playground](https://img.shields.io/badge/Live%20Playground-WASM-ea580c.svg)](https://specdraw.github.io/specdraw/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
@@ -52,7 +53,7 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` �
   - Topology edits (adding/deleting edges or nodes) automatically freeze existing node coordinates via backward-compatible `overrides.nodes.<id>.{x, y}` for `0px` jump stability, paired with one-click `Auto-Layout` and 60fps interactive edge waypoints (`overrides.edges[*].waypoints`).
 - **Native Dioxus 0.7 Desktop App & Zero-Backend WASM Playground**:
   - **SpecDraw Desktop** (`crates/specdraw-studio`, built with Dioxus 0.7 & [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)) delivers a native bilingual (**English / 简体中文**) 3-pane workbench with `Settings (⌘,)` (locale, chrome appearance decoupling, bundled `Maple Mono CN` / custom code font & size, defaults), collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, syntax-highlighted IR & Mermaid editors with Canvas ↔ IR line sync & debounced Auto-Apply, 4-way node port drag-to-connect & edge endpoint reconnect/disconnect, SVG visual connector builder, 5 compact context menus, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, macOS trackpad 2-finger pan & pinch/`⌘+wheel` zoom, toggleable pure-SVG Minimap (`M`), non-blocking background **Copy 2× PNG** (`⇧⌘C`) & multi-theme **Export Bundle**, OS **Copy SVG** (`⌥⌘C`) / **Copy IR**, native Save As (SVG / PNG / PDF), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
-  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`4.84 MiB` optimized, `< 5 MiB` budget, zero host imports, zero `'unsafe-eval'`) — see [playground/](playground/) with all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
+  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`2.79 MiB` raw / `0.98 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.github.io/specdraw/)** (source in [playground/](playground/)) with all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
 
 ---
 
@@ -121,7 +122,9 @@ Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Ap
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 ```
 
-### 5. Build Zero-Backend Browser WASM Playground
+### 5. Try or Build the Zero-Backend Browser WASM Playground
+
+Open the live deployment at **<https://specdraw.github.io/specdraw/>** (with one-click `#v=1&z=...` shareable links), or build locally:
 
 ```bash
 ./playground/build-wasm.sh

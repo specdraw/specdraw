@@ -169,10 +169,13 @@ jobs:
           echo "Optimized specdraw_core.wasm size: ${WASM_SIZE} bytes raw / ${GZIP_SIZE} bytes gzip"
           test "$WASM_SIZE" -lt 4194304
 
+      - name: Verify Playground URL share codec tests
+        run: node playground/share_test.mjs
+
       - name: Package Playground and AI Skill archives
         run: |
           mkdir -p dist
-          tar -czf dist/specdraw-playground.tar.gz -C playground index.html README.md dist
+          tar -czf dist/specdraw-playground.tar.gz -C playground index.html share.mjs README.md dist
           tar -czf dist/specdraw-skill.tar.gz -C skills specdraw
 
       - name: Upload Playground and Skill artifacts
