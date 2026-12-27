@@ -93,11 +93,15 @@ _specdraw_completions() {
       return 0
       ;;
     --from)
-      COMPREPLY=( $(compgen -W "mermaid" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "auto mermaid sql cargo openapi" -- "${cur}") )
       return 0
       ;;
     --to)
-      COMPREPLY=( $(compgen -W "arch" -- "${cur}") )
+      if [[ "${cmd}" == "import" ]]; then
+        COMPREPLY=( $(compgen -W "auto arch c4 sequence er" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -W "arch" -- "${cur}") )
+      fi
       return 0
       ;;
     --embed)
@@ -116,7 +120,7 @@ _specdraw_completions() {
       ;;
     import)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--from --format --out --title --slug --theme --enhance --as-arch --json --strict --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--from --to --format --out --title --slug --theme --enhance --as-arch --json --strict --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -183,7 +187,7 @@ _specdraw() {
   local -a subcommands kinds themes theme_presets render_formats shells
   subcommands=(
     'init:Generate a valid starter template'
-    'import:Convert Mermaid syntax into canonical IR + auto-lint'
+    'import:Convert Mermaid, SQL DDL, Cargo, or OpenAPI into canonical IR + lint'
     'convert:Upgrade canonical IR diagrams (e.g. flowchart -> arch)'
     'fmt:Canonicalize YAML/JSON formatting and prune orphan overrides'
     'validate:Run IR + layout + A* routing + 8-gate geometric lint'
@@ -216,7 +220,8 @@ _specdraw() {
       ;;
     import)
       _arguments \
-        '--from[Source syntax]:format:(mermaid)' \
+        '--from[Source syntax]:format:(auto mermaid sql cargo openapi)' \
+        '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
         '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
         '(-o --out)'{-o,--out}'[Output file]:file:_files' \
         '--title[Document title]:title:' \
@@ -319,7 +324,7 @@ set -l specdraw_themes doc light dark both blueprint academic sketch all
 set -l specdraw_theme_presets editorial-light editorial-dark light dark blueprint academic sketch
 
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a init -d "Generate a valid starter template"
-complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a import -d "Convert Mermaid syntax into canonical IR"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a import -d "Convert Mermaid, SQL, Cargo, or OpenAPI into canonical IR"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a convert -d "Upgrade canonical IR diagrams"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a fmt -d "Canonicalize YAML/JSON formatting"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a validate -d "Run IR + layout + 8-gate geometric lint"
@@ -333,7 +338,8 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a mcp 
 complete -c specdraw -n "__fish_seen_subcommand_from init schema" -s k -l kind -x -a "$specdraw_kinds"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt" -s f -l format -x -a "yaml json"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt schema" -s o -l out -r
-complete -c specdraw -n "__fish_seen_subcommand_from import" -l from -x -a "mermaid"
+complete -c specdraw -n "__fish_seen_subcommand_from import" -l from -x -a "auto mermaid sql cargo openapi"
+complete -c specdraw -n "__fish_seen_subcommand_from import" -l to -x -a "auto arch c4 sequence er"
 complete -c specdraw -n "__fish_seen_subcommand_from import" -s t -l theme -x -a "$specdraw_theme_presets"
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l enhance -d "Auto-enhance semantic tones"
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l as-arch -d "Upgrade flowchart into layered arch"
@@ -377,13 +383,13 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     { $_ -in @('--themes', '-t') } { $themes; break }
     '--format' { @('yaml', 'json'); break }
     '--formats' { @('svg', 'png', 'pdf', 'svg,png', 'svg,png,pdf'); break }
-    '--from' { @('mermaid'); break }
-    '--to' { @('arch'); break }
+    '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi'); break }
+    '--to' { if ($tokens[1] -eq 'import') { @('auto', 'arch', 'c4', 'sequence', 'er') } else { @('arch') }; break }
     '--embed' { @('picture', 'dioxuspress', 'markdown'); break }
     default {
       switch ($tokens[1]) {
         'init' { @('--kind', '--format', '--slug', '--out', '--help') }
-        'import' { @('--from', '--format', '--out', '--title', '--slug', '--theme', '--enhance', '--as-arch', '--json', '--strict', '--help') }
+        'import' { @('--from', '--to', '--format', '--out', '--title', '--slug', '--theme', '--enhance', '--as-arch', '--json', '--strict', '--help') }
         'convert' { @('--to', '--format', '--out', '--json', '--strict', '--help') }
         'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
         'validate' { @('--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }

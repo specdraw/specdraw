@@ -2870,3 +2870,61 @@ fn s16_1_specdraw_alias_format_detection_and_structured_syntax_diagnostic() {
   assert_eq!(diag.field_path.as_deref(), Some("meta.titel"));
   assert!(diag.suggestion.contains("Did you mean `title`?"));
 }
+
+#[test]
+fn s17_2_studio_imports_sql_ddl_into_zero_lint_er_with_undo() {
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+  let sql = include_str!("../../../../fixtures/sql/sqlite-blog.sql");
+  let (fmt, warns) = ws
+    .import_external_source(
+      sql,
+      specdraw_core::import::ImportFormat::Auto,
+      Some("sqlite-blog.sql".to_owned()),
+      false,
+      specdraw_core::import::ImportTargetKind::Auto,
+    )
+    .expect("import sql in studio");
+  assert_eq!(fmt, specdraw_core::import::ImportSourceFormat::Sql);
+  assert_eq!(warns, 0);
+  assert_eq!(ws.doc.kind(), DiagramKind::Er);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
+  assert!(ws.undo().expect("undo sql import").is_some());
+  assert_eq!(ws.doc.kind(), DiagramKind::Arch);
+}
+
+#[test]
+fn s17_4_studio_imports_openapi_spec_into_zero_lint_arch_and_sequence_with_undo() {
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Flowchart).expect("load flow");
+  let oas = include_str!("../../../../fixtures/openapi/commerce-api.yaml");
+  let (fmt, warns) = ws
+    .import_external_source(
+      oas,
+      specdraw_core::import::ImportFormat::Auto,
+      Some("commerce-api.yaml".to_owned()),
+      false,
+      specdraw_core::import::ImportTargetKind::Auto,
+    )
+    .expect("import openapi arch in studio");
+  assert_eq!(fmt, specdraw_core::import::ImportSourceFormat::OpenApi);
+  assert_eq!(warns, 0);
+  assert_eq!(ws.doc.kind(), DiagramKind::Arch);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
+
+  let (_, seq_warns) = ws
+    .import_external_source(
+      oas,
+      specdraw_core::import::ImportFormat::OpenApi,
+      Some("commerce-api.yaml".to_owned()),
+      false,
+      specdraw_core::import::ImportTargetKind::Sequence,
+    )
+    .expect("import openapi sequence in studio");
+  assert_eq!(seq_warns, 0);
+  assert_eq!(ws.doc.kind(), DiagramKind::Sequence);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
+
+  assert!(ws.undo().expect("undo openapi sequence").is_some());
+  assert_eq!(ws.doc.kind(), DiagramKind::Arch);
+  assert!(ws.undo().expect("undo openapi arch").is_some());
+  assert_eq!(ws.doc.kind(), DiagramKind::Flowchart);
+}

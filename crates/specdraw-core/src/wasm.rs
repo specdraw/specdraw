@@ -17,7 +17,10 @@ use serde::Serialize;
 
 use crate::convert::convert_flowchart_to_arch;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
-use crate::import::{ImportWarning, MermaidImportOptions, MermaidKind, import_mermaid};
+use crate::import::{
+  ImportFormat, ImportOptions, ImportSourceFormat, ImportTargetKind, ImportWarning,
+  MermaidImportOptions, MermaidKind, import_mermaid, import_source,
+};
 use crate::ir::{DiagramKind, Document, ThemePreset, syntax_error_report};
 use crate::render::{Engine, RenderTarget};
 use crate::text::FontBundle;
@@ -54,6 +57,16 @@ struct WasmImportResult {
 }
 
 #[derive(Serialize)]
+struct WasmUnifiedImportResult {
+  ok: bool,
+  source_format: Option<ImportSourceFormat>,
+  source_kind: Option<String>,
+  yaml: String,
+  warnings: Vec<ImportWarning>,
+  error: Option<String>,
+}
+
+#[derive(Serialize)]
 struct WasmConvertResult {
   ok: bool,
   yaml: String,
@@ -68,10 +81,14 @@ struct WasmFormatResult {
   error: Option<String>,
 }
 
-/// Bitflag for [`wasm_import_mermaid_opts`]: apply SpecDraw Auto-Enhance semantic tones & main-path pulse.
+/// Bitflag for [`wasm_import_mermaid_opts`] and [`wasm_import_source`]: apply SpecDraw Auto-Enhance.
 pub const WASM_IMPORT_FLAG_ENHANCE: u32 = 1 << 0;
-/// Bitflag for [`wasm_import_mermaid_opts`]: upgrade imported flowcharts into layered `arch` diagrams.
+/// Bitflag for [`wasm_import_mermaid_opts`] and [`wasm_import_source`]: project to `arch`.
 pub const WASM_IMPORT_FLAG_AS_ARCH: u32 = 1 << 1;
+/// Bitflag for [`wasm_import_source`]: project to `c4` (e.g. Cargo -> C4).
+pub const WASM_IMPORT_FLAG_AS_C4: u32 = 1 << 2;
+/// Bitflag for [`wasm_import_source`]: project to `sequence` (e.g. OpenAPI -> Sequence).
+pub const WASM_IMPORT_FLAG_AS_SEQUENCE: u32 = 1 << 3;
 
 /// Allocates `len` bytes in WASM linear memory so JavaScript can copy input buffers in.
 #[unsafe(no_mangle)]
@@ -284,6 +301,112 @@ pub unsafe extern "C" fn wasm_convert_format(ptr: *const u8, len: usize, to_json
   let (ok, payload) = convert_format_json_payload(input, to_json != 0);
   guard.last_output = payload.into_bytes();
   u32::from(ok)
+}
+
+/// Converts an external diagram/schema/code source into canonical `.specdraw.yaml` JSON.
+///
+/// - `format_code`: `0` = `auto`, `1` = `mermaid`, `2` = `sql`, `3` = `cargo`, `4` = `openapi`.
+/// - `flags`: bit 0 = `enhance`, bit 1 = `arch`, bit 2 = `c4`, bit 3 = `sequence`.
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_import_source(
+  ptr: *const u8,
+  len: usize,
+  format_code: u32,
+  flags: u32,
+) -> u32 {
+  let input = if ptr.is_null() || len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `ptr..ptr+len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  let (ok, payload) = import_source_json_payload(input, format_code, flags);
+  guard.last_output = payload.into_bytes();
+  u32::from(ok)
+}
+
+/// Pure-Rust core behind [`wasm_import_source`].
+#[must_use]
+pub fn import_source_json_payload(input: &str, format_code: u32, flags: u32) -> (bool, String) {
+  let from = match format_code {
+    0 => ImportFormat::Auto,
+    1 => ImportFormat::Mermaid,
+    2 => ImportFormat::Sql,
+    3 => ImportFormat::Cargo,
+    4 => ImportFormat::OpenApi,
+    other => {
+      let payload = WasmUnifiedImportResult {
+        ok: false,
+        source_format: None,
+        source_kind: None,
+        yaml: String::new(),
+        warnings: Vec::new(),
+        error: Some(format!("unsupported format_code {other}")),
+      };
+      return (false, serde_json::to_string(&payload).unwrap_or_default());
+    }
+  };
+  let target_kind = if (flags & WASM_IMPORT_FLAG_AS_C4) != 0 {
+    ImportTargetKind::C4
+  } else if (flags & WASM_IMPORT_FLAG_AS_SEQUENCE) != 0 {
+    ImportTargetKind::Sequence
+  } else if (flags & WASM_IMPORT_FLAG_AS_ARCH) != 0 {
+    ImportTargetKind::Arch
+  } else {
+    ImportTargetKind::Auto
+  };
+  let opts = ImportOptions {
+    from,
+    enhance: (flags & WASM_IMPORT_FLAG_ENHANCE) != 0,
+    target_kind,
+    ..ImportOptions::default()
+  };
+
+  match import_source(input, &opts) {
+    Ok(res) => match res.document.to_yaml() {
+      Ok(yaml) => {
+        let payload = WasmUnifiedImportResult {
+          ok: true,
+          source_format: Some(res.source_format),
+          source_kind: Some(res.source_kind),
+          yaml,
+          warnings: res.warnings,
+          error: None,
+        };
+        (true, serde_json::to_string(&payload).unwrap_or_default())
+      }
+      Err(err) => {
+        let payload = WasmUnifiedImportResult {
+          ok: false,
+          source_format: Some(res.source_format),
+          source_kind: Some(res.source_kind),
+          yaml: String::new(),
+          warnings: res.warnings,
+          error: Some(err.to_string()),
+        };
+        (false, serde_json::to_string(&payload).unwrap_or_default())
+      }
+    },
+    Err(err) => {
+      let payload = WasmUnifiedImportResult {
+        ok: false,
+        source_format: None,
+        source_kind: None,
+        yaml: String::new(),
+        warnings: Vec::new(),
+        error: Some(err.to_string()),
+      };
+      (false, serde_json::to_string(&payload).unwrap_or_default())
+    }
+  }
 }
 
 /// Pure-Rust core behind [`wasm_import_mermaid`].
@@ -707,6 +830,41 @@ mod tests {
         .as_str()
         .unwrap_or("")
         .contains("Did you mean `title`?")
+    );
+
+    // Verify S17.2 `wasm_import_source` auto-detects SQL DDL -> ER and renders cleanly.
+    let sql = include_str!("../../../fixtures/sql/postgres-saas.sql");
+    let (sql_ok, sql_json) = import_source_json_payload(sql, 0, WASM_IMPORT_FLAG_ENHANCE);
+    assert!(sql_ok, "WASM SQL import failed: {sql_json}");
+    let sql_val: serde_json::Value = serde_json::from_str(&sql_json).expect("valid sql json");
+    assert_eq!(sql_val["source_format"], "sql");
+    assert_eq!(sql_val["source_kind"], "sql_ddl");
+    let sql_yaml = sql_val["yaml"].as_str().expect("sql yaml");
+    let (sql_ren_ok, _) = render_json_payload(&mut engine, sql_yaml, 1);
+    assert!(sql_ren_ok, "WASM SQL ER diagram must render cleanly");
+
+    // Verify S17.3 `wasm_import_source` auto-detects Cargo.toml -> Arch and C4 cleanly.
+    let cargo_toml = include_str!("../../../Cargo.toml");
+    let (cargo_ok, cargo_json) = import_source_json_payload(cargo_toml, 0, WASM_IMPORT_FLAG_AS_C4);
+    assert!(cargo_ok, "WASM Cargo C4 import failed: {cargo_json}");
+    let cargo_val: serde_json::Value = serde_json::from_str(&cargo_json).expect("valid cargo json");
+    assert_eq!(cargo_val["source_format"], "cargo");
+    let cargo_yaml = cargo_val["yaml"].as_str().expect("cargo yaml");
+    let (cargo_ren_ok, _) = render_json_payload(&mut engine, cargo_yaml, 1);
+    assert!(cargo_ren_ok, "WASM Cargo C4 diagram must render cleanly");
+
+    // Verify S17.4 `wasm_import_source` auto-detects OpenAPI 3.x YAML -> Arch and Sequence cleanly.
+    let oas_yaml = include_str!("../../../fixtures/openapi/commerce-api.yaml");
+    let (oas_ok, oas_json) = import_source_json_payload(oas_yaml, 0, WASM_IMPORT_FLAG_AS_SEQUENCE);
+    assert!(oas_ok, "WASM OpenAPI sequence import failed: {oas_json}");
+    let oas_val: serde_json::Value = serde_json::from_str(&oas_json).expect("valid oas json");
+    assert_eq!(oas_val["source_format"], "openapi");
+    assert_eq!(oas_val["source_kind"], "openapi_3");
+    let oas_ir = oas_val["yaml"].as_str().expect("oas yaml");
+    let (oas_ren_ok, _) = render_json_payload(&mut engine, oas_ir, 1);
+    assert!(
+      oas_ren_ok,
+      "WASM OpenAPI sequence diagram must render cleanly"
     );
   }
 }

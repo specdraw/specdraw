@@ -354,16 +354,16 @@
 
 ## Stage 17 — 确定性「代码 / Schema → 图」导入器 (`v0.9.0`)
 
-- [ ] **S17.1**: 升级 `specdraw import` 支持 `--from auto` 自动格式探测与统一导入器分派 — 按真实来源文件后缀与内容签名自动识别 `mermaid` / `sql` / `cargo` / `openapi`
+- [x] **S17.1** *(DONE)*: 升级 `specdraw import` 支持 `--from auto` 自动格式探测与统一导入器分派 — 按真实来源文件后缀与内容签名自动识别 `mermaid` / `sql` / `cargo` / `openapi`（提交 `c7925af`；新增 `ImportFormat`/`ImportSourceFormat`/`ImportTargetKind`/`detect_import_format`/`import_source`，升级 CLI 默认 `--from auto` 与 `--to`、MCP `specdraw_import`、四款 Shell 补全与 Studio 拖放内容分类，补齐正反向单测，全仓 223 项测试与 6 项强制门禁全绿）
   - 在 `crates/specdraw-core/src/import/mod.rs` 实现确定性格式探测器（支持 `auto` 与显式格式参数），统一导入结果、告警与 `--enhance` 管线，同步 CLI、MCP `specdraw_import`、Studio 拖放识别与 `completions`
   - 补齐多格式正向探测与未知/损坏输入反向报错单测
-- [ ] **S17.2**: 实现确定性 `SQL DDL → ER 图` 导入器 (`--from sql`) — 零依赖纯 Rust 解析 PostgreSQL / MySQL / SQLite 建表脚本直出出版级 `er` 图
+- [x] **S17.2** *(DONE)*: 实现确定性 `SQL DDL → ER 图` 导入器 (`--from sql`) — 零依赖纯 Rust 解析 PostgreSQL / MySQL / SQLite 建表脚本直出出版级 `er` 图（提交 `4750eed`；新增 `import/sql.rs` 支持三方言 `CREATE TABLE`/`ALTER TABLE`/`CREATE UNIQUE INDEX`/表列注释、多 Schema 分组、全量乌鸦脚基数推导与 M:N 关联表识别，接入 CLI/MCP/`wasm_import_source`/Playground 与 Studio 拖放，PostgreSQL/MySQL/SQLite 三份黄金语料均以 0 错 0 警通过 `--strict` 验证）
   - 在 `crates/specdraw-core/src/import/sql.rs` 解析 `CREATE TABLE`、列类型、`PRIMARY KEY` / `FOREIGN KEY REFERENCES` / `UNIQUE` / `NOT NULL`、注释与基于约束自动推导乌鸦脚基数（`1:1` / `1:0..1` / `1:N` / 识别中间关联表）
   - 接入 CLI `specdraw import schema.sql`、MCP `specdraw_import`、WASM Playground 与 Studio 拖放 `.sql` 导入；补齐三方言黄金语料与 `--strict` 零错误验证
-- [ ] **S17.3**: 实现 `Cargo.toml` / `cargo metadata → Arch / C4 图` 导入器 (`--from cargo`) — 一键将 Rust Workspace 依赖拓扑转为零告警分层架构图或 C4 容器图
+- [x] **S17.3** *(DONE)*: 实现 `Cargo.toml` / `cargo metadata → Arch / C4 图` 导入器 (`--from cargo`) — 一键将 Rust Workspace 依赖拓扑转为零告警分层架构图或 C4 容器图（提交 `57b8589`；新增 `import/cargo.rs` 零依赖解析完整/`--no-deps` `cargo metadata` JSON 与 Workspace/单包 `Cargo.toml`，实现无环拓扑泳道、传递外部依赖剪枝、重心横排降交叉与长尾外部依赖折叠卡片，实测本仓自身 `cargo metadata` 与 `Cargo.toml` 直出 `arch` 与 `--to c4` 均以 0 错 0 警通过 `--strict` 与 CLI/MCP/WASM 测试）
   - 在 `crates/specdraw-core/src/import/cargo.rs` 解析 `cargo metadata --format-version 1` JSON（及轻量 Workspace `Cargo.toml`），按无环拓扑层级映射到 `arch` 12 列泳道或 `c4` 边界模型，区分内部 crate 与关键外部依赖（支持折叠上限防大图爆炸）
   - 接入 CLI / MCP，实测对本仓库自身 `cargo metadata` 直出 0 错 0 警架构图并纳入集成测试
-- [ ] **S17.4**: 实现 `OpenAPI 3.x → Sequence / Arch 图` 导入器 (`--from openapi`) — 从 YAML/JSON OpenAPI 规格确定性生成 API 架构总览图或接口调用时序图
+- [x] **S17.4** *(DONE)*: 实现 `OpenAPI 3.x → Sequence / Arch 图` 导入器 (`--from openapi`) — 从 YAML/JSON OpenAPI 规格确定性生成 API 架构总览图或接口调用时序图（提交 `1921053`；新增 `import/openapi.rs` 零新增依赖解析 OpenAPI 3.0/3.1 YAML/JSON，支持按 Tag 输出 12 列 `arch` 总览图与 `--to sequence` 自动编号调用时序图，补齐 `fixtures/openapi/{commerce-api.yaml,webhooks-api.json}` `--strict` 零错零警验证及 CLI/MCP/Studio/WASM/Playground 全端接入，同步 7 份中英文文档；全仓 237+1(`wasm`) 项测试、`clippy -D warnings`、`fmt`、`cargo doc -D warnings`、双 `wasm32` 检查、3 项 JS 单测、`editors/vscode` 4 项测试及 `specdraw_core.wasm` `3.06 MiB` / gzip `1.08 MiB` 真实运行时冒烟全绿）
   - 在 `crates/specdraw-core/src/import/openapi.rs` 解析 OpenAPI 3.0/3.1 的 `servers`、`tags`、`paths`、`operations` 与 `components.schemas` 关联，支持按 Tag 生成 `arch` 总览图或按端点生成 `sequence` 调用时序图
   - 接入 CLI / MCP / Studio 与黄金 OpenAPI 样例 `--strict` 端到端测试，完成 Stage 17 全仓门禁与文档同步
 

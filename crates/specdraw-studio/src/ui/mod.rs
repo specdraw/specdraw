@@ -63,7 +63,7 @@ pub(crate) enum PendingReplaceAction {
   OpenFileDialog,
   OpenMermaidDialog,
   OpenPath(PathBuf),
-  ImportMermaidPath(PathBuf),
+  ImportExternalPath(PathBuf),
 }
 
 impl PendingReplaceAction {
@@ -76,7 +76,7 @@ impl PendingReplaceAction {
       (UiLocale::En, Self::OpenFileDialog) => "open another file".to_owned(),
       (UiLocale::En, Self::OpenMermaidDialog) => "import a Mermaid diagram".to_owned(),
       (UiLocale::En, Self::OpenPath(path)) => format!("open {}", format_recent_label(path)),
-      (UiLocale::En, Self::ImportMermaidPath(path)) => {
+      (UiLocale::En, Self::ImportExternalPath(path)) => {
         format!("import {}", format_recent_label(path))
       }
       (UiLocale::ZhCn, Self::SwitchSample(sample)) => {
@@ -86,7 +86,7 @@ impl PendingReplaceAction {
       (UiLocale::ZhCn, Self::OpenFileDialog) => "打开其他文件".to_owned(),
       (UiLocale::ZhCn, Self::OpenMermaidDialog) => "导入 Mermaid 图表".to_owned(),
       (UiLocale::ZhCn, Self::OpenPath(path)) => format!("打开 {}", format_recent_label(path)),
-      (UiLocale::ZhCn, Self::ImportMermaidPath(path)) => {
+      (UiLocale::ZhCn, Self::ImportExternalPath(path)) => {
         format!("导入 {}", format_recent_label(path))
       }
     }

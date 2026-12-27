@@ -48,7 +48,11 @@
 - **IR 校验器 2.0、8px 网格 A* 正交路由与 8 项几何质检**：自动端口分散、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查（`DISCONNECTED_NODE`、`DUPLICATE_EDGE`、`INCOMPLETE_DECISION`、`UNUSED_PARTICIPANT`、`PLACEHOLDER_TEXT`、`HIGH_EDGE_CROSSINGS`）、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 以及 8 项几何质检门禁（`TEXT_OVERFLOW`、`NODE_OVERLAP`、`EDGE_THROUGH_NODE`、`LABEL_COLLISION`、`SUBGRAPH_BOUNDARY_VIOLATION`、`FORBIDDEN_TOKEN`、`ASPECT_RATIO_OUT_OF_RANGE`、`ROUTING_FALLBACK`）。
 - **Markdown 围栏管线（`specdraw md`）与文档站集成**：直接在 Markdown / README / DioxusPress / mdBook 文档内编写 ```` ```specdraw ```` 代码块；`specdraw md --write` 按内容哈希增量生成 `.light.svg`/`.dark.svg` 并自动回写 `<picture>` 或 DioxusPress `ZoomableDiagram` 原生图片语法，`specdraw md --check` 作为只读 CI 门禁拦截过期或违规图表（详见 [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)）。
 - **零后端 VS Code / Cursor 扩展（`editors/vscode/`）**：直接复用 `specdraw_core.wasm`（`wasm_validate` + `wasm_render`）与 `specdraw.schema.json`，开箱支持 YAML/JSON 字段补全、Markdown ```` ```specdraw ```` 语法高亮注入、实时行列波浪线诊断及跟随 VS Code 明暗主题的严格 CSP 侧边实时预览与点击节点跳转源码。
-- **Mermaid 单向导入与升格（`import --from mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`（支持 `classDef`/`class`/`style`/`linkStyle` 色彩与线型、无损起终点端头及 Mermaid v11 `@{ shape: ... }` 云原生形态）、`sequenceDiagram`、`mindmap`、`classDiagram`、`erDiagram`、`stateDiagram-v2`、`C4Context`/`C4Container`/`C4Component` 与 `gantt` 转为规范 `.specdraw.yaml`；支持 `--enhance` 美学自动强化与 `--as-arch` / `specdraw convert --to arch` 确定性升格为 12 列分层架构图（1:1 保留云原生形态）。
+- **确定性多源导入管线（`import --from auto|mermaid|sql|cargo|openapi`）**：
+  - **Mermaid 导入与升格（`mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`（支持 `classDef`/`class`/`style`/`linkStyle`、无损端头与 v11 `@{ shape: ... }` 云原生形态）、`sequenceDiagram`、`mindmap`、`classDiagram`、`erDiagram`、`stateDiagram-v2`、`C4*` 与 `gantt` 转为规范 `.specdraw.yaml`，支持 `--enhance` 与 `--as-arch` / `specdraw convert --to arch`。
+  - **SQL DDL → ER 图（`sql`）**：零依赖纯 Rust 解析 PostgreSQL、MySQL/MariaDB 与 SQLite 建表脚本（`CREATE TABLE`、`ALTER TABLE`、`CREATE UNIQUE INDEX`、表列 `COMMENT` 与多 Schema 分组），自动推导乌鸦脚基数（`1:1`、`1:0..1`、`0..1:0..1`、`1:0..*`、`0..1:0..*`）并识别 M:N 中间关联表。
+  - **Cargo → 架构图 / C4 模型（`cargo`）**：解析 `cargo metadata --format-version 1` JSON（完整或 `--no-deps`）与 Workspace/单包 `Cargo.toml`，生成无环拓扑分层 `arch` 图或虚线边界 `c4` 容器图（`--to c4`），内置跨层传递外部依赖剪枝与长尾折叠卡片。
+  - **OpenAPI 3.x → 架构图 / 时序图（`openapi`）**：解析 OpenAPI 3.0/3.1 YAML/JSON 的 `servers`、`tags`、`securitySchemes`、`paths` 与 `components.schemas`，支持按 Tag 直出 `arch` 总览图或按端点直出带编号 `sequence` 调用时序图（`--to sequence`）。
 - **统一连线视觉样式、空间锁定、流向动效与 60fps 交互拐点**：
   - 任意连线支持内联配置 `line_style`（`solid`/`dashed`/`dotted`/`thick`）、对称 `start_marker` / `end_marker`（含 UML 与乌鸦脚共 12 种端头）、语义 `tone` 或 `#RRGGBB` `color`（按 `override > inline > semantic default` 解析）。
   - 内置 SVG 依赖流向脉冲动画（桌面端默认 `悬停`，Playground 默认 `Auto`，支持 `悬停 / 自动 / 全部 / 仅标记 / 关闭` 切换，遵循 `prefers-reduced-motion`，且导出 PNG/PDF 保持 100% 静态清晰）。
@@ -96,17 +100,19 @@ specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes bo
 specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
-### 2. 一键导入存量 Mermaid 并升格分层架构图
+### 2. 确定性导入 Mermaid、SQL DDL、Cargo 与 OpenAPI（`--from auto`）
 
 ```bash
-./target/release/specdraw import fixtures/mermaid/order-flow.mmd \
-  --from mermaid \
-  --enhance \
-  --out order-flow.specdraw.yaml \
-  --strict
+# 按内容签名与后缀自动探测格式（mermaid | sql | cargo | openapi）
+specdraw import fixtures/mermaid/order-flow.mmd --enhance --out order-flow.specdraw.yaml --strict
+specdraw import fixtures/sql/postgres-saas.sql --out saas-er.specdraw.yaml --strict
+cargo metadata --format-version 1 | specdraw import - --to arch --out workspace-arch.specdraw.yaml --strict
+cargo metadata --format-version 1 | specdraw import - --to c4 --out workspace-c4.specdraw.yaml --strict
+specdraw import fixtures/openapi/commerce-api.yaml --to arch --out api-arch.specdraw.yaml --strict
+specdraw import fixtures/openapi/commerce-api.yaml --to sequence --out api-seq.specdraw.yaml --strict
 
 # 将既有流程图 IR 确定性升格为 12 列泳道分层架构图
-./target/release/specdraw convert order-flow.specdraw.yaml \
+specdraw convert order-flow.specdraw.yaml \
   --to arch \
   --out order-arch.specdraw.yaml \
   --strict
@@ -173,7 +179,7 @@ python3 -m http.server 8080 --directory playground
 
 | Crate / 目录 | 职责 | 架构硬边界 |
 | :--- | :--- | :--- |
-| `crates/specdraw-core` | IR v0.1、Mermaid 导入器、`cosmic-text` 排版、9 图种布局、8px A* 路由与拐点、8 项几何质检、5 套主题、SVG/PNG/PDF/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
+| `crates/specdraw-core` | IR v0.1、多源确定性导入（Mermaid/SQL/Cargo/OpenAPI）、`cosmic-text` 排版、9 图种布局、8px A* 路由与拐点、8 项几何质检、5 套主题、SVG/PNG/PDF/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
 | `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`render`/`md`/`watch`/`schema`/`completions`）与 7 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
 | `crates/specdraw-studio` | 原生中英双语 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，含 `设置 ⌘,`、文件热重载、后台非阻塞导出与零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
 | `editors/vscode` | 零外部后端 VS Code / Cursor TypeScript 扩展，复用 `specdraw_core.wasm` 与 JSON Schema 提供补全、行列波浪线诊断与侧边实时预览 | 零外部守护进程依赖 |

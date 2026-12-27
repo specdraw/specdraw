@@ -25,8 +25,11 @@ Prebuilt single-binary archives for macOS, Linux, and Windows are also published
 # 1. Generate a zero-lint starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
 specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
-# 2. Import existing Mermaid diagrams (flowchart/sequence/mindmap/class/er/state/C4/gantt, with optional --enhance and --as-arch upgrade)
-specdraw import flow.mmd --from mermaid --enhance --out flow.specdraw.yaml --strict
+# 2. Import Mermaid, SQL DDL, Cargo metadata/Cargo.toml, or OpenAPI 3.x (`--from auto` by default)
+specdraw import flow.mmd --enhance --out flow.specdraw.yaml --strict
+specdraw import schema.sql --out er.specdraw.yaml --strict
+cargo metadata --format-version 1 | specdraw import - --to c4 --out workspace.specdraw.yaml --strict
+specdraw import openapi.yaml --to sequence --out api-seq.specdraw.yaml --strict
 
 # 3. Upgrade an existing IR flowchart into a 12-column layered architecture diagram
 specdraw convert flow.specdraw.yaml --to arch --out arch.specdraw.yaml --strict
@@ -75,7 +78,7 @@ Register `specdraw` as a zero-dependency stdio MCP server (compatible with Claud
 Exposed MCP tools (7 tools, supporting token-saving local `path` inputs in addition to inline `source`):
 - `specdraw_schema` — export canonical IR v0.1 JSON Schema (full document or per diagram kind)
 - `specdraw_init` — generate a valid zero-lint starter `.specdraw.yaml` / `.specdraw.json`
-- `specdraw_import` — convert Mermaid sources (or `path`) into canonical IR with optional `enhance`, `theme`, `target_kind: "arch"`, and automatic 8-gate lint
+- `specdraw_import` — auto-detect and convert Mermaid, SQL DDL (→ `er`), `Cargo.toml`/`cargo metadata` (→ `arch`/`c4`), or OpenAPI 3.x YAML/JSON (→ `arch`/`sequence`) from `source` or `path` with optional `enhance`, `theme`, `target_kind`, and automatic 8-gate lint
 - `specdraw_validate` — validate IR (inline `source`, `path`, or `document`) through syntax `line`/`column`/`Did you mean` checks, 6 AI semantic rules, layout, A\* routing, and 8 geometric lint gates with `strict`, `include_summary`, and deterministic `fix` options
 - `specdraw_render` — render SVG / 2× PNG / vector PDF artifacts across themes, with optional `include_png_preview: true` returning a Base64 PNG `image` block for multimodal visual self-inspection
 - `specdraw_convert` — deterministically upgrade an existing `flowchart` IR into a 12-column layered `arch` diagram

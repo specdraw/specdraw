@@ -1,0 +1,119 @@
+openapi: 3.1.0
+info:
+  title: Commerce Platform API
+  version: 2.1.0
+  description: Core order fulfillment, payments, and product catalog APIs.
+servers:
+  - url: https://api.commerce.dev/v2
+    description: Production API Gateway
+tags:
+  - name: Orders
+    description: Order lifecycle management
+  - name: Payments
+    description: Payment authorization & capture
+  - name: Catalog
+    description: Product inventory queries
+security:
+  - bearerAuth: []
+paths:
+  /v2/orders:
+    post:
+      tags: [Orders]
+      operationId: createOrder
+      summary: Create order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Invalid order payload
+        '409':
+          description: Insufficient inventory
+  /v2/orders/{orderId}:
+    get:
+      tags: [Orders]
+      operationId: getOrder
+      summary: Fetch order status
+      responses:
+        '200':
+          description: Order found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '404':
+          description: Order not found
+  /v2/payments/authorize:
+    post:
+      tags: [Payments]
+      operationId: authorizePayment
+      summary: Authorize payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+      responses:
+        '200':
+          description: Payment authorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentReceipt'
+        '402':
+          description: Card declined
+  /v2/catalog/items:
+    get:
+      tags: [Catalog]
+      operationId: listCatalogItems
+      summary: List catalog SKUs
+      security: []
+      responses:
+        '200':
+          description: Catalog page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItem'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    CreateOrderRequest:
+      type: object
+      properties:
+        sku: { type: string }
+        quantity: { type: integer }
+    Order:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string }
+    PaymentRequest:
+      type: object
+      properties:
+        orderId: { type: string }
+        amountCents: { type: integer }
+    PaymentReceipt:
+      type: object
+      properties:
+        receiptId: { type: string }
+        authorized: { type: boolean }
+    CatalogItem:
+      type: object
+      properties:
+        sku: { type: string }
+        priceCents: { type: integer }

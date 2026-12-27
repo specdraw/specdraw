@@ -1,0 +1,105 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Webhooks Delivery API",
+    "version": "1.4.0"
+  },
+  "servers": [
+    {
+      "url": "https://hooks.specdraw.dev/v1"
+    }
+  ],
+  "tags": [
+    { "name": "Endpoints" },
+    { "name": "Deliveries" }
+  ],
+  "security": [
+    { "apiKeyAuth": [] }
+  ],
+  "paths": {
+    "/v1/endpoints": {
+      "post": {
+        "tags": ["Endpoints"],
+        "operationId": "registerEndpoint",
+        "summary": "Register webhook URL",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WebhookEndpoint" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Registered",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WebhookEndpoint" }
+              }
+            }
+          },
+          "400": { "description": "Invalid URL" }
+        }
+      },
+      "get": {
+        "tags": ["Endpoints"],
+        "operationId": "listEndpoints",
+        "summary": "List registered endpoints",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WebhookEndpoint" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/deliveries/{deliveryId}/replay": {
+      "post": {
+        "tags": ["Deliveries"],
+        "operationId": "replayDelivery",
+        "summary": "Replay failed event delivery",
+        "responses": {
+          "202": {
+            "description": "Queued for retry",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DeliveryAttempt" }
+              }
+            }
+          },
+          "404": { "description": "Delivery not found" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "WebhookEndpoint": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "url": { "type": "string" }
+        }
+      },
+      "DeliveryAttempt": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "statusCode": { "type": "integer" }
+        }
+      }
+    }
+  }
+}

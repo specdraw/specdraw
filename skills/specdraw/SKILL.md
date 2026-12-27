@@ -70,7 +70,7 @@ cargo install specdraw-cli
 - Consult [references/ir-quickref.md](references/ir-quickref.md) for exact allowed fields — **unknown fields are strictly rejected** (`deny_unknown_fields`) with exact `line`/`column`, `field_path`, and `Did you mean "..."?` suggestions.
 - Wrap code symbols, crate names, or CLI flags in backticks (e.g. `` "`specdraw` + MCP" ``) to automatically render inline `JetBrains Mono`.
 - Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 9 diagram kinds also accept optional inline `tone`, `color` (`#RRGGBB`), `animated: true | false`, `line_style` (`solid|dashed|dotted|thick`), `start_marker`, and `end_marker` (12 symmetric markers including arrows, UML diamonds/triangles, dot, cross, and Crow's-Foot). Omit inline visual fields when semantic `kind`/`from_card`/`to_card` already expresses the target connector.
-- To convert existing Mermaid files into canonical IR v0.1, run `specdraw import input.mmd --from mermaid [--theme editorial-light|editorial-dark|blueprint|academic|sketch] [--enhance] [--as-arch]` (or MCP `specdraw_import` with `path`, `theme`, `enhance: true`, and optional `target_kind: "arch"`).
+- To deterministically import existing **Mermaid**, **SQL DDL** (PostgreSQL / MySQL / SQLite → `er`), **`Cargo.toml` / `cargo metadata`** (→ `arch` or `--to c4`), or **OpenAPI 3.x** YAML/JSON (→ `arch` or `--to sequence`), run `specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi] [--to auto|arch|c4|sequence|er] [--theme ...] [--enhance] [--as-arch] --strict` (or MCP `specdraw_import` with `from: "auto"`, `path`/`source`, `theme`, `enhance`, and `target_kind`). Prefer importing real SQL/Cargo/OpenAPI specs directly over hand-transcribing them to guarantee zero-hallucination diagrams!
 - To canonicalize formatting, switch YAML ↔ JSON, or clean up stale `overrides`, run `specdraw fmt diagram.specdraw.yaml --prune-overrides --in-place` (or MCP `specdraw_format`).
 
 ### Step 2 — Validate, Verify `summary` & Safe Auto-Fix (1–2 Turns to Zero Warnings)
@@ -131,7 +131,7 @@ Register the single-binary `specdraw` CLI as a stdio MCP server (zero Node.js / 
 Exposed MCP tools (all document-consuming tools accept `path` in addition to `source`/`document` to minimize context tokens):
 - `specdraw_schema` — Export IR v0.1 JSON Schema (full or per `kind`)
 - `specdraw_init` — Generate a zero-lint starter `.specdraw.yaml` / `.specdraw.json`
-- `specdraw_import` — Convert Mermaid (`path` or `source`) with optional `theme`, `enhance`, and `target_kind: "arch"`
+- `specdraw_import` — Auto-detect (`from: "auto"`) and convert Mermaid, SQL DDL (→ `er`), Cargo (`Cargo.toml`/`cargo metadata` → `arch`/`c4`), or OpenAPI 3.x (→ `arch`/`sequence`) from `path` or `source` with optional `theme`, `enhance`, and `target_kind`
 - `specdraw_convert` — Upgrade canonical Flowchart IR into 12-column layered `arch` IR
 - `specdraw_format` — Canonicalize YAML ↔ JSON and optionally `prune_overrides: true`
 - `specdraw_validate` — Run IR + AI semantic lint + layout + A* routing + all geometric lint gates (supports `strict: true`, `include_summary: true`, and safe `fix: true`)

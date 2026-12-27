@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
+use specdraw_core::import::{ImportFormat, ImportTargetKind};
 use specdraw_core::ir::{
   C4ElementKind, DiagramKind, EdgeKind, FlowShape, GanttTaskStatus, MindmapSide, StateKind,
   ThemePreset,
@@ -16,8 +17,8 @@ use crate::highlight;
 use crate::i18n::{self, UiLocale};
 use crate::preferences::{StudioPreferences, save_studio_preferences_to};
 use crate::recent::{
-  DroppedFileKind, classify_dropped_file, format_recent_label, record_recent_file,
-  remove_recent_file,
+  DroppedFileKind, classify_dropped_file, classify_dropped_file_with_content, format_recent_label,
+  record_recent_file, remove_recent_file,
 };
 #[cfg(target_os = "macos")]
 use crate::state::render_clipboard_png_with_engine;
@@ -410,7 +411,7 @@ impl StudioCtx {
     }
   }
 
-  pub fn import_mermaid_file_path(mut self, path: PathBuf) {
+  pub fn import_external_file_path(mut self, path: PathBuf) {
     let mut ctx = self;
     let mut workspace = ctx.workspace;
     let mut stage_size = ctx.stage_size;
@@ -421,9 +422,16 @@ impl StudioCtx {
     let loc = ctx.cur_locale();
     match std::fs::read_to_string(&path) {
       Ok(src) => {
-        let res = workspace.write().import_mermaid_source(&src);
+        let source_name = path.to_str().map(ToOwned::to_owned);
+        let res = workspace.write().import_external_source(
+          &src,
+          ImportFormat::Auto,
+          source_name,
+          false,
+          ImportTargetKind::Auto,
+        );
         match res {
-          Ok(warn_count) => {
+          Ok((src_fmt, warn_count)) => {
             mermaid_error.set(None);
             mermaid_open.set(false);
             let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
@@ -441,8 +449,14 @@ impl StudioCtx {
             workspace.write().camera = next_cam;
             ctx.sync_camera_to_js(next_cam);
             ctx.sync_peers_to_js(&workspace.read());
+            let fmt_label = src_fmt.label();
+            let notice_title = if loc.is_zh() {
+              format!("已导入 {fmt_label} 文件")
+            } else {
+              format!("{fmt_label} File Imported")
+            };
             ctx.push_notice(
-              loc.t("Mermaid File Imported", "已导入 Mermaid 文件"),
+              &notice_title,
               if loc.is_zh() {
                 if warn_count > 0 {
                   format!(
@@ -467,14 +481,14 @@ impl StudioCtx {
             );
           }
           Err(err) => ctx.push_notice(
-            loc.t("Mermaid Import Failed", "Mermaid 导入失败"),
+            loc.t("Import Failed", "文件导入失败"),
             err,
             NoticeLevel::Error,
           ),
         }
       }
       Err(err) => ctx.push_notice(
-        loc.t("Mermaid Read Failed", "读取 Mermaid 文件失败"),
+        loc.t("File Read Failed", "读取文件失败"),
         if loc.is_zh() {
           format!("无法读取 {}：{err}", path.display())
         } else {
@@ -804,7 +818,7 @@ impl StudioCtx {
         mermaid_open.set(true);
       }
       PendingReplaceAction::OpenPath(path) => ctx.open_file_path(path),
-      PendingReplaceAction::ImportMermaidPath(path) => ctx.import_mermaid_file_path(path),
+      PendingReplaceAction::ImportExternalPath(path) => ctx.import_external_file_path(path),
     }
   }
 
@@ -2775,12 +2789,22 @@ impl StudioCtx {
     if path.as_os_str().is_empty() {
       return;
     }
-    match classify_dropped_file(&path) {
+    let kind = match classify_dropped_file(&path) {
+      DroppedFileKind::IrDocument => match std::fs::read_to_string(&path) {
+        Ok(content) => classify_dropped_file_with_content(&path, &content),
+        Err(_) => DroppedFileKind::IrDocument,
+      },
+      other => other,
+    };
+    match kind {
       DroppedFileKind::IrDocument => {
         ctx.request_replace_action(PendingReplaceAction::OpenPath(path));
       }
-      DroppedFileKind::Mermaid => {
-        ctx.request_replace_action(PendingReplaceAction::ImportMermaidPath(path));
+      DroppedFileKind::Mermaid
+      | DroppedFileKind::Sql
+      | DroppedFileKind::Cargo
+      | DroppedFileKind::OpenApi => {
+        ctx.request_replace_action(PendingReplaceAction::ImportExternalPath(path));
       }
       DroppedFileKind::Unsupported => {
         let loc = ctx.cur_locale();
@@ -2788,12 +2812,12 @@ impl StudioCtx {
           loc.t("Unsupported File", "不支持的文件类型"),
           if loc.is_zh() {
             format!(
-              "请拖入 .specdraw.yaml / .json 图表文件或 .mmd / .mermaid 文件（当前为 {}）。",
+              "请拖入 .specdraw.yaml / .json / .specdraw、.mmd / .mermaid、.sql、Cargo.toml 或 OpenAPI YAML/JSON 文件（当前为 {}）。",
               format_recent_label(&path)
             )
           } else {
             format!(
-              "Drop a .specdraw.yaml/.json diagram or a .mmd/.mermaid file (got {}).",
+              "Drop a .specdraw.yaml/.json/.specdraw diagram or a .mmd, .sql, Cargo.toml, or OpenAPI YAML/JSON file (got {}).",
               format_recent_label(&path)
             )
           },
