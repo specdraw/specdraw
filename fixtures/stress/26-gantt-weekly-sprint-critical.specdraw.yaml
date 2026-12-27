@@ -1,0 +1,22 @@
+version: "0.1"
+meta:
+  slug: "stress-26-gantt-weekly-sprint"
+  title: "8-Week Cloud Storage Cutover Sprint Schedule"
+  subtitle: "Weekly scale · diamond fan-in dependencies · critical path · parallel tracks"
+diagram:
+  kind: "gantt"
+  tick_unit: "week"
+  today: "2026-08-18"
+  sections:
+    - { id: "sec_prep", title: "Preparation", tone: "blue" }
+    - { id: "sec_mig", title: "Dual-Write Migration", tone: "teal" }
+    - { id: "sec_val", title: "Parity & Cutover", tone: "amber" }
+  tasks:
+    - { id: "s1", label: "Provision New Cluster", section: "sec_prep", start: "2026-08-03", duration: "7d", status: "done", progress: 100, owner: "Infra" }
+    - { id: "s2", label: "Schema Snapshot & CDC", section: "sec_prep", start: "2026-08-05", duration: "8d", status: "done", progress: 100, owner: "DBA" }
+    - { id: "s3", label: "Enable Shadow Writer", section: "sec_mig", after: ["s1", "s2"], duration: "10d", status: "active", progress: 65, owner: "Backend" }
+    - { id: "s4", label: "Historical Backfill Job", section: "sec_mig", after: ["s2"], duration: "14d", status: "active", progress: 50, owner: "Data" }
+    - { id: "s5", label: "Continuous Checksum Diff", section: "sec_val", after: ["s3", "s4"], duration: "10d", status: "critical", progress: 0, owner: "QA" }
+    - { id: "s6", label: "Read-Traffic 25% -> 100%", section: "sec_val", after: ["s5"], duration: "7d", status: "planned", progress: 0, owner: "SRE" }
+    - { id: "s7", label: "Write Cutover & Lock Old", section: "sec_val", after: ["s6"], duration: "4d", status: "critical", progress: 0, owner: "SRE" }
+    - { id: "m_go", label: "Cutover Complete", section: "sec_val", after: ["s7"], status: "milestone" }

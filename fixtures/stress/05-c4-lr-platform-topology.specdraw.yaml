@@ -1,0 +1,30 @@
+version: "0.1"
+meta:
+  slug: "stress-05-c4-lr-platform"
+  title: "Multi-Boundary Telemetry, Billing & Audit Platform (LR C4 Container)"
+  subtitle: "Horizontal C4 topology across three bounded systems with parallel streaming tracks"
+diagram:
+  kind: "c4"
+  level: "container"
+  direction: "lr"
+  boundaries:
+    - { id: "b_ingest", title: "Ingestion Plane", kind: "system", tone: "blue" }
+    - { id: "b_proc", title: "Processing Plane", kind: "system", tone: "teal" }
+    - { id: "b_store", title: "Storage & BI Plane", kind: "system", tone: "purple" }
+  elements:
+    - { id: "collector", name: "OTel Edge Collector", kind: "container", icon: "go", technology: "Go / gRPC", description: "Batches, scrubs PII, compresses payloads", boundary: "b_ingest", tone: "blue" }
+    - { id: "stream", name: "Telemetry Event Bus", kind: "queue", icon: "kafka", technology: "Kafka 3.7", description: "Partitioned by tenant_id", boundary: "b_ingest", tone: "amber" }
+    - { id: "rollup", name: "Usage Aggregator", kind: "container", icon: "rust", technology: "Rust / Tokio", description: "1-minute tumbling billing windows", boundary: "b_proc", tone: "teal" }
+    - { id: "alert", name: "Anomaly Detector", kind: "container", icon: "observability", technology: "Python / Stream", description: "Evaluates SLO burn-rate alerts", boundary: "b_proc", tone: "green" }
+    - { id: "audit_svc", name: "Compliance Archiver", kind: "container", icon: "auth", technology: "Rust / WORM", description: "Signs immutable tenant audit trails", boundary: "b_proc", tone: "blue" }
+    - { id: "pg_bill", name: "Billing Ledger", kind: "database", icon: "postgres", technology: "PostgreSQL 16", description: "Invoices & metered entitlements", boundary: "b_store", tone: "purple" }
+    - { id: "redis_rt", name: "Realtime Quota KV", kind: "database", icon: "redis", technology: "Redis Cluster", description: "Sub-ms rate limit counters", boundary: "b_store", tone: "amber" }
+    - { id: "s3_lake", name: "Parquet Data Lake", kind: "database", icon: "s3", technology: "AWS S3 / Iceberg", description: "Long-term analytical archive", boundary: "b_store", tone: "purple" }
+  relations:
+    - { from: "collector", to: "stream", label: "Publish", technology: "Kafka", kind: "main" }
+    - { from: "stream", to: "rollup", label: "Meter", technology: "Consumer Group", kind: "main" }
+    - { from: "stream", to: "alert", label: "Evaluate", technology: "Consumer Group", kind: "normal" }
+    - { from: "stream", to: "audit_svc", label: "Audit", technology: "Consumer Group", kind: "dashed" }
+    - { from: "rollup", to: "pg_bill", label: "Upsert Usage", technology: "SQL", kind: "main" }
+    - { from: "alert", to: "redis_rt", label: "Update SLO", technology: "RESP3", kind: "normal" }
+    - { from: "audit_svc", to: "s3_lake", label: "Flush Parquet", technology: "S3 API", kind: "dashed" }

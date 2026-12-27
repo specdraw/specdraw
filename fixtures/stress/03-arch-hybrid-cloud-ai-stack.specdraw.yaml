@@ -1,0 +1,58 @@
+version: "0.1"
+meta:
+  slug: "stress-03-arch-hybrid-ai"
+  title: "Hybrid Cloud LLM Training, Retrieval & Inference Platform"
+  subtitle: "6 vertical tiers exercising every semantic ArchShape and tech-stack icon"
+canvas:
+  width: 1320
+diagram:
+  kind: "arch"
+  layers:
+    - id: "l_client"
+      name: "Client Surfaces"
+      tone: "blue"
+      nodes:
+        - { id: "ide", title: "IDE Extension", subtitle: "WASM Zero-Backend", shape: "user", icon: "wasm", col: 0.4, span: 3.4 }
+        - { id: "cli", title: "Agent CLI", subtitle: "Stdio MCP Client", shape: "user", icon: "terminal", col: 4.3, span: 3.4 }
+        - { id: "portal", title: "Studio Portal", subtitle: "Web + Desktop", shape: "user", icon: "browser", col: 8.2, span: 3.4 }
+    - id: "l_gw"
+      name: "API & Routing"
+      tone: "teal"
+      nodes:
+        - { id: "gql", title: "GraphQL Federation", subtitle: "Schema Stitcher", shape: "gateway", icon: "graphql", col: 1.0, span: 4.6 }
+        - { id: "router", title: "Semantic LLM Router", subtitle: "Quota & Fallback", shape: "gateway", icon: "api", col: 6.4, span: 4.6, featured: true }
+    - id: "l_agent"
+      name: "Agent Execution"
+      tone: "green"
+      nodes:
+        - { id: "planner", title: "Task Planner", subtitle: "DAG Decomposer", shape: "macro", icon: "agent", col: 0.4, span: 3.4 }
+        - { id: "sandbox", title: "Docker Sandbox", subtitle: "Isolated Tool Runner", shape: "card", icon: "docker", col: 4.3, span: 3.4 }
+        - { id: "eval", title: "Deterministic Verifier", subtitle: "Policy & Schema Gate", shape: "card", icon: "rust", col: 8.2, span: 3.4 }
+    - id: "l_infer"
+      name: "Model Serving"
+      tone: "amber"
+      nodes:
+        - { id: "prompt_cache", title: "KV Prefix Cache", subtitle: "Radix Attention", shape: "cache", icon: "redis", col: 0.4, span: 3.4 }
+        - { id: "gpu_cluster", title: "Multi-Node GPU Pool", subtitle: "H100 Tensor Parallel", shape: "kernel", icon: "gpu", col: 4.3, span: 3.4, featured: true }
+        - { id: "batch_q", title: "Offline Eval Queue", subtitle: "Async Replay Bus", shape: "queue", icon: "kafka", col: 8.2, span: 3.4 }
+    - id: "l_data"
+      name: "Knowledge & State"
+      tone: "purple"
+      nodes:
+        - { id: "vec_db", title: "Hybrid Vector Index", subtitle: "BM25 + Dense HNSW", shape: "database", icon: "vector", col: 0.4, span: 3.4 }
+        - { id: "pg_meta", title: "Metadata Store", subtitle: "PostgreSQL 16", shape: "database", icon: "postgres", col: 4.3, span: 3.4 }
+        - { id: "s3_ckpt", title: "Weights & Artifacts", subtitle: "S3 Object Bucket", shape: "database", icon: "s3", col: 8.2, span: 3.4 }
+  edges:
+    - { from: "ide", to: "gql", kind: "normal", label: "Query" }
+    - { from: "cli", to: "router", kind: "main", label: "MCP Stream" }
+    - { from: "portal", to: "router", kind: "normal", label: "REST" }
+    - { from: "gql", to: "planner", kind: "normal", label: "Session" }
+    - { from: "router", to: "planner", kind: "main", label: "Dispatch" }
+    - { from: "planner", to: "sandbox", kind: "main", label: "Exec Tool" }
+    - { from: "sandbox", to: "eval", kind: "main", label: "Validate" }
+    - { from: "planner", to: "prompt_cache", kind: "normal", label: "Prefix Lookup" }
+    - { from: "router", to: "gpu_cluster", kind: "main", label: "Token Gen" }
+    - { from: "eval", to: "batch_q", kind: "dashed", label: "Eval Trace" }
+    - { from: "prompt_cache", to: "vec_db", kind: "normal", label: "RAG Fetch" }
+    - { from: "gpu_cluster", to: "pg_meta", kind: "normal", label: "Usage Log" }
+    - { from: "batch_q", to: "s3_ckpt", kind: "dashed", label: "Archive" }

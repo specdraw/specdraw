@@ -1,0 +1,62 @@
+version: "0.1"
+meta:
+  slug: "stress-18-class-diamond"
+  title: "Multi-Protocol Transport Diamond Hierarchy & Codec Strategy"
+  subtitle: "Diamond interface realization, codec composition, and dense cross-relations"
+diagram:
+  kind: "class"
+  direction: "tb"
+  classes:
+    - id: "Transport"
+      name: "Transport"
+      stereotype: "interface"
+      tone: "blue"
+      methods:
+        - { visibility: "public", name: "send(frame: Frame) -> Result<()>" }
+        - { visibility: "public", name: "recv() -> Result<Frame>" }
+    - id: "Streamable"
+      name: "Streamable"
+      stereotype: "trait"
+      tone: "teal"
+      methods:
+        - { visibility: "public", name: "open_stream() -> StreamId" }
+    - id: "Encryptable"
+      name: "Encryptable"
+      stereotype: "trait"
+      tone: "purple"
+      methods:
+        - { visibility: "public", name: "handshake(cert: &Cert) -> Result<()>" }
+    - id: "QuicTransport"
+      name: "QuicTransport"
+      stereotype: "class"
+      tone: "green"
+      attributes:
+        - { visibility: "private", name: "conn: QuicConn" }
+        - { visibility: "private", name: "codec: FrameCodec" }
+      methods:
+        - { visibility: "public", name: "send(frame: Frame) -> Result<()>" }
+    - id: "GrpcTransport"
+      name: "GrpcTransport"
+      stereotype: "class"
+      tone: "green"
+      attributes:
+        - { visibility: "private", name: "channel: Http2Channel" }
+        - { visibility: "private", name: "codec: FrameCodec" }
+      methods:
+        - { visibility: "public", name: "send(frame: Frame) -> Result<()>" }
+    - id: "FrameCodec"
+      name: "FrameCodec"
+      stereotype: "struct"
+      tone: "amber"
+      methods:
+        - { visibility: "public", name: "encode(msg: &Message) -> Bytes" }
+        - { visibility: "public", name: "decode(raw: Bytes) -> Message" }
+  relations:
+    - { from: "Streamable", to: "Transport", kind: "inheritance" }
+    - { from: "Encryptable", to: "Transport", kind: "inheritance" }
+    - { from: "QuicTransport", to: "Streamable", kind: "realization" }
+    - { from: "QuicTransport", to: "Encryptable", kind: "realization" }
+    - { from: "GrpcTransport", to: "Streamable", kind: "realization" }
+    - { from: "GrpcTransport", to: "Encryptable", kind: "realization" }
+    - { from: "QuicTransport", to: "FrameCodec", kind: "composition", label: "uses" }
+    - { from: "GrpcTransport", to: "FrameCodec", kind: "composition", label: "uses" }

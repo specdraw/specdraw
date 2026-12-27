@@ -1,0 +1,32 @@
+version: "0.1"
+meta:
+  slug: "stress-04-c4-nested-banking"
+  title: "分布式核心银行平台 C4 嵌套边界容器架构"
+  subtitle: "Enterprise -> System -> Container 多层嵌套边界 · 全 8 类 C4 元素与图标"
+diagram:
+  kind: "c4"
+  level: "container"
+  direction: "tb"
+  boundaries:
+    - { id: "b_ent", title: "FinCore 金融集团", kind: "enterprise", tone: "slate" }
+    - { id: "b_bank", title: "数字银行核心系统", kind: "system", parent: "b_ent", tone: "blue" }
+    - { id: "b_ledger", title: "清结算微服务群", kind: "container", parent: "b_bank", tone: "teal" }
+  elements:
+    - { id: "cust", name: "个人与企业客户", kind: "person", icon: "mobile", description: "通过手机银行发起转账与账单查询", tone: "blue" }
+    - { id: "ops", name: "合规风控专员", kind: "external_person", icon: "browser", description: "审计可疑交易并审批大额放行" }
+    - { id: "edge_gw", name: "开放银行 API 网关", kind: "container", icon: "envoy", technology: "Envoy / mTLS", description: "统一验签、限流与灰度路由", boundary: "b_bank", tone: "blue" }
+    - { id: "acct_svc", name: "账户与余额服务", kind: "container", icon: "rust", technology: "Rust / Tonic gRPC", description: "维护多币种分户账与冻结额度", boundary: "b_ledger", tone: "teal" }
+    - { id: "pay_svc", name: "支付编排引擎", kind: "container", icon: "go", technology: "Go / Temporal", description: "分布式 Saga 转账与对账补偿", boundary: "b_ledger", tone: "green" }
+    - { id: "risk_comp", name: "实时反欺诈评分组件", kind: "component", icon: "llm", technology: "Python / ONNX", description: "毫秒级黑产特征推理拦截", boundary: "b_bank", tone: "amber" }
+    - { id: "tx_bus", name: "交易审计事件总线", kind: "queue", icon: "kafka", technology: "Apache Kafka", description: "高吞吐不可变账务变更日志", boundary: "b_bank", tone: "amber" }
+    - { id: "ledger_db", name: "核心账务数据库", kind: "database", icon: "postgres", technology: "PostgreSQL 16", description: "强一致复式记账与快照备份", boundary: "b_bank", tone: "purple" }
+    - { id: "swift", name: "跨境清算网络", kind: "external_system", icon: "aws", technology: "ISO 20022 / SWIFT", description: "外部跨行清算通道与回执确认" }
+  relations:
+    - { from: "cust", to: "edge_gw", label: "发起转账", technology: "HTTPS / TLS 1.3", kind: "main" }
+    - { from: "ops", to: "edge_gw", label: "风控复核", technology: "HTTPS / SSO", kind: "dashed" }
+    - { from: "edge_gw", to: "pay_svc", label: "路由指令", technology: "gRPC", kind: "main" }
+    - { from: "pay_svc", to: "risk_comp", label: "风险评估", technology: "gRPC", kind: "normal" }
+    - { from: "pay_svc", to: "acct_svc", label: "记账扣款", technology: "gRPC / 2PC", kind: "main" }
+    - { from: "acct_svc", to: "ledger_db", label: "落库分录", technology: "SQL / TLS", kind: "main" }
+    - { from: "pay_svc", to: "tx_bus", label: "广播事件", technology: "Kafka Async", kind: "normal" }
+    - { from: "pay_svc", to: "swift", label: "跨行清算", technology: "ISO 20022", kind: "dashed" }

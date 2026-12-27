@@ -1805,4 +1805,234 @@ diagram:
       assert!(acad_pdf.starts_with(b"%PDF-"));
     }
   }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn s18_2_stress_corpus_covers_all_9_kinds_and_passes_strict_zero_warnings() {
+    use crate::ir::DiagramKind;
+    use std::collections::HashMap;
+    use std::path::Path;
+
+    let stress_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/stress");
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&stress_dir)
+      .expect("read fixtures/stress directory")
+      .filter_map(|e| e.ok().map(|entry| entry.path()))
+      .filter(|p| {
+        p.file_name()
+          .and_then(|s| s.to_str())
+          .is_some_and(|n| n.ends_with(".specdraw.yaml") || n.ends_with(".specdraw.json"))
+      })
+      .collect();
+    files.sort();
+    assert!(
+      files.len() >= 25,
+      "stress corpus must contain at least 25 complex fixtures, found {}",
+      files.len()
+    );
+
+    let mut engine = Engine::bundled();
+    let mut per_kind: HashMap<DiagramKind, usize> = HashMap::new();
+
+    for path in &files {
+      let raw = std::fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("read stress fixture {}: {e}", path.display()));
+      let doc = Document::parse(&raw)
+        .unwrap_or_else(|e| panic!("parse stress fixture {}: {e}", path.display()));
+      *per_kind.entry(doc.kind()).or_insert(0) += 1;
+
+      let rendered = engine
+        .render_with_target(&doc, RenderTarget::BrowserOnly)
+        .unwrap_or_else(|e| panic!("render stress fixture {}: {e}", path.display()));
+      assert!(
+        rendered.report.ok
+          && rendered.report.error_count == 0
+          && rendered.report.warning_count == 0,
+        "stress fixture {} failed --strict ({}E/{}W): {:?}",
+        path.display(),
+        rendered.report.error_count,
+        rendered.report.warning_count,
+        rendered.report.diagnostics
+      );
+      assert!(
+        !rendered.svg.contains("<foreignObject"),
+        "stress fixture {} emitted forbidden <foreignObject>",
+        path.display()
+      );
+      assert!(rendered.width > 0 && rendered.height > 0);
+    }
+
+    for kind in [
+      DiagramKind::Arch,
+      DiagramKind::Flowchart,
+      DiagramKind::Sequence,
+      DiagramKind::Mindmap,
+      DiagramKind::Class,
+      DiagramKind::Er,
+      DiagramKind::State,
+      DiagramKind::C4,
+      DiagramKind::Gantt,
+    ] {
+      let count = per_kind.get(&kind).copied().unwrap_or(0);
+      assert!(
+        count >= 3,
+        "stress corpus must include >= 3 fixtures for {:?}, found {}",
+        kind,
+        count
+      );
+    }
+  }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn s18_2_large_200_node_arch_performance_regression_lock() {
+    use crate::ir::{
+      ArchDiagram, ArchEdge, ArchLayer, ArchNode, ArchShape, CanvasConfig, Diagram, EdgeKind, Meta,
+      ThemeConfig, Tone,
+    };
+    use std::time::Instant;
+
+    // Deterministic 200-node (25 layers × 8 nodes/layer), 216-edge layered architecture stress test.
+    let mut layers = Vec::with_capacity(25);
+    let mut edges = Vec::with_capacity(216);
+    let tones = [
+      Tone::Blue,
+      Tone::Teal,
+      Tone::Green,
+      Tone::Purple,
+      Tone::Amber,
+    ];
+    for l in 0..25usize {
+      let mut nodes = Vec::with_capacity(8);
+      for i in 0..8usize {
+        let idx = l * 8 + i;
+        nodes.push(ArchNode {
+          id: format!("n_{idx:03}"),
+          title: format!("Svc {idx:03}"),
+          subtitle: Some(format!("L{l}·S{i}")),
+          shape: ArchShape::Card,
+          icon: None,
+          row: 0,
+          col: None,
+          span: None,
+          featured: false,
+          dashed: false,
+          enclose: Vec::new(),
+        });
+        if l > 0 {
+          let prev = (l - 1) * 8 + i;
+          edges.push(ArchEdge {
+            id: Some(format!("e_{prev:03}_{idx:03}")),
+            from: format!("n_{prev:03}"),
+            to: format!("n_{idx:03}"),
+            label: None,
+            kind: if i == 0 {
+              EdgeKind::Main
+            } else {
+              EdgeKind::Normal
+            },
+            step: None,
+            bidirectional: false,
+            via: None,
+            from_side: None,
+            to_side: None,
+            corridor: None,
+            tone: None,
+            color: None,
+            animated: None,
+            line_style: None,
+            start_marker: None,
+            end_marker: None,
+          });
+        }
+      }
+      if l > 0 {
+        // Cross-lane fan-out edge per layer to exercise multi-port A* routing.
+        let src = (l - 1) * 8 + (l % 6);
+        let dst = l * 8 + ((l + 2) % 8);
+        edges.push(ArchEdge {
+          id: Some(format!("x_{l:02}")),
+          from: format!("n_{src:03}"),
+          to: format!("n_{dst:03}"),
+          label: Some(format!("sync-{l}")),
+          kind: EdgeKind::Dashed,
+          step: None,
+          bidirectional: false,
+          via: None,
+          from_side: None,
+          to_side: None,
+          corridor: None,
+          tone: None,
+          color: None,
+          animated: None,
+          line_style: None,
+          start_marker: None,
+          end_marker: None,
+        });
+      }
+      layers.push(ArchLayer {
+        id: format!("layer_{l:02}"),
+        name: format!("Tier {l:02}"),
+        tone: tones[l % tones.len()],
+        height_weight: 1.0,
+        nodes,
+      });
+    }
+
+    let doc = Document {
+      version: "0.1".to_owned(),
+      meta: Meta {
+        slug: "perf-200n-arch".to_owned(),
+        title: "200-Node Multi-Tier Architecture Performance Lock".to_owned(),
+        subtitle: Some("25 tiers × 8 nodes · 216 orthogonal routed edges".to_owned()),
+        domain: None,
+        stack: String::new(),
+        caption: None,
+        alt: None,
+        forbidden: Vec::new(),
+      },
+      theme: ThemeConfig::default(),
+      canvas: CanvasConfig {
+        width: Some(2000),
+        height: None,
+        padding: 32,
+      },
+      diagram: Diagram::Arch(ArchDiagram {
+        layers,
+        edges,
+        legend: Vec::new(),
+      }),
+      overrides: crate::ir::Overrides::default(),
+    };
+
+    let mut engine = Engine::bundled();
+    // Warm up fontdb/glyph cache once before timing so the lock measures layout+routing+SVG emit.
+    let warmup = engine
+      .render_with_target(&doc, RenderTarget::BrowserOnly)
+      .expect("warmup 200N render");
+    assert!(
+      warmup.report.ok && warmup.report.error_count == 0,
+      "200N arch stress diagram must render with 0 errors: {:?}",
+      warmup.report.diagnostics
+    );
+
+    let t0 = Instant::now();
+    let rendered = engine
+      .render_with_target(&doc, RenderTarget::BrowserOnly)
+      .expect("timed 200N render");
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    assert!(rendered.report.ok && rendered.report.error_count == 0);
+    assert!(!rendered.svg.contains("<foreignObject"));
+    assert_eq!(rendered.report.metrics.edge_count, 216);
+    // Regression budget: Release < 600ms, Debug < 8000ms.
+    let budget_ms = if cfg!(debug_assertions) {
+      8_000.0
+    } else {
+      600.0
+    };
+    assert!(
+      elapsed_ms < budget_ms,
+      "200N/216E arch render exceeded budget: {elapsed_ms:.1}ms >= {budget_ms:.1}ms"
+    );
+  }
 }

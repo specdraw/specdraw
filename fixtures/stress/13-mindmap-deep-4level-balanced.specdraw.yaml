@@ -1,0 +1,83 @@
+version: "0.1"
+meta:
+  slug: "stress-13-mindmap-4level-balanced"
+  title: "大规模云原生可观测性与 SRE 工程体系全景脑图"
+  subtitle: "4-level balanced bi-directional Tidy Tree · 30+ nodes · CJK+Latin · cross-branch relations"
+diagram:
+  kind: "mindmap"
+  layout: "balanced"
+  root:
+    id: "sre_root"
+    title: "云原生 SRE 工程体系"
+    note: "Reliability · Observability · Automation"
+    children:
+      - id: "obs"
+        title: "三大支柱可观测性"
+        badge: "OTel"
+        tone: "blue"
+        children:
+          - id: "metrics"
+            title: "时序指标 Metrics"
+            note: "RED / USE 黄金信号"
+            children:
+              - { id: "prom", title: "Prometheus 采集", badge: "Pull" }
+              - { id: "mimir", title: "Mimir 长期存储", note: "对象存储降采样" }
+          - id: "traces"
+            title: "分布式链路 Traces"
+            children:
+              - { id: "tail", title: "尾部智能采样", note: "100% 保留异常与慢请求" }
+              - { id: "ebpf", title: "eBPF 零侵入探针", badge: "Kernel" }
+          - id: "logs"
+            title: "结构化日志 Logs"
+            children:
+              - { id: "loki", title: "Loki 标签索引" }
+              - { id: "pii", title: "脱敏与合规审计" }
+      - id: "slo"
+        title: "SLO 与错误预算"
+        badge: "99.95%"
+        tone: "purple"
+        children:
+          - id: "burn"
+            title: "多窗口燃烧率告警"
+            note: "5m/1h 快烧 + 30m/6h 慢烧"
+            children:
+              - { id: "page", title: "P0 立即寻呼值班" }
+              - { id: "ticket", title: "P2 降级工单跟踪" }
+          - id: "freeze"
+            title: "发布冻结策略"
+            children:
+              - { id: "canary_gate", title: "金丝雀自动门禁" }
+              - { id: "postmortem", title: "无指责复盘文化" }
+      - id: "resilience"
+        title: "韧性架构与混沌工程"
+        badge: "Chaos"
+        tone: "teal"
+        children:
+          - id: "traffic"
+            title: "流量治理防线"
+            children:
+              - { id: "rl", title: "自适应令牌桶限流" }
+              - { id: "cb", title: "熔断与优雅降级" }
+          - id: "dr"
+            title: "多活容灾演练"
+            children:
+              - { id: "rto", title: "RTO < 60s 单元切流" }
+              - { id: "fault", title: "定期网络分区注入" }
+      - id: "delivery"
+        title: "渐进式交付与 IaC"
+        badge: "GitOps"
+        tone: "green"
+        children:
+          - id: "iac"
+            title: "基础设施即代码"
+            children:
+              - { id: "tf", title: "Terraform 模块化编排" }
+              - { id: "argo", title: "ArgoCD 声明式同步" }
+          - id: "sec"
+            title: "供应链安全"
+            children:
+              - { id: "sbom", title: "SBOM 与签名验证" }
+              - { id: "policy", title: "OPA 策略准入拦截" }
+  relations:
+    - { from: "tail", to: "burn", label: "异常归因" }
+    - { from: "canary_gate", to: "rto", label: "联动止血" }

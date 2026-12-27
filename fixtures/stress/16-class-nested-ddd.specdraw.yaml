@@ -1,0 +1,85 @@
+version: "0.1"
+meta:
+  slug: "stress-16-class-nested-ddd"
+  title: "Enterprise Billing DDD Model — Nested Packages & All 7 UML Relations"
+  subtitle: "Nested packages, traits, interfaces, abstract bases, enums, and cardinality annotations"
+diagram:
+  kind: "class"
+  direction: "tb"
+  packages:
+    - { id: "pkg_core", title: "domain::core", tone: "blue" }
+    - { id: "pkg_bill", title: "domain::billing", parent: "pkg_core", tone: "teal" }
+    - { id: "pkg_infra", title: "infrastructure::persistence", tone: "purple" }
+  classes:
+    - id: "AggregateRoot"
+      name: "AggregateRoot"
+      stereotype: "abstract"
+      package: "pkg_core"
+      tone: "blue"
+      attributes:
+        - { visibility: "protected", name: "id: Uuid" }
+        - { visibility: "protected", name: "version: u64" }
+      methods:
+        - { visibility: "public", name: "pull_events() -> Vec<DomainEvent>" }
+    - id: "Invoice"
+      name: "Invoice"
+      stereotype: "class"
+      package: "pkg_bill"
+      tone: "teal"
+      attributes:
+        - { visibility: "private", name: "status: InvoiceStatus" }
+        - { visibility: "private", name: "currency: Currency" }
+        - { visibility: "private", name: "lines: Vec<LineItem>" }
+      methods:
+        - { visibility: "public", name: "add_line(item: LineItem) -> Result<()>" }
+        - { visibility: "public", name: "finalize(clock: &Clock) -> Money" }
+    - id: "LineItem"
+      name: "LineItem"
+      stereotype: "struct"
+      package: "pkg_bill"
+      tone: "teal"
+      attributes:
+        - { visibility: "public", name: "sku: String" }
+        - { visibility: "public", name: "qty: u32" }
+        - { visibility: "public", name: "unit_price: Money" }
+      methods:
+        - { visibility: "public", name: "subtotal() -> Money" }
+    - id: "InvoiceStatus"
+      name: "InvoiceStatus"
+      stereotype: "enum"
+      package: "pkg_bill"
+      tone: "amber"
+      attributes:
+        - { visibility: "public", name: "Draft | Issued | Paid | Void" }
+    - id: "InvoiceRepo"
+      name: "InvoiceRepository"
+      stereotype: "interface"
+      package: "pkg_bill"
+      tone: "green"
+      methods:
+        - { visibility: "public", name: "find(id: Uuid) -> Option<Invoice>" }
+        - { visibility: "public", name: "save(inv: &Invoice) -> Result<()>" }
+    - id: "PgInvoiceRepo"
+      name: "PgInvoiceRepository"
+      stereotype: "service"
+      package: "pkg_infra"
+      tone: "purple"
+      attributes:
+        - { visibility: "private", name: "pool: PgPool" }
+      methods:
+        - { visibility: "public", name: "from_url(url: &str) -> Self", is_static: true }
+        - { visibility: "public", name: "save(inv: &Invoice) -> Result<()>" }
+    - id: "TaxPolicy"
+      name: "TaxPolicy"
+      stereotype: "trait"
+      package: "pkg_core"
+      tone: "slate"
+      methods:
+        - { visibility: "public", name: "compute_tax(net: Money) -> Money" }
+  relations:
+    - { from: "Invoice", to: "AggregateRoot", kind: "inheritance", label: "extends" }
+    - { from: "Invoice", to: "LineItem", kind: "composition", from_cardinality: "1", to_cardinality: "1..*", label: "owns" }
+    - { from: "Invoice", to: "InvoiceStatus", kind: "association", label: "state" }
+    - { from: "Invoice", to: "TaxPolicy", kind: "dependency", label: "applies" }
+    - { from: "PgInvoiceRepo", to: "InvoiceRepo", kind: "realization", label: "implements" }
+    - { from: "PgInvoiceRepo", to: "Invoice", kind: "aggregation", label: "persists" }

@@ -1,0 +1,36 @@
+version: "0.1"
+meta:
+  slug: "stress-07-flow-nested-3level"
+  title: "三层嵌套子图与多级风控重试履约流程"
+  subtitle: "3-level nested subgraphs · multiple decisions · retry back-edges · CJK+Latin"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  groups:
+    - { id: "g_platform", title: "电商交易主域 (Order Platform)", tone: "blue" }
+    - { id: "g_verify", title: "前置校验子域", parent: "g_platform", tone: "teal" }
+    - { id: "g_risk", title: "实时风控核验", parent: "g_verify", tone: "amber" }
+    - { id: "g_fulfill", title: "履约与出库子域", parent: "g_platform", tone: "green" }
+  nodes:
+    - { id: "start", label: "用户提交订单", shape: "start", icon: "browser" }
+    - { id: "auth", label: "令牌鉴权与幂等检查", shape: "process", icon: "auth", group: "g_verify" }
+    - { id: "risk_score", label: "风控规则与模型打分", shape: "process", icon: "llm", group: "g_risk" }
+    - { id: "risk_ok", label: "风险评分通过?", shape: "decision", group: "g_risk" }
+    - { id: "manual_rev", label: "人工复核补件", shape: "io", group: "g_verify", tone: "amber" }
+    - { id: "stock_lock", label: "分布式库存预占", shape: "cache", icon: "redis", group: "g_fulfill" }
+    - { id: "pay_ok", label: "支付扣款成功?", shape: "decision", group: "g_fulfill" }
+    - { id: "retry_pay", label: "延迟重试队列", shape: "queue", icon: "rabbitmq", group: "g_fulfill" }
+    - { id: "ship", label: "下发 WMS 拣货出库", shape: "process", icon: "kafka", group: "g_fulfill" }
+    - { id: "done", label: "履约完成归档", shape: "end", icon: "postgres" }
+  edges:
+    - { from: "start", to: "auth", kind: "main", label: "HTTPS" }
+    - { from: "auth", to: "risk_score", kind: "main" }
+    - { from: "risk_score", to: "risk_ok", kind: "main" }
+    - { from: "risk_ok", to: "stock_lock", kind: "main", label: "低风险放行" }
+    - { from: "risk_ok", to: "manual_rev", kind: "dashed", label: "中风险复核" }
+    - { from: "manual_rev", to: "risk_score", kind: "dashed", corridor: "left", label: "重新评估" }
+    - { from: "stock_lock", to: "pay_ok", kind: "main" }
+    - { from: "pay_ok", to: "ship", kind: "main", label: "已支付" }
+    - { from: "pay_ok", to: "retry_pay", kind: "error", label: "渠道超时" }
+    - { from: "retry_pay", to: "pay_ok", kind: "dashed", corridor: "right", label: "退避重试" }
+    - { from: "ship", to: "done", kind: "main", label: "回写运单" }

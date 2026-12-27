@@ -1,0 +1,23 @@
+version: "0.1"
+meta:
+  slug: "stress-27-gantt-daily-migration"
+  title: "14-Day Zero-Downtime TLS & DNS Certificate Rotation Plan"
+  subtitle: "Daily scale · today baseline · explicit contingency links · tight milestones"
+diagram:
+  kind: "gantt"
+  tick_unit: "day"
+  today: "2026-10-07"
+  sections:
+    - { id: "d_cert", title: "Certificate Issuance", tone: "blue" }
+    - { id: "d_edge", title: "Edge Rollout", tone: "green" }
+    - { id: "d_clean", title: "Revocation & Audit", tone: "purple" }
+  tasks:
+    - { id: "c1", label: "Generate HSM Root CSR", section: "d_cert", start: "2026-10-01", duration: "2d", status: "done", progress: 100, owner: "SecOps" }
+    - { id: "c2", label: "CA Cross-Sign & OCSP", section: "d_cert", after: ["c1"], duration: "3d", status: "done", progress: 100, owner: "SecOps" }
+    - { id: "e1", label: "Deploy Staging PoPs", section: "d_edge", after: ["c2"], duration: "2d", status: "active", progress: 80, owner: "Edge" }
+    - { id: "e2", label: "Canary 10% Prod Regions", section: "d_edge", after: ["e1"], duration: "2d", status: "critical", progress: 20, owner: "Edge" }
+    - { id: "e3", label: "Global 100% Fleet Push", section: "d_edge", after: ["e2"], duration: "2d", status: "planned", progress: 0, owner: "SRE" }
+    - { id: "r1", label: "Revoke Legacy Leaf Cert", section: "d_clean", after: ["e3"], duration: "2d", status: "planned", progress: 0, owner: "SecOps" }
+    - { id: "m_done", label: "Rotation Signed Off", section: "d_clean", after: ["r1"], status: "milestone" }
+  dependencies:
+    - { from: "e2", to: "c2", kind: "error", label: "Rollback Fallback" }

@@ -343,7 +343,12 @@ pub fn solve_layered_layout(
 
   // 4a. Normalize pure semantic coordinates onto the base canvas.
   let has_self_loop = edges_in.iter().any(|e| e.from == e.to);
-  let extra_right = if has_self_loop { 148.0 } else { 44.0 };
+  let horizontal_flow = matches!(direction, FlowDirection::Lr | FlowDirection::Rl);
+  let extra_right = if has_self_loop && !horizontal_flow {
+    148.0
+  } else {
+    44.0
+  };
   let corridor_margin = 44.0;
 
   let mut all_boxes: Vec<Rect> = raw_rects.values().copied().collect();
@@ -356,7 +361,12 @@ pub fn solve_layered_layout(
     .ceil() as u32;
   let base_canvas_w = doc.canvas.width.unwrap_or(est_width).max(est_width);
   let header_h = measure_header_height(&doc.meta, base_canvas_w, padding, theme, text_engine);
-  let body_top = header_h + 8.0;
+  let body_top = header_h
+    + if has_self_loop && horizontal_flow {
+      56.0
+    } else {
+      8.0
+    };
 
   let shift_x = snap_to_grid(
     ((f64::from(base_canvas_w) - content_bounds.w - (extra_right - corridor_margin) * 0.5) * 0.5
@@ -527,9 +537,39 @@ pub fn solve_layered_layout(
     };
     let key = &edge_keys[i];
     let ov = overrides.edges.get(key);
-    let from_side = ov.and_then(|o| o.from_side).or(edge.from_side);
-    let to_side = ov.and_then(|o| o.to_side).or(edge.to_side);
+    let explicit_from_side = ov.and_then(|o| o.from_side).or(edge.from_side);
+    let explicit_to_side = ov.and_then(|o| o.to_side).or(edge.to_side);
     let corridor = ov.and_then(|o| o.corridor).or(edge.corridor);
+    let waypoints: Vec<Point> = ov
+      .map(|o| {
+        o.waypoints
+          .iter()
+          .filter(|wp| wp.x.is_finite() && wp.y.is_finite())
+          .map(|wp| Point::new(wp.x + expand_left, wp.y + expand_top))
+          .collect()
+      })
+      .unwrap_or_default();
+
+    // In LR/RL layered layouts, the vertical gap between rank columns is the primary
+    // inter-rank channel (the geometric dual of TB/BT's horizontal inter-rank channel).
+    // Defaulting cross-column edges to Right<->Left keeps horizontal transitions off
+    // Top/Bottom (where same-rank vertical hops and perpendicular self-loops live).
+    let (from_side, to_side) = if horizontal_flow
+      && explicit_from_side.is_none()
+      && explicit_to_side.is_none()
+      && corridor.is_none()
+      && waypoints.is_empty()
+    {
+      if to_rect.x >= from_rect.right() + 8.0 {
+        (Some(Side::Right), Some(Side::Left))
+      } else if from_rect.x >= to_rect.right() + 8.0 {
+        (Some(Side::Left), Some(Side::Right))
+      } else {
+        (None, None)
+      }
+    } else {
+      (explicit_from_side, explicit_to_side)
+    };
 
     non_self_indices.push(i);
     route_requests.push(RouteRequest {
@@ -543,20 +583,253 @@ pub fn solve_layered_layout(
       to_side,
       corridor,
       via_rect: None,
-      waypoints: ov
-        .map(|o| {
-          o.waypoints
-            .iter()
-            .filter(|wp| wp.x.is_finite() && wp.y.is_finite())
-            .map(|wp| Point::new(wp.x + expand_left, wp.y + expand_top))
-            .collect()
-        })
-        .unwrap_or_default(),
+      waypoints,
       label_size: edge_label_sizes[i],
       label_dx: ov.map_or(0.0, |o| o.label_dx),
       label_dy: ov.map_or(0.0, |o| o.label_dy),
       step: None,
     });
+  }
+
+  // Pre-compute self-loop geometry and labels BEFORE routing regular edges so:
+  // 1) LR/RL flows arch self-loops cleanly perpendicular (Top/Bottom) instead of colliding
+  //    with horizontal outgoing edges on Side::Right, and
+  // 2) every self-loop label & loop box is registered in `label_avoid_rects` so regular edge
+  //    pill labels never collide with self-loop pills.
+  let mut routed_by_idx: HashMap<usize, RoutedEdge> = HashMap::with_capacity(edges_in.len());
+  let mut self_loop_counts: HashMap<&str, usize> = HashMap::new();
+  for (i, edge) in edges_in.iter().enumerate() {
+    if edge.from != edge.to {
+      continue;
+    }
+    let Some(&rect) = raw_rects.get(&edge.from) else {
+      continue;
+    };
+    let count_entry = self_loop_counts.entry(edge.from.as_str()).or_insert(0);
+    let idx = *count_entry;
+    *count_entry += 1;
+
+    let key = edge_keys[i].clone();
+    let ov = overrides.edges.get(&key);
+    let loop_out = 28.0 + (idx as f64) * 20.0;
+    let label_dx = ov.map_or(0.0, |o| o.label_dx);
+    let label_dy = ov.map_or(0.0, |o| o.label_dy);
+
+    let collides_other = |probe: Rect| -> bool {
+      raw_rects
+        .iter()
+        .any(|(nid, r)| nid != &edge.from && r.intersects_with_gap(&probe, 4.0))
+        || label_avoid_rects
+          .iter()
+          .any(|ar| ar.intersects_with_gap(&probe, 4.0))
+    };
+
+    let (loop_side, pts, svg_path, label_rect) = if horizontal_flow {
+      // Prefer Top arch (perpendicular to LR/RL); flip to Bottom if Top collides with header or peer.
+      let x1 = snap_to_grid(rect.x + rect.w * 0.30);
+      let x2 = snap_to_grid(rect.x + rect.w * 0.72);
+      let top_y_out = snap_to_grid(rect.y - loop_out);
+      let top_probe = edge_label_sizes[i].map_or(
+        Rect::new(x1, top_y_out, (x2 - x1).max(16.0), rect.y - top_y_out),
+        |(lw, lh)| {
+          Rect::new(
+            (x1 + x2) * 0.5 - lw * 0.5,
+            top_y_out - lh - 6.0,
+            lw,
+            lh + 6.0 + (rect.y - top_y_out),
+          )
+        },
+      );
+      let use_top = top_probe.y >= header_h + 4.0 && !collides_other(top_probe);
+      if use_top {
+        let y_out = top_y_out;
+        let pts = vec![
+          Point::new(x1, rect.y),
+          Point::new(x1, y_out),
+          Point::new(x2, y_out),
+          Point::new(x2, rect.y),
+        ];
+        let svg_path = format!(
+          "M {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1}",
+          pts[0].x,
+          pts[0].y,
+          x1,
+          y_out + 6.0,
+          x1,
+          y_out,
+          x1 + 6.0,
+          y_out,
+          x2 - 6.0,
+          y_out,
+          x2,
+          y_out,
+          x2,
+          y_out + 6.0,
+          pts[3].x,
+          pts[3].y,
+        );
+        let label_rect = edge_label_sizes[i].map(|(lw, lh)| {
+          Rect::new(
+            (x1 + x2) * 0.5 - lw * 0.5 + label_dx,
+            y_out - lh - 6.0 + label_dy,
+            lw,
+            lh,
+          )
+        });
+        (Side::Top, pts, svg_path, label_rect)
+      } else {
+        let y_out = snap_to_grid(rect.bottom() + loop_out);
+        let pts = vec![
+          Point::new(x1, rect.bottom()),
+          Point::new(x1, y_out),
+          Point::new(x2, y_out),
+          Point::new(x2, rect.bottom()),
+        ];
+        let svg_path = format!(
+          "M {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1}",
+          pts[0].x,
+          pts[0].y,
+          x1,
+          y_out - 6.0,
+          x1,
+          y_out,
+          x1 + 6.0,
+          y_out,
+          x2 - 6.0,
+          y_out,
+          x2,
+          y_out,
+          x2,
+          y_out - 6.0,
+          pts[3].x,
+          pts[3].y,
+        );
+        let label_rect = edge_label_sizes[i].map(|(lw, lh)| {
+          Rect::new(
+            (x1 + x2) * 0.5 - lw * 0.5 + label_dx,
+            y_out + 6.0 + label_dy,
+            lw,
+            lh,
+          )
+        });
+        (Side::Bottom, pts, svg_path, label_rect)
+      }
+    } else {
+      // TB/BT: prefer Right arch; flip to Left if Right collides with another node.
+      let y1 = snap_to_grid(rect.y + rect.h * 0.30);
+      let y2 = snap_to_grid(rect.y + rect.h * 0.72);
+      let right_x_out = snap_to_grid(rect.right() + loop_out);
+      let right_probe = edge_label_sizes[i].map_or(
+        Rect::new(
+          rect.right(),
+          y1,
+          right_x_out - rect.right(),
+          (y2 - y1).max(16.0),
+        ),
+        |(lw, lh)| {
+          Rect::new(
+            rect.right(),
+            ((y1 + y2) * 0.5 - lh * 0.5).min(y1),
+            (right_x_out - rect.right()) + 8.0 + lw,
+            lh.max(y2 - y1),
+          )
+        },
+      );
+      let use_right = !collides_other(right_probe);
+      if use_right {
+        let x_out = right_x_out;
+        let pts = vec![
+          Point::new(rect.right(), y1),
+          Point::new(x_out, y1),
+          Point::new(x_out, y2),
+          Point::new(rect.right(), y2),
+        ];
+        let svg_path = format!(
+          "M {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1}",
+          pts[0].x,
+          pts[0].y,
+          x_out - 6.0,
+          y1,
+          x_out,
+          y1,
+          x_out,
+          y1 + 6.0,
+          x_out,
+          y2 - 6.0,
+          x_out,
+          y2,
+          x_out - 6.0,
+          y2,
+          pts[3].x,
+          pts[3].y,
+        );
+        let label_rect = edge_label_sizes[i].map(|(lw, lh)| {
+          Rect::new(
+            x_out + 8.0 + label_dx,
+            (y1 + y2) * 0.5 - lh * 0.5 + label_dy,
+            lw,
+            lh,
+          )
+        });
+        (Side::Right, pts, svg_path, label_rect)
+      } else {
+        let x_out = snap_to_grid(rect.x - loop_out);
+        let pts = vec![
+          Point::new(rect.x, y1),
+          Point::new(x_out, y1),
+          Point::new(x_out, y2),
+          Point::new(rect.x, y2),
+        ];
+        let svg_path = format!(
+          "M {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1}",
+          pts[0].x,
+          pts[0].y,
+          x_out + 6.0,
+          y1,
+          x_out,
+          y1,
+          x_out,
+          y1 + 6.0,
+          x_out,
+          y2 - 6.0,
+          x_out,
+          y2,
+          x_out + 6.0,
+          y2,
+          pts[3].x,
+          pts[3].y,
+        );
+        let label_rect = edge_label_sizes[i].map(|(lw, lh)| {
+          Rect::new(
+            x_out - 8.0 - lw + label_dx,
+            (y1 + y2) * 0.5 - lh * 0.5 + label_dy,
+            lw,
+            lh,
+          )
+        });
+        (Side::Left, pts, svg_path, label_rect)
+      }
+    };
+
+    if let Some(lr) = label_rect {
+      label_avoid_rects.push(lr);
+    }
+    routed_by_idx.insert(
+      i,
+      RoutedEdge {
+        key,
+        from_id: edge.from.clone(),
+        to_id: edge.to.clone(),
+        from_side: loop_side,
+        to_side: loop_side,
+        points: pts,
+        user_waypoints: Vec::new(),
+        svg_path,
+        label_rect,
+        badge_center: None,
+        used_fallback: false,
+      },
+    );
   }
 
   let est_h = if any_pinned {
@@ -576,77 +849,9 @@ pub fn solve_layered_layout(
     edges: route_requests,
   });
 
-  // Merge non-self routed edges and self-loop edges back into original edge order.
-  let mut routed_by_idx: HashMap<usize, RoutedEdge> = HashMap::with_capacity(edges_in.len());
+  // Merge non-self routed edges and pre-computed self-loop edges back into original edge order.
   for (pos, routed) in routed_non_self.edges.into_iter().enumerate() {
     routed_by_idx.insert(non_self_indices[pos], routed);
-  }
-
-  let mut self_loop_counts: HashMap<&str, usize> = HashMap::new();
-  for (i, edge) in edges_in.iter().enumerate() {
-    if edge.from != edge.to {
-      continue;
-    }
-    let Some(&rect) = raw_rects.get(&edge.from) else {
-      continue;
-    };
-    let count_entry = self_loop_counts.entry(edge.from.as_str()).or_insert(0);
-    let idx = *count_entry;
-    *count_entry += 1;
-
-    let key = edge_keys[i].clone();
-    let ov = overrides.edges.get(&key);
-    let loop_out = 28.0 + (idx as f64) * 20.0;
-    let y1 = snap_to_grid(rect.y + rect.h * 0.30);
-    let y2 = snap_to_grid(rect.y + rect.h * 0.72);
-    let x_out = snap_to_grid(rect.right() + loop_out);
-    let pts = vec![
-      Point::new(rect.right(), y1),
-      Point::new(x_out, y1),
-      Point::new(x_out, y2),
-      Point::new(rect.right(), y2),
-    ];
-    let svg_path = format!(
-      "M {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1} Q {:.1} {:.1} {:.1} {:.1} L {:.1} {:.1}",
-      pts[0].x,
-      pts[0].y,
-      x_out - 6.0,
-      y1,
-      x_out,
-      y1,
-      x_out,
-      y1 + 6.0,
-      x_out,
-      y2 - 6.0,
-      x_out,
-      y2,
-      x_out - 6.0,
-      y2,
-      pts[3].x,
-      pts[3].y
-    );
-    let label_rect = edge_label_sizes[i].map(|(lw, lh)| {
-      let lx = x_out + 8.0 + ov.map_or(0.0, |o| o.label_dx);
-      let ly = (y1 + y2) * 0.5 - lh * 0.5 + ov.map_or(0.0, |o| o.label_dy);
-      Rect::new(lx, ly, lw, lh)
-    });
-
-    routed_by_idx.insert(
-      i,
-      RoutedEdge {
-        key,
-        from_id: edge.from.clone(),
-        to_id: edge.to.clone(),
-        from_side: Side::Right,
-        to_side: Side::Right,
-        points: pts,
-        user_waypoints: Vec::new(),
-        svg_path,
-        label_rect,
-        badge_center: None,
-        used_fallback: false,
-      },
-    );
   }
 
   let mut routed_edges = Vec::with_capacity(edges_in.len());

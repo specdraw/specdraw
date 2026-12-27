@@ -1,0 +1,101 @@
+version: "0.1"
+meta:
+  slug: "stress-19-er-multi-domain"
+  title: "多租户电商 SaaS 核心数据库 ER 模型（三领域分组）"
+  subtitle: "3 domain groups · 9 tables · PK/FK/UK · CJK comments · Crow's-Foot cardinalities"
+diagram:
+  kind: "er"
+  direction: "tb"
+  groups:
+    - { id: "g_id", title: "租户与身份域 (Identity)", tone: "blue" }
+    - { id: "g_cat", title: "商品与库存域 (Catalog)", tone: "teal" }
+    - { id: "g_ord", title: "订单与账务域 (Orders)", tone: "purple" }
+  entities:
+    - id: "tenants"
+      name: "tenants"
+      subtitle: "企业租户主表"
+      group: "g_id"
+      tone: "blue"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "slug", data_type: "varchar(64)", key: "uk" }
+        - { name: "plan_tier", data_type: "varchar(32)" }
+        - { name: "created_at", data_type: "timestamptz" }
+    - id: "users"
+      name: "users"
+      subtitle: "平台用户表"
+      group: "g_id"
+      tone: "blue"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "tenant_id", data_type: "uuid", key: "fk" }
+        - { name: "email", data_type: "varchar(180)", key: "uk" }
+        - { name: "mfa_enabled", data_type: "boolean" }
+    - id: "products"
+      name: "products"
+      subtitle: "SPU 商品目录"
+      group: "g_cat"
+      tone: "teal"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "tenant_id", data_type: "uuid", key: "fk" }
+        - { name: "sku", data_type: "varchar(64)", key: "uk" }
+        - { name: "unit_price_cents", data_type: "bigint" }
+    - id: "warehouses"
+      name: "warehouses"
+      subtitle: "区域仓库"
+      group: "g_cat"
+      tone: "teal"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "region_code", data_type: "varchar(16)", key: "uk" }
+        - { name: "capacity", data_type: "integer" }
+    - id: "inventory"
+      name: "inventory_slots"
+      subtitle: "仓位库存快照"
+      group: "g_cat"
+      tone: "amber"
+      columns:
+        - { name: "product_id", data_type: "uuid", key: "pk" }
+        - { name: "warehouse_id", data_type: "uuid", key: "pk" }
+        - { name: "available_qty", data_type: "integer" }
+        - { name: "reserved_qty", data_type: "integer" }
+    - id: "orders"
+      name: "orders"
+      subtitle: "交易订单主表"
+      group: "g_ord"
+      tone: "purple"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "user_id", data_type: "uuid", key: "fk" }
+        - { name: "status", data_type: "varchar(32)" }
+        - { name: "total_cents", data_type: "bigint" }
+    - id: "order_items"
+      name: "order_items"
+      subtitle: "订单明细行"
+      group: "g_ord"
+      tone: "purple"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "order_id", data_type: "uuid", key: "fk" }
+        - { name: "product_id", data_type: "uuid", key: "fk" }
+        - { name: "qty", data_type: "integer" }
+    - id: "payments"
+      name: "payments"
+      subtitle: "支付流水单"
+      group: "g_ord"
+      tone: "green"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+        - { name: "order_id", data_type: "uuid", key: "fk" }
+        - { name: "provider_ref", data_type: "varchar(96)", key: "uk", nullable: true }
+        - { name: "captured_at", data_type: "timestamptz", nullable: true }
+  relations:
+    - { from: "tenants", to: "users", from_card: "one", to_card: "zero_or_more", label: "employs" }
+    - { from: "tenants", to: "products", from_card: "one", to_card: "zero_or_more", label: "owns" }
+    - { from: "products", to: "inventory", from_card: "one", to_card: "one_or_more", label: "stocked_in" }
+    - { from: "warehouses", to: "inventory", from_card: "one", to_card: "zero_or_more", label: "stores" }
+    - { from: "users", to: "orders", from_card: "one", to_card: "zero_or_more", label: "places" }
+    - { from: "orders", to: "order_items", from_card: "one", to_card: "one_or_more", label: "contains" }
+    - { from: "products", to: "order_items", from_card: "one", to_card: "zero_or_more", identifying: false, label: "referenced" }
+    - { from: "orders", to: "payments", from_card: "one", to_card: "zero_or_one", identifying: false, label: "settled_by" }

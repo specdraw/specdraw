@@ -1,0 +1,36 @@
+version: "0.1"
+meta:
+  slug: "stress-12-seq-2pc-recovery"
+  title: "Distributed Two-Phase Commit Coordinator & Crash Recovery"
+  subtitle: "Deep activations, self-calls, wide multi-participant notes, and WAL replay loop"
+diagram:
+  kind: "sequence"
+  autonumber: true
+  participants:
+    - { id: "app", label: "Client App", kind: "client", tone: "blue" }
+    - { id: "coord", label: "Tx Coordinator", subtitle: "Raft Leader", kind: "service", tone: "teal" }
+    - { id: "wal", label: "Coordinator WAL", kind: "database", tone: "purple" }
+    - { id: "shard_a", label: "Shard A", subtitle: "Orders", kind: "database", tone: "green" }
+    - { id: "shard_b", label: "Shard B", subtitle: "Payments", kind: "database", tone: "green" }
+    - { id: "mon", label: "Recovery Daemon", kind: "service", tone: "amber" }
+  events:
+    - { type: "message", from: "app", to: "coord", label: "BEGIN & COMMIT(tx_42)", activate: true }
+    - { type: "message", from: "coord", to: "wal", label: "Append PREPARE(tx_42)" }
+    - { type: "message", from: "coord", to: "shard_a", label: "PREPARE(tx_42)", activate: true }
+    - { type: "message", from: "coord", to: "shard_b", label: "PREPARE(tx_42)", activate: true }
+    - { type: "message", from: "shard_a", to: "coord", label: "VOTE_COMMIT", kind: "return" }
+    - { type: "message", from: "shard_b", to: "coord", label: "VOTE_COMMIT", kind: "return" }
+    - { type: "note", over: ["coord", "wal", "shard_a"], position: "over", text: "Point of no return once COMMIT decision is fsynced to WAL" }
+    - { type: "message", from: "coord", to: "wal", label: "fsync COMMIT(tx_42)" }
+    - { type: "message", from: "coord", to: "coord", label: "Simulated Leader Crash before Phase 2" }
+    - { type: "divider", label: "Failover & Deterministic WAL Replay" }
+    - { type: "message", from: "mon", to: "wal", label: "Scan Unresolved COMMIT Entries", activate: true }
+    - { type: "message", from: "wal", to: "mon", label: "[tx_42: COMMIT]", kind: "return" }
+    - { type: "group", kind: "loop", label: "Until all shards ACK commit", events: [
+        { type: "message", from: "mon", to: "shard_a", label: "COMMIT(tx_42)" },
+        { type: "message", from: "shard_a", to: "mon", label: "ACK", kind: "return", deactivate: true },
+        { type: "message", from: "mon", to: "shard_b", label: "COMMIT(tx_42)" },
+        { type: "message", from: "shard_b", to: "mon", label: "ACK", kind: "return", deactivate: true }
+      ] }
+    - { type: "message", from: "mon", to: "wal", label: "Mark tx_42 COMPLETED", deactivate: true }
+    - { type: "message", from: "coord", to: "app", label: "COMMITTED (idempotent poll)", kind: "return", deactivate: true }

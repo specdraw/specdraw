@@ -1,0 +1,48 @@
+version: "0.1"
+meta:
+  slug: "stress-10-seq-nested-oauth"
+  title: "OAuth2 PKCE + Token Refresh & Distributed Revocation Flow"
+  subtitle: "7 participants · autonumber · nested alt/loop/opt/critical fragments · multi-lifeline notes"
+diagram:
+  kind: "sequence"
+  autonumber: true
+  participants:
+    - { id: "user", label: "End User", subtitle: "Browser", kind: "actor", tone: "blue" }
+    - { id: "spa", label: "Web Client", subtitle: "`TypeScript`", kind: "client", tone: "blue" }
+    - { id: "gw", label: "API Gateway", subtitle: "`Envoy`", kind: "service", tone: "teal" }
+    - { id: "idp", label: "Identity Provider", subtitle: "OIDC / PKCE", kind: "service", tone: "purple" }
+    - { id: "redis", label: "Session Cache", subtitle: "`Redis`", kind: "database", tone: "amber" }
+    - { id: "bus", label: "Audit Stream", subtitle: "`Kafka`", kind: "queue", tone: "amber" }
+    - { id: "ext", label: "SIEM Collector", subtitle: "External SOC", kind: "external", tone: "slate" }
+  events:
+    - { type: "divider", label: "Phase 1 · PKCE Authorization Handshake" }
+    - { type: "message", from: "user", to: "spa", label: "Click Sign In" }
+    - { type: "message", from: "spa", to: "spa", label: "Generate code_verifier & SHA-256 challenge" }
+    - { type: "message", from: "spa", to: "idp", label: "GET /authorize (code_challenge)", activate: true }
+    - { type: "message", from: "idp", to: "spa", label: "302 Redirect (auth_code)", kind: "return", deactivate: true }
+    - { type: "group", kind: "critical", label: "Atomic Token Exchange", events: [
+        { type: "message", from: "spa", to: "idp", label: "POST /token (auth_code + verifier)", activate: true },
+        { type: "message", from: "idp", to: "redis", label: "SET session_jti (TTL 3600s)" },
+        { type: "message", from: "idp", to: "bus", label: "Emit TokenIssued", kind: "async" },
+        { type: "message", from: "idp", to: "spa", label: "200 { access_token, refresh_token }", kind: "return", deactivate: true }
+      ] }
+    - { type: "note", over: ["spa", "gw"], position: "over", text: "Access token sent via Authorization: Bearer header" }
+    - { type: "divider", label: "Phase 2 · API Access with Transparent Refresh" }
+    - { type: "group", kind: "loop", label: "Up to 2 attempts on 401", events: [
+        { type: "message", from: "spa", to: "gw", label: "GET /v1/orders", activate: true },
+        { type: "message", from: "gw", to: "redis", label: "EXISTS revoked:jti" },
+        { type: "group", kind: "alt", label: "Token Valid & Active", events: [
+            { type: "message", from: "redis", to: "gw", label: "0 (Not Revoked)", kind: "return" },
+            { type: "message", from: "gw", to: "spa", label: "200 OK [orders]", kind: "return", deactivate: true }
+          ], else_branches: [
+            { label: "Token Expired", events: [
+                { type: "message", from: "gw", to: "spa", label: "401 Unauthorized", kind: "error", deactivate: true },
+                { type: "message", from: "spa", to: "idp", label: "POST /token (grant_type=refresh_token)" },
+                { type: "message", from: "idp", to: "spa", label: "200 New Access Token", kind: "return" }
+              ] }
+          ] }
+      ] }
+    - { type: "group", kind: "opt", label: "Suspicious Geo-Velocity Detected", events: [
+        { type: "message", from: "bus", to: "ext", label: "Forward High-Risk Alert", kind: "async" },
+        { type: "message", from: "ext", to: "redis", label: "SETEX revoked:jti 86400", kind: "error" }
+      ] }

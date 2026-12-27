@@ -1,0 +1,33 @@
+version: "0.1"
+meta:
+  slug: "stress-22-state-nested-regions"
+  title: "Subscription Billing & Dunning Lifecycle State Machine"
+  subtitle: "Nested composite regions, choice/fork pseudostates, entry/exit actions, and self-loops"
+diagram:
+  kind: "state"
+  direction: "tb"
+  regions:
+    - { id: "r_active", title: "Active Subscription", tone: "blue" }
+    - { id: "r_dunning", title: "Dunning & Recovery", parent: "r_active", tone: "amber" }
+  states:
+    - { id: "init", label: "Start", kind: "initial" }
+    - { id: "trial", label: "Trialing", tone: "teal", entry_action: "grantTrialQuota()", exit_action: "snapshotUsage()" }
+    - { id: "check_card", label: "Card Valid?", kind: "choice" }
+    - { id: "good", label: "In Good Standing", region: "r_active", tone: "green", entry_action: "emitInvoicePaid()" }
+    - { id: "past_due", label: "Past Due", region: "r_dunning", tone: "amber", entry_action: "scheduleRetry(3d)" }
+    - { id: "grace", label: "Grace Read-Only", region: "r_dunning", tone: "red", entry_action: "restrictWrites()" }
+    - { id: "canceled", label: "Canceled", tone: "slate", entry_action: "revokeApiKeys()" }
+    - { id: "done", label: "End", kind: "final" }
+  transitions:
+    - { from: "init", to: "trial", event: "signup", kind: "main" }
+    - { from: "trial", to: "check_card", event: "trial_end", kind: "main" }
+    - { from: "check_card", to: "good", guard: "charge_ok", action: "activatePlan()", kind: "main" }
+    - { from: "check_card", to: "canceled", guard: "no_card", kind: "dashed" }
+    - { from: "good", to: "good", event: "renew_cycle", guard: "paid", action: "issueReceipt()" }
+    - { from: "good", to: "past_due", event: "charge_failed", kind: "error" }
+    - { from: "past_due", to: "past_due", event: "retry_tick", guard: "attempt < 3" }
+    - { from: "past_due", to: "good", event: "card_updated", action: "clearDunning()", kind: "main" }
+    - { from: "past_due", to: "grace", event: "retries_exhausted", kind: "error" }
+    - { from: "grace", to: "good", event: "manual_pay", kind: "dashed" }
+    - { from: "grace", to: "canceled", event: "grace_expired", kind: "error" }
+    - { from: "canceled", to: "done", event: "archive", kind: "normal" }

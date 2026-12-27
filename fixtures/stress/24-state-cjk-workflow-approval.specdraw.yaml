@@ -1,0 +1,32 @@
+version: "0.1"
+meta:
+  slug: "stress-24-state-cjk-approval"
+  title: "企业级变更发布审批状态机（并行会签与退回闭环）"
+  subtitle: "CJK+English multi-region FSM with fork_join parallel review and audit self-loop"
+diagram:
+  kind: "state"
+  direction: "tb"
+  regions:
+    - { id: "r_review", title: "并行会签评审区", tone: "teal" }
+  states:
+    - { id: "s0", label: "开始", kind: "initial" }
+    - { id: "draft", label: "方案草稿 (Draft)", tone: "slate", entry_action: "initChecklist()" }
+    - { id: "fork", label: "并行会签分叉", kind: "fork_join", region: "r_review" }
+    - { id: "sec_rev", label: "安全合规评审", region: "r_review", tone: "purple", entry_action: "runSbomScan()" }
+    - { id: "sre_rev", label: "SRE 容量评审", region: "r_review", tone: "blue", entry_action: "checkErrorBudget()" }
+    - { id: "join", label: "会签汇总", kind: "fork_join", region: "r_review" }
+    - { id: "decide", label: "审批结论?", kind: "choice" }
+    - { id: "scheduled", label: "待窗口发布", tone: "green", entry_action: "lockReleaseWindow()" }
+    - { id: "end", label: "归档结束", kind: "final" }
+  transitions:
+    - { from: "s0", to: "draft", event: "创建变更单", kind: "main" }
+    - { from: "draft", to: "draft", event: "补充回滚预案" }
+    - { from: "draft", to: "fork", event: "提交会签", kind: "main" }
+    - { from: "fork", to: "sec_rev", kind: "main" }
+    - { from: "fork", to: "sre_rev", kind: "main" }
+    - { from: "sec_rev", to: "join", event: "安全通过", kind: "main" }
+    - { from: "sre_rev", to: "join", event: "容量通过", kind: "main" }
+    - { from: "join", to: "decide", kind: "main" }
+    - { from: "decide", to: "scheduled", guard: "全票通过", action: "签发令牌", kind: "main" }
+    - { from: "decide", to: "draft", guard: "需修订", action: "退回修改", kind: "error", corridor: "left" }
+    - { from: "scheduled", to: "end", event: "发布完成", kind: "main" }

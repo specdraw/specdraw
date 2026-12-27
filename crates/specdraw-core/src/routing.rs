@@ -645,6 +645,29 @@ struct PortAttach {
   sort_coord: f64,
 }
 
+fn port_sort_key(anchor: Point, side: Side, peer: Point) -> f64 {
+  let dx = peer.x - anchor.x;
+  let dy = peer.y - anchor.y;
+  let (tangent, outward) = match side {
+    Side::Bottom => (dx, dy),
+    Side::Top => (dx, -dy),
+    Side::Right => (dy, dx),
+    Side::Left => (dy, -dx),
+  };
+  if outward > 0.5 {
+    // Forward half-plane (-PI/2..+PI/2): exact planar radial sweep around the side's outward normal.
+    tangent.atan2(outward)
+  } else if tangent < -0.5 {
+    // Wrap-around on the negative corner: closer peers hug the outer corner to avoid nested crossings.
+    -std::f64::consts::FRAC_PI_2 - 1.0 / (1.0 + tangent.abs() + outward.abs())
+  } else if tangent > 0.5 {
+    // Wrap-around on the positive corner: closer peers hug the outer corner last.
+    std::f64::consts::FRAC_PI_2 + 1.0 / (1.0 + tangent.abs() + outward.abs())
+  } else {
+    0.0
+  }
+}
+
 fn allocate_ports(edges: &[RouteRequest], sides: &[(Side, Side)]) -> (Vec<Point>, Vec<Point>) {
   let mut slots: HashMap<(&str, Side), Vec<PortAttach>> = HashMap::new();
 
@@ -661,14 +684,10 @@ fn allocate_ports(edges: &[RouteRequest], sides: &[(Side, Side)]) -> (Vec<Point>
       .copied()
       .unwrap_or_else(|| req.from_rect.center());
 
-    let from_sort = match fs {
-      Side::Top | Side::Bottom => from_target.x,
-      Side::Left | Side::Right => from_target.y,
-    };
-    let to_sort = match ts {
-      Side::Top | Side::Bottom => to_target.x,
-      Side::Left | Side::Right => to_target.y,
-    };
+    let from_anchor = req.from_rect.side_point(fs, 0.5);
+    let to_anchor = req.to_rect.side_point(ts, 0.5);
+    let from_sort = port_sort_key(from_anchor, fs, from_target);
+    let to_sort = port_sort_key(to_anchor, ts, to_target);
 
     slots
       .entry((&req.from_id, fs))
@@ -1147,6 +1166,32 @@ fn has_collinear_overlap(
   false
 }
 
+fn count_polyline_crossings(
+  points: &[Point],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
+) -> usize {
+  if points.len() < 2 || routed_bboxes.is_empty() {
+    return 0;
+  }
+  let cand_bb = polyline_bbox(points);
+  let mut crossings = 0usize;
+  for &(edge_idx, bb) in routed_bboxes {
+    if !cand_bb.intersects(&bb) {
+      continue;
+    }
+    let other = &routed_points[edge_idx];
+    for sa in points.windows(2) {
+      for sb in other.windows(2) {
+        if proper_orthogonal_crossing(sa[0], sa[1], sb[0], sb[1]).is_some() {
+          crossings += 1;
+        }
+      }
+    }
+  }
+  crossings
+}
+
 #[allow(clippy::too_many_arguments)]
 fn try_clean_direct_path(
   from_port: Point,
@@ -1205,7 +1250,11 @@ fn try_clean_direct_path(
       );
     }
     let base_y = (from_port.y + to_port.y) * 0.5;
-    for (offsets, min_stub, middle_gap) in PASSES {
+    let mut best: Option<(Vec<Point>, usize, f64)> = None;
+    for (pass_idx, &(offsets, min_stub, middle_gap)) in PASSES.iter().enumerate() {
+      if pass_idx > 0 && best.as_ref().is_some_and(|(_, cr, _)| *cr == 0) {
+        break;
+      }
       let min_y = span_lo + min_stub;
       let max_y = span_hi - min_stub;
       for &delta in offsets {
@@ -1220,11 +1269,29 @@ fn try_clean_direct_path(
           to_port,
         ];
         if let Some(ok) = accept(cand, middle_gap) {
-          return Some(ok);
+          let crossings = count_polyline_crossings(&ok, routed_points, routed_bboxes);
+          let abs_d = delta.abs();
+          let is_better = match &best {
+            None => true,
+            Some((_, best_cr, best_d)) => {
+              if pass_idx == 0 {
+                crossings < *best_cr || (crossings == *best_cr && abs_d < *best_d)
+              } else {
+                // Only trade spacious 16px clearance for compact 8px tracks when it strictly reduces crossings.
+                crossings < *best_cr
+              }
+            }
+          };
+          if is_better {
+            best = Some((ok, crossings, abs_d));
+            if pass_idx == 0 && crossings == 0 && abs_d == 0.0 {
+              break;
+            }
+          }
         }
       }
     }
-    None
+    best.map(|(pts, _, _)| pts)
   } else {
     if (from_port.y - to_port.y).abs() < 2.0 {
       let mid_y = (from_port.y + to_port.y) * 0.5;
@@ -1234,7 +1301,11 @@ fn try_clean_direct_path(
       );
     }
     let base_x = (from_port.x + to_port.x) * 0.5;
-    for (offsets, min_stub, middle_gap) in PASSES {
+    let mut best: Option<(Vec<Point>, usize, f64)> = None;
+    for (pass_idx, &(offsets, min_stub, middle_gap)) in PASSES.iter().enumerate() {
+      if pass_idx > 0 && best.as_ref().is_some_and(|(_, cr, _)| *cr == 0) {
+        break;
+      }
       let min_x = span_lo + min_stub;
       let max_x = span_hi - min_stub;
       for &delta in offsets {
@@ -1249,11 +1320,28 @@ fn try_clean_direct_path(
           to_port,
         ];
         if let Some(ok) = accept(cand, middle_gap) {
-          return Some(ok);
+          let crossings = count_polyline_crossings(&ok, routed_points, routed_bboxes);
+          let abs_d = delta.abs();
+          let is_better = match &best {
+            None => true,
+            Some((_, best_cr, best_d)) => {
+              if pass_idx == 0 {
+                crossings < *best_cr || (crossings == *best_cr && abs_d < *best_d)
+              } else {
+                crossings < *best_cr
+              }
+            }
+          };
+          if is_better {
+            best = Some((ok, crossings, abs_d));
+            if pass_idx == 0 && crossings == 0 && abs_d == 0.0 {
+              break;
+            }
+          }
         }
       }
     }
-    None
+    best.map(|(pts, _, _)| pts)
   }
 }
 
@@ -2677,5 +2765,255 @@ mod tests {
       out.edges[0].points,
       out.edges[1].points
     );
+  }
+
+  #[test]
+  fn planar_radial_port_ordering_eliminates_same_column_fan_in_crossings() {
+    // Three vertically stacked nodes in column 0 all fan into the Left side of a target
+    // in column 1 (whose top sits above the lower two sources). Planar radial sorting
+    // orders ports top-to-bottom so the right-angle paths nest concentrically with 0 crossings.
+    let s0 = Rect::new(40.0, 200.0, 140.0, 64.0);
+    let s1 = Rect::new(40.0, 320.0, 140.0, 64.0);
+    let s2 = Rect::new(40.0, 440.0, 140.0, 64.0);
+    let dst = Rect::new(340.0, 60.0, 180.0, 96.0);
+    let out = route_edges(&RouteInput {
+      canvas_width: 600.0,
+      canvas_height: 560.0,
+      obstacles: vec![
+        Obstacle {
+          id: "s0".into(),
+          rect: s0,
+          is_container: false,
+        },
+        Obstacle {
+          id: "s1".into(),
+          rect: s1,
+          is_container: false,
+        },
+        Obstacle {
+          id: "s2".into(),
+          rect: s2,
+          is_container: false,
+        },
+        Obstacle {
+          id: "dst".into(),
+          rect: dst,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![
+        RouteRequest {
+          key: "s2->dst".into(),
+          from_id: "s2".into(),
+          to_id: "dst".into(),
+          from_rect: s2,
+          to_rect: dst,
+          kind: EdgeKind::Normal,
+          from_side: Some(Side::Right),
+          to_side: Some(Side::Left),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "s0->dst".into(),
+          from_id: "s0".into(),
+          to_id: "dst".into(),
+          from_rect: s0,
+          to_rect: dst,
+          kind: EdgeKind::Normal,
+          from_side: Some(Side::Right),
+          to_side: Some(Side::Left),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "s1->dst".into(),
+          from_id: "s1".into(),
+          to_id: "dst".into(),
+          from_rect: s1,
+          to_rect: dst,
+          kind: EdgeKind::Normal,
+          from_side: Some(Side::Right),
+          to_side: Some(Side::Left),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+      ],
+    });
+
+    assert_eq!(
+      out.crossings,
+      0,
+      "same-column radial fan-in should produce 0 crossings, got {}: {:?}",
+      out.crossings,
+      out
+        .edges
+        .iter()
+        .map(|e| (&e.key, &e.points))
+        .collect::<Vec<_>>()
+    );
+    let dst_y = |key: &str| {
+      out
+        .edges
+        .iter()
+        .find(|e| e.key == key)
+        .and_then(|e| e.points.last())
+        .map(|p| p.y)
+        .expect("target port")
+    };
+    assert!(
+      dst_y("s0->dst") < dst_y("s1->dst") && dst_y("s1->dst") < dst_y("s2->dst"),
+      "target Left ports must be ordered top-to-bottom matching s0 < s1 < s2"
+    );
+  }
+
+  #[test]
+  fn direct_z_channel_minimizes_crossings_across_candidate_offsets() {
+    // Two parallel downward ranks where diagonal + vertical edges share the inter-rank gap.
+    // Crossing-aware offset selection keeps the vertical edge off the diagonal's crossbar
+    // whenever a zero-crossing horizontal slot exists in the channel.
+    let a = Rect::new(60.0, 40.0, 120.0, 56.0);
+    let b = Rect::new(260.0, 40.0, 120.0, 56.0);
+    let c = Rect::new(460.0, 40.0, 120.0, 56.0);
+    let x = Rect::new(60.0, 220.0, 120.0, 56.0);
+    let y = Rect::new(260.0, 220.0, 120.0, 56.0);
+    let z = Rect::new(460.0, 220.0, 120.0, 56.0);
+    let out = route_edges(&RouteInput {
+      canvas_width: 660.0,
+      canvas_height: 320.0,
+      obstacles: vec![
+        Obstacle {
+          id: "a".into(),
+          rect: a,
+          is_container: false,
+        },
+        Obstacle {
+          id: "b".into(),
+          rect: b,
+          is_container: false,
+        },
+        Obstacle {
+          id: "c".into(),
+          rect: c,
+          is_container: false,
+        },
+        Obstacle {
+          id: "x".into(),
+          rect: x,
+          is_container: false,
+        },
+        Obstacle {
+          id: "y".into(),
+          rect: y,
+          is_container: false,
+        },
+        Obstacle {
+          id: "z".into(),
+          rect: z,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![
+        RouteRequest {
+          key: "a->y".into(),
+          from_id: "a".into(),
+          to_id: "y".into(),
+          from_rect: a,
+          to_rect: y,
+          kind: EdgeKind::Normal,
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "b->z".into(),
+          from_id: "b".into(),
+          to_id: "z".into(),
+          from_rect: b,
+          to_rect: z,
+          kind: EdgeKind::Normal,
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "a->x".into(),
+          from_id: "a".into(),
+          to_id: "x".into(),
+          from_rect: a,
+          to_rect: x,
+          kind: EdgeKind::Main,
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "c->z".into(),
+          from_id: "c".into(),
+          to_id: "z".into(),
+          from_rect: c,
+          to_rect: z,
+          kind: EdgeKind::Main,
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+      ],
+    });
+
+    assert_eq!(
+      out.crossings, 0,
+      "crossing-aware Z-channel search should route all 4 planar rank edges with 0 crossings"
+    );
+    for i in 0..out.edges.len() {
+      assert!(!out.edges[i].used_fallback);
+      for j in (i + 1)..out.edges.len() {
+        assert!(!edges_have_collinear_overlap(
+          &out.edges[i].points,
+          &out.edges[j].points
+        ));
+      }
+    }
   }
 }
