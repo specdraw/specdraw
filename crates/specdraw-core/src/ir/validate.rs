@@ -1934,8 +1934,9 @@ mod tests {
   use crate::diagnostics::Severity;
   use crate::ir::{
     Corridor, DiagramKind, EdgeOverride, NodeOverride, Overrides, Side, ViewportState,
-    diagram_kind_schema, document_json_schema_pretty,
   };
+  #[cfg(feature = "schema")]
+  use crate::ir::{diagram_kind_schema, document_json_schema_pretty};
 
   const FIXTURE_ARCH: &str = include_str!("../../../../fixtures/arch-engine.specdraw.yaml");
   const FIXTURE_MINDMAP: &str = include_str!("../../../../fixtures/mindmap-roadmap.specdraw.yaml");
@@ -2055,6 +2056,7 @@ diagram:
     );
 
     // 3. Schemas export cleanly for Class, Er, State, C4, and Gantt.
+    #[cfg(feature = "schema")]
     for kind in [
       DiagramKind::Class,
       DiagramKind::Er,
@@ -2217,6 +2219,7 @@ diagram:
     assert!(Document::from_json(bad_json).is_err());
   }
 
+  #[cfg(feature = "schema")]
   #[test]
   fn schemars_exports_valid_document_and_kind_schemas() {
     let schema_json = document_json_schema_pretty().expect("schema json");
@@ -2226,9 +2229,14 @@ diagram:
 
     for kind in [
       DiagramKind::Arch,
+      DiagramKind::C4,
+      DiagramKind::Gantt,
       DiagramKind::Mindmap,
       DiagramKind::Sequence,
       DiagramKind::Flowchart,
+      DiagramKind::Class,
+      DiagramKind::Er,
+      DiagramKind::State,
     ] {
       let s = diagram_kind_schema(kind);
       let txt = serde_json::to_string(&s).expect("serialize kind schema");

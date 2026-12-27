@@ -1,10 +1,10 @@
 //! Structured diagnostic types shared by IR validation and geometric linting.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Severity of a validation or geometric lint diagnostic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
   Error,
@@ -12,7 +12,8 @@ pub enum Severity {
 }
 
 /// Canonical diagnostic codes defined by `ir-spec-v0.1` section 4.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DiagnosticCode {
   IrSyntaxError,
@@ -32,7 +33,8 @@ pub enum DiagnosticCode {
 }
 
 /// A single actionable diagnostic entry returned to humans, CLI callers, and AI agents.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Diagnostic {
   pub code: DiagnosticCode,
   pub severity: Severity,
@@ -79,7 +81,8 @@ impl Diagnostic {
 }
 
 /// Quantitative diagram summary attached to a validation report.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ValidationMetrics {
   pub node_count: usize,
   pub edge_count: usize,
@@ -94,7 +97,8 @@ pub struct ValidationMetrics {
 }
 
 /// Machine-readable report returned by IR validation, geometric linting, CLI `validate`, and MCP.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ValidationReport {
   pub ok: bool,
   pub error_count: usize,

@@ -165,8 +165,9 @@ jobs:
       - name: Assert optimized WASM bundle size
         run: |
           WASM_SIZE=$(stat -c%s playground/dist/specdraw_core.wasm)
-          echo "Optimized specdraw_core.wasm size: ${WASM_SIZE} bytes"
-          test "$WASM_SIZE" -lt 5242880
+          GZIP_SIZE=$(gzip -9 -c playground/dist/specdraw_core.wasm | wc -c)
+          echo "Optimized specdraw_core.wasm size: ${WASM_SIZE} bytes raw / ${GZIP_SIZE} bytes gzip"
+          test "$WASM_SIZE" -lt 4194304
 
       - name: Package Playground and AI Skill archives
         run: |

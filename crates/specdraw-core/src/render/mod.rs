@@ -255,7 +255,7 @@ impl Engine {
   }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "bundled-fonts"))]
 mod tests {
   use super::*;
 
@@ -1074,6 +1074,7 @@ mod tests {
     );
   }
 
+  #[cfg(feature = "bundled-fonts")]
   #[test]
   fn stage9_edge_semantics_link_bidirectional_mindmap_kind_and_mermaid_parity() {
     use crate::import::{MermaidImportOptions, import_mermaid};
@@ -1223,6 +1224,7 @@ mod tests {
     }
   }
 
+  #[cfg(feature = "bundled-fonts")]
   #[test]
   fn stage9_6_unified_edge_line_style_and_symmetric_markers_across_all_seven_kinds() {
     use crate::ir::{
@@ -1430,6 +1432,7 @@ mod tests {
     }
   }
 
+  #[cfg(feature = "bundled-fonts")]
   #[test]
   fn inline_edge_visual_fields_roundtrip_and_respect_override_precedence_across_all_7_kinds() {
     use crate::ir::{EdgeLineStyle, EdgeMarker, EdgeOverride, SeqEvent};

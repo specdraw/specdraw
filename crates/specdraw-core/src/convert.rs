@@ -679,13 +679,12 @@ flowchart TB
     let arch_grouped = convert_flowchart_to_arch(&grouped_doc).expect("convert grouped");
     assert!(arch_grouped.validate().ok);
 
-    let mmd_corpus = [
-      include_str!("../../../fixtures/mermaid/order-flow.mmd"),
-      include_str!("../../../fixtures/mermaid/styled-deploy-flow.mmd"),
-    ];
-
     #[cfg(feature = "bundled-fonts")]
     {
+      let mmd_corpus = [
+        include_str!("../../../fixtures/mermaid/order-flow.mmd"),
+        include_str!("../../../fixtures/mermaid/styled-deploy-flow.mmd"),
+      ];
       let mut engine = Engine::bundled();
       for (name, doc) in [("flat", &arch_flat), ("grouped", &arch_grouped)] {
         let rendered = engine.render(doc).expect("render converted arch");
