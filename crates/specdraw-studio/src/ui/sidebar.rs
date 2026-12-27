@@ -80,7 +80,11 @@ pub(crate) fn StudioSidebar() -> Element {
     let draft_text = (ctx.editor_draft)();
     let ws = ctx.workspace.read();
     let format_enum = ws.format;
-    let err_line = highlight::extract_error_line(ws.parse_error.as_deref());
+    let err_line = ws
+      .parse_error_diag
+      .as_ref()
+      .and_then(|d| d.line)
+      .or_else(|| highlight::extract_error_line(ws.parse_error.as_deref()));
     let selected_range = ws.selected.as_ref().and_then(|sel| {
       highlight::locate_entity_line_range(&draft_text, format_enum, &sel.id, sel.kind)
     });

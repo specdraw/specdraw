@@ -18,7 +18,7 @@ use serde::Serialize;
 use crate::convert::convert_flowchart_to_arch;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use crate::import::{ImportWarning, MermaidImportOptions, MermaidKind, import_mermaid};
-use crate::ir::{DiagramKind, Document, ThemePreset};
+use crate::ir::{DiagramKind, Document, ThemePreset, syntax_error_report};
 use crate::render::{Engine, RenderTarget};
 use crate::text::FontBundle;
 
@@ -162,6 +162,41 @@ pub unsafe extern "C" fn wasm_render(ptr: *const u8, len: usize, theme_mode: u32
 
   let (ok, payload) = match guard.engine.as_mut() {
     Some(engine) => render_json_payload(engine, input, theme_mode),
+    None => (false, "{}".into()),
+  };
+  guard.last_output = payload.into_bytes();
+  u32::from(ok)
+}
+
+/// Validates a UTF-8 `.specdraw.yaml` / `.specdraw.json` / `.specdraw` input with zero
+/// SVG serialization overhead (`RenderTarget::LintOnly`), writing the full [`ValidationReport`]
+/// JSON (including `line`, `column`, `field_path`, semantic warnings, and `summary`) to the
+/// result buffer.
+///
+/// Returns `1` if `report.ok == true`, `0` otherwise.
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_validate(ptr: *const u8, len: usize) -> u32 {
+  let input = if ptr.is_null() || len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `ptr..ptr+len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  if guard.engine.is_none() {
+    let bundle = guard.bundle.clone();
+    guard.engine = Some(Engine::from_bundle(bundle));
+  }
+
+  let (ok, payload) = match guard.engine.as_mut() {
+    Some(engine) => validate_json_payload(engine, input),
     None => (false, "{}".into()),
   };
   guard.last_output = payload.into_bytes();
@@ -423,21 +458,28 @@ pub extern "C" fn wasm_result_len() -> usize {
   guard.last_output.len()
 }
 
+/// Pure-Rust core behind [`wasm_validate`] (also unit-testable on native targets).
+///
+/// Runs IR parsing, structural/semantic checks, layout, A* routing, and geometric lint
+/// using `RenderTarget::LintOnly` (skipping SVG serialization) and returns the JSON
+/// [`ValidationReport`] including `line`/`column`/`field_path` and compact `summary`.
+#[must_use]
+pub fn validate_json_payload(engine: &mut Engine, input: &str) -> (bool, String) {
+  let report = match Document::parse(input) {
+    Ok(doc) => engine.validate(&doc),
+    Err(err) => syntax_error_report(input, &err),
+  };
+  let ok = report.ok;
+  (ok, serde_json::to_string(&report).unwrap_or_default())
+}
+
 /// Pure-Rust core behind [`wasm_render`] (also unit-testable on native targets).
 #[must_use]
 pub fn render_json_payload(engine: &mut Engine, input: &str, theme_mode: u32) -> (bool, String) {
   let mut doc = match Document::parse(input) {
     Ok(d) => d,
     Err(err) => {
-      let report = ValidationReport::from_parts(
-        vec![Diagnostic::error(
-          DiagnosticCode::IrSyntaxError,
-          None,
-          err.to_string(),
-          "Check YAML/JSON syntax and verify field names against IR v0.1.",
-        )],
-        ValidationMetrics::default(),
-      );
+      let report = syntax_error_report(input, &err);
       let res = WasmRenderResult {
         ok: false,
         width: 0,
@@ -645,5 +687,26 @@ mod tests {
       serde_json::from_str(&bad_fmt_payload).expect("valid bad format json");
     assert_eq!(bad_fmt_val["ok"], false);
     assert!(bad_fmt_val["error"].as_str().is_some());
+
+    // Verify S16.3 `wasm_validate` (`RenderTarget::LintOnly`) returns summary, syntax line/col, and semantic warnings.
+    let (val_ok, val_json) = validate_json_payload(&mut engine, yaml);
+    assert!(val_ok);
+    let val_rep: serde_json::Value = serde_json::from_str(&val_json).expect("valid validate json");
+    assert_eq!(val_rep["ok"], true);
+    assert_eq!(val_rep["summary"]["kind"], "mindmap");
+
+    let typo_yaml =
+      "version: \"0.1\"\nmeta:\n  titel: \"Typo\"\ndiagram:\n  kind: \"flowchart\"\n  nodes: []\n";
+    let (typo_ok, typo_json) = validate_json_payload(&mut engine, typo_yaml);
+    assert!(!typo_ok);
+    let typo_rep: serde_json::Value = serde_json::from_str(&typo_json).expect("typo json");
+    assert_eq!(typo_rep["diagnostics"][0]["line"], 3);
+    assert_eq!(typo_rep["diagnostics"][0]["field_path"], "meta.titel");
+    assert!(
+      typo_rep["diagnostics"][0]["suggestion"]
+        .as_str()
+        .unwrap_or("")
+        .contains("Did you mean `title`?")
+    );
   }
 }

@@ -64,24 +64,32 @@ cargo install specdraw-cli
 
 ## 2. Mandatory 3-Step Self-Healing Workflow
 
-### Step 1 — Author Semantic IR (`.specdraw.yaml` or `.specdraw.json`)
+### Step 1 — Author Semantic IR (`.specdraw.yaml`, `.specdraw.json`, or optional `.specdraw`)
 - Start from `specdraw init --kind <kind>` (or MCP `specdraw_init`) or copy the closest example in [examples/](examples/).
-- Consult [references/ir-quickref.md](references/ir-quickref.md) for exact allowed fields — **unknown fields are strictly rejected** (`deny_unknown_fields`).
+- Canonical source filenames are `.specdraw.yaml` (default) and `.specdraw.json`; `.specdraw` is also accepted as an optional single-extension alias (content-sniffed as YAML/JSON). Exports always use standard extensions (`.light.svg`, `.dark.svg`, `.png`, `.pdf`).
+- Consult [references/ir-quickref.md](references/ir-quickref.md) for exact allowed fields — **unknown fields are strictly rejected** (`deny_unknown_fields`) with exact `line`/`column`, `field_path`, and `Did you mean "..."?` suggestions.
 - Wrap code symbols, crate names, or CLI flags in backticks (e.g. `` "`specdraw` + MCP" ``) to automatically render inline `JetBrains Mono`.
 - Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 9 diagram kinds also accept optional inline `tone`, `color` (`#RRGGBB`), `animated: true | false`, `line_style` (`solid|dashed|dotted|thick`), `start_marker`, and `end_marker` (12 symmetric markers including arrows, UML diamonds/triangles, dot, cross, and Crow's-Foot). Omit inline visual fields when semantic `kind`/`from_card`/`to_card` already expresses the target connector.
 - To convert existing Mermaid files into canonical IR v0.1, run `specdraw import input.mmd --from mermaid [--theme editorial-light|editorial-dark|blueprint|academic|sketch] [--enhance] [--as-arch]` (or MCP `specdraw_import` with `path`, `theme`, `enhance: true`, and optional `target_kind: "arch"`).
 - To canonicalize formatting, switch YAML ↔ JSON, or clean up stale `overrides`, run `specdraw fmt diagram.specdraw.yaml --prune-overrides --in-place` (or MCP `specdraw_format`).
 
-### Step 2 — Validate & Self-Heal (1–2 Turns to Zero Errors)
+### Step 2 — Validate, Verify `summary` & Safe Auto-Fix (1–2 Turns to Zero Warnings)
 Run strict validation before rendering (supports multiple files in one pass reusing a single engine):
 
 ```bash
+# Strict IR + AI semantic lint + 8-gate geometric validation
 specdraw validate path/to/diagram.specdraw.yaml --strict
+
+# Safe lossless auto-fix (prunes orphan overrides, deduplicates exact parallel edges,
+# balances aspect ratio via direction flip / safe arch width tightening)
+specdraw validate path/to/diagram.specdraw.yaml --fix --in-place --strict
 ```
 
-*(Or call MCP tool `specdraw_validate` with `{ "path": "path/to/diagram.specdraw.yaml", "strict": true }` — passing `path` avoids copying the full YAML into tool arguments and saves context tokens.)*
+*(Or call MCP tool `specdraw_validate` with `{ "path": "path/to/diagram.specdraw.yaml", "strict": true, "include_summary": true, "fix": false }` — passing `path` avoids copying the full YAML into tool arguments and saves context tokens.)*
 
-Inspect the returned JSON report (`ok`, `error_count`, `warning_count`, `metrics`, `diagnostics[]`). If `ok == false` (or warnings remain under `--strict`), fix every reported `code` using its `target_id` and `suggestion` (see remediation table in [references/ir-quickref.md](references/ir-quickref.md)), then re-validate until `ok == true` and `error_count == 0`.
+Inspect the returned JSON report (`ok`, `error_count`, `warning_count`, `metrics`, `summary`, `diagnostics[]`):
+1. Check `summary` (`kind`, `groups`, `node_ids`, `disconnected_node_ids`, `main_path`) against the user's requirements to guarantee zero omitted services/steps.
+2. If `ok == false` (or warnings remain under `--strict`, including semantic checks `DISCONNECTED_NODE`, `DUPLICATE_EDGE`, `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`, `PLACEHOLDER_TEXT`, `HIGH_EDGE_CROSSINGS`), apply `validate --fix` for safe structural/aspect repairs or fix every reported `code` using its `line`/`column`/`field_path`/`target_id` and `suggestion` (see remediation table in [references/ir-quickref.md](references/ir-quickref.md)), then re-validate until `ok == true` and `warning_count == 0`.
 
 ### Step 3 — Render Artifacts & Multimodal Visual Self-Check
 
@@ -97,6 +105,10 @@ specdraw render path/to/diagram.specdraw.yaml \
 
 # Single-theme pure SVG piped straight to stdout
 specdraw render path/to/diagram.specdraw.yaml --themes light --stdout > diagram.svg
+
+# Render & verify ```specdraw fenced blocks directly inside Markdown / DioxusPress docs
+specdraw md docs/ --write --embed picture       # or --embed dioxuspress
+specdraw md docs/ --check --strict              # CI freshness & lint gate
 ```
 
 - **Multimodal Visual Self-Check (Recommended for Vision-Capable Agents)**: Call MCP `specdraw_render` with `{ "path": "path/to/diagram.specdraw.yaml", "themes": "light", "scale": 1.5, "include_png_preview": true }`. SpecDraw returns a standard MCP `image` (`image/png`) block alongside the JSON metrics so you can visually verify whitespace rhythm, label readability, and balanced proportions before handing artifacts to the user.
@@ -122,8 +134,13 @@ Exposed MCP tools (all document-consuming tools accept `path` in addition to `so
 - `specdraw_import` — Convert Mermaid (`path` or `source`) with optional `theme`, `enhance`, and `target_kind: "arch"`
 - `specdraw_convert` — Upgrade canonical Flowchart IR into 12-column layered `arch` IR
 - `specdraw_format` — Canonicalize YAML ↔ JSON and optionally `prune_overrides: true`
-- `specdraw_validate` — Run IR + layout + A* routing + all 8 geometric lint gates (supports `strict: true`)
+- `specdraw_validate` — Run IR + AI semantic lint + layout + A* routing + all geometric lint gates (supports `strict: true`, `include_summary: true`, and safe `fix: true`)
 - `specdraw_render` — Render SVG / PNG / PDF artifacts with optional `include_png_preview: true` for visual self-check
+
+### Automatic Post-Write Enforcement Hooks & CI
+To prevent any AI agent or contributor from skipping validation, install the ready-to-use templates in [hooks/](hooks/):
+- **Agent `PostToolUse` Hook** (Claude Code / Antigravity / Cursor): copy [hooks/claude-code-settings.json](hooks/claude-code-settings.json) and [hooks/post-write-validate.sh](hooks/post-write-validate.sh) — automatically runs `specdraw validate --strict` on every written `.specdraw.yaml`/`.specdraw.json`/`.specdraw` file and feeds structured JSON diagnostics back to the agent on failure.
+- **GitHub Actions CI Gate**: copy [hooks/github-actions-validate.yml](hooks/github-actions-validate.yml) into `.github/workflows/`.
 
 ## 4. Common Anti-Patterns to Avoid
 

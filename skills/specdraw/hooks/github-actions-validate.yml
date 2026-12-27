@@ -1,0 +1,39 @@
+# Drop-in GitHub Actions workflow to enforce strict SpecDraw IR & geometric quality
+# checks on every pull request touching `.specdraw.yaml`, `.specdraw.json`, or `.specdraw`.
+name: SpecDraw Validate
+
+on:
+  pull_request:
+    paths:
+      - "**/*.specdraw.yaml"
+      - "**/*.specdraw.yml"
+      - "**/*.specdraw.json"
+      - "**/*.specdraw"
+  push:
+    branches: [main]
+    paths:
+      - "**/*.specdraw.yaml"
+      - "**/*.specdraw.yml"
+      - "**/*.specdraw.json"
+      - "**/*.specdraw"
+
+jobs:
+  validate-diagrams:
+    name: Validate SpecDraw IR (--strict)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install specdraw CLI (SHA-256 verified)
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run strict IR + semantic + 8-gate geometric lint
+        run: |
+          mapfile -t FILES < <(find . -type f \( -name '*.specdraw.yaml' -o -name '*.specdraw.yml' -o -name '*.specdraw.json' -o -name '*.specdraw' \) ! -path './.git/*' | sort)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No SpecDraw diagram files found."
+            exit 0
+          fi
+          specdraw validate "${FILES[@]}" --strict

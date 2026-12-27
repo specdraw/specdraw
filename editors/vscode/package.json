@@ -1,0 +1,154 @@
+{
+  "name": "specdraw",
+  "displayName": "SpecDraw — AI-Native Engineering Diagrams",
+  "description": "Zero-backend Pure-Rust WASM live preview, line/column IR diagnostics, JSON Schema completions, and Markdown ```specdraw support for SpecDraw diagrams.",
+  "version": "0.8.0",
+  "publisher": "specdraw",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/specdraw/specdraw.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization",
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "specdraw",
+    "diagram",
+    "architecture",
+    "svg",
+    "uml",
+    "flowchart",
+    "c4",
+    "gantt",
+    "wasm"
+  ],
+  "activationEvents": [
+    "onLanguage:yaml",
+    "onLanguage:json",
+    "onLanguage:markdown",
+    "onCommand:specdraw.openPreview",
+    "onCommand:specdraw.validateDocument",
+    "onCommand:specdraw.exportSvg"
+  ],
+  "main": "./out/extension.js",
+  "scripts": {
+    "sync-assets": "node scripts/sync-assets.mjs",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "node --test test/extension.test.mjs",
+    "build": "npm run sync-assets && npm run compile",
+    "package": "npm run build && npx @vscode/vsce package"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "yaml",
+        "extensions": [
+          ".specdraw"
+        ]
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": "*.specdraw.json",
+        "url": "./media/specdraw.schema.json"
+      }
+    ],
+    "yamlValidation": [
+      {
+        "fileMatch": [
+          "*.specdraw.yaml",
+          "*.specdraw.yml",
+          "*.specdraw"
+        ],
+        "url": "./media/specdraw.schema.json"
+      }
+    ],
+    "grammars": [
+      {
+        "scopeName": "markdown.specdraw.codeblock",
+        "path": "./syntaxes/specdraw-markdown.tmLanguage.json",
+        "injectTo": [
+          "text.html.markdown"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.block.specdraw": "yaml"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "specdraw.openPreview",
+        "title": "SpecDraw: Open Side Preview",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "specdraw.validateDocument",
+        "title": "SpecDraw: Validate & Show Topology Summary"
+      },
+      {
+        "command": "specdraw.exportSvg",
+        "title": "SpecDraw: Export Active Diagram as SVG"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "specdraw.openPreview",
+          "when": "resourceFilename =~ /\\.(specdraw(\\.(ya?ml|json))?|md|mdx)$/i",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "specdraw.openPreview",
+        "key": "ctrl+k v",
+        "mac": "cmd+k v",
+        "when": "editorTextFocus && resourceFilename =~ /\\.specdraw(\\.(ya?ml|json))?$/i"
+      }
+    ],
+    "configuration": {
+      "title": "SpecDraw",
+      "properties": {
+        "specdraw.strictLint": {
+          "type": "boolean",
+          "default": false,
+          "description": "Report semantic and aspect-ratio warnings with elevated visibility in diagnostics."
+        },
+        "specdraw.defaultTheme": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "doc",
+            "editorial-light",
+            "editorial-dark",
+            "blueprint",
+            "academic",
+            "sketch"
+          ],
+          "default": "auto",
+          "description": "Default preview theme (`auto` follows VS Code light/dark color theme)."
+        },
+        "specdraw.debounceMs": {
+          "type": "number",
+          "default": 150,
+          "minimum": 30,
+          "maximum": 2000,
+          "description": "Debounce interval (ms) before running WASM validation and preview re-render on edit."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.8.0"
+  }
+}

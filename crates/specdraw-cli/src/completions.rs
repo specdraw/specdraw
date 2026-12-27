@@ -57,7 +57,7 @@ _specdraw_completions() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-  local subcommands="init import convert fmt validate render watch schema completions mcp help"
+  local subcommands="init import convert fmt validate render md watch schema completions mcp help"
   local kinds="arch c4 gantt mindmap sequence flowchart class er state"
   local formats="yaml json"
   local render_formats="svg png pdf svg,png svg,png,pdf"
@@ -100,6 +100,10 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "arch" -- "${cur}") )
       return 0
       ;;
+    --embed)
+      COMPREPLY=( $(compgen -W "picture dioxuspress markdown" -- "${cur}") )
+      return 0
+      ;;
     --out|-o|--out-dir)
       COMPREPLY=( $(compgen -f -- "${cur}") )
       return 0
@@ -133,7 +137,7 @@ _specdraw_completions() {
       ;;
     validate)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--json --strict --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--json --strict --fix --in-place --dry-run --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -141,6 +145,13 @@ _specdraw_completions() {
     render)
       if [[ "${cur}" == -* ]]; then
         COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --stdout --json --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
+    md)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--out-dir --themes --embed --write --check --strict --no-strict --json --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -177,6 +188,7 @@ _specdraw() {
     'fmt:Canonicalize YAML/JSON formatting and prune orphan overrides'
     'validate:Run IR + layout + A* routing + 8-gate geometric lint'
     'render:Render SVG / PNG / PDF artifacts'
+    'md:Render and CI-check specdraw fenced blocks in Markdown'
     'watch:Watch diagram files and re-render on save'
     'schema:Export canonical IR v0.1 JSON Schema'
     'completions:Generate shell completion script'
@@ -241,6 +253,9 @@ _specdraw() {
       _arguments \
         '--json[Emit JSON report]' \
         '--strict[Fail on warnings]' \
+        '--fix[Apply safe deterministic auto-fixes]' \
+        '(-i --in-place)'{-i,--in-place}'[Write auto-fixed IR back in place]' \
+        '--dry-run[Preview auto-fixes without writing to disk]' \
         '(-h --help)'{-h,--help}'[Print help]' \
         '*:input file:_files'
       ;;
@@ -255,6 +270,19 @@ _specdraw() {
         '--json[Emit JSON manifest]' \
         '(-h --help)'{-h,--help}'[Print help]' \
         '*:input file:_files'
+      ;;
+    md)
+      _arguments \
+        '(-o --out-dir)'{-o,--out-dir}'[SVG output directory]:dir:_directories' \
+        '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
+        '--embed[Managed embed format]:embed:(picture dioxuspress markdown)' \
+        '(-w --write)'{-w,--write}'[Insert or refresh managed embed blocks in Markdown]' \
+        '--check[CI mode: fail on lint errors or stale SVGs/embeds]' \
+        '--strict[Fail on warnings]' \
+        '--no-strict[Allow warnings during --check]' \
+        '--json[Emit JSON manifest]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '*:markdown file or directory:_files'
       ;;
     watch)
       _arguments \
@@ -285,7 +313,7 @@ _specdraw "$@"
 "#;
 
 const FISH_COMPLETION: &str = r#"# fish completion for specdraw
-set -l specdraw_cmds init import convert fmt validate render watch schema completions mcp
+set -l specdraw_cmds init import convert fmt validate render md watch schema completions mcp
 set -l specdraw_kinds arch c4 gantt mindmap sequence flowchart class er state
 set -l specdraw_themes doc light dark both blueprint academic sketch all
 set -l specdraw_theme_presets editorial-light editorial-dark light dark blueprint academic sketch
@@ -296,6 +324,7 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a conv
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a fmt -d "Canonicalize YAML/JSON formatting"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a validate -d "Run IR + layout + 8-gate geometric lint"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a render -d "Render SVG / PNG / PDF artifacts"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a md -d "Render and CI-check specdraw fenced blocks in Markdown"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a watch -d "Watch diagram files and re-render on save"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a schema -d "Export IR v0.1 JSON Schema"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a completions -d "Generate shell completions"
@@ -310,11 +339,16 @@ complete -c specdraw -n "__fish_seen_subcommand_from import" -l enhance -d "Auto
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l as-arch -d "Upgrade flowchart into layered arch"
 complete -c specdraw -n "__fish_seen_subcommand_from convert" -l to -x -a "arch"
 complete -c specdraw -n "__fish_seen_subcommand_from fmt" -l prune-overrides -d "Remove orphan overrides"
-complete -c specdraw -n "__fish_seen_subcommand_from fmt" -s i -l in-place -d "Modify files in place"
-complete -c specdraw -n "__fish_seen_subcommand_from import convert validate watch" -l strict -d "Fail on warnings"
-complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s o -l out-dir -r
+complete -c specdraw -n "__fish_seen_subcommand_from fmt validate" -s i -l in-place -d "Modify files in place"
+complete -c specdraw -n "__fish_seen_subcommand_from validate" -l fix -d "Apply safe deterministic auto-fixes"
+complete -c specdraw -n "__fish_seen_subcommand_from validate" -l dry-run -d "Preview auto-fixes without writing"
+complete -c specdraw -n "__fish_seen_subcommand_from import convert validate md watch" -l strict -d "Fail on warnings"
+complete -c specdraw -n "__fish_seen_subcommand_from render md watch" -s o -l out-dir -r
 complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s f -l formats -x -a "svg png pdf svg,png svg,png,pdf"
-complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s t -l themes -x -a "$specdraw_themes"
+complete -c specdraw -n "__fish_seen_subcommand_from render md watch" -s t -l themes -x -a "$specdraw_themes"
+complete -c specdraw -n "__fish_seen_subcommand_from md" -l embed -x -a "picture dioxuspress markdown"
+complete -c specdraw -n "__fish_seen_subcommand_from md" -s w -l write -d "Write or refresh managed embed blocks"
+complete -c specdraw -n "__fish_seen_subcommand_from md" -l check -d "Fail on lint errors or stale SVGs"
 complete -c specdraw -n "__fish_seen_subcommand_from render watch" -l scale -x -a "1 1.5 2 3"
 complete -c specdraw -n "__fish_seen_subcommand_from render" -l stdout -d "Write SVG to stdout"
 complete -c specdraw -n "__fish_seen_subcommand_from watch" -l debounce-ms -x -a "60 120 250 500"
@@ -326,7 +360,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
   param($wordToComplete, $commandAst, $cursorPosition)
 
   $tokens = $commandAst.CommandElements | ForEach-Object { $_.ToString() }
-  $subcommands = @('init', 'import', 'convert', 'fmt', 'validate', 'render', 'watch', 'schema', 'completions', 'mcp')
+  $subcommands = @('init', 'import', 'convert', 'fmt', 'validate', 'render', 'md', 'watch', 'schema', 'completions', 'mcp')
   $kinds = @('arch', 'c4', 'gantt', 'mindmap', 'sequence', 'flowchart', 'class', 'er', 'state')
   $themes = @('doc', 'light', 'dark', 'both', 'blueprint', 'academic', 'sketch', 'all')
   $shells = @('bash', 'zsh', 'fish', 'powershell')
@@ -345,14 +379,16 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     '--formats' { @('svg', 'png', 'pdf', 'svg,png', 'svg,png,pdf'); break }
     '--from' { @('mermaid'); break }
     '--to' { @('arch'); break }
+    '--embed' { @('picture', 'dioxuspress', 'markdown'); break }
     default {
       switch ($tokens[1]) {
         'init' { @('--kind', '--format', '--slug', '--out', '--help') }
         'import' { @('--from', '--format', '--out', '--title', '--slug', '--theme', '--enhance', '--as-arch', '--json', '--strict', '--help') }
         'convert' { @('--to', '--format', '--out', '--json', '--strict', '--help') }
         'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
-        'validate' { @('--json', '--strict', '--help') }
+        'validate' { @('--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
         'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--stdout', '--json', '--help') }
+        'md' { @('--out-dir', '--themes', '--embed', '--write', '--check', '--strict', '--no-strict', '--json', '--help') }
         'watch' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
         'schema' { @('--kind', '--out', '--help') }
         'completions' { $shells }
@@ -387,6 +423,7 @@ mod tests {
         "fmt",
         "validate",
         "render",
+        "md",
         "watch",
         "schema",
         "completions",

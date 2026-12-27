@@ -47,7 +47,7 @@
 | **核心自研（开源资产）** | 8px 网格 A* 正交避障路由 / 跨线桥 / 胶囊标签放置 | 自研（从 Python 工程化迁移至 Rust） | 填补现有 Rust layout crate 缺乏工程级正交路由的空白 |
 | **核心自研（开源资产）** | 思维导图双向 Tidy Tree + UML 时序图 + 架构泳道布局 | 自研 | Rust 生态高质量专用布局稀缺，且视觉反差最大 |
 
-### 当前版本（v0.7.x）明确不做与可执行重估条件
+### 当前版本（v0.8.x）明确不做与可执行重估条件
 
 > 注：原列为延期项的 **Studio 界面中英文双语切换（`en` / `zh-CN`）与独立设置中心** 已在 Stage 11 (`v0.6.0`) 完整落地；**Mermaid 单向导入** 已覆盖 8 类主流语法并落地 `--enhance` 与 `--as-arch` 升格。当前仍坚持以下克制边界：
 
@@ -70,7 +70,10 @@
 | **Stage 2** | `v0.2` 桌面 Studio | 落地 Dioxus 0.7 + `dioxus-ui` 桌面精修工作台并反哺上游 | `specdraw-studio`（热重载、60fps JS 视口、拖拽写 `overrides`、检查器、导出）+ 上游 `dioxus-ui` RFC/PR | 已交付 |
 | **Stage 3** | `v0.3` 生态增长 | 扩张高频工程图、多主题与 Mermaid 存量导入 | `import --from mermaid`、UML 类图/ER/状态图、5 套 WCAG-AA 主题、开源发布材料 | 已交付 |
 | **Stage 4–12** | `v0.4`–`v0.6` 工业化打磨 | 桌面稳定功耗、品牌资产、空间锁定编图、图形化连线、中英双语设置、性能与 CLI/MCP 升级 | macOS `NSPasteboardTypePNG` 零闪退、`0.0%` 空闲 CPU、四端 `.dmg`/`.zip`/`.tar.gz`、全图种内联样式与自动强化、7 工具 MCP、200N 大图 3× 加速、`dioxus-shadcn 0.11.0` 上游闭环 | 已交付 |
-| **Stage 13–14** | `v0.7.0`–`v0.7.1` 图种扩张与分发闭环 | 补齐 C4/Gantt 与云原生形态，压缩 WASM 体积并打通在线 Playground 与零摩擦分发 | `c4`/`gantt` 图种与 `cloud`/`gateway`/`cache`/`user` 形态、WASM 瘦身至 `2.79 MiB`（gzip `0.98 MiB`）、GitHub Pages Live Playground + URL 分享、`cargo-binstall` + `install.sh`、`specdraw watch` / `completions` | 进行中 (`v0.7.1`) |
+| **Stage 13–15** | `v0.7.0` + 主干交付 | 补齐 C4/Gantt 与云原生形态，压缩 WASM 体积并上线语法高亮/深色/双语 Live Playground 与零摩擦 CLI 分发 | `c4`/`gantt` 图种与 `cloud`/`gateway`/`cache`/`user` 形态、WASM 瘦身至 `2.82 MiB`（gzip `0.99 MiB`）、GitHub Pages Live Playground + URL 分享与高亮/深色/双语、`cargo-binstall` + `install.sh`、`specdraw watch` / `completions` | 已交付（随 `v0.8.0` 合并发版） |
+| **Stage 16** | `v0.8.0` 校验护栏与文档/IDE 生态 | 强化 AI 确定性 IR 校验闭环、打通 Markdown/DioxusPress 文档管线与 VS Code 零后端扩展 | IR 校验器 2.0（精准行列/`Did you mean`/语义质量告警/拓扑摘要/`--fix`/`wasm_validate`/Agent Hook）、`.specdraw` 可选别名、`specdraw md`（`--write`/`--check`）、`editors/vscode` 扩展与 `v0.8.0` 全平台发版 | 已实现（`v0.8.0` 待合入发版） |
+| **Stage 17** | `v0.9.0` 确定性代码/Schema 转图 | 让真实数据库/代码/接口规格确定性直出零幻觉出版级工程图 | `specdraw import --from auto`、SQL DDL → `er`、`Cargo.toml`/`cargo metadata` → `arch`/`c4`、OpenAPI 3.x → `sequence`/`arch` | 规划中 |
+| **Stage 18** | `v0.10.0` 审美护城河与高价值导出 | 拉开出版级视觉质感差距并打通汇报级可编辑交付物 | 内置纯 SVG `<path>` 技术栈图标库（`icon`）、25+ 高压复杂大图回归与路由精修、原生可编辑 DrawingML `.pptx` 矢量导出 | 规划中 |
 
 ---
 

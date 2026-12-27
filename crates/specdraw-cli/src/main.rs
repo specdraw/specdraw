@@ -7,6 +7,7 @@
 //! - `fmt`         Canonicalize YAML/JSON formatting and optionally prune orphan overrides
 //! - `validate`    Validate one or more IR documents through layout, A* routing & 8 lint gates
 //! - `render`      Render SVG / PNG / PDF artifacts (supports batch files & `--stdout`)
+//! - `md`          Render & CI-check ```` ```specdraw ```` fenced blocks inside Markdown docs
 //! - `watch`       Watch diagram file(s) and re-render on save reusing one bundled engine
 //! - `schema`      Export Draft 2020-12 JSON Schema for the IR v0.1 contract
 //! - `completions` Emit shell completion scripts (`bash`, `zsh`, `fish`, `powershell`)
@@ -14,6 +15,7 @@
 
 mod completions;
 mod mcp;
+mod md;
 mod templates;
 mod watch;
 
@@ -29,10 +31,11 @@ use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
+  fix_document, syntax_error_report, syntax_error_report_from_message,
 };
 use specdraw_core::render::{Engine, RenderTarget};
 
-use crate::mcp::{parse_kind, syntax_error_report};
+use crate::mcp::parse_kind;
 use crate::templates::starter_content;
 
 pub(crate) const MIN_EXPORT_SCALE: f32 = 0.25;
@@ -83,6 +86,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     "fmt" => cmd_fmt(&args[1..]),
     "validate" => cmd_validate(&args[1..]),
     "render" => cmd_render(&args[1..]),
+    "md" => md::cmd_md(&args[1..]),
     "watch" => watch::cmd_watch(&args[1..]),
     "schema" => cmd_schema(&args[1..]),
     "completions" => completions::cmd_completions(&args[1..]),
@@ -112,6 +116,7 @@ SUBCOMMANDS:
   fmt          Canonicalize YAML/JSON formatting and optionally --prune-overrides
   validate     Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
   render       Render SVG / PNG / PDF artifacts (--formats, --themes, --scale, --stdout, batch files)
+  md           Render & CI-check ```specdraw fenced blocks in Markdown (--write, --check, --embed)
   watch        Watch one or more diagram files and re-render on save (reuses single engine)
   schema       Export canonical IR v0.1 JSON Schema (--kind optional)
   completions  Generate shell completions (bash | zsh | fish | powershell)
@@ -555,16 +560,24 @@ fn cmd_fmt(args: &[String]) -> Result<ExitCode, String> {
 fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   let mut inputs: Vec<String> = Vec::new();
   let mut strict = false;
+  let mut auto_fix = false;
+  let mut in_place = false;
+  let mut dry_run = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
-        println!("Usage: specdraw validate <INPUT.specdraw.yaml|->... [--json] [--strict]");
+        println!(
+          "Usage: specdraw validate <INPUT.specdraw.yaml|->... [--json] [--strict] [--fix [--in-place|-i | --dry-run]]"
+        );
         return Ok(ExitCode::SUCCESS);
       }
       "--json" => {}
       "--strict" => strict = true,
+      "--fix" => auto_fix = true,
+      "--in-place" | "-i" => in_place = true,
+      "--dry-run" => dry_run = true,
       val if val.starts_with('-') && val != "-" => {
         return Err(format!("unknown option '{val}' in `validate`"));
       }
@@ -579,20 +592,43 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   if inputs.iter().filter(|p| p.as_str() == "-").count() > 1 {
     return Err("stdin (`-`) can only be specified once in `validate`".into());
   }
+  if (in_place || dry_run) && !auto_fix {
+    return Err("`--in-place` and `--dry-run` require `--fix` in `validate`".into());
+  }
+  if in_place && dry_run {
+    return Err("cannot combine `--in-place` and `--dry-run` in `validate`".into());
+  }
+  if in_place && inputs.iter().any(|p| p == "-") {
+    return Err("cannot use `--in-place` with stdin (`-`) in `validate`".into());
+  }
 
   let mut engine = Engine::bundled();
 
   if inputs.len() == 1 {
-    let raw = read_input(&inputs[0])?;
-    let report = match Document::parse(&raw) {
-      Ok(doc) => engine.validate(&doc),
-      Err(err) => syntax_error_report(err.to_string()),
-    };
+    let input_arg = &inputs[0];
+    let raw = read_input(input_arg)?;
+    if !auto_fix {
+      let report = match Document::parse(&raw) {
+        Ok(doc) => engine.validate(&doc),
+        Err(err) => syntax_error_report(&raw, &err),
+      };
+      println!(
+        "{}",
+        serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+      );
+      let passed = report.ok && (!strict || report.warning_count == 0);
+      return Ok(if passed {
+        ExitCode::SUCCESS
+      } else {
+        ExitCode::FAILURE
+      });
+    }
+
+    let (passed, payload) = validate_and_fix_one(&mut engine, input_arg, &raw, in_place, strict)?;
     println!(
       "{}",
-      serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+      serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
     );
-    let passed = report.ok && (!strict || report.warning_count == 0);
     return Ok(if passed {
       ExitCode::SUCCESS
     } else {
@@ -603,12 +639,39 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   let mut results = Vec::with_capacity(inputs.len());
   let mut passed_count = 0usize;
   for input_arg in &inputs {
+    if auto_fix {
+      match read_input(input_arg) {
+        Ok(raw) => {
+          let (passed, mut payload) =
+            validate_and_fix_one(&mut engine, input_arg, &raw, in_place, strict)?;
+          if passed {
+            passed_count += 1;
+          }
+          if let Some(obj) = payload.as_object_mut() {
+            obj.insert("input".to_owned(), json!(input_arg));
+          }
+          results.push(payload);
+        }
+        Err(err) => {
+          results.push(json!({
+            "input": input_arg,
+            "ok": false,
+            "changed": false,
+            "written": false,
+            "applied_fixes": [],
+            "report": syntax_error_report_from_message(None, err),
+          }));
+        }
+      }
+      continue;
+    }
+
     let report = match read_input(input_arg) {
       Ok(raw) => match Document::parse(&raw) {
         Ok(doc) => engine.validate(&doc),
-        Err(err) => syntax_error_report(err.to_string()),
+        Err(err) => syntax_error_report(&raw, &err),
       },
-      Err(err) => syntax_error_report(err),
+      Err(err) => syntax_error_report_from_message(None, err),
     };
     let passed = report.ok && (!strict || report.warning_count == 0);
     if passed {
@@ -641,6 +704,65 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   } else {
     ExitCode::FAILURE
   })
+}
+
+fn validate_and_fix_one(
+  engine: &mut Engine,
+  input_arg: &str,
+  raw: &str,
+  in_place: bool,
+  strict: bool,
+) -> Result<(bool, serde_json::Value), String> {
+  let doc = match Document::parse(raw) {
+    Ok(d) => d,
+    Err(err) => {
+      let report = syntax_error_report(raw, &err);
+      return Ok((
+        false,
+        json!({
+          "ok": false,
+          "changed": false,
+          "written": false,
+          "applied_fixes": [],
+          "report": report,
+        }),
+      ));
+    }
+  };
+
+  let fix_res = fix_document(engine, &doc);
+  let as_json = detect_is_json(input_arg, raw);
+  let serialized = if as_json {
+    let mut s = fix_res
+      .document
+      .to_json_pretty()
+      .map_err(|e| e.to_string())?;
+    if !s.ends_with('\n') {
+      s.push('\n');
+    }
+    s
+  } else {
+    fix_res.document.to_yaml().map_err(|e| e.to_string())?
+  };
+
+  let mut written = false;
+  if in_place && fix_res.changed {
+    fs::write(input_arg, &serialized)
+      .map_err(|e| format!("failed writing fixed IR to '{input_arg}': {e}"))?;
+    written = true;
+  }
+
+  let passed = fix_res.report.ok && (!strict || fix_res.report.warning_count == 0);
+  let payload = json!({
+    "ok": passed,
+    "changed": fix_res.changed,
+    "written": written,
+    "format": if as_json { "json" } else { "yaml" },
+    "applied_fixes": fix_res.applied_fixes,
+    "fixed_output": if !in_place && fix_res.changed { Some(&serialized) } else { None },
+    "report": fix_res.report,
+  });
+  Ok((passed, payload))
 }
 
 fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
@@ -742,7 +864,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     let doc = match Document::parse(&raw) {
       Ok(d) => d,
       Err(err) => {
-        let rep = syntax_error_report(err.to_string());
+        let rep = syntax_error_report(&raw, &err);
         let encoded = serde_json::to_string_pretty(&rep).map_err(|e| e.to_string())?;
         if to_stdout {
           eprintln!("{encoded}");
@@ -823,7 +945,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         file_entries.push(json!({
           "input": input_arg,
           "ok": false,
-          "report": syntax_error_report(err),
+          "report": syntax_error_report_from_message(None, err),
           "outputs": [],
         }));
         continue;
@@ -836,7 +958,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         file_entries.push(json!({
           "input": input_arg,
           "ok": false,
-          "report": syntax_error_report(err.to_string()),
+          "report": syntax_error_report(&raw, &err),
           "outputs": [],
         }));
         continue;
@@ -901,7 +1023,7 @@ fn parse_output_format_is_json(val: &str) -> Result<bool, String> {
   }
 }
 
-fn detect_is_json(input_arg: &str, raw: &str) -> bool {
+pub(crate) fn detect_is_json(input_arg: &str, raw: &str) -> bool {
   if input_arg != "-"
     && let Some(ext) = Path::new(input_arg).extension().and_then(|e| e.to_str())
   {
@@ -977,6 +1099,24 @@ pub(crate) fn resolve_theme_variants(
   }
 }
 
+fn strip_ir_extension(fname: &str) -> &str {
+  let lower = fname.to_ascii_lowercase();
+  for suffix in [
+    ".specdraw.yaml",
+    ".specdraw.yml",
+    ".specdraw.json",
+    ".specdraw",
+    ".yaml",
+    ".yml",
+    ".json",
+  ] {
+    if lower.ends_with(suffix) && fname.len() > suffix.len() {
+      return &fname[..fname.len() - suffix.len()];
+    }
+  }
+  fname
+}
+
 pub(crate) fn batch_output_stem(doc: &Document, input_arg: &str) -> String {
   if doc.meta.slug != "diagram" && !doc.meta.slug.trim().is_empty() {
     return doc.meta.slug.clone();
@@ -986,14 +1126,7 @@ pub(crate) fn batch_output_stem(doc: &Document, input_arg: &str) -> String {
       .file_name()
       .and_then(|n| n.to_str())
       .unwrap_or("diagram");
-    let stripped = fname
-      .strip_suffix(".specdraw.yaml")
-      .or_else(|| fname.strip_suffix(".specdraw.yml"))
-      .or_else(|| fname.strip_suffix(".specdraw.json"))
-      .or_else(|| fname.strip_suffix(".yaml"))
-      .or_else(|| fname.strip_suffix(".yml"))
-      .or_else(|| fname.strip_suffix(".json"))
-      .unwrap_or(fname);
+    let stripped = strip_ir_extension(fname);
     if !stripped.trim().is_empty() {
       return stripped.to_owned();
     }
@@ -1293,6 +1426,62 @@ mod tests {
       "dot".into(),
     ]);
     assert!(bad.is_err());
+
+    let _ = fs::remove_dir_all(&tmp_dir);
+  }
+
+  #[test]
+  fn specdraw_single_extension_alias_works_for_stem_format_and_validate() {
+    let tmp_dir = env::temp_dir().join(format!("specdraw-alias-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp_dir);
+    fs::create_dir_all(&tmp_dir).expect("create temp dir");
+
+    let starter_yaml = starter_content(DiagramKind::Flowchart, "diagram", false).expect("yaml");
+    let doc = Document::from_yaml(&starter_yaml).expect("parse starter");
+    let starter_json = doc.to_json_pretty().expect("json");
+
+    assert_eq!(batch_output_stem(&doc, "docs/order.specdraw"), "order");
+    assert_eq!(batch_output_stem(&doc, "docs/ORDER.SPECDRAW"), "ORDER");
+    assert_eq!(batch_output_stem(&doc, "docs/order.specdraw.yaml"), "order");
+    assert!(!detect_is_json("order.specdraw", &starter_yaml));
+    assert!(detect_is_json("order.specdraw", &starter_json));
+
+    let yaml_alias = tmp_dir.join("flow-yaml.specdraw");
+    let json_alias = tmp_dir.join("flow-json.specdraw");
+    fs::write(&yaml_alias, &starter_yaml).expect("write yaml .specdraw");
+    fs::write(&json_alias, &starter_json).expect("write json .specdraw");
+
+    assert_eq!(
+      run(&[
+        "validate".into(),
+        yaml_alias.display().to_string(),
+        "--strict".into()
+      ])
+      .expect("validate yaml .specdraw"),
+      ExitCode::SUCCESS
+    );
+    assert_eq!(
+      run(&[
+        "validate".into(),
+        json_alias.display().to_string(),
+        "--strict".into()
+      ])
+      .expect("validate json .specdraw"),
+      ExitCode::SUCCESS
+    );
+
+    // Format in-place preserves JSON encoding on a JSON-encoded `.specdraw` file.
+    assert_eq!(
+      run(&[
+        "fmt".into(),
+        json_alias.display().to_string(),
+        "--in-place".into()
+      ])
+      .expect("fmt json .specdraw"),
+      ExitCode::SUCCESS
+    );
+    let after_fmt = fs::read_to_string(&json_alias).expect("read formatted .specdraw");
+    assert!(after_fmt.trim_start().starts_with('{'));
 
     let _ = fs::remove_dir_all(&tmp_dir);
   }

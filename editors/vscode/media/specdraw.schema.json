@@ -1,0 +1,2922 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Document",
+  "description": "Top-level declarative diagram document envelope (`ir-spec-v0.1` section 2).",
+  "type": "object",
+  "properties": {
+    "canvas": {
+      "description": "Canvas sizing and outer padding.",
+      "$ref": "#/$defs/CanvasConfig",
+      "default": {}
+    },
+    "diagram": {
+      "description": "Semantic diagram payload discriminated by `kind`.",
+      "$ref": "#/$defs/Diagram"
+    },
+    "meta": {
+      "description": "Document metadata and publication attributes.",
+      "$ref": "#/$defs/Meta"
+    },
+    "overrides": {
+      "description": "Optional interactive adjustments separated from semantic topology.",
+      "$ref": "#/$defs/Overrides"
+    },
+    "theme": {
+      "description": "Visual theme preset and whitelisted token overrides.",
+      "$ref": "#/$defs/ThemeConfig",
+      "default": {
+        "preset": "editorial-light"
+      }
+    },
+    "version": {
+      "description": "IR schema version. Must equal `\"0.1\"`.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "meta",
+    "diagram"
+  ],
+  "$defs": {
+    "ArchEdge": {
+      "description": "Orthogonal edge connecting nodes or whole layers (`\"layer:<layer_id>\"`).",
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bidirectional": {
+          "type": "boolean"
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "corridor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Corridor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "end_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "from_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "step": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "to": {
+          "type": "string"
+        },
+        "to_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "via": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "ArchLayer": {
+      "description": "Horizontal swimlane inside an architecture diagram.",
+      "type": "object",
+      "properties": {
+        "height_weight": {
+          "type": "number",
+          "format": "float"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchNode"
+          }
+        },
+        "tone": {
+          "$ref": "#/$defs/Tone"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "tone",
+        "nodes"
+      ]
+    },
+    "ArchNode": {
+      "description": "Node placed on the 12-column grid of an `ArchLayer`.",
+      "type": "object",
+      "properties": {
+        "col": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "dashed": {
+          "type": "boolean"
+        },
+        "enclose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "shape": {
+          "$ref": "#/$defs/ArchShape"
+        },
+        "span": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "subtitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "ArchShape": {
+      "description": "Semantic visual shape for an architecture node.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "card",
+        "queue",
+        "macro",
+        "kernel",
+        "database",
+        "container",
+        "cloud",
+        "gateway",
+        "cache",
+        "user"
+      ]
+    },
+    "C4Boundary": {
+      "description": "Dashed scope boundary enclosing C4 elements or nested boundaries.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/C4BoundaryKind"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "C4BoundaryKind": {
+      "description": "Semantic scope kind for a dashed C4 boundary frame.",
+      "type": "string",
+      "enum": [
+        "enterprise",
+        "system",
+        "container",
+        "boundary"
+      ]
+    },
+    "C4Element": {
+      "description": "Architectural node inside a C4 diagram (Person, System, Container, Component, Database, or Queue).",
+      "type": "object",
+      "properties": {
+        "boundary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "external": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/C4ElementKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "technology": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "C4ElementKind": {
+      "description": "Semantic architectural element kind in a C4 diagram.",
+      "type": "string",
+      "enum": [
+        "person",
+        "external_person",
+        "system",
+        "external_system",
+        "container",
+        "component",
+        "database",
+        "queue"
+      ]
+    },
+    "C4Level": {
+      "description": "Abstraction zoom level of a C4 software architecture diagram.",
+      "type": "string",
+      "enum": [
+        "context",
+        "container",
+        "component"
+      ]
+    },
+    "C4Relation": {
+      "description": "Directed relationship between two C4 elements with optional protocol/transport tag.",
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bidirectional": {
+          "type": "boolean"
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "corridor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Corridor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "end_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "from_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "technology": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "to_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "CanvasConfig": {
+      "description": "Canvas dimension hints and outer padding.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "padding": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Cardinality": {
+      "description": "Crow's-foot cardinality notation at each end of an ER relationship.",
+      "type": "string",
+      "enum": [
+        "one",
+        "zero_or_one",
+        "one_or_more",
+        "zero_or_more"
+      ]
+    },
+    "ClassMember": {
+      "description": "Single attribute or method entry inside a UML class compartment.",
+      "type": "object",
+      "properties": {
+        "is_static": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "visibility": {
+          "$ref": "#/$defs/Visibility"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "ClassNode": {
+      "description": "Compartmentalized UML class / interface / trait / enum box.",
+      "type": "object",
+      "properties": {
+        "attributes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClassMember"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClassMember"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "package": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stereotype": {
+          "$ref": "#/$defs/ClassStereotype"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "ClassPackage": {
+      "description": "Nestable package container grouping related classes or traits.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "ClassRelation": {
+      "description": "Relationship edge between two UML classes.",
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "corridor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Corridor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "end_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "from_cardinality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ClassRelationKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "to_cardinality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "ClassRelationKind": {
+      "description": "UML structural relationship kind with dedicated endpoint markers.",
+      "type": "string",
+      "enum": [
+        "inheritance",
+        "realization",
+        "composition",
+        "aggregation",
+        "association",
+        "link",
+        "dependency"
+      ]
+    },
+    "ClassStereotype": {
+      "description": "Semantic UML stereotype displayed in a class header.",
+      "type": "string",
+      "enum": [
+        "class",
+        "interface",
+        "abstract",
+        "enum",
+        "struct",
+        "trait",
+        "service"
+      ]
+    },
+    "Corridor": {
+      "description": "Outer routing corridor for long skip or back-edges.",
+      "type": "string",
+      "enum": [
+        "left",
+        "right",
+        "top",
+        "bottom"
+      ]
+    },
+    "Diagram": {
+      "description": "Tagged union of all declarative diagram payloads.",
+      "oneOf": [
+        {
+          "description": "Layered architecture diagram (`kind: \"arch\"`).",
+          "type": "object",
+          "properties": {
+            "edges": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ArchEdge"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "arch"
+            },
+            "layers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ArchLayer"
+              }
+            },
+            "legend": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LegendItem"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "layers"
+          ]
+        },
+        {
+          "description": "Recursive mindmap diagram (`kind: \"mindmap\"`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "mindmap"
+            },
+            "layout": {
+              "$ref": "#/$defs/MindmapLayout"
+            },
+            "relations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MindmapRelation"
+              }
+            },
+            "root": {
+              "$ref": "#/$defs/MindmapNode"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "root"
+          ]
+        },
+        {
+          "description": "UML sequence diagram (`kind: \"sequence\"`).",
+          "type": "object",
+          "properties": {
+            "autonumber": {
+              "type": "boolean"
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SeqEvent"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "sequence"
+            },
+            "participants": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Participant"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "participants",
+            "events"
+          ]
+        },
+        {
+          "description": "Flowchart diagram (`kind: \"flowchart\"`), supporting nested subgraphs and cycles.",
+          "type": "object",
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/FlowDirection"
+            },
+            "edges": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FlowEdge"
+              }
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FlowGroup"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "flowchart"
+            },
+            "nodes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FlowNode"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "nodes"
+          ]
+        },
+        {
+          "description": "UML class diagram (`kind: \"class\"`), supporting packages, stereotypes,\nvisibility-prefixed attributes/methods, and UML relationship markers.",
+          "type": "object",
+          "properties": {
+            "classes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ClassNode"
+              }
+            },
+            "direction": {
+              "$ref": "#/$defs/FlowDirection"
+            },
+            "kind": {
+              "type": "string",
+              "const": "class"
+            },
+            "packages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ClassPackage"
+              }
+            },
+            "relations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ClassRelation"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "classes"
+          ]
+        },
+        {
+          "description": "Entity-Relationship schema diagram (`kind: \"er\"`).",
+          "type": "object",
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/FlowDirection"
+            },
+            "entities": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ErEntity"
+              }
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ErGroup"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "er"
+            },
+            "relations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ErRelation"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "entities"
+          ]
+        },
+        {
+          "description": "UML finite state machine diagram (`kind: \"state\"`).",
+          "type": "object",
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/FlowDirection"
+            },
+            "kind": {
+              "type": "string",
+              "const": "state"
+            },
+            "regions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StateRegion"
+              }
+            },
+            "states": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StateNode"
+              }
+            },
+            "transitions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StateTransition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "states"
+          ]
+        },
+        {
+          "description": "C4 Software Architecture Model diagram (`kind: \"c4\"`).",
+          "type": "object",
+          "properties": {
+            "boundaries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/C4Boundary"
+              }
+            },
+            "direction": {
+              "$ref": "#/$defs/FlowDirection"
+            },
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/C4Element"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "c4"
+            },
+            "level": {
+              "$ref": "#/$defs/C4Level"
+            },
+            "relations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/C4Relation"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "elements"
+          ]
+        },
+        {
+          "description": "Publication-grade Gantt chart / engineering roadmap (`kind: \"gantt\"`).",
+          "type": "object",
+          "properties": {
+            "dependencies": {
+              "description": "Optional explicit dependency connectors (supplementing or styling `task.after` links).",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GanttDependency"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "gantt"
+            },
+            "sections": {
+              "description": "Optional horizontal swimlanes grouping tasks vertically.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GanttSection"
+              }
+            },
+            "tasks": {
+              "description": "Ordered tasks and milestones placed along the timeline.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GanttTask"
+              }
+            },
+            "tick_unit": {
+              "description": "Time-axis tick granularity (`auto` picks day/week/month/quarter by total span).",
+              "$ref": "#/$defs/GanttTickUnit"
+            },
+            "today": {
+              "description": "Optional vertical today / reference date baseline (`YYYY-MM-DD`).",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "tasks"
+          ]
+        }
+      ]
+    },
+    "EdgeKind": {
+      "description": "Shared connector line semantics.",
+      "type": "string",
+      "enum": [
+        "main",
+        "normal",
+        "dashed",
+        "error"
+      ]
+    },
+    "EdgeLineStyle": {
+      "description": "Explicit connector stroke style usable across all 7 diagram kinds.",
+      "type": "string",
+      "enum": [
+        "solid",
+        "dashed",
+        "dotted",
+        "thick"
+      ]
+    },
+    "EdgeMarker": {
+      "description": "Explicit connector endpoint marker usable symmetrically on both start and end\nof any edge across all 7 diagram kinds.",
+      "type": "string",
+      "enum": [
+        "none",
+        "arrow",
+        "open_arrow",
+        "hollow_triangle",
+        "filled_diamond",
+        "hollow_diamond",
+        "cross",
+        "dot",
+        "er_one",
+        "er_zero_one",
+        "er_one_more",
+        "er_zero_more"
+      ]
+    },
+    "EdgeOverride": {
+      "description": "Per-edge routing, waypoints, color, flow animation, and label offset override.",
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "corridor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Corridor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "end_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "label_dx": {
+          "type": "number",
+          "format": "double"
+        },
+        "label_dy": {
+          "type": "number",
+          "format": "double"
+        },
+        "line_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waypoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Waypoint"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ErColumn": {
+      "description": "Single column / attribute row inside an ER entity table.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErKeyKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nullable": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "data_type"
+      ]
+    },
+    "ErEntity": {
+      "description": "Database table / entity node in an ER diagram.",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ErColumn"
+          }
+        },
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "ErGroup": {
+      "description": "Optional domain / schema grouping frame for ER entities.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "ErKeyKind": {
+      "description": "Relational key constraint badge displayed on an ER column row.",
+      "type": "string",
+      "enum": [
+        "pk",
+        "fk",
+        "uk"
+      ]
+    },
+    "ErRelation": {
+      "description": "Crow's-foot relationship connecting two ER entities.",
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "corridor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Corridor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "end_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "from_card": {
+          "$ref": "#/$defs/Cardinality"
+        },
+        "from_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identifying": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "to_card": {
+          "$ref": "#/$defs/Cardinality"
+        },
+        "to_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "FlowDirection": {
+      "description": "Primary flow direction for a flowchart.",
+      "type": "string",
+      "enum": [
+        "tb",
+        "lr",
+        "bt",
+        "rl"
+      ]
+    },
+    "FlowEdge": {
+      "description": "Directed edge between two flowchart nodes (including retry / back-edges).",
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bidirectional": {
+          "type": "boolean"
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "corridor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Corridor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "end_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "from_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "to_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "FlowGroup": {
+      "description": "Nestable subgraph container inside a flowchart.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "FlowNode": {
+      "description": "Node inside a flowchart.",
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "shape": {
+          "$ref": "#/$defs/FlowShape"
+        },
+        "subtitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "FlowShape": {
+      "description": "Semantic flowchart node shape.",
+      "type": "string",
+      "enum": [
+        "start",
+        "end",
+        "process",
+        "decision",
+        "io",
+        "database",
+        "queue",
+        "subroutine",
+        "cloud",
+        "gateway",
+        "cache",
+        "user"
+      ]
+    },
+    "GanttDependency": {
+      "description": "Optional explicit dependency connector between two Gantt tasks with full inline styling.",
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "GanttSection": {
+      "description": "Horizontal swimlane grouping related tasks in a Gantt roadmap.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "GanttTask": {
+      "description": "Single task bar or milestone diamond placed along the Gantt timeline.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "duration": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "owner": {
+          "description": "Optional owner / team / release tag shown beside or inside the bar.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "progress": {
+          "description": "Optional completion percentage (`0..=100`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "section": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/GanttTaskStatus"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "GanttTaskStatus": {
+      "description": "Lifecycle status of a Gantt task bar or milestone.",
+      "type": "string",
+      "enum": [
+        "planned",
+        "active",
+        "done",
+        "critical",
+        "milestone"
+      ]
+    },
+    "GanttTickUnit": {
+      "description": "Scale / tick granularity hint for a Gantt chart time axis.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "day",
+        "week",
+        "month",
+        "quarter"
+      ]
+    },
+    "LegendItem": {
+      "description": "Legend entry displayed at the bottom-right corner of an architecture diagram.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/EdgeKind"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "label"
+      ]
+    },
+    "MessageKind": {
+      "description": "Message arrow style.",
+      "type": "string",
+      "enum": [
+        "sync",
+        "async",
+        "return",
+        "error"
+      ]
+    },
+    "Meta": {
+      "description": "Document metadata and publication/SEO fields.",
+      "type": "object",
+      "properties": {
+        "alt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "caption": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "domain": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "forbidden": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "slug": {
+          "type": "string"
+        },
+        "stack": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ]
+    },
+    "MindmapLayout": {
+      "description": "Overall mindmap growth direction.",
+      "type": "string",
+      "enum": [
+        "balanced",
+        "right",
+        "left"
+      ]
+    },
+    "MindmapNode": {
+      "description": "Recursive node inside a mindmap outline tree.",
+      "type": "object",
+      "properties": {
+        "badge": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MindmapNode"
+          }
+        },
+        "collapsed": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MindmapSide"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "MindmapRelation": {
+      "description": "Cross-branch association between two mindmap nodes (dashed by default).",
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "MindmapSide": {
+      "description": "Explicit branch side for top-level mindmap children.",
+      "type": "string",
+      "enum": [
+        "left",
+        "right"
+      ]
+    },
+    "NodeOverride": {
+      "description": "Per-node absolute position pin, layout delta, and interactive state override.",
+      "type": "object",
+      "properties": {
+        "collapsed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "dx": {
+          "type": "number",
+          "format": "double"
+        },
+        "dy": {
+          "type": "number",
+          "format": "double"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "x": {
+          "description": "Optional pinned pre-expansion top-left X coordinate in canvas pixels.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "y": {
+          "description": "Optional pinned pre-expansion top-left Y coordinate in canvas pixels.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "NotePosition": {
+      "description": "Relative placement of a sequence note.",
+      "type": "string",
+      "enum": [
+        "over",
+        "left",
+        "right"
+      ]
+    },
+    "Overrides": {
+      "description": "Interactive visual adjustments decoupled from semantic `diagram` content.",
+      "type": "object",
+      "properties": {
+        "edges": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/EdgeOverride"
+          }
+        },
+        "nodes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/NodeOverride"
+          }
+        },
+        "viewport": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewportState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Participant": {
+      "description": "Ordered lifeline participant from left to right.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ParticipantKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "ParticipantKind": {
+      "description": "Visual role icon / header style for a sequence lifeline participant.",
+      "type": "string",
+      "enum": [
+        "actor",
+        "client",
+        "service",
+        "database",
+        "queue",
+        "external"
+      ]
+    },
+    "SeqBranch": {
+      "description": "Secondary branch inside an `alt` or `par` combined fragment.",
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeqEvent"
+          }
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "events"
+      ]
+    },
+    "SeqEvent": {
+      "description": "Sequence interaction event discriminated by `type`.",
+      "oneOf": [
+        {
+          "description": "Message passing between two participants (or self-call when `from == to`).",
+          "type": "object",
+          "properties": {
+            "activate": {
+              "type": "boolean"
+            },
+            "animated": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "color": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "deactivate": {
+              "type": "boolean"
+            },
+            "end_marker": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EdgeMarker"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "from": {
+              "type": "string"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "$ref": "#/$defs/MessageKind"
+            },
+            "label": {
+              "type": "string"
+            },
+            "line_style": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EdgeLineStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "start_marker": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EdgeMarker"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "to": {
+              "type": "string"
+            },
+            "tone": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Tone"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "message"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "from",
+            "to",
+            "label"
+          ]
+        },
+        {
+          "description": "Combined fragment (`alt`/`opt`/`loop`/`par`/`critical`/`break`) with optional branches.",
+          "type": "object",
+          "properties": {
+            "else_branches": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SeqBranch"
+              }
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SeqEvent"
+              }
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "$ref": "#/$defs/SeqGroupKind"
+            },
+            "label": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "group"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "kind",
+            "label",
+            "events"
+          ]
+        },
+        {
+          "description": "Annotation note placed over or beside one or more participants.",
+          "type": "object",
+          "properties": {
+            "over": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "position": {
+              "$ref": "#/$defs/NotePosition"
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "note"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "over",
+            "text"
+          ]
+        },
+        {
+          "description": "Full-width phase separator across all lifelines.",
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "divider"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "label"
+          ]
+        }
+      ]
+    },
+    "SeqGroupKind": {
+      "description": "Combined fragment operator kind.",
+      "type": "string",
+      "enum": [
+        "alt",
+        "opt",
+        "loop",
+        "par",
+        "critical",
+        "break"
+      ]
+    },
+    "Side": {
+      "description": "Node attachment port side.",
+      "type": "string",
+      "enum": [
+        "top",
+        "bottom",
+        "left",
+        "right"
+      ]
+    },
+    "StateKind": {
+      "description": "UML state or pseudostate node kind.",
+      "type": "string",
+      "enum": [
+        "initial",
+        "final",
+        "normal",
+        "choice",
+        "fork_join"
+      ]
+    },
+    "StateNode": {
+      "description": "State or pseudostate inside a state machine diagram.",
+      "type": "object",
+      "properties": {
+        "entry_action": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exit_action": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/StateKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "region": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "StateRegion": {
+      "description": "Composite parent state / orthogonal region enclosing nested child states.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "StateTransition": {
+      "description": "Directed state transition supporting UML `event [guard] / action` triggers.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "animated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "corridor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Corridor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "end_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "from_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "guard": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind"
+        },
+        "line_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_marker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "to_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "ThemeConfig": {
+      "description": "Document theme selection and optional token overrides.",
+      "type": "object",
+      "properties": {
+        "palette": {
+          "type": "string"
+        },
+        "preset": {
+          "$ref": "#/$defs/ThemePreset",
+          "default": "editorial-light"
+        },
+        "tokens": {
+          "$ref": "#/$defs/ThemeTokens"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ThemePreset": {
+      "description": "Built-in aesthetic theme preset.",
+      "type": "string",
+      "enum": [
+        "editorial-light",
+        "editorial-dark",
+        "blueprint",
+        "academic",
+        "sketch"
+      ]
+    },
+    "ThemeTokens": {
+      "description": "Whitelisted visual token overrides (`ir-spec-v0.1` section 2).",
+      "type": "object",
+      "properties": {
+        "accent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bg": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "border": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ink": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "muted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surface": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Tone": {
+      "description": "Shared cross-diagram semantic color tone.",
+      "type": "string",
+      "enum": [
+        "blue",
+        "green",
+        "purple",
+        "amber",
+        "red",
+        "teal",
+        "slate",
+        "neutral"
+      ]
+    },
+    "ViewportState": {
+      "description": "Saved Desktop Studio viewport zoom and pan state (ignored by headless CLI export).",
+      "type": "object",
+      "properties": {
+        "pan_x": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "pan_y": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "zoom": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Visibility": {
+      "description": "UML member visibility marker (`+`, `-`, `#`, `~`).",
+      "type": "string",
+      "enum": [
+        "public",
+        "private",
+        "protected",
+        "package"
+      ]
+    },
+    "Waypoint": {
+      "description": "Explicit orthogonal bend point in pre-expansion canvas coordinates.",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ]
+    }
+  }
+}

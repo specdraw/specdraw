@@ -15,10 +15,9 @@ use std::time::{Duration, Instant};
 
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use serde_json::json;
-use specdraw_core::ir::Document;
+use specdraw_core::ir::{Document, syntax_error_report, syntax_error_report_from_message};
 use specdraw_core::render::{Engine, RenderTarget};
 
-use crate::mcp::syntax_error_report;
 use crate::{
   batch_output_stem, parse_formats_arg, render_document_variants, resolve_theme_variants,
   validate_export_scale, validate_themes_arg,
@@ -351,7 +350,10 @@ fn render_watched_target(
         "input": target.display,
         "ok": false,
         "outputs": [],
-        "report": syntax_error_report(format!("failed reading '{}': {err}", target.display)),
+        "report": syntax_error_report_from_message(
+          None,
+          format!("failed reading '{}': {err}", target.display),
+        ),
       });
     }
   };
@@ -365,7 +367,7 @@ fn render_watched_target(
         "input": target.display,
         "ok": false,
         "outputs": [],
-        "report": syntax_error_report(err.to_string()),
+        "report": syntax_error_report(&raw, &err),
       });
     }
   };

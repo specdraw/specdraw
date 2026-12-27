@@ -3,12 +3,15 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::IR_VERSION;
-use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
+use crate::diagnostics::{
+  Diagnostic, DiagnosticCode, SummaryGroup, ValidationMetrics, ValidationReport, ValidationSummary,
+};
 use crate::ir::gantt_time::{CivilDate, parse_duration_days};
 use crate::ir::{
-  ArchDiagram, C4Diagram, ClassDiagram, Diagram, Document, EdgeOverride, ErDiagram,
-  FlowchartDiagram, GanttDiagram, MindmapDiagram, MindmapNode, NodeOverride, SeqEvent,
-  SequenceDiagram, StateDiagram, ViewportState, deterministic_edge_key, normalize_hex_color,
+  ArchDiagram, C4Diagram, ClassDiagram, Diagram, Document, EdgeKind, EdgeOverride, ErDiagram,
+  FlowShape, FlowchartDiagram, GanttDiagram, MindmapDiagram, MindmapNode, NodeOverride, SeqEvent,
+  SequenceDiagram, StateDiagram, StateKind, ViewportState, deterministic_edge_key,
+  normalize_hex_color,
 };
 
 /// Minimum allowed explicit `canvas.width` / `canvas.height` in SVG px.
@@ -85,7 +88,12 @@ pub fn validate_document(doc: &Document) -> ValidationReport {
     Diagram::Gantt(gantt) => validate_gantt(gantt, &mut diagnostics),
   };
 
-  check_forbidden_tokens(doc, &mut diagnostics);
+  let texts = collect_document_texts(doc);
+  check_forbidden_tokens(doc, &texts, &mut diagnostics);
+  check_placeholder_texts(&texts, &mut diagnostics);
+
+  let disconnected_ids = check_semantic_graph_quality(doc, &mut diagnostics);
+  let summary = build_validation_summary(doc, &disconnected_ids);
 
   let resolved = resolve_overrides(doc);
   diagnostics.extend(resolved.warnings);
@@ -102,7 +110,7 @@ pub fn validate_document(doc: &Document) -> ValidationReport {
     crossings: None,
   };
 
-  ValidationReport::from_parts(diagnostics, metrics)
+  ValidationReport::from_parts(diagnostics, metrics).with_summary(summary)
 }
 
 /// Resolves `doc.overrides` against the IDs present in `doc.diagram`, retaining
@@ -1496,18 +1504,7 @@ fn dfs_cycle<'a>(
   state.insert(node, 2);
 }
 
-fn check_forbidden_tokens(doc: &Document, out: &mut Vec<Diagnostic>) {
-  let forbidden: Vec<&str> = doc
-    .meta
-    .forbidden
-    .iter()
-    .map(String::as_str)
-    .filter(|t| !t.trim().is_empty())
-    .collect();
-  if forbidden.is_empty() {
-    return;
-  }
-
+fn collect_document_texts(doc: &Document) -> Vec<(Option<String>, String)> {
   let mut texts: Vec<(Option<String>, String)> = vec![
     (None, doc.meta.title.clone()),
     (None, doc.effective_caption()),
@@ -1697,6 +1694,25 @@ fn check_forbidden_tokens(doc: &Document, out: &mut Vec<Diagnostic>) {
     }
   }
 
+  texts
+}
+
+fn check_forbidden_tokens(
+  doc: &Document,
+  texts: &[(Option<String>, String)],
+  out: &mut Vec<Diagnostic>,
+) {
+  let forbidden: Vec<&str> = doc
+    .meta
+    .forbidden
+    .iter()
+    .map(String::as_str)
+    .filter(|t| !t.trim().is_empty())
+    .collect();
+  if forbidden.is_empty() {
+    return;
+  }
+
   let mut reported: HashSet<(Option<String>, &str)> = HashSet::new();
   for (target_id, text) in texts {
     for &token in &forbidden {
@@ -1710,6 +1726,836 @@ fn check_forbidden_tokens(doc: &Document, out: &mut Vec<Diagnostic>) {
       }
     }
   }
+}
+
+/// Checks for AI placeholder labels (`TODO`, `TBD`, `FIXME`, `XXX`, `...`, `待补充`, etc.)
+/// using strict word-boundary matching to avoid false positives.
+fn check_placeholder_texts(texts: &[(Option<String>, String)], out: &mut Vec<Diagnostic>) {
+  let mut reported: HashSet<(Option<String>, &'static str)> = HashSet::new();
+  // Skip synthesized caption/alt entries (indices 1 & 2) so a placeholder in `meta.title`
+  // is reported once on `meta.title` rather than repeated across derived metadata.
+  for (idx, (target_id, text)) in texts.iter().enumerate() {
+    if matches!(idx, 1 | 2) {
+      continue;
+    }
+    if let Some(token) = find_placeholder_token(text)
+      && reported.insert((target_id.clone(), token))
+    {
+      out.push(Diagnostic::warning(
+        DiagnosticCode::PlaceholderText,
+        target_id.clone(),
+        format!("Placeholder token '{token}' found in label '{text}'"),
+        format!(
+          "Replace placeholder '{token}' with concrete domain terminology before publishing."
+        ),
+      ));
+    }
+  }
+}
+
+fn find_placeholder_token(text: &str) -> Option<&'static str> {
+  let trimmed = text.trim();
+  if trimmed.is_empty() {
+    return None;
+  }
+  if matches!(trimmed, "..." | "…" | "???") {
+    return Some("...");
+  }
+  if trimmed.ends_with(": ...")
+    || trimmed.ends_with("：...")
+    || trimmed.ends_with(" - ...")
+    || trimmed.ends_with(" ...")
+  {
+    return Some("...");
+  }
+
+  for zh in ["待补充", "待完善", "待定", "占位符"] {
+    if trimmed.contains(zh) {
+      return Some(zh);
+    }
+  }
+
+  let lower = trimmed.to_ascii_lowercase();
+  if lower.contains("lorem ipsum") {
+    return Some("lorem ipsum");
+  }
+  if matches!(
+    lower.as_str(),
+    "placeholder" | "<placeholder>" | "[placeholder]" | "{placeholder}"
+  ) {
+    return Some("placeholder");
+  }
+
+  ["todo", "tbd", "fixme", "xxx"]
+    .into_iter()
+    .find(|&word| contains_ascii_word(&lower, word))
+}
+
+fn contains_ascii_word(haystack_lower: &str, word_lower: &str) -> bool {
+  let h = haystack_lower.as_bytes();
+  let w = word_lower.as_bytes();
+  if w.is_empty() || h.len() < w.len() {
+    return false;
+  }
+  let mut start = 0;
+  while let Some(rel) = haystack_lower[start..].find(word_lower) {
+    let abs = start + rel;
+    let left_ok = abs == 0 || !is_ascii_word_byte(h[abs - 1]);
+    let right_idx = abs + w.len();
+    let right_ok = right_idx == h.len() || !is_ascii_word_byte(h[right_idx]);
+    if left_ok && right_ok {
+      return true;
+    }
+    start = abs + 1;
+  }
+  false
+}
+
+fn is_ascii_word_byte(b: u8) -> bool {
+  b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn normalize_edge_label(label: Option<&str>) -> String {
+  label
+    .map(|s| {
+      s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+    })
+    .unwrap_or_default()
+}
+
+/// Runs AI semantic quality warnings (`DISCONNECTED_NODE`, `DUPLICATE_EDGE`,
+/// `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`) and returns any disconnected /
+/// unused node IDs in deterministic document order for [`ValidationSummary`].
+fn check_semantic_graph_quality(doc: &Document, out: &mut Vec<Diagnostic>) -> Vec<String> {
+  match &doc.diagram {
+    Diagram::Arch(arch) => check_semantic_arch(arch, out),
+    Diagram::Flowchart(flow) => check_semantic_flowchart(flow, out),
+    Diagram::Class(class) => check_semantic_class(class, out),
+    Diagram::Er(er) => check_semantic_er(er, out),
+    Diagram::State(state) => check_semantic_state(state, out),
+    Diagram::C4(c4) => check_semantic_c4(c4, out),
+    Diagram::Sequence(seq) => check_semantic_sequence(seq, out),
+    Diagram::Mindmap(mm) => {
+      check_duplicate_edges_generic(
+        mm.relations.iter().map(|r| {
+          (
+            r.id.as_deref(),
+            r.from.as_str(),
+            r.to.as_str(),
+            normalize_edge_label(r.label.as_deref()),
+          )
+        }),
+        out,
+      );
+      Vec::new()
+    }
+    Diagram::Gantt(gantt) => {
+      check_duplicate_edges_generic(
+        gantt.dependencies.iter().map(|d| {
+          (
+            d.id.as_deref(),
+            d.from.as_str(),
+            d.to.as_str(),
+            normalize_edge_label(d.label.as_deref()),
+          )
+        }),
+        out,
+      );
+      Vec::new()
+    }
+  }
+}
+
+fn check_duplicate_edges_generic<'a, I>(edges: I, out: &mut Vec<Diagnostic>)
+where
+  I: Iterator<Item = (Option<&'a str>, &'a str, &'a str, String)>,
+{
+  let mut seen: HashSet<(&'a str, &'a str, String)> = HashSet::new();
+  let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
+  for (explicit_id, from, to, sig) in edges {
+    let occ = next_pair_index(&mut pair_counts, from, to, explicit_id.is_some());
+    let key = deterministic_edge_key(explicit_id, from, to, occ);
+    if !seen.insert((from, to, sig.clone())) {
+      let label_note = if sig.is_empty() {
+        String::new()
+      } else {
+        format!(" with identical label/signature '{sig}'")
+      };
+      out.push(Diagnostic::warning(
+        DiagnosticCode::DuplicateEdge,
+        Some(key),
+        format!("Duplicate parallel edge from '{from}' to '{to}'{label_note}"),
+        "Merge redundant parallel edges or differentiate their labels/semantics.",
+      ));
+    }
+  }
+}
+
+fn emit_disconnected_warnings(
+  all_nodes: &[&str],
+  connected: &HashSet<&str>,
+  out: &mut Vec<Diagnostic>,
+) -> Vec<String> {
+  if all_nodes.len() < 2 {
+    return Vec::new();
+  }
+  let mut disconnected = Vec::new();
+  for &nid in all_nodes {
+    if !nid.trim().is_empty() && !connected.contains(nid) {
+      disconnected.push(nid.to_owned());
+      out.push(Diagnostic::warning(
+        DiagnosticCode::DisconnectedNode,
+        Some(nid.to_owned()),
+        format!("Node '{nid}' is disconnected (has no incoming or outgoing edges)"),
+        format!("Connect '{nid}' to the main flow with an edge, or remove it if unused."),
+      ));
+    }
+  }
+  disconnected
+}
+
+fn check_semantic_arch(arch: &ArchDiagram, out: &mut Vec<Diagnostic>) -> Vec<String> {
+  check_duplicate_edges_generic(
+    arch.edges.iter().map(|e| {
+      (
+        e.id.as_deref(),
+        e.from.as_str(),
+        e.to.as_str(),
+        normalize_edge_label(e.label.as_deref()),
+      )
+    }),
+    out,
+  );
+
+  let mut all_nodes: Vec<&str> = Vec::new();
+  let mut layer_members: HashMap<&str, Vec<&str>> = HashMap::new();
+  let mut enclosed_by: HashMap<&str, Vec<&str>> = HashMap::new();
+  let mut containers: HashSet<&str> = HashSet::new();
+
+  for layer in &arch.layers {
+    let members = layer_members.entry(layer.id.as_str()).or_default();
+    for node in &layer.nodes {
+      all_nodes.push(node.id.as_str());
+      members.push(node.id.as_str());
+      if !node.enclose.is_empty() {
+        containers.insert(node.id.as_str());
+        for child in &node.enclose {
+          enclosed_by
+            .entry(node.id.as_str())
+            .or_default()
+            .push(child.as_str());
+        }
+      }
+    }
+  }
+
+  let mut connected: HashSet<&str> = HashSet::new();
+  // Container nodes participate via containment.
+  for &cid in &containers {
+    connected.insert(cid);
+  }
+  for edge in &arch.edges {
+    for ep in [edge.from.as_str(), edge.to.as_str()] {
+      if let Some(lid) = ep.strip_prefix("layer:") {
+        if let Some(members) = layer_members.get(lid) {
+          for &m in members {
+            connected.insert(m);
+          }
+        }
+      } else {
+        connected.insert(ep);
+        if let Some(children) = enclosed_by.get(ep) {
+          for &child in children {
+            connected.insert(child);
+          }
+        }
+      }
+    }
+    if let Some(via) = edge.via.as_deref() {
+      connected.insert(via);
+    }
+  }
+
+  emit_disconnected_warnings(&all_nodes, &connected, out)
+}
+
+fn check_semantic_flowchart(flow: &FlowchartDiagram, out: &mut Vec<Diagnostic>) -> Vec<String> {
+  check_duplicate_edges_generic(
+    flow.edges.iter().map(|e| {
+      (
+        e.id.as_deref(),
+        e.from.as_str(),
+        e.to.as_str(),
+        normalize_edge_label(e.label.as_deref()),
+      )
+    }),
+    out,
+  );
+
+  let mut connected: HashSet<&str> = HashSet::new();
+  let mut out_degree: HashMap<&str, usize> = HashMap::new();
+  for edge in &flow.edges {
+    connected.insert(edge.from.as_str());
+    connected.insert(edge.to.as_str());
+    *out_degree.entry(edge.from.as_str()).or_insert(0) += 1;
+  }
+
+  for node in &flow.nodes {
+    if node.shape == FlowShape::Decision {
+      let deg = out_degree.get(node.id.as_str()).copied().unwrap_or(0);
+      if deg < 2 {
+        out.push(Diagnostic::warning(
+          DiagnosticCode::IncompleteDecision,
+          Some(node.id.clone()),
+          format!(
+            "Decision node '{}' has only {deg} outgoing branch(es) (expected >= 2)",
+            node.id
+          ),
+          "Add at least 2 labeled outgoing branches (e.g. Yes / No) or change `shape` to `process`.",
+        ));
+      }
+    }
+  }
+
+  let all_nodes: Vec<&str> = flow.nodes.iter().map(|n| n.id.as_str()).collect();
+  emit_disconnected_warnings(&all_nodes, &connected, out)
+}
+
+fn check_semantic_class(class: &ClassDiagram, out: &mut Vec<Diagnostic>) -> Vec<String> {
+  check_duplicate_edges_generic(
+    class.relations.iter().map(|r| {
+      (
+        r.id.as_deref(),
+        r.from.as_str(),
+        r.to.as_str(),
+        format!("{:?}:{}", r.kind, normalize_edge_label(r.label.as_deref())),
+      )
+    }),
+    out,
+  );
+  let mut connected: HashSet<&str> = HashSet::new();
+  for rel in &class.relations {
+    connected.insert(rel.from.as_str());
+    connected.insert(rel.to.as_str());
+  }
+  let all_nodes: Vec<&str> = class.classes.iter().map(|c| c.id.as_str()).collect();
+  emit_disconnected_warnings(&all_nodes, &connected, out)
+}
+
+fn check_semantic_er(er: &ErDiagram, out: &mut Vec<Diagnostic>) -> Vec<String> {
+  check_duplicate_edges_generic(
+    er.relations.iter().map(|r| {
+      (
+        r.id.as_deref(),
+        r.from.as_str(),
+        r.to.as_str(),
+        format!(
+          "{:?}:{:?}:{}",
+          r.from_card,
+          r.to_card,
+          normalize_edge_label(r.label.as_deref())
+        ),
+      )
+    }),
+    out,
+  );
+  let mut connected: HashSet<&str> = HashSet::new();
+  for rel in &er.relations {
+    connected.insert(rel.from.as_str());
+    connected.insert(rel.to.as_str());
+  }
+  let all_nodes: Vec<&str> = er.entities.iter().map(|e| e.id.as_str()).collect();
+  emit_disconnected_warnings(&all_nodes, &connected, out)
+}
+
+fn check_semantic_state(state: &StateDiagram, out: &mut Vec<Diagnostic>) -> Vec<String> {
+  check_duplicate_edges_generic(
+    state.transitions.iter().map(|t| {
+      (
+        t.id.as_deref(),
+        t.from.as_str(),
+        t.to.as_str(),
+        normalize_edge_label(t.formatted_label().as_deref()),
+      )
+    }),
+    out,
+  );
+  let mut connected: HashSet<&str> = HashSet::new();
+  let mut out_degree: HashMap<&str, usize> = HashMap::new();
+  for tr in &state.transitions {
+    connected.insert(tr.from.as_str());
+    connected.insert(tr.to.as_str());
+    *out_degree.entry(tr.from.as_str()).or_insert(0) += 1;
+  }
+  for s in &state.states {
+    if s.kind == StateKind::Choice {
+      let deg = out_degree.get(s.id.as_str()).copied().unwrap_or(0);
+      if deg < 2 {
+        out.push(Diagnostic::warning(
+          DiagnosticCode::IncompleteDecision,
+          Some(s.id.clone()),
+          format!(
+            "Choice state '{}' has only {deg} outgoing transition(s) (expected >= 2)",
+            s.id
+          ),
+          "Add at least 2 guarded outgoing transitions from this choice state, or change `kind` to `normal`.",
+        ));
+      }
+    }
+  }
+  let all_nodes: Vec<&str> = state.states.iter().map(|s| s.id.as_str()).collect();
+  emit_disconnected_warnings(&all_nodes, &connected, out)
+}
+
+fn check_semantic_c4(c4: &C4Diagram, out: &mut Vec<Diagnostic>) -> Vec<String> {
+  check_duplicate_edges_generic(
+    c4.relations.iter().map(|r| {
+      (
+        r.id.as_deref(),
+        r.from.as_str(),
+        r.to.as_str(),
+        normalize_edge_label(r.formatted_label().as_deref()),
+      )
+    }),
+    out,
+  );
+  let mut connected: HashSet<&str> = HashSet::new();
+  for rel in &c4.relations {
+    connected.insert(rel.from.as_str());
+    connected.insert(rel.to.as_str());
+  }
+  let all_nodes: Vec<&str> = c4.elements.iter().map(|e| e.id.as_str()).collect();
+  emit_disconnected_warnings(&all_nodes, &connected, out)
+}
+
+fn check_semantic_sequence(seq: &SequenceDiagram, out: &mut Vec<Diagnostic>) -> Vec<String> {
+  let mut active: HashSet<&str> = HashSet::new();
+  collect_seq_message_participants(&seq.events, &mut active);
+
+  let mut unused = Vec::new();
+  for p in &seq.participants {
+    if !p.id.trim().is_empty() && !active.contains(p.id.as_str()) {
+      unused.push(p.id.clone());
+      out.push(Diagnostic::warning(
+        DiagnosticCode::UnusedParticipant,
+        Some(p.id.clone()),
+        format!(
+          "Sequence participant '{}' does not send or receive any messages",
+          p.id
+        ),
+        format!(
+          "Add message(s) involving '{}' in `diagram.events` or remove the unused participant.",
+          p.id
+        ),
+      ));
+    }
+  }
+  unused
+}
+
+fn collect_seq_message_participants<'a>(events: &'a [SeqEvent], active: &mut HashSet<&'a str>) {
+  for event in events {
+    match event {
+      SeqEvent::Message(msg) => {
+        active.insert(msg.from.as_str());
+        active.insert(msg.to.as_str());
+      }
+      SeqEvent::Group(group) => {
+        collect_seq_message_participants(&group.events, active);
+        for branch in &group.else_branches {
+          collect_seq_message_participants(&branch.events, active);
+        }
+      }
+      SeqEvent::Note(_) | SeqEvent::Divider(_) => {}
+    }
+  }
+}
+
+/// Builds a compact deterministic topology summary for AI self-verification.
+fn build_validation_summary(doc: &Document, disconnected_ids: &[String]) -> ValidationSummary {
+  let mut groups: Vec<SummaryGroup> = Vec::new();
+  let mut node_ids: Vec<String> = Vec::new();
+
+  let main_path: Vec<String> = match &doc.diagram {
+    Diagram::Arch(arch) => {
+      for layer in &arch.layers {
+        let ids: Vec<String> = layer.nodes.iter().map(|n| n.id.clone()).collect();
+        node_ids.extend(ids.iter().cloned());
+        groups.push(SummaryGroup {
+          id: layer.id.clone(),
+          label: layer.name.replace('\n', " "),
+          node_ids: ids,
+        });
+      }
+      let mut main_edges: Vec<(Option<u8>, usize, &str, &str)> = arch
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.kind == EdgeKind::Main || e.step.is_some())
+        .map(|(i, e)| (e.step, i, e.from.as_str(), e.to.as_str()))
+        .collect();
+      main_edges.sort_by_key(|&(step, idx, _, _)| (step.unwrap_or(u8::MAX), idx));
+      let all_edges: Vec<(&str, &str)> = arch
+        .edges
+        .iter()
+        .map(|e| (e.from.as_str(), e.to.as_str()))
+        .collect();
+      let preferred: Vec<(&str, &str)> =
+        main_edges.into_iter().map(|(_, _, f, t)| (f, t)).collect();
+      derive_graph_main_path(&node_ids, &preferred, &all_edges)
+    }
+    Diagram::Flowchart(flow) => {
+      for n in &flow.nodes {
+        node_ids.push(n.id.clone());
+      }
+      for g in &flow.groups {
+        let ids: Vec<String> = flow
+          .nodes
+          .iter()
+          .filter(|n| n.group.as_deref() == Some(g.id.as_str()))
+          .map(|n| n.id.clone())
+          .collect();
+        groups.push(SummaryGroup {
+          id: g.id.clone(),
+          label: g.title.clone(),
+          node_ids: ids,
+        });
+      }
+      let preferred: Vec<(&str, &str)> = flow
+        .edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Main)
+        .map(|e| (e.from.as_str(), e.to.as_str()))
+        .collect();
+      let all_edges: Vec<(&str, &str)> = flow
+        .edges
+        .iter()
+        .map(|e| (e.from.as_str(), e.to.as_str()))
+        .collect();
+      derive_graph_main_path(&node_ids, &preferred, &all_edges)
+    }
+    Diagram::Class(class) => {
+      for c in &class.classes {
+        node_ids.push(c.id.clone());
+      }
+      for p in &class.packages {
+        let ids: Vec<String> = class
+          .classes
+          .iter()
+          .filter(|c| c.package.as_deref() == Some(p.id.as_str()))
+          .map(|c| c.id.clone())
+          .collect();
+        groups.push(SummaryGroup {
+          id: p.id.clone(),
+          label: p.title.clone(),
+          node_ids: ids,
+        });
+      }
+      let all_edges: Vec<(&str, &str)> = class
+        .relations
+        .iter()
+        .map(|r| (r.from.as_str(), r.to.as_str()))
+        .collect();
+      derive_graph_main_path(&node_ids, &[], &all_edges)
+    }
+    Diagram::Er(er) => {
+      for e in &er.entities {
+        node_ids.push(e.id.clone());
+      }
+      for g in &er.groups {
+        let ids: Vec<String> = er
+          .entities
+          .iter()
+          .filter(|e| e.group.as_deref() == Some(g.id.as_str()))
+          .map(|e| e.id.clone())
+          .collect();
+        groups.push(SummaryGroup {
+          id: g.id.clone(),
+          label: g.title.clone(),
+          node_ids: ids,
+        });
+      }
+      let all_edges: Vec<(&str, &str)> = er
+        .relations
+        .iter()
+        .map(|r| (r.from.as_str(), r.to.as_str()))
+        .collect();
+      derive_graph_main_path(&node_ids, &[], &all_edges)
+    }
+    Diagram::State(state) => {
+      for s in &state.states {
+        node_ids.push(s.id.clone());
+      }
+      for r in &state.regions {
+        let ids: Vec<String> = state
+          .states
+          .iter()
+          .filter(|s| s.region.as_deref() == Some(r.id.as_str()))
+          .map(|s| s.id.clone())
+          .collect();
+        groups.push(SummaryGroup {
+          id: r.id.clone(),
+          label: r.title.clone(),
+          node_ids: ids,
+        });
+      }
+      let preferred: Vec<(&str, &str)> = state
+        .transitions
+        .iter()
+        .filter(|t| t.kind == EdgeKind::Main)
+        .map(|t| (t.from.as_str(), t.to.as_str()))
+        .collect();
+      let all_edges: Vec<(&str, &str)> = state
+        .transitions
+        .iter()
+        .map(|t| (t.from.as_str(), t.to.as_str()))
+        .collect();
+      derive_graph_main_path(&node_ids, &preferred, &all_edges)
+    }
+    Diagram::C4(c4) => {
+      for el in &c4.elements {
+        node_ids.push(el.id.clone());
+      }
+      for b in &c4.boundaries {
+        let ids: Vec<String> = c4
+          .elements
+          .iter()
+          .filter(|el| el.boundary.as_deref() == Some(b.id.as_str()))
+          .map(|el| el.id.clone())
+          .collect();
+        groups.push(SummaryGroup {
+          id: b.id.clone(),
+          label: b.title.clone(),
+          node_ids: ids,
+        });
+      }
+      let preferred: Vec<(&str, &str)> = c4
+        .relations
+        .iter()
+        .filter(|r| r.kind == EdgeKind::Main)
+        .map(|r| (r.from.as_str(), r.to.as_str()))
+        .collect();
+      let all_edges: Vec<(&str, &str)> = c4
+        .relations
+        .iter()
+        .map(|r| (r.from.as_str(), r.to.as_str()))
+        .collect();
+      derive_graph_main_path(&node_ids, &preferred, &all_edges)
+    }
+    Diagram::Sequence(seq) => {
+      for p in &seq.participants {
+        node_ids.push(p.id.clone());
+      }
+      let mut seq_chain = Vec::new();
+      collect_seq_flow_chain(&seq.events, &mut seq_chain, 32);
+      seq_chain
+    }
+    Diagram::Mindmap(mm) => {
+      collect_mindmap_ordered_ids(&mm.root, &mut node_ids);
+      let mut path = vec![mm.root.id.clone()];
+      for branch in &mm.root.children {
+        let mut branch_ids = Vec::new();
+        collect_mindmap_ordered_ids(branch, &mut branch_ids);
+        groups.push(SummaryGroup {
+          id: branch.id.clone(),
+          label: branch.title.clone(),
+          node_ids: branch_ids,
+        });
+        path.push(branch.id.clone());
+      }
+      path
+    }
+    Diagram::Gantt(gantt) => {
+      for t in &gantt.tasks {
+        node_ids.push(t.id.clone());
+      }
+      for sec in &gantt.sections {
+        let ids: Vec<String> = gantt
+          .tasks
+          .iter()
+          .filter(|t| t.section.as_deref() == Some(sec.id.as_str()))
+          .map(|t| t.id.clone())
+          .collect();
+        groups.push(SummaryGroup {
+          id: sec.id.clone(),
+          label: sec.title.clone(),
+          node_ids: ids,
+        });
+      }
+      let deps = gantt.effective_dependencies();
+      let all_edges: Vec<(&str, &str)> = deps
+        .iter()
+        .map(|d| (d.from.as_str(), d.to.as_str()))
+        .collect();
+      derive_graph_main_path(&node_ids, &[], &all_edges)
+    }
+  };
+
+  ValidationSummary {
+    kind: doc.kind().as_str().to_owned(),
+    title: doc.meta.title.clone(),
+    groups,
+    node_ids,
+    disconnected_node_ids: disconnected_ids.to_vec(),
+    main_path,
+  }
+}
+
+fn collect_mindmap_ordered_ids(node: &MindmapNode, out: &mut Vec<String>) {
+  out.push(node.id.clone());
+  for child in &node.children {
+    collect_mindmap_ordered_ids(child, out);
+  }
+}
+
+fn collect_seq_flow_chain(events: &[SeqEvent], out: &mut Vec<String>, limit: usize) {
+  for event in events {
+    if out.len() >= limit {
+      return;
+    }
+    match event {
+      SeqEvent::Message(msg) => {
+        if out.last().map(String::as_str) != Some(msg.from.as_str()) {
+          out.push(msg.from.clone());
+        }
+        if out.len() < limit && out.last().map(String::as_str) != Some(msg.to.as_str()) {
+          out.push(msg.to.clone());
+        }
+      }
+      SeqEvent::Group(group) => {
+        collect_seq_flow_chain(&group.events, out, limit);
+        for branch in &group.else_branches {
+          collect_seq_flow_chain(&branch.events, out, limit);
+        }
+      }
+      SeqEvent::Note(_) | SeqEvent::Divider(_) => {}
+    }
+  }
+}
+
+/// Computes a bounded deterministic primary path (preferring `main`-marked edges when present,
+/// falling back to the longest simple path from source nodes).
+fn derive_graph_main_path(
+  node_ids: &[String],
+  preferred_edges: &[(&str, &str)],
+  all_edges: &[(&str, &str)],
+) -> Vec<String> {
+  let edges = if !preferred_edges.is_empty() {
+    preferred_edges
+  } else {
+    all_edges
+  };
+  if edges.is_empty() {
+    return Vec::new();
+  }
+
+  let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
+  let mut in_deg: HashMap<&str, usize> = HashMap::new();
+  let mut endpoints_order: Vec<&str> = Vec::new();
+  let mut seen_ep: HashSet<&str> = HashSet::new();
+
+  for &(from, to) in edges {
+    if from == to {
+      continue;
+    }
+    if seen_ep.insert(from) {
+      endpoints_order.push(from);
+    }
+    if seen_ep.insert(to) {
+      endpoints_order.push(to);
+    }
+    let list = adj.entry(from).or_default();
+    if !list.contains(&to) {
+      list.push(to);
+      *in_deg.entry(to).or_insert(0) += 1;
+    }
+  }
+
+  if endpoints_order.is_empty() {
+    return Vec::new();
+  }
+
+  let mut roots: Vec<&str> = node_ids
+    .iter()
+    .map(String::as_str)
+    .filter(|id| adj.contains_key(id) && in_deg.get(id).copied().unwrap_or(0) == 0)
+    .collect();
+  if roots.is_empty() {
+    roots.extend(
+      endpoints_order
+        .iter()
+        .copied()
+        .filter(|id| in_deg.get(id).copied().unwrap_or(0) == 0),
+    );
+  }
+  if roots.is_empty() {
+    roots.push(endpoints_order[0]);
+  }
+
+  const MAX_DEPTH: usize = 32;
+  const MAX_VISITS: usize = 2048;
+
+  let mut best: Vec<&str> = Vec::new();
+  let mut cur: Vec<&str> = Vec::new();
+  let mut in_path: HashSet<&str> = HashSet::new();
+  let mut visits = 0usize;
+
+  for &root in roots.iter().take(16) {
+    if visits >= MAX_VISITS {
+      break;
+    }
+    cur.clear();
+    in_path.clear();
+    dfs_longest_path(
+      root,
+      &adj,
+      &mut cur,
+      &mut in_path,
+      &mut best,
+      &mut visits,
+      MAX_DEPTH,
+      MAX_VISITS,
+    );
+  }
+
+  best.into_iter().map(ToOwned::to_owned).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dfs_longest_path<'a>(
+  node: &'a str,
+  adj: &HashMap<&'a str, Vec<&'a str>>,
+  cur: &mut Vec<&'a str>,
+  in_path: &mut HashSet<&'a str>,
+  best: &mut Vec<&'a str>,
+  visits: &mut usize,
+  max_depth: usize,
+  max_visits: usize,
+) {
+  if *visits >= max_visits || cur.len() >= max_depth {
+    return;
+  }
+  *visits += 1;
+  cur.push(node);
+  in_path.insert(node);
+  if cur.len() > best.len() {
+    best.clone_from(cur);
+  }
+  if let Some(neighbors) = adj.get(node) {
+    for &next in neighbors {
+      if *visits >= max_visits {
+        break;
+      }
+      if !in_path.contains(next) {
+        dfs_longest_path(next, adj, cur, in_path, best, visits, max_depth, max_visits);
+      }
+    }
+  }
+  in_path.remove(node);
+  cur.pop();
 }
 
 fn collect_mindmap_texts(node: &MindmapNode, out: &mut Vec<(Option<String>, String)>) {
@@ -2588,5 +3434,189 @@ overrides:
       "valid bounded document should pass, got: {:?}",
       good_rep.diagnostics
     );
+  }
+
+  #[test]
+  fn semantic_lint_reverse_verification_all_five_ir_rules_and_topology_summary() {
+    // 1. DISCONNECTED_NODE: RED -> GREEN
+    let disconnected_yaml = r#"
+version: "0.1"
+meta: { title: "Disconnected Node Check" }
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "a", label: "Start", shape: "start" }
+    - { id: "b", label: "Process" }
+    - { id: "orphan", label: "Forgotten Service" }
+  edges:
+    - { from: "a", to: "b", kind: "main" }
+"#;
+    let red = Document::from_yaml(disconnected_yaml)
+      .expect("parse")
+      .validate();
+    assert!(red.ok, "semantic rules emit warnings, not hard errors");
+    assert!(red.diagnostics.iter().any(|d| {
+      d.code == DiagnosticCode::DisconnectedNode
+        && d.severity == Severity::Warning
+        && d.target_id.as_deref() == Some("orphan")
+    }));
+    let sum = red.summary.as_ref().expect("summary populated");
+    assert_eq!(sum.kind, "flowchart");
+    assert_eq!(sum.node_ids, vec!["a", "b", "orphan"]);
+    assert_eq!(sum.disconnected_node_ids, vec!["orphan"]);
+    assert_eq!(sum.main_path, vec!["a", "b"]);
+
+    let connected_yaml =
+      format!("{disconnected_yaml}    - {{ from: \"b\", to: \"orphan\", kind: \"main\" }}\n");
+    let green = Document::from_yaml(&connected_yaml)
+      .expect("parse")
+      .validate();
+    assert_eq!(green.warning_count, 0);
+    assert!(
+      green
+        .summary
+        .as_ref()
+        .expect("summary")
+        .disconnected_node_ids
+        .is_empty()
+    );
+    assert_eq!(
+      green.summary.as_ref().expect("summary").main_path,
+      vec!["a", "b", "orphan"]
+    );
+
+    // 2. DUPLICATE_EDGE: RED -> GREEN (distinct labels allowed, identical parallel edge warned)
+    let dup_yaml = r#"
+version: "0.1"
+meta: { title: "Duplicate Edge Check" }
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "a", label: "API" }
+    - { id: "b", label: "DB" }
+  edges:
+    - { from: "a", to: "b", label: "Query" }
+    - { from: "a", to: "b", label: "  query  " }
+"#;
+    let dup_red = Document::from_yaml(dup_yaml).expect("parse").validate();
+    assert!(
+      dup_red
+        .diagnostics
+        .iter()
+        .any(|d| d.code == DiagnosticCode::DuplicateEdge && d.severity == Severity::Warning)
+    );
+    let dup_green = Document::from_yaml(&dup_yaml.replace("  query  ", "Mutate"))
+      .expect("parse")
+      .validate();
+    assert_eq!(dup_green.warning_count, 0);
+
+    // 3. INCOMPLETE_DECISION: RED -> GREEN
+    let dec_red_yaml = r#"
+version: "0.1"
+meta: { title: "Incomplete Decision Check" }
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "start", label: "Start", shape: "start" }
+    - { id: "gate", label: "Valid?", shape: "decision" }
+    - { id: "ok", label: "Proceed" }
+  edges:
+    - { from: "start", to: "gate" }
+    - { from: "gate", to: "ok", label: "Yes" }
+"#;
+    let dec_red = Document::from_yaml(dec_red_yaml).expect("parse").validate();
+    assert!(dec_red.diagnostics.iter().any(|d| {
+      d.code == DiagnosticCode::IncompleteDecision && d.target_id.as_deref() == Some("gate")
+    }));
+    let dec_green_yaml = r#"
+version: "0.1"
+meta: { title: "Complete Decision Check" }
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "start", label: "Start", shape: "start" }
+    - { id: "gate", label: "Valid?", shape: "decision" }
+    - { id: "ok", label: "Proceed" }
+    - { id: "fail", label: "Reject" }
+  edges:
+    - { from: "start", to: "gate" }
+    - { from: "gate", to: "ok", label: "Yes" }
+    - { from: "gate", to: "fail", label: "No" }
+"#;
+    let dec_green = Document::from_yaml(dec_green_yaml)
+      .expect("parse")
+      .validate();
+    assert_eq!(dec_green.warning_count, 0);
+
+    // 4. UNUSED_PARTICIPANT: RED -> GREEN
+    let seq_red_yaml = r#"
+version: "0.1"
+meta: { title: "Unused Participant Check" }
+diagram:
+  kind: "sequence"
+  participants:
+    - { id: "client", label: "Client" }
+    - { id: "api", label: "API" }
+    - { id: "ghost", label: "Unused Cache" }
+  events:
+    - { type: "message", from: "client", to: "api", label: "GET /items" }
+"#;
+    let seq_red = Document::from_yaml(seq_red_yaml).expect("parse").validate();
+    assert!(seq_red.diagnostics.iter().any(|d| {
+      d.code == DiagnosticCode::UnusedParticipant && d.target_id.as_deref() == Some("ghost")
+    }));
+    assert_eq!(
+      seq_red
+        .summary
+        .as_ref()
+        .expect("seq summary")
+        .disconnected_node_ids,
+      vec!["ghost"]
+    );
+    let seq_green_yaml = format!(
+      "{seq_red_yaml}    - {{ type: \"message\", from: \"api\", to: \"ghost\", label: \"GET cache\" }}\n"
+    );
+    let seq_green = Document::from_yaml(&seq_green_yaml)
+      .expect("parse")
+      .validate();
+    assert_eq!(seq_green.warning_count, 0);
+    assert_eq!(
+      seq_green.summary.as_ref().expect("seq summary").main_path,
+      vec!["client", "api", "ghost"]
+    );
+
+    // 5. PLACEHOLDER_TEXT: RED -> GREEN (and no false positive on words like "Methodology")
+    let ph_red_yaml = r#"
+version: "0.1"
+meta: { title: "Auth Flow Check" }
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "a", label: "TODO: add auth step" }
+    - { id: "b", label: "Methodology Engine" }
+  edges:
+    - { from: "a", to: "b", label: "..." }
+"#;
+    let ph_red = Document::from_yaml(ph_red_yaml).expect("parse").validate();
+    assert!(ph_red.diagnostics.iter().any(|d| {
+      d.code == DiagnosticCode::PlaceholderText && d.target_id.as_deref() == Some("a")
+    }));
+    assert!(ph_red.diagnostics.iter().any(|d| {
+      d.code == DiagnosticCode::PlaceholderText && d.target_id.as_deref() == Some("a->b")
+    }));
+    assert!(
+      !ph_red
+        .diagnostics
+        .iter()
+        .any(|d| d.code == DiagnosticCode::PlaceholderText && d.target_id.as_deref() == Some("b")),
+      "'Methodology' must not falsely trigger 'todo' placeholder warning"
+    );
+    let ph_green_yaml = ph_red_yaml
+      .replace("TODO: add auth step", "JWT Auth Verification")
+      .replace("label: \"...\"", "label: \"verified\"");
+    let ph_green = Document::from_yaml(&ph_green_yaml)
+      .expect("parse")
+      .validate();
+    assert_eq!(ph_green.warning_count, 0);
   }
 }

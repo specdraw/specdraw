@@ -11,21 +11,22 @@
 
 use std::fs;
 use std::io::{BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specdraw_core::convert_flowchart_to_arch;
-use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
+use specdraw_core::diagnostics::ValidationReport;
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
-  DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema,
+  DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema, fix_document,
+  syntax_error_report as core_syntax_error_report, syntax_error_report_from_message,
 };
 use specdraw_core::render::{Engine, RenderTarget};
 
 use crate::templates::starter_content;
-use crate::{resolve_theme_variants, validate_export_scale};
+use crate::{detect_is_json, resolve_theme_variants, validate_export_scale};
 
 const SERVER_NAME: &str = "specdraw";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -187,13 +188,13 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_validate",
-      "description": "Validate a .specdraw.yaml/.specdraw.json file (`path`), raw text (`source`), or JSON Document (`document`) through IR checks, layout, 8px A* orthogonal routing, and all 8 deterministic geometric quality gates.",
+      "description": "Validate a .specdraw.yaml/.specdraw.json/.specdraw file (`path`), raw text (`source`), or JSON Document (`document`) through IR checks, AI semantic quality lint, layout, 8px A* orthogonal routing, and all geometric quality gates. Supports compact topology `summary` and safe deterministic `fix`.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "path": {
             "type": "string",
-            "description": "Local path to a .specdraw.yaml or .specdraw.json file (saves context tokens)."
+            "description": "Local path to a .specdraw.yaml, .specdraw.json, or .specdraw file (saves context tokens)."
           },
           "source": {
             "type": "string",
@@ -206,7 +207,17 @@ fn tool_definitions() -> Value {
           "strict": {
             "type": "boolean",
             "default": false,
-            "description": "When true, treat warnings (such as ASPECT_RATIO_OUT_OF_RANGE or ORPHAN_OVERRIDE) as errors."
+            "description": "When true, treat warnings (such as ASPECT_RATIO_OUT_OF_RANGE, DISCONNECTED_NODE, PLACEHOLDER_TEXT, or ORPHAN_OVERRIDE) as errors."
+          },
+          "include_summary": {
+            "type": "boolean",
+            "default": true,
+            "description": "Include compact topology `summary` (kind, groups, node_ids, disconnected_node_ids, main_path) in the report."
+          },
+          "fix": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, apply safe deterministic auto-fixes (prune orphan overrides, deduplicate identical parallel edges, balance aspect ratio) and return `applied_fixes` + `fixed_output`."
           }
         },
         "additionalProperties": false
@@ -439,14 +450,57 @@ fn handle_tool_call(engine: &mut Engine, id: Value, params: &Value) -> JsonRpcRe
     }
     "specdraw_validate" => {
       let strict = args.get("strict").and_then(Value::as_bool).unwrap_or(false);
-      let report = match extract_document(&args) {
-        Ok(doc) => engine.validate(&doc),
-        Err(syntax_report) => syntax_report,
-      };
-      let is_err = !report.ok || (strict && report.warning_count > 0);
-      match serde_json::to_string_pretty(&report) {
-        Ok(text) => tool_text(id, text, is_err),
-        Err(e) => tool_error(id, e.to_string()),
+      let include_summary = args
+        .get("include_summary")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+      let auto_fix = args.get("fix").and_then(Value::as_bool).unwrap_or(false);
+      if auto_fix {
+        match extract_document(&args) {
+          Ok(doc) => {
+            let mut fix_res = fix_document(engine, &doc);
+            if !include_summary {
+              fix_res.report.summary = None;
+            }
+            let fixed_output = if fix_res.changed {
+              fix_res.document.to_yaml().ok()
+            } else {
+              None
+            };
+            let is_err = !fix_res.report.ok || (strict && fix_res.report.warning_count > 0);
+            let payload = json!({
+              "ok": !is_err,
+              "changed": fix_res.changed,
+              "applied_fixes": fix_res.applied_fixes,
+              "fixed_output": fixed_output,
+              "report": fix_res.report,
+            });
+            match serde_json::to_string_pretty(&payload) {
+              Ok(text) => tool_text(id, text, is_err),
+              Err(e) => tool_error(id, e.to_string()),
+            }
+          }
+          Err(syntax_report) => {
+            let is_err = true;
+            match serde_json::to_string_pretty(&*syntax_report) {
+              Ok(text) => tool_text(id, text, is_err),
+              Err(e) => tool_error(id, e.to_string()),
+            }
+          }
+        }
+      } else {
+        let mut report = match extract_document(&args) {
+          Ok(doc) => engine.validate(&doc),
+          Err(syntax_report) => *syntax_report,
+        };
+        if !include_summary {
+          report.summary = None;
+        }
+        let is_err = !report.ok || (strict && report.warning_count > 0);
+        match serde_json::to_string_pretty(&report) {
+          Ok(text) => tool_text(id, text, is_err),
+          Err(e) => tool_error(id, e.to_string()),
+        }
       }
     }
     "specdraw_render" => handle_render_tool(engine, id, &args),
@@ -654,24 +708,18 @@ fn handle_format_tool(id: Value, args: &Value) -> JsonRpcResponse {
     let doc = match Document::parse(&raw) {
       Ok(d) => d,
       Err(e) => {
-        let rep = syntax_error_report(e.to_string());
+        let rep = core_syntax_error_report(&raw, &e);
         let text = serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into());
         return tool_text(id, text, true);
       }
     };
-    let is_json = Path::new(path)
-      .extension()
-      .and_then(|e| e.to_str())
-      .map_or_else(
-        || raw.trim_start().starts_with('{'),
-        |ext| ext.eq_ignore_ascii_case("json"),
-      );
+    let is_json = detect_is_json(path, &raw);
     (Some(raw), doc, is_json)
   } else if let Some(src) = args.get("source").and_then(Value::as_str) {
     let doc = match Document::parse(src) {
       Ok(d) => d,
       Err(e) => {
-        let rep = syntax_error_report(e.to_string());
+        let rep = core_syntax_error_report(src, &e);
         let text = serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into());
         return tool_text(id, text, true);
       }
@@ -682,7 +730,7 @@ fn handle_format_tool(id: Value, args: &Value) -> JsonRpcResponse {
     let doc = match serde_json::from_value::<Document>(doc_val.clone()) {
       Ok(d) => d,
       Err(e) => {
-        let rep = syntax_error_report(e.to_string());
+        let rep = syntax_error_report_from_message(None, e.to_string());
         let text = serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into());
         return tool_text(id, text, true);
       }
@@ -980,22 +1028,27 @@ fn parse_optional_format_arg(args: &Value) -> Result<Option<bool>, String> {
   }
 }
 
-fn extract_document(args: &Value) -> Result<Document, ValidationReport> {
+fn extract_document(args: &Value) -> Result<Document, Box<ValidationReport>> {
   if let Some(src) = args.get("source").and_then(Value::as_str) {
-    return Document::parse(src).map_err(|err| syntax_error_report(err.to_string()));
+    return Document::parse(src).map_err(|err| Box::new(core_syntax_error_report(src, &err)));
   }
   if let Some(path) = args.get("path").and_then(Value::as_str) {
-    let raw = fs::read_to_string(path)
-      .map_err(|e| syntax_error_report(format!("Failed reading '{path}': {e}")))?;
-    return Document::parse(&raw).map_err(|err| syntax_error_report(err.to_string()));
+    let raw = fs::read_to_string(path).map_err(|e| {
+      Box::new(syntax_error_report_from_message(
+        None,
+        format!("Failed reading '{path}': {e}"),
+      ))
+    })?;
+    return Document::parse(&raw).map_err(|err| Box::new(core_syntax_error_report(&raw, &err)));
   }
   if let Some(doc_val) = args.get("document") {
     return serde_json::from_value::<Document>(doc_val.clone())
-      .map_err(|err| syntax_error_report(err.to_string()));
+      .map_err(|err| Box::new(syntax_error_report_from_message(None, err.to_string())));
   }
-  Err(syntax_error_report(
-    "Provide one of `path` (local file path), `source` (YAML/JSON string), or `document` (IR JSON object).".into(),
-  ))
+  Err(Box::new(syntax_error_report_from_message(
+    None,
+    "Provide one of `path` (local file path), `source` (YAML/JSON string), or `document` (IR JSON object).",
+  )))
 }
 
 /// Minimal zero-dependency RFC 4648 standard Base64 encoder for MCP PNG image blocks.
@@ -1023,18 +1076,11 @@ fn encode_base64(bytes: &[u8]) -> String {
   out
 }
 
-/// Builds a structured `ValidationReport` wrapping a parse/syntax error.
+/// Builds a structured `ValidationReport` wrapping a parse/syntax error message.
 #[must_use]
+#[allow(dead_code)]
 pub fn syntax_error_report(message: String) -> ValidationReport {
-  ValidationReport::from_parts(
-    vec![Diagnostic::error(
-      DiagnosticCode::IrSyntaxError,
-      None,
-      message,
-      "Check YAML/JSON syntax and confirm all field names match `specdraw schema`.",
-    )],
-    ValidationMetrics::default(),
-  )
+  syntax_error_report_from_message(None, message)
 }
 
 pub fn parse_kind(raw: &str) -> Result<DiagramKind, String> {
@@ -1089,6 +1135,8 @@ fn tool_error(id: Value, msg: String) -> JsonRpcResponse {
 #[cfg(test)]
 mod tests {
   use std::io::Cursor;
+
+  use specdraw_core::diagnostics::DiagnosticCode;
 
   use super::*;
 
@@ -1384,5 +1432,72 @@ mod tests {
     assert!(!fmt_doc.overrides.nodes.contains_key("stale_ghost"));
 
     let _ = fs::remove_dir_all(&tmp_dir);
+  }
+
+  #[test]
+  fn mcp_validate_supports_include_summary_and_safe_auto_fix() {
+    let dirty_yaml = r#"version: "0.1"
+meta:
+  title: "MCP AutoFix"
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "a", label: "Start", shape: "start" }
+    - { id: "b", label: "End", shape: "end" }
+  edges:
+    - { from: "a", to: "b", label: "go", kind: "main" }
+    - { from: "a", to: "b", label: "go" }
+overrides:
+  nodes:
+    orphan_node: { dx: 8 }
+"#;
+    let requests = [
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"specdraw_validate","arguments":{"source": dirty_yaml, "include_summary": true}}}),
+      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"specdraw_validate","arguments":{"source": dirty_yaml, "include_summary": false}}}),
+      json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"specdraw_validate","arguments":{"source": dirty_yaml, "fix": true, "strict": true}}}),
+    ];
+    let mut input = String::new();
+    for r in &requests {
+      input.push_str(&r.to_string());
+      input.push('\n');
+    }
+    let mut output = Vec::new();
+    serve_stdio(Cursor::new(input), &mut output).expect("serve stdio");
+    let lines: Vec<Value> = String::from_utf8(output)
+      .expect("utf8")
+      .lines()
+      .map(|l| serde_json::from_str(l).expect("valid jsonrpc"))
+      .collect();
+    assert_eq!(lines.len(), 3);
+
+    let r1: Value = serde_json::from_str(
+      lines[0]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("r1"),
+    )
+    .expect("parse r1");
+    assert_eq!(r1["summary"]["kind"], "flowchart");
+    assert_eq!(r1["summary"]["node_ids"], json!(["a", "b"]));
+
+    let r2: Value = serde_json::from_str(
+      lines[1]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("r2"),
+    )
+    .expect("parse r2");
+    assert!(r2.get("summary").is_none());
+
+    assert_eq!(lines[2]["result"]["isError"], false);
+    let r3: Value = serde_json::from_str(
+      lines[2]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("r3"),
+    )
+    .expect("parse r3");
+    assert_eq!(r3["ok"], true);
+    assert_eq!(r3["changed"], true);
+    assert_eq!(r3["applied_fixes"].as_array().expect("fixes").len(), 2);
+    assert!(r3["fixed_output"].as_str().is_some());
+    assert_eq!(r3["report"]["warning_count"], 0);
   }
 }
