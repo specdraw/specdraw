@@ -3,6 +3,7 @@
 //! auto-detection (`--from auto`).
 
 pub mod mermaid;
+pub mod sql;
 
 use std::path::Path;
 
@@ -15,6 +16,7 @@ use crate::ir::{DiagramKind, Document, ThemePreset};
 pub use mermaid::{
   MermaidImportOptions, MermaidImportResult, MermaidKind, import_mermaid, warning_code_histogram,
 };
+pub use sql::import_sql;
 
 /// Non-fatal import diagnostic for skipped directives or degraded constructs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -286,11 +288,7 @@ pub fn import_source(input: &str, options: &ImportOptions) -> Result<ImportResul
 
   let mut result = match source_format {
     ImportSourceFormat::Mermaid => import_mermaid_unified(input, options)?,
-    ImportSourceFormat::Sql => {
-      return Err(ImportError::UnsupportedDiagram(
-        "SQL DDL importer is not enabled in this build yet".to_owned(),
-      ));
-    }
+    ImportSourceFormat::Sql => sql::import_sql(input, options)?,
     ImportSourceFormat::Cargo => {
       return Err(ImportError::UnsupportedDiagram(
         "Cargo metadata importer is not enabled in this build yet".to_owned(),
@@ -605,7 +603,6 @@ fn detect_from_unambiguous_filename(source_name: Option<&str>) -> Option<ImportS
 }
 
 /// Derives a clean default slug from `options.slug`, `options.source_name`, or `fallback`.
-#[allow(dead_code)]
 pub(crate) fn derive_import_slug(options: &ImportOptions, fallback: &str) -> String {
   if let Some(slug) = options
     .slug
@@ -628,7 +625,6 @@ pub(crate) fn derive_import_slug(options: &ImportOptions, fallback: &str) -> Str
 }
 
 /// Ensures `target_kind` is compatible with a single-kind importer (like SQL -> ER).
-#[allow(dead_code)]
 pub(crate) fn ensure_compatible_target(
   source_format: ImportSourceFormat,
   actual_kind: DiagramKind,

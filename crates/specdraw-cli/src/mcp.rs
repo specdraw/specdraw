@@ -1506,4 +1506,40 @@ overrides:
     assert!(r3["fixed_output"].as_str().is_some());
     assert_eq!(r3["report"]["warning_count"], 0);
   }
+
+  #[test]
+  fn mcp_import_supports_auto_sql_ddl_to_er() {
+    let sql = include_str!("../../../fixtures/sql/mysql-ecommerce.sql");
+    let req = json!({
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "specdraw_import",
+        "arguments": {
+          "from": "auto",
+          "source": sql,
+          "theme": "light"
+        }
+      }
+    });
+    let mut output = Vec::new();
+    let input = format!("{req}\n");
+    serve_stdio(Cursor::new(input), &mut output).expect("serve stdio");
+    let resp: Value =
+      serde_json::from_str(String::from_utf8(output).expect("utf8").trim()).expect("jsonrpc");
+    assert_eq!(resp["result"]["isError"], false);
+    let payload: Value = serde_json::from_str(
+      resp["result"]["content"][0]["text"]
+        .as_str()
+        .expect("payload text"),
+    )
+    .expect("parse payload");
+    assert_eq!(payload["ok"], true);
+    assert_eq!(payload["source_format"], "sql");
+    assert_eq!(payload["source_kind"], "sql_ddl");
+    assert_eq!(payload["report"]["warning_count"], 0);
+    let doc = Document::from_yaml(payload["output"].as_str().expect("yaml")).expect("parse er");
+    assert_eq!(doc.kind(), DiagramKind::Er);
+  }
 }

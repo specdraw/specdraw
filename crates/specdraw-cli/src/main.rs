@@ -1476,6 +1476,44 @@ mod tests {
     ]);
     assert!(bad.is_err());
 
+    // Verify S17.2 SQL DDL -> ER auto-detection across PostgreSQL, MySQL, and SQLite (`--strict`).
+    for (name, sql_src) in [
+      (
+        "pg.sql",
+        include_str!("../../../fixtures/sql/postgres-saas.sql"),
+      ),
+      (
+        "mysql.sql",
+        include_str!("../../../fixtures/sql/mysql-ecommerce.sql"),
+      ),
+      (
+        "sqlite.sql",
+        include_str!("../../../fixtures/sql/sqlite-blog.sql"),
+      ),
+    ] {
+      let sql_path = tmp_dir.join(name);
+      let er_out = tmp_dir.join(format!("{name}.specdraw.yaml"));
+      fs::write(&sql_path, sql_src).expect("write sql");
+      let code = run(&[
+        "import".into(),
+        sql_path.display().to_string(),
+        "--strict".into(),
+        "--out".into(),
+        er_out.display().to_string(),
+      ])
+      .unwrap_or_else(|e| panic!("cli import {name} failed: {e}"));
+      assert_eq!(code, ExitCode::SUCCESS, "strict SQL import failed: {name}");
+      let doc = Document::from_yaml(&fs::read_to_string(&er_out).expect("read er yaml"))
+        .expect("parse er yaml");
+      assert_eq!(doc.kind(), DiagramKind::Er);
+      let rep = engine.validate(&doc);
+      assert!(
+        rep.ok && rep.warning_count == 0,
+        "imported {name} failed strict lint: {:?}",
+        rep.diagnostics
+      );
+    }
+
     let _ = fs::remove_dir_all(&tmp_dir);
   }
 

@@ -354,7 +354,7 @@
 
 ## Stage 17 — 确定性「代码 / Schema → 图」导入器 (`v0.9.0`)
 
-- [ ] **S17.1**: 升级 `specdraw import` 支持 `--from auto` 自动格式探测与统一导入器分派 — 按真实来源文件后缀与内容签名自动识别 `mermaid` / `sql` / `cargo` / `openapi`
+- [x] **S17.1** *(DONE)*: 升级 `specdraw import` 支持 `--from auto` 自动格式探测与统一导入器分派 — 按真实来源文件后缀与内容签名自动识别 `mermaid` / `sql` / `cargo` / `openapi`（提交 `c7925af`；新增 `ImportFormat`/`ImportSourceFormat`/`ImportTargetKind`/`detect_import_format`/`import_source`，升级 CLI 默认 `--from auto` 与 `--to`、MCP `specdraw_import`、四款 Shell 补全与 Studio 拖放内容分类，补齐正反向单测，全仓 223 项测试与 6 项强制门禁全绿）
   - 在 `crates/specdraw-core/src/import/mod.rs` 实现确定性格式探测器（支持 `auto` 与显式格式参数），统一导入结果、告警与 `--enhance` 管线，同步 CLI、MCP `specdraw_import`、Studio 拖放识别与 `completions`
   - 补齐多格式正向探测与未知/损坏输入反向报错单测
 - [ ] **S17.2**: 实现确定性 `SQL DDL → ER 图` 导入器 (`--from sql`) — 零依赖纯 Rust 解析 PostgreSQL / MySQL / SQLite 建表脚本直出出版级 `er` 图

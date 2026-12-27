@@ -2870,3 +2870,24 @@ fn s16_1_specdraw_alias_format_detection_and_structured_syntax_diagnostic() {
   assert_eq!(diag.field_path.as_deref(), Some("meta.titel"));
   assert!(diag.suggestion.contains("Did you mean `title`?"));
 }
+
+#[test]
+fn s17_2_studio_imports_sql_ddl_into_zero_lint_er_with_undo() {
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+  let sql = include_str!("../../../../fixtures/sql/sqlite-blog.sql");
+  let (fmt, warns) = ws
+    .import_external_source(
+      sql,
+      specdraw_core::import::ImportFormat::Auto,
+      Some("sqlite-blog.sql".to_owned()),
+      false,
+      specdraw_core::import::ImportTargetKind::Auto,
+    )
+    .expect("import sql in studio");
+  assert_eq!(fmt, specdraw_core::import::ImportSourceFormat::Sql);
+  assert_eq!(warns, 0);
+  assert_eq!(ws.doc.kind(), DiagramKind::Er);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
+  assert!(ws.undo().expect("undo sql import").is_some());
+  assert_eq!(ws.doc.kind(), DiagramKind::Arch);
+}

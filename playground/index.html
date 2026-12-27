@@ -1113,7 +1113,7 @@
             <button id="fmt-json-btn" class="seg-btn" type="button" aria-pressed="false" data-i18n="formatJson">JSON</button>
           </div>
           <button id="open-file-btn" class="compact" type="button" data-i18n="openFile">Open</button>
-          <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.specdraw,.mmd,.mermaid,.txt" hidden />
+          <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.specdraw,.mmd,.mermaid,.sql,.ddl,.toml,.txt" hidden />
           <button id="copy-ir-btn" class="compact" type="button" data-i18n="copyIr">Copy IR</button>
           <button id="upgrade-arch-btn" class="compact upgrade-pill" type="button" hidden data-i18n="upgradeArch">Upgrade → Arch</button>
         </div>
@@ -1178,7 +1178,7 @@
 
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-card">
-      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .specdraw.json, .specdraw, or .mmd</h2>
+      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .json, .mmd, .sql, Cargo.toml, or OpenAPI</h2>
       <p data-i18n="dropHintDesc">Parsed locally in WebAssembly — zero files uploaded.</p>
     </div>
   </div>
@@ -1198,6 +1198,7 @@
         <button id="mmd-sample-state" class="compact" type="button">State</button>
         <button id="mmd-sample-c4" class="compact" type="button">C4</button>
         <button id="mmd-sample-gantt" class="compact" type="button">Gantt</button>
+        <button id="mmd-sample-sql" class="compact" type="button">SQL DDL</button>
       </div>
       <p class="dialog-desc" data-i18n="mermaidDesc">Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Context/C4Container/C4Component, or gantt to convert into canonical .specdraw.yaml.</p>
       <div class="code-shell mermaid-editor-shell">
@@ -1266,6 +1267,7 @@
       state: 'stateDiagram-v2\n  direction TB\n  [*] --> Created\n  state "Payment Phase" as Payment {\n    Authorizing --> Authorizing : retry [attempts < 3] / switchChannel()\n    state PayCheck <<choice>>\n    Authorizing --> PayCheck : webhook_recv\n    PayCheck --> Paid : [verified == true]\n  }\n  Created --> Authorizing : submit_pay\n  PayCheck --> Cancelled : [timeout]\n  Paid --> Fulfilled : ship_confirmed\n  Fulfilled --> [*]\n  Cancelled --> [*]\n  classDef ok fill:#dcfce7\n  class Paid,Fulfilled ok',
       c4: 'C4Container\n  title Online Banking C4 Container Architecture\n  Person(customer, "Banking Customer", "Personal banking account holder")\n  System_Boundary(c1, "Internet Banking System") {\n    Container(web_app, "Web Application", "React, TypeScript", "Delivers customer SPA")\n    Container(api_app, "API Application", "Rust, Axum", "Provides JSON/HTTPS API")\n    ContainerDb(db, "Database", "PostgreSQL", "Stores accounts and credentials")\n    ContainerQueue(events, "Audit Event Bus", "Kafka", "Streams settlement events")\n  }\n  System_Ext(mainframe, "Mainframe Banking System", "Core ledger balances")\n  Rel(customer, web_app, "Visits & signs in", "HTTPS")\n  Rel(web_app, api_app, "Makes API calls", "JSON / HTTPS")\n  Rel(api_app, db, "Reads & writes", "SQL / TLS")\n  Rel(api_app, events, "Publishes events", "Kafka Async")\n  Rel(api_app, mainframe, "Queries ledger", "XML / HTTPS")',
       gantt: 'gantt\n  title Cloud Platform v2.0 Migration Roadmap\n  dateFormat YYYY-MM-DD\n  axisFormat %b %d\n  excludes weekends\n  section Foundation\n  Architecture RFC & Signoff :done, rfc, 2026-02-02, 14d\n  Multi-Region VPC & Mesh    :done, vpc, after rfc, 18d\n  Zero-Downtime DB Sharding  :crit, active, db, after vpc, 24d\n  section Application Cutover\n  Gateway Canary Routing     :active, gw, 2026-03-02, 21d\n  Payment Service Cutover    :crit, pay, after db gw, 16d\n  Full Traffic Cutover       :milestone, cutover, after pay, 0d',
+      sql: '-- PostgreSQL Multi-Tenant Billing Schema\nCREATE TABLE organizations (\n  id UUID PRIMARY KEY,\n  slug VARCHAR(64) NOT NULL UNIQUE,\n  name VARCHAR(120) NOT NULL\n);\n\nCREATE TABLE users (\n  id UUID PRIMARY KEY,\n  email VARCHAR(255) NOT NULL UNIQUE,\n  display_name VARCHAR(120) NOT NULL\n);\n\nCREATE TABLE memberships (\n  org_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  role VARCHAR(32) NOT NULL DEFAULT \'member\',\n  PRIMARY KEY (org_id, user_id)\n);\n\nCREATE TABLE subscriptions (\n  id UUID PRIMARY KEY,\n  org_id UUID NOT NULL UNIQUE REFERENCES organizations(id),\n  plan_code VARCHAR(32) NOT NULL,\n  renews_at TIMESTAMPTZ\n);\n\nCREATE TABLE invoices (\n  id UUID PRIMARY KEY,\n  subscription_id UUID NOT NULL REFERENCES subscriptions(id),\n  amount_cents BIGINT NOT NULL,\n  paid_at TIMESTAMPTZ\n);',
     };
 
     const COLOR_SCHEME_KEY = 'specdraw-color-scheme';
@@ -2221,12 +2223,14 @@
     // -------------------------------------------------------------------------
     // Local File Open & Drag-and-Drop (.specdraw.yaml / .specdraw.json / .mmd)
     // -------------------------------------------------------------------------
-    function importMermaidSource(source, { enhance = true, asArch = false, closeDialog = false } = {}) {
-      if (!wasm || (!wasm.wasm_import_mermaid_opts && !wasm.wasm_import_mermaid)) return false;
+    function importMermaidSource(source, { enhance = true, asArch = false, formatCode = 0, closeDialog = false } = {}) {
+      if (!wasm || (!wasm.wasm_import_source && !wasm.wasm_import_mermaid_opts && !wasm.wasm_import_mermaid)) return false;
       const srcBytes = enc.encode(source);
       const ptr = writeBytes(srcBytes);
       const flags = (enhance ? 1 : 0) | (asArch ? 2 : 0);
-      if (wasm.wasm_import_mermaid_opts) {
+      if (wasm.wasm_import_source) {
+        wasm.wasm_import_source(ptr, srcBytes.length, formatCode, flags);
+      } else if (wasm.wasm_import_mermaid_opts) {
         wasm.wasm_import_mermaid_opts(ptr, srcBytes.length, flags);
       } else {
         wasm.wasm_import_mermaid(ptr, srcBytes.length);
@@ -2238,10 +2242,13 @@
         if (closeDialog) mermaidDialog.close();
         lastImportWarnings = Array.isArray(payload.warnings) ? payload.warnings : [];
         setIrSource(payload.yaml, { shouldFit: true, clearImportNotes: false });
-        reportActionStatus(
-          asArch ? tr('statusMermaidImportedArch') : tr('statusMermaidImported'),
-          true,
-        );
+        const statusKey =
+          payload.source_format === 'sql'
+            ? 'statusSqlImported'
+            : asArch
+              ? 'statusMermaidImportedArch'
+              : 'statusMermaidImported';
+        reportActionStatus(tr(statusKey), true);
         return true;
       }
       const errMsg = `${tr('mermaidErrorPrefix')}${payload.error || 'unknown'}`;
@@ -2260,7 +2267,11 @@
         const text = await file.text();
         const lower = file.name.toLowerCase();
         if (lower.endsWith('.mmd') || lower.endsWith('.mermaid')) {
-          importMermaidSource(text, { enhance: true, asArch: false, closeDialog: false });
+          importMermaidSource(text, { enhance: true, asArch: false, formatCode: 1, closeDialog: false });
+        } else if (lower.endsWith('.sql') || lower.endsWith('.ddl')) {
+          importMermaidSource(text, { enhance: true, asArch: false, formatCode: 2, closeDialog: false });
+        } else if (lower === 'cargo.toml' || lower.endsWith('/cargo.toml')) {
+          importMermaidSource(text, { enhance: true, asArch: false, formatCode: 3, closeDialog: false });
         } else {
           setIrSource(text, { shouldFit: true });
           reportActionStatus(tr('statusFileLoaded', { name: file.name }), true);
@@ -2340,6 +2351,7 @@
       ['mmd-sample-state', 'state'],
       ['mmd-sample-c4', 'c4'],
       ['mmd-sample-gantt', 'gantt'],
+      ['mmd-sample-sql', 'sql'],
     ];
     for (const [btnId, sampleKey] of sampleBindings) {
       const btn = document.getElementById(btnId);
