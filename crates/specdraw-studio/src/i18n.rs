@@ -1065,6 +1065,37 @@ pub fn localize_diagnostic(locale: UiLocale, diag: &Diagnostic) -> LocalizedDiag
       ),
       "点击上方「清理孤立覆写」一键移除无效条目，不影响当前图元样式。".to_owned(),
     ),
+    DiagnosticCode::DisconnectedNode => (
+      "孤立无连线节点",
+      format!("节点未与任何连线相连：{}", diag.message),
+      "请将该节点接入主流程连线，或删除未使用的冗余节点。".to_owned(),
+    ),
+    DiagnosticCode::DuplicateEdge => (
+      "重复平行连线",
+      format!("检测到起止节点与标签完全相同的平行边：{}", diag.message),
+      "建议合并重复连线，或为不同语义的平行边设置区分性标签。".to_owned(),
+    ),
+    DiagnosticCode::IncompleteDecision => (
+      "决策分支不完整",
+      format!("判断节点出边少于 2 条：{}", diag.message),
+      "请补全至少 2 条带标签的条件分支（如「是 / 否」），或改为普通处理节点。".to_owned(),
+    ),
+    DiagnosticCode::UnusedParticipant => (
+      "未参与交互的参与者",
+      format!("时序图参与者未发送或接收任何消息：{}", diag.message),
+      "请在 `events` 中补充与该参与者相关的消息交互，或移除该参与者。".to_owned(),
+    ),
+    DiagnosticCode::PlaceholderText => (
+      "包含占位符文案",
+      format!("文案中残留未填写的占位词：{}", diag.message),
+      "请将 `TODO` / `TBD` / `FIXME` / `...` 等占位词替换为真实业务名称。".to_owned(),
+    ),
+    DiagnosticCode::HighEdgeCrossings => (
+      "连线交叉过多",
+      format!("当前图交叉边数偏高，影响可读性：{}", diag.message),
+      "建议调整节点/分组顺序、切换布局方向（`tb` ↔ `lr`），或为长跨度回边指定外走廊 `corridor`。"
+        .to_owned(),
+    ),
   };
 
   LocalizedDiagnostic {
@@ -1190,7 +1221,7 @@ mod tests {
   }
 
   #[test]
-  fn localize_diagnostic_covers_all_14_codes_in_en_and_zh() {
+  fn localize_diagnostic_covers_all_20_codes_in_en_and_zh() {
     let all_codes = [
       DiagnosticCode::IrSyntaxError,
       DiagnosticCode::DuplicateId,
@@ -1206,6 +1237,12 @@ mod tests {
       DiagnosticCode::AspectRatioOutOfRange,
       DiagnosticCode::RoutingFallback,
       DiagnosticCode::OrphanOverride,
+      DiagnosticCode::DisconnectedNode,
+      DiagnosticCode::DuplicateEdge,
+      DiagnosticCode::IncompleteDecision,
+      DiagnosticCode::UnusedParticipant,
+      DiagnosticCode::PlaceholderText,
+      DiagnosticCode::HighEdgeCrossings,
     ];
     for code in all_codes {
       let diag = Diagnostic::warning(

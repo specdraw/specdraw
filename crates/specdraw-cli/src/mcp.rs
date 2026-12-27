@@ -442,7 +442,7 @@ fn handle_tool_call(engine: &mut Engine, id: Value, params: &Value) -> JsonRpcRe
       let strict = args.get("strict").and_then(Value::as_bool).unwrap_or(false);
       let report = match extract_document(&args) {
         Ok(doc) => engine.validate(&doc),
-        Err(syntax_report) => syntax_report,
+        Err(syntax_report) => *syntax_report,
       };
       let is_err = !report.ok || (strict && report.warning_count > 0);
       match serde_json::to_string_pretty(&report) {
@@ -975,24 +975,27 @@ fn parse_optional_format_arg(args: &Value) -> Result<Option<bool>, String> {
   }
 }
 
-fn extract_document(args: &Value) -> Result<Document, ValidationReport> {
+fn extract_document(args: &Value) -> Result<Document, Box<ValidationReport>> {
   if let Some(src) = args.get("source").and_then(Value::as_str) {
-    return Document::parse(src).map_err(|err| core_syntax_error_report(src, &err));
+    return Document::parse(src).map_err(|err| Box::new(core_syntax_error_report(src, &err)));
   }
   if let Some(path) = args.get("path").and_then(Value::as_str) {
     let raw = fs::read_to_string(path).map_err(|e| {
-      syntax_error_report_from_message(None, format!("Failed reading '{path}': {e}"))
+      Box::new(syntax_error_report_from_message(
+        None,
+        format!("Failed reading '{path}': {e}"),
+      ))
     })?;
-    return Document::parse(&raw).map_err(|err| core_syntax_error_report(&raw, &err));
+    return Document::parse(&raw).map_err(|err| Box::new(core_syntax_error_report(&raw, &err)));
   }
   if let Some(doc_val) = args.get("document") {
     return serde_json::from_value::<Document>(doc_val.clone())
-      .map_err(|err| syntax_error_report_from_message(None, err.to_string()));
+      .map_err(|err| Box::new(syntax_error_report_from_message(None, err.to_string())));
   }
-  Err(syntax_error_report_from_message(
+  Err(Box::new(syntax_error_report_from_message(
     None,
     "Provide one of `path` (local file path), `source` (YAML/JSON string), or `document` (IR JSON object).",
-  ))
+  )))
 }
 
 /// Minimal zero-dependency RFC 4648 standard Base64 encoder for MCP PNG image blocks.

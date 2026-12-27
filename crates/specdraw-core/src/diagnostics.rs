@@ -11,7 +11,8 @@ pub enum Severity {
   Warning,
 }
 
-/// Canonical diagnostic codes defined by `ir-spec-v0.1` section 4.
+/// Canonical diagnostic codes defined by `ir-spec-v0.1` section 4 plus Stage 16
+/// AI semantic quality lint checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -30,6 +31,12 @@ pub enum DiagnosticCode {
   AspectRatioOutOfRange,
   RoutingFallback,
   OrphanOverride,
+  DisconnectedNode,
+  DuplicateEdge,
+  IncompleteDecision,
+  UnusedParticipant,
+  PlaceholderText,
+  HighEdgeCrossings,
 }
 
 /// A single actionable diagnostic entry returned to humans, CLI callers, and AI agents.
@@ -126,6 +133,34 @@ pub struct ValidationMetrics {
   pub crossings: Option<usize>,
 }
 
+/// Compact group/layer/boundary overview inside [`ValidationSummary`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SummaryGroup {
+  pub id: String,
+  pub label: String,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub node_ids: Vec<String>,
+}
+
+/// Compact deterministic topology summary enabling AI agents and humans to verify
+/// structural completeness (diagram kind, groupings, declared IDs, disconnected
+/// nodes, and primary flow chain) without re-parsing the full IR.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ValidationSummary {
+  pub kind: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub groups: Vec<SummaryGroup>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub node_ids: Vec<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub disconnected_node_ids: Vec<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub main_path: Vec<String>,
+}
+
 /// Machine-readable report returned by IR validation, geometric linting, CLI `validate`, and MCP.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -135,6 +170,8 @@ pub struct ValidationReport {
   pub warning_count: usize,
   pub metrics: ValidationMetrics,
   pub diagnostics: Vec<Diagnostic>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub summary: Option<ValidationSummary>,
 }
 
 impl ValidationReport {
@@ -155,6 +192,14 @@ impl ValidationReport {
       warning_count,
       metrics,
       diagnostics,
+      summary: None,
     }
+  }
+
+  /// Attaches a compact topology summary to this validation report.
+  #[must_use]
+  pub fn with_summary(mut self, summary: ValidationSummary) -> Self {
+    self.summary = Some(summary);
+    self
   }
 }

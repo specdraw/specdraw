@@ -89,6 +89,7 @@ pub struct LintScene {
 pub fn lint_scene(doc: &Document, scene: &LintScene) -> ValidationReport {
   // Start with IR structural checks (includes Gate 6 FORBIDDEN_TOKEN & ORPHAN_OVERRIDE).
   let mut report = validate_document(doc);
+  let summary = report.summary.take();
   let mut diagnostics = report.diagnostics;
 
   check_gate_1_text_overflow(scene, &mut diagnostics);
@@ -97,6 +98,7 @@ pub fn lint_scene(doc: &Document, scene: &LintScene) -> ValidationReport {
   check_gate_4_label_collision(scene, &mut diagnostics);
   check_gate_5_subgraph_boundaries(scene, &mut diagnostics);
   check_gate_7_aspect_ratio(scene, &mut diagnostics);
+  check_high_edge_crossings(scene, crossings, &mut diagnostics);
 
   let aspect_ratio = if scene.canvas_height > 0 {
     Some((f64::from(scene.canvas_width) / f64::from(scene.canvas_height) * 100.0).round() / 100.0)
@@ -109,7 +111,7 @@ pub fn lint_scene(doc: &Document, scene: &LintScene) -> ValidationReport {
   report.metrics.aspect_ratio = aspect_ratio;
   report.metrics.crossings = Some(crossings);
 
-  ValidationReport::from_parts(
+  let mut final_report = ValidationReport::from_parts(
     diagnostics,
     ValidationMetrics {
       node_count: if scene.nodes.is_empty() {
@@ -127,7 +129,11 @@ pub fn lint_scene(doc: &Document, scene: &LintScene) -> ValidationReport {
       aspect_ratio,
       crossings: Some(crossings),
     },
-  )
+  );
+  if let Some(s) = summary {
+    final_report = final_report.with_summary(s);
+  }
+  final_report
 }
 
 /// Gate 1: `TEXT_OVERFLOW` — exact `cosmic-text` width/height must fit inside available box.
@@ -407,6 +413,26 @@ fn check_gate_7_aspect_ratio(scene: &LintScene, out: &mut Vec<Diagnostic>) {
   }
 }
 
+/// Semantic geometric warning: `HIGH_EDGE_CROSSINGS` — alerts when edge crossings exceed
+/// `max(4, edge_count / 3)` so tangled diagrams can be simplified or reordered.
+fn check_high_edge_crossings(scene: &LintScene, crossings: usize, out: &mut Vec<Diagnostic>) {
+  if scene.edges.is_empty() {
+    return;
+  }
+  let threshold = (scene.edges.len() / 3).max(4);
+  if crossings > threshold {
+    out.push(Diagnostic::warning(
+      DiagnosticCode::HighEdgeCrossings,
+      None,
+      format!(
+        "Diagram has {crossings} edge crossings (recommended <= {threshold} for {} edges)",
+        scene.edges.len()
+      ),
+      "Reorder nodes or groups, switch layout `direction` (`tb` <-> `lr`), or route long jump edges via outer `corridor` (`left`/`right`).",
+    ));
+  }
+}
+
 #[cfg(test)]
 mod tests {
   //! Reverse-verification test suite: every single one of the 8 geometric quality
@@ -670,5 +696,84 @@ diagram:
     let green = lint_scene(&doc, &scene);
     assert!(green.ok);
     assert!(!has_code(&green, DiagnosticCode::RoutingFallback));
+  }
+
+  #[test]
+  fn semantic_high_edge_crossings_reverse_verification() {
+    let doc = base_flowchart_doc();
+    let mut scene = clean_scene();
+    scene.groups.clear();
+    scene.labels.clear();
+    scene.nodes.clear();
+    // Create 6 crossing edges forming a 3x3 grid (9 crossings > threshold 4).
+    scene.edges = vec![
+      LintEdge {
+        key: "h1".into(),
+        from_id: "a1".into(),
+        to_id: "b1".into(),
+        points: vec![Point::new(100.0, 100.0), Point::new(500.0, 100.0)],
+        used_fallback: false,
+        allow_pass_through: vec![],
+      },
+      LintEdge {
+        key: "h2".into(),
+        from_id: "a2".into(),
+        to_id: "b2".into(),
+        points: vec![Point::new(100.0, 200.0), Point::new(500.0, 200.0)],
+        used_fallback: false,
+        allow_pass_through: vec![],
+      },
+      LintEdge {
+        key: "h3".into(),
+        from_id: "a3".into(),
+        to_id: "b3".into(),
+        points: vec![Point::new(100.0, 300.0), Point::new(500.0, 300.0)],
+        used_fallback: false,
+        allow_pass_through: vec![],
+      },
+      LintEdge {
+        key: "v1".into(),
+        from_id: "c1".into(),
+        to_id: "d1".into(),
+        points: vec![Point::new(200.0, 50.0), Point::new(200.0, 350.0)],
+        used_fallback: false,
+        allow_pass_through: vec![],
+      },
+      LintEdge {
+        key: "v2".into(),
+        from_id: "c2".into(),
+        to_id: "d2".into(),
+        points: vec![Point::new(300.0, 50.0), Point::new(300.0, 350.0)],
+        used_fallback: false,
+        allow_pass_through: vec![],
+      },
+      LintEdge {
+        key: "v3".into(),
+        from_id: "c3".into(),
+        to_id: "d3".into(),
+        points: vec![Point::new(400.0, 50.0), Point::new(400.0, 350.0)],
+        used_fallback: false,
+        allow_pass_through: vec![],
+      },
+    ];
+
+    let warned = lint_scene(&doc, &scene);
+    assert!(warned.ok, "HIGH_EDGE_CROSSINGS is a Warning");
+    assert_eq!(warned.metrics.crossings, Some(9));
+    assert!(
+      warned.diagnostics.iter().any(|d| {
+        d.code == DiagnosticCode::HighEdgeCrossings && d.severity == Severity::Warning
+      })
+    );
+
+    // Fix: uncross vertical edges so 0 crossings occur.
+    for (idx, edge) in scene.edges[3..].iter_mut().enumerate() {
+      let y = 360.0 + (idx as f64) * 20.0;
+      edge.points = vec![Point::new(100.0, y), Point::new(500.0, y)];
+    }
+    let green = lint_scene(&doc, &scene);
+    assert!(green.ok);
+    assert_eq!(green.metrics.crossings, Some(0));
+    assert!(!has_code(&green, DiagnosticCode::HighEdgeCrossings));
   }
 }
