@@ -59,25 +59,28 @@
 
 ## 快速开始
 
-### 1. 编译单二进制 CLI 并渲染图表
+### 1. 安装单二进制 CLI 并渲染图表
 
 ```bash
-cargo build --release -p specdraw-cli
+# 免编译预构建安装：cargo-binstall 或带 SHA-256 校验的一键安装脚本
+cargo binstall specdraw-cli
+# curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# 或通过 crates.io 源码安装：cargo install specdraw-cli
 
 # 生成零告警起步模板（arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state）
-./target/release/specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
+specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
 # 执行排版 + A* 路由 + 全部 8 项确定性几何质检（支持多文件批量复用单引擎）
-./target/release/specdraw validate order.specdraw.yaml --strict
+specdraw validate order.specdraw.yaml --strict
 
 # 一次导出浅色/深色 SVG + 2x PNG + 矢量 PDF（也支持 --themes blueprint|academic|sketch|all 或 --stdout 管道输出纯 SVG）
-./target/release/specdraw render order.specdraw.yaml \
+specdraw render order.specdraw.yaml \
   --out-dir ./exports \
   --formats svg,png,pdf \
   --themes both
 
 # 规范化 YAML/JSON 格式并原地清理孤立 overrides
-./target/release/specdraw fmt order.specdraw.yaml --prune-overrides --in-place
+specdraw fmt order.specdraw.yaml --prune-overrides --in-place
 ```
 
 ### 2. 一键导入存量 Mermaid 并升格分层架构图

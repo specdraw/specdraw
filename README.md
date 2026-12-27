@@ -59,25 +59,28 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` â€
 
 ## Quick Start
 
-### 1. Build CLI & Render a Diagram
+### 1. Install CLI & Render a Diagram
 
 ```bash
-cargo build --release -p specdraw-cli
+# Prebuilt binary (no Rust compilation wait): cargo-binstall or curl installer (SHA-256 verified)
+cargo binstall specdraw-cli
+# curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# Or from crates.io / source: cargo install specdraw-cli
 
 # Generate a starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
-./target/release/specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
+specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
 # Run layout + A* routing + all 8 deterministic geometric lint gates (supports batch multi-file input)
-./target/release/specdraw validate order.specdraw.yaml --strict
+specdraw validate order.specdraw.yaml --strict
 
 # Render Light & Dark SVG + 2x PNG + vector PDF (or --themes blueprint|academic|sketch|all, or --stdout for SVG piping)
-./target/release/specdraw render order.specdraw.yaml \
+specdraw render order.specdraw.yaml \
   --out-dir ./exports \
   --formats svg,png,pdf \
   --themes both
 
 # Format canonical YAML/JSON and prune orphan overrides in place
-./target/release/specdraw fmt order.specdraw.yaml --prune-overrides --in-place
+specdraw fmt order.specdraw.yaml --prune-overrides --in-place
 ```
 
 ### 2. Import Existing Mermaid Diagrams & Upgrade Flowchart â†’ Layered Arch

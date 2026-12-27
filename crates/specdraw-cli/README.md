@@ -7,6 +7,13 @@ Zero Node.js, zero Chromium, zero external process dependencies. Ships with bund
 ## Installation
 
 ```bash
+# Prebuilt binary via cargo-binstall (no Rust compilation wait)
+cargo binstall specdraw-cli
+
+# Or one-liner shell installer (macOS arm64/x86_64 & Linux x86_64, with SHA-256 verification)
+curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+
+# Or compile from crates.io (Rust 1.89+)
 cargo install specdraw-cli
 ```
 

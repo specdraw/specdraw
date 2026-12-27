@@ -31,10 +31,14 @@ command -v specdraw && specdraw --version
 If missing, install the single zero-dependency Rust binary (no Node.js / Chromium required):
 
 ```bash
-# Option A: crates.io (Rust 1.89+)
+# Option A: Prebuilt binary via cargo-binstall or SHA-256 verified shell installer
+cargo binstall specdraw-cli
+# curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+
+# Option B: Compile from crates.io (Rust 1.89+)
 cargo install specdraw-cli
 
-# Option B: Prebuilt release binaries (macOS / Linux / Windows)
+# Option C: Direct release archives (macOS / Linux / Windows)
 # https://github.com/specdraw/specdraw/releases
 ```
 
