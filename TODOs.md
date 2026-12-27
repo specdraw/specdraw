@@ -345,7 +345,7 @@
   - 在 `editors/vscode/` 构建零外部后端 TypeScript 扩展：关联 `*.specdraw.yaml`、`*.specdraw.json`、`*.specdraw` 及 Markdown ```` ```specdraw ```` 代码块，绑定 `specdraw schema` 生成的 JSON Schema 实现字段/枚举补全
   - 接入 `specdraw_core.wasm` 的 `wasm_validate` 与 `wasm_render`：在编辑区提供精准行/列波浪线诊断（含修复建议），并在侧边 WebView 面板提供跟随 VS Code 明暗主题的零后端实时预览、缩放平移、导出 SVG 与点击图元跳转源码
   - 补齐构建/打包脚本与自动化单测，并将扩展编译与测试接入 `.github/workflows/ci.yml`
-- [ ] **S16.6**: 完成 Stage 14–16 全量文档同步、全仓门禁验收与 `v0.8.0` 正式发版 — 合并交付 Stage 14（WASM/Pages/CLI 分发）、Stage 15（Playground 升级）与 Stage 16（IR 校验器 2.0 / `specdraw md` / VS Code 扩展）
+- [x] **S16.6** *(DONE)*: 完成 Stage 14–16 全量文档同步、全仓门禁验收与 `v0.8.0` 正式发版 — 合并交付 Stage 14（WASM/Pages/CLI 分发）、Stage 15（Playground 升级）与 Stage 16（IR 校验器 2.0 / `specdraw md` / VS Code 扩展）（PR #8 双端 CI 全绿合入 `main` @ `9e64a24`，已推送 annotated tag `v0.8.0` 触发全平台 GitHub Release 与 GitHub Pages Live Playground 部署，`specdraw-core 0.8.0` 与 `specdraw-cli 0.8.0` 已正式发布至 `crates.io`；全仓 218+1(`wasm`) 项测试、`RUSTDOCFLAGS="-D warnings" cargo doc`、`specdraw_core.wasm` `2.87 MiB` / gzip `1.01 MiB`、3 项 JS 与 `editors/vscode` 4 项真实 WASM 测试、18/18 `--strict` 校验及本地 Release `dist/SpecDraw.app` 签名验收全绿）
   - 升级工作区版本至 `0.8.0`，同步 `README.md`、`README.zh-CN.md`、`crates/specdraw-{core,cli}/README.md`、`docs/ir-spec-v0.1.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/`
   - 跑通全仓 6 项强制门禁、`RUSTDOCFLAGS="-D warnings" cargo doc`、`cargo publish --dry-run --locked -p specdraw-core -p specdraw-cli`、全部 JS/Playground/VS Code 扩展测试及 Release 本地 `dist/SpecDraw.app` 验收
   - 经用户确认后合入 `main`、推送 `v0.8.0` 标签触发全平台 GitHub Release 并发布 `crates.io`
