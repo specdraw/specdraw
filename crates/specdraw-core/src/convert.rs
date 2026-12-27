@@ -409,7 +409,7 @@ pub fn convert_flowchart_to_arch(doc: &Document) -> Result<Document, String> {
   })
 }
 
-fn compute_editorial_slots(count: usize) -> Vec<(f32, f32)> {
+pub(crate) fn compute_editorial_slots(count: usize) -> Vec<(f32, f32)> {
   match count {
     0 => Vec::new(),
     1 => vec![(3.8, 4.4)],

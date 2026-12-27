@@ -729,3 +729,113 @@ not: valid: [
 
   let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cli_import_cargo_metadata_from_specdraw_workspace_passes_strict_arch_and_c4() {
+  let manifest_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    .join("..")
+    .join("..")
+    .join("Cargo.toml");
+
+  // Run `cargo metadata --format-version 1 --no-deps` on this very workspace (offline & fast).
+  let meta_out = Command::new("cargo")
+    .args([
+      "metadata",
+      "--format-version",
+      "1",
+      "--no-deps",
+      "--manifest-path",
+      &manifest_path.display().to_string(),
+    ])
+    .output()
+    .expect("run cargo metadata on workspace");
+  assert!(
+    meta_out.status.success(),
+    "cargo metadata failed: {}",
+    String::from_utf8_lossy(&meta_out.stderr)
+  );
+
+  // 1. Default auto-detected Arch projection with `--strict` (0 errors, 0 warnings).
+  let mut arch_child = Command::new(BIN)
+    .args(["import", "-", "--json", "--strict"])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .expect("spawn specdraw import arch");
+  {
+    use std::io::Write;
+    arch_child
+      .stdin
+      .as_mut()
+      .expect("stdin")
+      .write_all(&meta_out.stdout)
+      .expect("write cargo metadata");
+  }
+  let arch_res = arch_child.wait_with_output().expect("wait arch import");
+  assert!(
+    arch_res.status.success(),
+    "specdraw import cargo (arch --strict) failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&arch_res.stdout),
+    String::from_utf8_lossy(&arch_res.stderr)
+  );
+  let arch_json: Value = serde_json::from_slice(&arch_res.stdout).expect("parse arch manifest");
+  assert_eq!(arch_json["ok"], true);
+  assert_eq!(arch_json["source_format"], "cargo");
+  assert_eq!(arch_json["source_kind"], "cargo_metadata");
+  assert_eq!(arch_json["report"]["warning_count"], 0);
+  let arch_doc =
+    Document::from_yaml(arch_json["output"].as_str().expect("arch yaml")).expect("parse arch");
+  assert_eq!(arch_doc.kind(), DiagramKind::Arch);
+
+  // 2. `--to c4 --strict` projection (0 errors, 0 warnings).
+  let mut c4_child = Command::new(BIN)
+    .args(["import", "-", "--to", "c4", "--json", "--strict"])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .expect("spawn specdraw import c4");
+  {
+    use std::io::Write;
+    c4_child
+      .stdin
+      .as_mut()
+      .expect("stdin")
+      .write_all(&meta_out.stdout)
+      .expect("write cargo metadata");
+  }
+  let c4_res = c4_child.wait_with_output().expect("wait c4 import");
+  assert!(
+    c4_res.status.success(),
+    "specdraw import cargo (c4 --strict) failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&c4_res.stdout),
+    String::from_utf8_lossy(&c4_res.stderr)
+  );
+  let c4_json: Value = serde_json::from_slice(&c4_res.stdout).expect("parse c4 manifest");
+  assert_eq!(c4_json["ok"], true);
+  assert_eq!(c4_json["report"]["warning_count"], 0);
+  let c4_doc = Document::from_yaml(c4_json["output"].as_str().expect("c4 yaml")).expect("parse c4");
+  assert_eq!(c4_doc.kind(), DiagramKind::C4);
+
+  // 3. Direct workspace `Cargo.toml` import passes `--strict`.
+  let toml_out = Command::new(BIN)
+    .args([
+      "import",
+      &manifest_path.display().to_string(),
+      "--json",
+      "--strict",
+    ])
+    .output()
+    .expect("run specdraw import Cargo.toml");
+  assert!(
+    toml_out.status.success(),
+    "specdraw import Cargo.toml failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&toml_out.stdout),
+    String::from_utf8_lossy(&toml_out.stderr)
+  );
+  let toml_json: Value = serde_json::from_slice(&toml_out.stdout).expect("parse toml json");
+  assert_eq!(toml_json["source_format"], "cargo");
+  assert_eq!(toml_json["source_kind"], "cargo_toml");
+  assert_eq!(toml_json["report"]["warning_count"], 0);
+}

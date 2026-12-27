@@ -357,7 +357,7 @@
 - [x] **S17.1** *(DONE)*: 升级 `specdraw import` 支持 `--from auto` 自动格式探测与统一导入器分派 — 按真实来源文件后缀与内容签名自动识别 `mermaid` / `sql` / `cargo` / `openapi`（提交 `c7925af`；新增 `ImportFormat`/`ImportSourceFormat`/`ImportTargetKind`/`detect_import_format`/`import_source`，升级 CLI 默认 `--from auto` 与 `--to`、MCP `specdraw_import`、四款 Shell 补全与 Studio 拖放内容分类，补齐正反向单测，全仓 223 项测试与 6 项强制门禁全绿）
   - 在 `crates/specdraw-core/src/import/mod.rs` 实现确定性格式探测器（支持 `auto` 与显式格式参数），统一导入结果、告警与 `--enhance` 管线，同步 CLI、MCP `specdraw_import`、Studio 拖放识别与 `completions`
   - 补齐多格式正向探测与未知/损坏输入反向报错单测
-- [ ] **S17.2**: 实现确定性 `SQL DDL → ER 图` 导入器 (`--from sql`) — 零依赖纯 Rust 解析 PostgreSQL / MySQL / SQLite 建表脚本直出出版级 `er` 图
+- [x] **S17.2** *(DONE)*: 实现确定性 `SQL DDL → ER 图` 导入器 (`--from sql`) — 零依赖纯 Rust 解析 PostgreSQL / MySQL / SQLite 建表脚本直出出版级 `er` 图（提交 `4750eed`；新增 `import/sql.rs` 支持三方言 `CREATE TABLE`/`ALTER TABLE`/`CREATE UNIQUE INDEX`/表列注释、多 Schema 分组、全量乌鸦脚基数推导与 M:N 关联表识别，接入 CLI/MCP/`wasm_import_source`/Playground 与 Studio 拖放，PostgreSQL/MySQL/SQLite 三份黄金语料均以 0 错 0 警通过 `--strict` 验证）
   - 在 `crates/specdraw-core/src/import/sql.rs` 解析 `CREATE TABLE`、列类型、`PRIMARY KEY` / `FOREIGN KEY REFERENCES` / `UNIQUE` / `NOT NULL`、注释与基于约束自动推导乌鸦脚基数（`1:1` / `1:0..1` / `1:N` / 识别中间关联表）
   - 接入 CLI `specdraw import schema.sql`、MCP `specdraw_import`、WASM Playground 与 Studio 拖放 `.sql` 导入；补齐三方言黄金语料与 `--strict` 零错误验证
 - [ ] **S17.3**: 实现 `Cargo.toml` / `cargo metadata → Arch / C4 图` 导入器 (`--from cargo`) — 一键将 Rust Workspace 依赖拓扑转为零告警分层架构图或 C4 容器图

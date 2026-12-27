@@ -842,5 +842,15 @@ mod tests {
     let sql_yaml = sql_val["yaml"].as_str().expect("sql yaml");
     let (sql_ren_ok, _) = render_json_payload(&mut engine, sql_yaml, 1);
     assert!(sql_ren_ok, "WASM SQL ER diagram must render cleanly");
+
+    // Verify S17.3 `wasm_import_source` auto-detects Cargo.toml -> Arch and C4 cleanly.
+    let cargo_toml = include_str!("../../../Cargo.toml");
+    let (cargo_ok, cargo_json) = import_source_json_payload(cargo_toml, 0, WASM_IMPORT_FLAG_AS_C4);
+    assert!(cargo_ok, "WASM Cargo C4 import failed: {cargo_json}");
+    let cargo_val: serde_json::Value = serde_json::from_str(&cargo_json).expect("valid cargo json");
+    assert_eq!(cargo_val["source_format"], "cargo");
+    let cargo_yaml = cargo_val["yaml"].as_str().expect("cargo yaml");
+    let (cargo_ren_ok, _) = render_json_payload(&mut engine, cargo_yaml, 1);
+    assert!(cargo_ren_ok, "WASM Cargo C4 diagram must render cleanly");
   }
 }

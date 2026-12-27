@@ -1542,4 +1542,61 @@ overrides:
     let doc = Document::from_yaml(payload["output"].as_str().expect("yaml")).expect("parse er");
     assert_eq!(doc.kind(), DiagramKind::Er);
   }
+
+  #[test]
+  fn mcp_import_supports_auto_cargo_toml_to_arch_and_c4() {
+    let cargo_toml = include_str!("../../../Cargo.toml");
+    let requests = [
+      json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": {
+            "from": "auto",
+            "source": cargo_toml,
+            "target_kind": "arch"
+          }
+        }
+      }),
+      json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": {
+            "from": "cargo",
+            "source": cargo_toml,
+            "target_kind": "c4"
+          }
+        }
+      }),
+    ];
+    let input = format!("{}\n{}\n", requests[0], requests[1]);
+    let mut output = Vec::new();
+    serve_stdio(Cursor::new(input), &mut output).expect("serve stdio");
+    let lines: Vec<Value> = String::from_utf8(output)
+      .expect("utf8")
+      .lines()
+      .map(|l| serde_json::from_str(l).expect("jsonrpc"))
+      .collect();
+    assert_eq!(lines.len(), 2);
+
+    for (idx, expected_kind) in [(0, DiagramKind::Arch), (1, DiagramKind::C4)] {
+      assert_eq!(lines[idx]["result"]["isError"], false);
+      let payload: Value = serde_json::from_str(
+        lines[idx]["result"]["content"][0]["text"]
+          .as_str()
+          .expect("payload"),
+      )
+      .expect("parse payload");
+      assert_eq!(payload["ok"], true);
+      assert_eq!(payload["source_format"], "cargo");
+      assert_eq!(payload["report"]["warning_count"], 0);
+      let doc = Document::from_yaml(payload["output"].as_str().expect("yaml")).expect("parse doc");
+      assert_eq!(doc.kind(), expected_kind);
+    }
+  }
 }

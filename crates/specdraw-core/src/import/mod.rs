@@ -2,6 +2,7 @@
 //! canonical IR v0.1 (`mermaid`, `sql`, `cargo`, `openapi`) with deterministic
 //! auto-detection (`--from auto`).
 
+pub mod cargo;
 pub mod mermaid;
 pub mod sql;
 
@@ -13,6 +14,7 @@ use thiserror::Error;
 use crate::convert::convert_flowchart_to_arch;
 use crate::ir::{DiagramKind, Document, ThemePreset};
 
+pub use cargo::import_cargo;
 pub use mermaid::{
   MermaidImportOptions, MermaidImportResult, MermaidKind, import_mermaid, warning_code_histogram,
 };
@@ -289,11 +291,7 @@ pub fn import_source(input: &str, options: &ImportOptions) -> Result<ImportResul
   let mut result = match source_format {
     ImportSourceFormat::Mermaid => import_mermaid_unified(input, options)?,
     ImportSourceFormat::Sql => sql::import_sql(input, options)?,
-    ImportSourceFormat::Cargo => {
-      return Err(ImportError::UnsupportedDiagram(
-        "Cargo metadata importer is not enabled in this build yet".to_owned(),
-      ));
-    }
+    ImportSourceFormat::Cargo => cargo::import_cargo(input, options)?,
     ImportSourceFormat::OpenApi => {
       return Err(ImportError::UnsupportedDiagram(
         "OpenAPI 3.x importer is not enabled in this build yet".to_owned(),
