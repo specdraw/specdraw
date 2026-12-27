@@ -22,31 +22,11 @@ pub fn detect_highlight_format(source: &str, fallback: SourceFormat) -> SourceFo
 }
 
 /// Extracts a 1-based line number from `serde-saphyr` or `serde_json` syntax error strings
-/// (e.g., `"at line 14 column 5"`, `"line 14, column 3"`).
+/// (e.g., `"at line 14 column 5"`, `"line 14, column 3"`, or `"--> <input>:14:5"`).
 #[must_use]
 pub fn extract_error_line(parse_error: Option<&str>) -> Option<usize> {
   let err = parse_error?;
-  let lower = err.to_ascii_lowercase();
-  let bytes = lower.as_bytes();
-  let needle = b"line ";
-  let mut idx = 0;
-  while idx + needle.len() < bytes.len() {
-    if &bytes[idx..idx + needle.len()] == needle {
-      let start = idx + needle.len();
-      let mut end = start;
-      while end < bytes.len() && bytes[end].is_ascii_digit() {
-        end += 1;
-      }
-      if end > start
-        && let Ok(line) = lower[start..end].parse::<usize>()
-        && line > 0
-      {
-        return Some(line);
-      }
-    }
-    idx += 1;
-  }
-  None
+  specdraw_core::ir::syntax::extract_location_from_message(err).0
 }
 
 /// Locates the 1-based inclusive `(start_line, end_line)` defining `entity_id`

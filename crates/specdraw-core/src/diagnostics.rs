@@ -40,6 +40,12 @@ pub struct Diagnostic {
   pub severity: Severity,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub target_id: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub line: Option<usize>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub column: Option<usize>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub field_path: Option<String>,
   pub message: String,
   pub suggestion: String,
 }
@@ -57,6 +63,9 @@ impl Diagnostic {
       code,
       severity: Severity::Error,
       target_id,
+      line: None,
+      column: None,
+      field_path: None,
       message: message.into(),
       suggestion: suggestion.into(),
     }
@@ -74,9 +83,30 @@ impl Diagnostic {
       code,
       severity: Severity::Warning,
       target_id,
+      line: None,
+      column: None,
+      field_path: None,
       message: message.into(),
       suggestion: suggestion.into(),
     }
+  }
+
+  /// Attaches a 1-based source line and optional 1-based column to this diagnostic.
+  #[must_use]
+  pub fn with_location(mut self, line: usize, column: Option<usize>) -> Self {
+    self.line = (line > 0).then_some(line);
+    self.column = column.filter(|&c| c > 0);
+    self
+  }
+
+  /// Attaches a dot/bracket field path (e.g. `diagram.nodes[1].shape`) to this diagnostic.
+  #[must_use]
+  pub fn with_field_path(mut self, field_path: impl Into<String>) -> Self {
+    let path = field_path.into();
+    if !path.is_empty() {
+      self.field_path = Some(path);
+    }
+    self
   }
 }
 

@@ -18,7 +18,7 @@ use serde::Serialize;
 use crate::convert::convert_flowchart_to_arch;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use crate::import::{ImportWarning, MermaidImportOptions, MermaidKind, import_mermaid};
-use crate::ir::{DiagramKind, Document, ThemePreset};
+use crate::ir::{DiagramKind, Document, ThemePreset, syntax_error_report};
 use crate::render::{Engine, RenderTarget};
 use crate::text::FontBundle;
 
@@ -429,15 +429,7 @@ pub fn render_json_payload(engine: &mut Engine, input: &str, theme_mode: u32) ->
   let mut doc = match Document::parse(input) {
     Ok(d) => d,
     Err(err) => {
-      let report = ValidationReport::from_parts(
-        vec![Diagnostic::error(
-          DiagnosticCode::IrSyntaxError,
-          None,
-          err.to_string(),
-          "Check YAML/JSON syntax and verify field names against IR v0.1.",
-        )],
-        ValidationMetrics::default(),
-      );
+      let report = syntax_error_report(input, &err);
       let res = WasmRenderResult {
         ok: false,
         width: 0,

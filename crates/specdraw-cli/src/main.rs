@@ -29,10 +29,11 @@ use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
+  syntax_error_report, syntax_error_report_from_message,
 };
 use specdraw_core::render::{Engine, RenderTarget};
 
-use crate::mcp::{parse_kind, syntax_error_report};
+use crate::mcp::parse_kind;
 use crate::templates::starter_content;
 
 pub(crate) const MIN_EXPORT_SCALE: f32 = 0.25;
@@ -586,7 +587,7 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
     let raw = read_input(&inputs[0])?;
     let report = match Document::parse(&raw) {
       Ok(doc) => engine.validate(&doc),
-      Err(err) => syntax_error_report(err.to_string()),
+      Err(err) => syntax_error_report(&raw, &err),
     };
     println!(
       "{}",
@@ -606,9 +607,9 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
     let report = match read_input(input_arg) {
       Ok(raw) => match Document::parse(&raw) {
         Ok(doc) => engine.validate(&doc),
-        Err(err) => syntax_error_report(err.to_string()),
+        Err(err) => syntax_error_report(&raw, &err),
       },
-      Err(err) => syntax_error_report(err),
+      Err(err) => syntax_error_report_from_message(None, err),
     };
     let passed = report.ok && (!strict || report.warning_count == 0);
     if passed {
@@ -742,7 +743,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     let doc = match Document::parse(&raw) {
       Ok(d) => d,
       Err(err) => {
-        let rep = syntax_error_report(err.to_string());
+        let rep = syntax_error_report(&raw, &err);
         let encoded = serde_json::to_string_pretty(&rep).map_err(|e| e.to_string())?;
         if to_stdout {
           eprintln!("{encoded}");
@@ -823,7 +824,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         file_entries.push(json!({
           "input": input_arg,
           "ok": false,
-          "report": syntax_error_report(err),
+          "report": syntax_error_report_from_message(None, err),
           "outputs": [],
         }));
         continue;
@@ -836,7 +837,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         file_entries.push(json!({
           "input": input_arg,
           "ok": false,
-          "report": syntax_error_report(err.to_string()),
+          "report": syntax_error_report(&raw, &err),
           "outputs": [],
         }));
         continue;
@@ -901,7 +902,7 @@ fn parse_output_format_is_json(val: &str) -> Result<bool, String> {
   }
 }
 
-fn detect_is_json(input_arg: &str, raw: &str) -> bool {
+pub(crate) fn detect_is_json(input_arg: &str, raw: &str) -> bool {
   if input_arg != "-"
     && let Some(ext) = Path::new(input_arg).extension().and_then(|e| e.to_str())
   {
@@ -977,6 +978,24 @@ pub(crate) fn resolve_theme_variants(
   }
 }
 
+fn strip_ir_extension(fname: &str) -> &str {
+  let lower = fname.to_ascii_lowercase();
+  for suffix in [
+    ".specdraw.yaml",
+    ".specdraw.yml",
+    ".specdraw.json",
+    ".specdraw",
+    ".yaml",
+    ".yml",
+    ".json",
+  ] {
+    if lower.ends_with(suffix) && fname.len() > suffix.len() {
+      return &fname[..fname.len() - suffix.len()];
+    }
+  }
+  fname
+}
+
 pub(crate) fn batch_output_stem(doc: &Document, input_arg: &str) -> String {
   if doc.meta.slug != "diagram" && !doc.meta.slug.trim().is_empty() {
     return doc.meta.slug.clone();
@@ -986,14 +1005,7 @@ pub(crate) fn batch_output_stem(doc: &Document, input_arg: &str) -> String {
       .file_name()
       .and_then(|n| n.to_str())
       .unwrap_or("diagram");
-    let stripped = fname
-      .strip_suffix(".specdraw.yaml")
-      .or_else(|| fname.strip_suffix(".specdraw.yml"))
-      .or_else(|| fname.strip_suffix(".specdraw.json"))
-      .or_else(|| fname.strip_suffix(".yaml"))
-      .or_else(|| fname.strip_suffix(".yml"))
-      .or_else(|| fname.strip_suffix(".json"))
-      .unwrap_or(fname);
+    let stripped = strip_ir_extension(fname);
     if !stripped.trim().is_empty() {
       return stripped.to_owned();
     }
@@ -1293,6 +1305,62 @@ mod tests {
       "dot".into(),
     ]);
     assert!(bad.is_err());
+
+    let _ = fs::remove_dir_all(&tmp_dir);
+  }
+
+  #[test]
+  fn specdraw_single_extension_alias_works_for_stem_format_and_validate() {
+    let tmp_dir = env::temp_dir().join(format!("specdraw-alias-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp_dir);
+    fs::create_dir_all(&tmp_dir).expect("create temp dir");
+
+    let starter_yaml = starter_content(DiagramKind::Flowchart, "diagram", false).expect("yaml");
+    let doc = Document::from_yaml(&starter_yaml).expect("parse starter");
+    let starter_json = doc.to_json_pretty().expect("json");
+
+    assert_eq!(batch_output_stem(&doc, "docs/order.specdraw"), "order");
+    assert_eq!(batch_output_stem(&doc, "docs/ORDER.SPECDRAW"), "ORDER");
+    assert_eq!(batch_output_stem(&doc, "docs/order.specdraw.yaml"), "order");
+    assert!(!detect_is_json("order.specdraw", &starter_yaml));
+    assert!(detect_is_json("order.specdraw", &starter_json));
+
+    let yaml_alias = tmp_dir.join("flow-yaml.specdraw");
+    let json_alias = tmp_dir.join("flow-json.specdraw");
+    fs::write(&yaml_alias, &starter_yaml).expect("write yaml .specdraw");
+    fs::write(&json_alias, &starter_json).expect("write json .specdraw");
+
+    assert_eq!(
+      run(&[
+        "validate".into(),
+        yaml_alias.display().to_string(),
+        "--strict".into()
+      ])
+      .expect("validate yaml .specdraw"),
+      ExitCode::SUCCESS
+    );
+    assert_eq!(
+      run(&[
+        "validate".into(),
+        json_alias.display().to_string(),
+        "--strict".into()
+      ])
+      .expect("validate json .specdraw"),
+      ExitCode::SUCCESS
+    );
+
+    // Format in-place preserves JSON encoding on a JSON-encoded `.specdraw` file.
+    assert_eq!(
+      run(&[
+        "fmt".into(),
+        json_alias.display().to_string(),
+        "--in-place".into()
+      ])
+      .expect("fmt json .specdraw"),
+      ExitCode::SUCCESS
+    );
+    let after_fmt = fs::read_to_string(&json_alias).expect("read formatted .specdraw");
+    assert!(after_fmt.trim_start().starts_with('{'));
 
     let _ = fs::remove_dir_all(&tmp_dir);
   }

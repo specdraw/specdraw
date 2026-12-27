@@ -974,7 +974,18 @@ pub fn localize_diagnostic(locale: UiLocale, diag: &Diagnostic) -> LocalizedDiag
     DiagnosticCode::IrSyntaxError => (
       "IR 语法错误",
       format!("源码解析失败：{}", diag.message),
-      "请修正左侧 IR 中的 YAML/JSON 语法错误，保存或点击「应用」即可重新渲染。".to_owned(),
+      if diag.suggestion.contains("Did you mean")
+        || diag.suggestion.contains("Add required field")
+        || diag.suggestion.contains("Tab")
+        || diag.suggestion.contains("trailing comma")
+      {
+        format!(
+          "{}（修正后保存或点击「应用」即可重新渲染。）",
+          diag.suggestion
+        )
+      } else {
+        "请修正左侧 IR 中的 YAML/JSON 语法错误，保存或点击「应用」即可重新渲染。".to_owned()
+      },
     ),
     DiagnosticCode::DuplicateId => (
       "实体 ID 重复",
@@ -1066,7 +1077,6 @@ pub fn localize_diagnostic(locale: UiLocale, diag: &Diagnostic) -> LocalizedDiag
 #[cfg(test)]
 mod tests {
   use super::*;
-  use specdraw_core::diagnostics::Severity;
 
   #[test]
   fn html_lang_and_inline_selector_match_locale() {
@@ -1198,13 +1208,12 @@ mod tests {
       DiagnosticCode::OrphanOverride,
     ];
     for code in all_codes {
-      let diag = Diagnostic {
+      let diag = Diagnostic::warning(
         code,
-        severity: Severity::Warning,
-        target_id: Some("n1".to_owned()),
-        message: "original english detail".to_owned(),
-        suggestion: "original english fix".to_owned(),
-      };
+        Some("n1".to_owned()),
+        "original english detail",
+        "original english fix",
+      );
       let en = localize_diagnostic(UiLocale::En, &diag);
       assert_eq!(en.message, "original english detail");
       assert_eq!(en.suggestion, "original english fix");

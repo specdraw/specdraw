@@ -10,7 +10,7 @@ pub const MAX_RECENT_FILES: usize = 8;
 /// Classification of a file dropped onto the Studio window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DroppedFileKind {
-  /// Canonical `.specdraw.yaml` / `.specdraw.json` (or `.yaml`/`.yml`/`.json`) IR file.
+  /// Canonical `.specdraw.yaml` / `.specdraw.json` (or `.specdraw` / `.yaml` / `.yml` / `.json`) IR file.
   IrDocument,
   /// Mermaid source file (`.mmd` / `.mermaid`) routed through `import_mermaid`.
   Mermaid,
@@ -25,7 +25,7 @@ pub fn classify_dropped_file(path: &Path) -> DroppedFileKind {
     return DroppedFileKind::Unsupported;
   };
   match ext.to_ascii_lowercase().as_str() {
-    "yaml" | "yml" | "json" => DroppedFileKind::IrDocument,
+    "yaml" | "yml" | "json" | "specdraw" => DroppedFileKind::IrDocument,
     "mmd" | "mermaid" => DroppedFileKind::Mermaid,
     _ => DroppedFileKind::Unsupported,
   }
@@ -209,6 +209,14 @@ mod tests {
     );
     assert_eq!(
       classify_dropped_file(Path::new("/tmp/er.specdraw.JSON")),
+      DroppedFileKind::IrDocument
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/tmp/service.specdraw")),
+      DroppedFileKind::IrDocument
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/tmp/SERVICE.SPECDRAW")),
       DroppedFileKind::IrDocument
     );
     assert_eq!(

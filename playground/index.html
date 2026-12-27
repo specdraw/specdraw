@@ -1113,7 +1113,7 @@
             <button id="fmt-json-btn" class="seg-btn" type="button" aria-pressed="false" data-i18n="formatJson">JSON</button>
           </div>
           <button id="open-file-btn" class="compact" type="button" data-i18n="openFile">Open</button>
-          <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.mmd,.mermaid,.txt" hidden />
+          <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.specdraw,.mmd,.mermaid,.txt" hidden />
           <button id="copy-ir-btn" class="compact" type="button" data-i18n="copyIr">Copy IR</button>
           <button id="upgrade-arch-btn" class="compact upgrade-pill" type="button" hidden data-i18n="upgradeArch">Upgrade → Arch</button>
         </div>
@@ -1178,7 +1178,7 @@
 
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-card">
-      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .specdraw.json, or .mmd</h2>
+      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .specdraw.json, .specdraw, or .mmd</h2>
       <p data-i18n="dropHintDesc">Parsed locally in WebAssembly — zero files uploaded.</p>
     </div>
   </div>
@@ -1858,9 +1858,10 @@
       }
 
       for (const d of diagnostics) {
-        const lineFromMsg = extractErrorLine(d.message || '');
-        const entityRange = d.entity_id ? locateEntityLineRange(editor.value, d.entity_id) : null;
-        const targetRange = lineFromMsg ? [lineFromMsg, lineFromMsg] : entityRange;
+        const diagLine = Number.isInteger(d.line) && d.line > 0 ? d.line : extractErrorLine(d.message || '');
+        const entityId = d.target_id || d.entity_id || '';
+        const entityRange = entityId ? locateEntityLineRange(editor.value, entityId) : null;
+        const targetRange = diagLine ? [diagLine, diagLine] : entityRange;
 
         const row = document.createElement(targetRange ? 'button' : 'div');
         if (targetRange) row.type = 'button';
@@ -1869,7 +1870,13 @@
         const code = document.createElement('span');
         const sev = String(d.severity || '').toLowerCase();
         code.className = `diag-code ${sev === 'error' ? 'is-err' : sev === 'warning' ? 'is-warn' : 'is-info'}`;
-        code.textContent = `[${d.code || 'LINT'}]`;
+        const locParts = [];
+        if (diagLine) {
+          locParts.push(Number.isInteger(d.column) && d.column > 0 ? `L${diagLine}:${d.column}` : `L${diagLine}`);
+        }
+        if (d.field_path) locParts.push(d.field_path);
+        const locSuffix = locParts.length > 0 ? ` ${locParts.join(' ')}` : '';
+        code.textContent = `[${d.code || 'LINT'}${locSuffix}]`;
 
         const msg = document.createTextNode(`${d.message || ''}${d.suggestion ? ' — ' : ''}`);
         const sug = document.createElement('span');
@@ -1906,7 +1913,8 @@
 
       const rep = payload.report || { ok: false, error_count: 1, warning_count: 0, diagnostics: [] };
       const errDiags = (rep.diagnostics || []).filter((d) => String(d.severity || '').toLowerCase() === 'error');
-      currentErrorLine = extractErrorLine(errDiags);
+      const directLine = errDiags.find((d) => Number.isInteger(d.line) && d.line > 0)?.line || null;
+      currentErrorLine = directLine || extractErrorLine(errDiags);
       syncIrHighlight();
 
       if (payload.svg) {

@@ -11,21 +11,22 @@
 
 use std::fs;
 use std::io::{BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specdraw_core::convert_flowchart_to_arch;
-use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
+use specdraw_core::diagnostics::ValidationReport;
 use specdraw_core::import::{MermaidImportOptions, import_mermaid};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema,
+  syntax_error_report as core_syntax_error_report, syntax_error_report_from_message,
 };
 use specdraw_core::render::{Engine, RenderTarget};
 
 use crate::templates::starter_content;
-use crate::{resolve_theme_variants, validate_export_scale};
+use crate::{detect_is_json, resolve_theme_variants, validate_export_scale};
 
 const SERVER_NAME: &str = "specdraw";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -654,24 +655,18 @@ fn handle_format_tool(id: Value, args: &Value) -> JsonRpcResponse {
     let doc = match Document::parse(&raw) {
       Ok(d) => d,
       Err(e) => {
-        let rep = syntax_error_report(e.to_string());
+        let rep = core_syntax_error_report(&raw, &e);
         let text = serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into());
         return tool_text(id, text, true);
       }
     };
-    let is_json = Path::new(path)
-      .extension()
-      .and_then(|e| e.to_str())
-      .map_or_else(
-        || raw.trim_start().starts_with('{'),
-        |ext| ext.eq_ignore_ascii_case("json"),
-      );
+    let is_json = detect_is_json(path, &raw);
     (Some(raw), doc, is_json)
   } else if let Some(src) = args.get("source").and_then(Value::as_str) {
     let doc = match Document::parse(src) {
       Ok(d) => d,
       Err(e) => {
-        let rep = syntax_error_report(e.to_string());
+        let rep = core_syntax_error_report(src, &e);
         let text = serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into());
         return tool_text(id, text, true);
       }
@@ -682,7 +677,7 @@ fn handle_format_tool(id: Value, args: &Value) -> JsonRpcResponse {
     let doc = match serde_json::from_value::<Document>(doc_val.clone()) {
       Ok(d) => d,
       Err(e) => {
-        let rep = syntax_error_report(e.to_string());
+        let rep = syntax_error_report_from_message(None, e.to_string());
         let text = serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into());
         return tool_text(id, text, true);
       }
@@ -982,19 +977,21 @@ fn parse_optional_format_arg(args: &Value) -> Result<Option<bool>, String> {
 
 fn extract_document(args: &Value) -> Result<Document, ValidationReport> {
   if let Some(src) = args.get("source").and_then(Value::as_str) {
-    return Document::parse(src).map_err(|err| syntax_error_report(err.to_string()));
+    return Document::parse(src).map_err(|err| core_syntax_error_report(src, &err));
   }
   if let Some(path) = args.get("path").and_then(Value::as_str) {
-    let raw = fs::read_to_string(path)
-      .map_err(|e| syntax_error_report(format!("Failed reading '{path}': {e}")))?;
-    return Document::parse(&raw).map_err(|err| syntax_error_report(err.to_string()));
+    let raw = fs::read_to_string(path).map_err(|e| {
+      syntax_error_report_from_message(None, format!("Failed reading '{path}': {e}"))
+    })?;
+    return Document::parse(&raw).map_err(|err| core_syntax_error_report(&raw, &err));
   }
   if let Some(doc_val) = args.get("document") {
     return serde_json::from_value::<Document>(doc_val.clone())
-      .map_err(|err| syntax_error_report(err.to_string()));
+      .map_err(|err| syntax_error_report_from_message(None, err.to_string()));
   }
-  Err(syntax_error_report(
-    "Provide one of `path` (local file path), `source` (YAML/JSON string), or `document` (IR JSON object).".into(),
+  Err(syntax_error_report_from_message(
+    None,
+    "Provide one of `path` (local file path), `source` (YAML/JSON string), or `document` (IR JSON object).",
   ))
 }
 
@@ -1023,18 +1020,11 @@ fn encode_base64(bytes: &[u8]) -> String {
   out
 }
 
-/// Builds a structured `ValidationReport` wrapping a parse/syntax error.
+/// Builds a structured `ValidationReport` wrapping a parse/syntax error message.
 #[must_use]
+#[allow(dead_code)]
 pub fn syntax_error_report(message: String) -> ValidationReport {
-  ValidationReport::from_parts(
-    vec![Diagnostic::error(
-      DiagnosticCode::IrSyntaxError,
-      None,
-      message,
-      "Check YAML/JSON syntax and confirm all field names match `specdraw schema`.",
-    )],
-    ValidationMetrics::default(),
-  )
+  syntax_error_report_from_message(None, message)
 }
 
 pub fn parse_kind(raw: &str) -> Result<DiagramKind, String> {
@@ -1089,6 +1079,8 @@ fn tool_error(id: Value, msg: String) -> JsonRpcResponse {
 #[cfg(test)]
 mod tests {
   use std::io::Cursor;
+
+  use specdraw_core::diagnostics::DiagnosticCode;
 
   use super::*;
 

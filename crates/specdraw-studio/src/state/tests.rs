@@ -2844,3 +2844,29 @@ fn gantt_full_studio_lifecycle_semantics_mermaid_import_and_undo() {
   assert_eq!(ws.doc.kind(), DiagramKind::Gantt);
   assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
 }
+
+#[test]
+fn s16_1_specdraw_alias_format_detection_and_structured_syntax_diagnostic() {
+  assert_eq!(
+    SourceFormat::detect(Some(Path::new("/tmp/arch.specdraw")), "version: \"0.1\"\n"),
+    SourceFormat::Yaml
+  );
+  assert_eq!(
+    SourceFormat::detect(
+      Some(Path::new("/tmp/arch.specdraw")),
+      "{\n  \"version\": \"0.1\"\n}"
+    ),
+    SourceFormat::Json
+  );
+
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Flowchart).expect("load flow");
+  let bad_yaml = "version: \"0.1\"\nmeta:\n  titel: \"Typo\"\ndiagram:\n  kind: \"flowchart\"\n  nodes:\n    - id: \"a\"\n      label: \"A\"\n";
+  assert!(ws.apply_editor_source(bad_yaml).is_err());
+  let rep = ws.effective_report();
+  assert!(!rep.ok);
+  let diag = &rep.diagnostics[0];
+  assert_eq!(diag.code, DiagnosticCode::IrSyntaxError);
+  assert_eq!(diag.line, Some(3));
+  assert_eq!(diag.field_path.as_deref(), Some("meta.titel"));
+  assert!(diag.suggestion.contains("Did you mean `title`?"));
+}

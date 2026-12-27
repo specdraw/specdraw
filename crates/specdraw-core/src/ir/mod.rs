@@ -6,6 +6,7 @@
 //! interactive visual tweaks (`overrides`).
 
 pub mod gantt_time;
+pub mod syntax;
 pub mod validate;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -18,6 +19,10 @@ use thiserror::Error;
 use crate::IR_VERSION;
 use crate::diagnostics::{Diagnostic, ValidationReport};
 
+pub use syntax::{
+  syntax_error_diagnostic, syntax_error_from_message, syntax_error_report,
+  syntax_error_report_from_message,
+};
 pub use validate::{ResolvedOverrides, resolve_overrides, validate_document};
 
 /// Errors produced while parsing, serializing, or exporting IR documents.
@@ -54,9 +59,23 @@ pub struct Document {
 }
 
 impl Document {
-  /// Parses a document from YAML (`.specdraw.yaml`).
+  /// Parses a document from YAML (`.specdraw.yaml` or `.specdraw`).
   pub fn from_yaml(input: &str) -> Result<Self, IrError> {
-    serde_saphyr::from_str(input).map_err(|e| IrError::YamlParse(e.to_string()))
+    serde_saphyr::from_str(input).map_err(|e| {
+      let rendered = e.to_string();
+      if let Some(loc) = e.location()
+        && loc.line() > 0
+        && syntax::extract_location_from_message(&rendered).0.is_none()
+      {
+        IrError::YamlParse(format!(
+          "{rendered} at line {}, column {}",
+          loc.line(),
+          loc.column().max(1)
+        ))
+      } else {
+        IrError::YamlParse(rendered)
+      }
+    })
   }
 
   /// Parses a document from JSON (`.specdraw.json`).

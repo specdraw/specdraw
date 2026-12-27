@@ -122,6 +122,12 @@ pub(crate) fn LintTabBody() -> Element {
                             Severity::Warning => BadgeVariant::Warning,
                           };
                           let code_str = format!("{:?}", diag.code);
+                          let loc_tag = match (diag.line, diag.column) {
+                            (Some(l), Some(c)) => Some(format!("L{l}:{c}")),
+                            (Some(l), None) => Some(format!("L{l}")),
+                            _ => None,
+                          };
+                          let field_path_tag = diag.field_path.clone();
                           let loc_diag = i18n::localize_diagnostic(locale, diag);
                           let sug_segments: Vec<(bool, String)> =
                             split_inline_code_segments(&loc_diag.suggestion)
@@ -154,6 +160,12 @@ pub(crate) fn LintTabBody() -> Element {
                                 div {
                                   class: "flex items-center gap-1.5 min-w-0",
                                   Badge { variant: badge_variant, size: BadgeSize::Xs, "{code_str}" }
+                                  if let Some(loc_label) = loc_tag {
+                                    code { class: "studio-inline-code", "{loc_label}" }
+                                  }
+                                  if let Some(fp) = field_path_tag {
+                                    code { class: "studio-inline-code truncate", "{fp}" }
+                                  }
                                   if !loc_diag.title.is_empty() {
                                     span { class: "text-xs font-semibold truncate", "{loc_diag.title}" }
                                   }

@@ -551,7 +551,7 @@ impl StudioCtx {
     spawn(async move {
       let picked = rfd::AsyncFileDialog::new()
         .set_title(loc.t("Open SpecDraw IR", "打开 SpecDraw IR 文件"))
-        .add_filter("SpecDraw IR", &["yaml", "yml", "json"])
+        .add_filter("SpecDraw IR", &["yaml", "yml", "json", "specdraw"])
         .pick_file()
         .await;
       if let Some(handle) = picked {

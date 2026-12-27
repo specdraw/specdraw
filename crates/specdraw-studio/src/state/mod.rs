@@ -33,6 +33,7 @@ use specdraw_core::ir::{
   MindmapSide, NodeOverride, Overrides, Participant, ParticipantKind, SeqEvent, SeqMessage, Side,
   StateKind, StateNode, StateTransition, ThemeConfig, ThemePreset, ThemeTokens, Tone,
   ViewportState, Visibility, Waypoint, deterministic_edge_key, normalize_hex_color,
+  syntax_error_diagnostic, syntax_error_from_message,
 };
 use specdraw_core::render::{Engine, RenderTarget, RenderedDiagram, RgbaImage};
 use specdraw_core::theme::ResolvedTheme;
@@ -799,6 +800,7 @@ pub struct StudioWorkspace {
   pub active_sample: Option<BuiltInSample>,
   pub dirty: bool,
   pub parse_error: Option<String>,
+  pub parse_error_diag: Option<Diagnostic>,
   pub last_saved_hash: Option<u64>,
   pub selected: Option<EntitySelection>,
   /// Ordered, deduplicated set of selected semantic node IDs for multi-select operations.
@@ -849,6 +851,7 @@ impl StudioWorkspace {
       active_sample: None,
       dirty: false,
       parse_error: None,
+      parse_error_diag: None,
       last_saved_hash: None,
       selected: None,
       multi_selected_nodes: Vec::new(),
@@ -898,6 +901,7 @@ impl StudioWorkspace {
     self.active_sample = sample;
     self.dirty = false;
     self.parse_error = None;
+    self.parse_error_diag = None;
     self.selected = None;
     self.multi_selected_nodes.clear();
     Ok(())
@@ -931,6 +935,7 @@ impl StudioWorkspace {
     self.raw_source = serialized;
     self.outline = build_outline(&self.doc);
     self.parse_error = None;
+    self.parse_error_diag = None;
     if mark_dirty {
       self.dirty = true;
     }
@@ -947,14 +952,17 @@ impl StudioWorkspace {
     let incoming = match Document::parse(raw) {
       Ok(doc) => doc,
       Err(err) => {
-        let msg = err.to_string();
+        let diag = syntax_error_diagnostic(raw, &err);
+        let msg = diag.message.clone();
         self.parse_error = Some(msg.clone());
+        self.parse_error_diag = Some(diag);
         return Err(msg);
       }
     };
 
     if incoming == self.doc {
       self.parse_error = None;
+      self.parse_error_diag = None;
       self.raw_source = raw.to_owned();
       return Ok(false);
     }
@@ -967,6 +975,7 @@ impl StudioWorkspace {
       Err(err) => {
         let msg = err.to_string();
         self.parse_error = Some(msg.clone());
+        self.parse_error_diag = Some(syntax_error_from_message(Some(raw), msg.clone()));
         return Err(msg);
       }
     };
@@ -978,6 +987,7 @@ impl StudioWorkspace {
     self.rendered = rendered;
     self.raw_source = raw.to_owned();
     self.parse_error = None;
+    self.parse_error_diag = None;
     self.dirty = true;
     self.history.push(before, "Edit IR Source");
     Ok(true)
@@ -1030,6 +1040,7 @@ impl StudioWorkspace {
     self.rendered = rendered;
     self.raw_source = serialized;
     self.parse_error = None;
+    self.parse_error_diag = None;
     self.active_sample = None;
     self.file_path = None;
     self.last_saved_hash = None;
@@ -1061,6 +1072,7 @@ impl StudioWorkspace {
     self.rendered = rendered;
     self.raw_source = serialized;
     self.parse_error = None;
+    self.parse_error_diag = None;
     self.active_sample = None;
     self.set_single_selection(None);
     self.dirty = true;
@@ -1090,6 +1102,7 @@ impl StudioWorkspace {
     self.rendered = rendered;
     self.raw_source = serialized;
     self.parse_error = None;
+    self.parse_error_diag = None;
     self.active_sample = None;
     self.file_path = None;
     self.last_saved_hash = None;
@@ -1142,6 +1155,7 @@ impl StudioWorkspace {
               raw.to_owned()
             };
             self.parse_error = None;
+            self.parse_error_diag = None;
             self.dirty = preserved_overrides;
             self.last_saved_hash = Some(incoming_hash);
             self.pending_history_before = None;
@@ -1154,13 +1168,16 @@ impl StudioWorkspace {
           Err(err) => {
             let msg = err.to_string();
             self.parse_error = Some(msg.clone());
+            self.parse_error_diag = Some(syntax_error_from_message(Some(raw), msg.clone()));
             ReloadOutcome::Error(msg)
           }
         }
       }
       Err(err) => {
-        let msg = err.to_string();
+        let diag = syntax_error_diagnostic(raw, &err);
+        let msg = diag.message.clone();
         self.parse_error = Some(msg.clone());
+        self.parse_error_diag = Some(diag);
         ReloadOutcome::Error(msg)
       }
     }
@@ -1176,6 +1193,7 @@ impl StudioWorkspace {
       Err(err) => {
         let msg = format!("failed to read {}: {err}", path.display());
         self.parse_error = Some(msg.clone());
+        self.parse_error_diag = Some(syntax_error_from_message(None, msg.clone()));
         ReloadOutcome::Error(msg)
       }
     }
@@ -1341,13 +1359,16 @@ impl StudioWorkspace {
   #[must_use]
   pub fn effective_report(&self) -> ValidationReport {
     let mut report = self.rendered.report.clone();
-    if let Some(err) = &self.parse_error {
+    if let Some(diag) = &self.parse_error_diag {
       let mut diags = Vec::with_capacity(report.diagnostics.len() + 1);
-      diags.push(Diagnostic::error(
-        DiagnosticCode::IrSyntaxError,
-        None,
+      diags.push(diag.clone());
+      diags.extend(report.diagnostics);
+      report = ValidationReport::from_parts(diags, report.metrics);
+    } else if let Some(err) = &self.parse_error {
+      let mut diags = Vec::with_capacity(report.diagnostics.len() + 1);
+      diags.push(syntax_error_from_message(
+        Some(&self.raw_source),
         err.clone(),
-        "Fix the YAML/JSON syntax error in the source file and save to trigger hot-reload.",
       ));
       diags.extend(report.diagnostics);
       report = ValidationReport::from_parts(diags, report.metrics);
