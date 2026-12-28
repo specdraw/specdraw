@@ -523,3 +523,65 @@
 - [x] **S23.5** *(DONE)*: 完成 Stage 23 全仓门禁、文档/Skill 同步与 `v0.13.0` 发布准备（提交 `420dfff`；版本升至 `0.13.0`，重编 `specdraw_core.wasm` 实测 `3.24 MiB` / gzip `1.15 MiB` 零 `<foreignObject>`，同步 `CHANGELOG`/`vision-and-roadmap`/`README`/`SKILL.md`/`ir-quickref`，全仓 294 项 Rust 测试 + `wasm` 测试、`fmt`/`clippy -D warnings`/`rustdoc -D warnings`、双 `wasm32`、4 套 JS/脚本测试、VS Code 真机 6/6 测试、MIT `LICENSE`/`THIRD_PARTY_NOTICES.md` 打包校验与 `cargo publish --dry-run --locked -p specdraw-core` 全绿，待用户确认推送 PR、合入 `main` 并发布 `v0.13.0`）
   - 升级工作区与 `editors/vscode/package.json` 版本至 `0.13.0`，重编 WASM，同步更新 `CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/`
   - 全绿通过全仓 6 项强制门禁、JS / VS Code / Git Diff 集成测试、`cargo package --list` MIT 合规检查与 `cargo publish --dry-run --locked`，经用户确认后合入并发布 `v0.13.0`
+
+---
+
+## Stage 24 — 分发闭环通电、产品落地页与公开首发验证 (Launch / v0.13.1)
+
+> 外部平台账号、Token 与首发操作明细见 [docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)。
+
+- [ ] **S24.1**: `[人工准备]` 完成外部发布平台通电与 `v0.13.0` 首次上架（Homebrew Tap + VS Code Marketplace + Open VSX + GitHub 门面）
+  - 按 `docs/distribution-and-launch-guide.md` 创建 `specdraw/homebrew-tap`（含初始 `README.md`）并配置 `HOMEBREW_TAP_TOKEN`，补推 `v0.13.0` Formula/Cask 并实测 `brew install specdraw/tap/specdraw`
+  - 注册 VS Code Marketplace 发布者 `specdraw` 并配置 `VSCE_PAT`（All accessible organizations + Marketplace Manage），补推 `specdraw-0.13.0.vsix`
+  - 签署 Open VSX 协议、创建命名空间 `specdraw` 并配置 `OVSX_PAT`，补推 `specdraw-0.13.0.vsix` 以覆盖 Cursor / Windsurf / VSCodium
+  - 开启 `specdraw/specdraw` Discussions、补充 Topics、上传 `assets/brand/specdraw-og.png` Social Preview，并跑通验收总检脚本
+- [ ] **S24.2**: 拆分 `playground/index.html` 单文件并升级 GitHub Pages 为「产品落地页 + 9 图种交互 Gallery + `/playground/`」双入口
+  - 将 3,182 行 `playground/index.html` 按真实变化边界抽离为独立 CSS/JS 模块，严守零后端、无 `'unsafe-eval'` CSP 与现有全部单测绿灯
+  - 在站点根路径新增双语（EN / 简体中文）+ Light/Dark 产品落地页：展示核心闭环价值、Mermaid vs SpecDraw 视觉对照、9 大图种交互 Gallery、一键直达 `/playground/` 及安装命令复制区（兼容现存 `#v=1&z=...` 分享链接向后跳转）
+  - 在 `.github/workflows/pages.yml` 增加可选自定义域名 `CNAME` 支持（按仓库变量 `PAGES_CNAME` 条件注入）并补齐 Playwright 首屏/无障碍/分享链接回归测试
+- [ ] **S24.3**: 构建可复现 AI Agent 制图质量 Benchmark（`benchmarks/ai-diagram-eval/`）— 量化对比原生 Mermaid 与 SpecDraw Skill + MCP 闭环
+  - 设计覆盖架构图、C4、流程图、时序图、ER、UML 类图与学术模型图的 15 组标准工程/论文 Prompt 及可复现评分脚本
+  - 量化采集一次性合法率、文字溢出/截断率、节点重叠数、连线交叉数与 2× PNG 视觉对比产物，输出客观评测报告至 `docs/showcase/ai-benchmark.md`
+- [ ] **S24.4**: 执行真实业务仓与学术论文集端到端 Dogfooding 实测 — 用真实复杂图与真实 PR 压测验证闭环并沉淀改进清单
+  - 选取真实多服务仓库与学术论文文档，端到端实测 `specdraw md --write/--check`、`specdraw diff --git` 与 `.github/actions/pr-diff` 真实 PR 评论流
+  - 将暴露出的几何排版、路由、导入或交互瑕疵记录为可复现最小夹具（`fixtures/stress/` 候选）与量化优先级清单，直接输入 Stage 25
+- [ ] **S24.5**: 产出开源首发传播材料并配合完成 MCP 目录与技术社区首发
+  - 整理中英文首发帖（`Show HN` / `r/rust` / V2EX / 掘金）、Mermaid vs SpecDraw 高清对照图集、PR Architecture Diff 演示素材与 MCP 目录标准元数据卡片
+  - `[人工提交]` 提交至官方 MCP Servers 清单、Smithery、Glama、PulseMCP、`awesome-rust` 与 Dioxus Showcase，跟踪首批外部 Issue 反馈
+
+---
+
+## Stage 25 — Git-Native 架构图谱纵深与自定义扩展护城河 (v0.14.0)
+
+- [ ] **S25.1**: 新增 Kubernetes Manifest 确定性导入器（`import --from k8s` → `arch` / `c4`）并打通 `specdraw diff --git`
+  - 零新增重依赖解析多文档 YAML（`Ingress` / `Service` / `Deployment` / `StatefulSet` / `DaemonSet` / `CronJob` / `ConfigMap` / `PVC`），按 `namespace` 分组、自动识别 selector/service 连线并匹配内置技术栈图标
+  - 接入 `import --from auto`、`specdraw diff --git`（自动识别 K8s 清单变更并标记删服务/改端口为 Breaking Change）、MCP、WASM 与 VS Code/Studio 导入入口，补齐红→绿测试与 `--strict` 夹具
+- [ ] **S25.2**: 新增 Protobuf / GraphQL Schema 确定性导入器（`import --from proto|graphql` → `class` / `er` / `sequence`）并打通破坏性契约 Diff
+  - 零依赖解析 `.proto`（`package` / `service` / `rpc` / `message` / `enum` / 字段引用）与 `.graphql`（`type` / `interface` / `union` / `input` / `Query` / `Mutation` / `Subscription`）
+  - 接入 `specdraw diff --git` 自动标记删除 RPC、删除字段或变更字段类型为 Breaking Change，补齐多场景夹具与全端 WASM/CLI/MCP 回归测试
+- [ ] **S25.3**: 支持团队自定义本地 SVG 图标目录（`--icon-dir` / `specdraw.toml` `icon_dir`）— 不膨胀 WASM 体积解锁私有架构图标
+  - 在 `crates/specdraw-core` 实现安全受限的自定义 SVG 图标加载与 `<path>` 清洗提取（禁用 `<script>`/`<foreignObject>`/外链，统一归一化至 24×24 viewBox 并自动适配 5 套主题语义色）
+  - 接入 `specdraw.toml`、`specdraw-cli` 全量渲染/校验子命令与 `specdraw-studio` 设置项及图标选择器，补齐非法 SVG 拒绝与主题切换单测
+- [ ] **S25.4**: 定向攻坚 S24.4 Dogfooding 与首批社区反馈暴露的高优先级引擎/排版瑕疵并打磨学术 Typst/LaTeX 导出体验
+  - 修复实测高密度复杂图的跨子图路由绕行、局部排版与学术图微调问题，每项修复均锁入 `fixtures/stress/` 确定性几何指标基线回归锁
+  - 完善学术场景 PDF/SVG 嵌入指南（含 Typst / LaTeX / DioxusPress 最佳实践与字体嵌入核验）
+- [ ] **S25.5**: 完成 Stage 25 全仓 6 项强制门禁、WASM 重编、文档/Skill 同步与 `v0.14.0` 全自动化渠道（含 Homebrew Tap + 双插件市场）发版验收
+  - 升级全仓与 `editors/vscode/package.json` 版本至 `0.14.0`，校验 WASM 体积预算与 `cargo publish --dry-run --locked`
+  - 经用户确认后合入 `main` 并打标签发布 `v0.14.0`，端到端核验 GitHub Release、Homebrew Tap 自动提交与 VS Code / Open VSX 自动上架全部绿灯
+
+---
+
+## Stage 26 — `v1.0.0` 稳定契约冻结与热点模块增量瘦身 (v1.0.0)
+
+- [ ] **S26.1**: 审计并冻结 `IR v1.0` 正式规范、诊断码表与向后兼容承诺
+  - 系统复核 `IR v0.1` 全部 9 大图种字段、21+ 项诊断码与 Draft 2020-12 JSON Schema，固化 `docs/ir-spec-v1.0.md` 与兼容性保证策略
+  - 若存在极少数历史字段收敛，提供幂等 `specdraw migrate` 升级命令并建立跨版本夹具向后兼容回归测试集
+- [ ] **S26.2**: 收敛并文档化 `specdraw-core` Public Rust API（面向外部 Rust 生态库集成）
+  - 审计 `specdraw-core` 导出符号与 feature gate 边界，隐藏内部布局/路由实现细节，补齐关键类型 Rustdoc 示例并通过 `RUSTDOCFLAGS="-D warnings" cargo doc`
+  - 建立 `cargo semver-checks` 基线门禁，确保 `1.x` 演进期间公共 API 零意外破坏
+- [ ] **S26.3**: 沿真实改动边界增量拆解热点单文件（严禁引入纯转发抽象壳层）
+  - 针对高维护摩擦文件（如 `crates/specdraw-core/src/routing.rs`、`crates/specdraw-core/src/ir/validate.rs`、`crates/specdraw-studio/src/ui/actions.rs`）按职责边界整理为高内聚子模块，保持 0 行为变化与全量基线锁完全一致
+- [ ] **S26.4**: 完成 `v1.0.0` 正式稳定版全仓门禁、文档总览更新与全平台发布验收
+  - 更新中英文 `README`、`CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/` 至 `1.0.0`
+  - 全绿通过全仓 6 项门禁、JS / VS Code / Playwright / Benchmark 回归验证后，经用户确认发布 `v1.0.0` 里程碑
+

@@ -215,6 +215,7 @@ python3 -m http.server 8080 --directory playground
 - 愿景与演进路线：[docs/vision-and-roadmap.md](docs/vision-and-roadmap.md)
 - 系统架构与阶段规划：[docs/architecture-and-phases.md](docs/architecture-and-phases.md)
 - 统一声明式 IR v0.1 规格：[docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md)
+- 发布平台配置与开源首发指南：[docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
 - Markdown (`specdraw md`) 与 DioxusPress 集成指南：[docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
 - VS Code / Cursor 扩展说明：[editors/vscode/README.md](editors/vscode/README.md)
 - Mermaid vs SpecDraw 对比与迁移实战：[docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)

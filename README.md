@@ -215,6 +215,7 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 - Vision & Roadmap: [docs/vision-and-roadmap.md](docs/vision-and-roadmap.md)
 - System Architecture & Phases: [docs/architecture-and-phases.md](docs/architecture-and-phases.md)
 - IR v0.1 Specification: [docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md)
+- Distribution & Launch Runbook: [docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
 - Markdown (`specdraw md`) & DioxusPress Integration: [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
 - VS Code / Cursor Extension Guide: [editors/vscode/README.md](editors/vscode/README.md)
 - Mermaid vs SpecDraw Showcase: [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
