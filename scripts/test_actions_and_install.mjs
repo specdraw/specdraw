@@ -42,6 +42,27 @@ function testActionManifests() {
       ],
       requiredOutputs: ["report-path"],
     },
+    {
+      rel: ".github/actions/pr-diff/action.yml",
+      requiredInputs: [
+        "range",
+        "paths",
+        "theme",
+        "render-svg-dir",
+        "comment-pr",
+        "comment-marker",
+        "fail-on-breaking",
+        "version",
+        "skip-setup",
+      ],
+      requiredOutputs: [
+        "has-changes",
+        "has-breaking",
+        "report-json-path",
+        "report-md-path",
+        "svg-dir",
+      ],
+    },
   ];
 
   for (const action of actions) {
@@ -99,6 +120,24 @@ function testActionManifests() {
       if (err.code !== "ENOENT") {
         throw new Error(`YAML parse failed for ${action.rel}: ${err.stderr || err.message}`);
       }
+    }
+
+    if (action.rel.includes("pr-diff")) {
+      assert.match(
+        content,
+        /<!-- specdraw-pr-diff -->/,
+        "pr-diff action must embed idempotent hidden HTML comment marker",
+      );
+      assert.match(
+        content,
+        /skipping PR comment/i,
+        "pr-diff action must silently skip posting a new comment on zero changes",
+      );
+      assert.match(
+        content,
+        /PATCH/,
+        "pr-diff action must update existing sticky PR comment via PATCH",
+      );
     }
   }
 }

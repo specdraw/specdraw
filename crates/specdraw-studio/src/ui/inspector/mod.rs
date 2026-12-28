@@ -20,6 +20,7 @@ use crate::state::EntityKind;
 use crate::ui::StudioCtx;
 use crate::ui::widgets::*;
 
+use crate::ui::diff_panel::DiffPanelBody;
 use crate::ui::export_panel::ExportTabBody;
 use crate::ui::inspector::document::DocumentInspectorSection;
 use crate::ui::inspector::edge::EdgeInspectorSection;
@@ -36,9 +37,22 @@ pub(crate) fn StudioRightPane() -> Element {
     let report = ctx.workspace.read().effective_report();
     report.error_count + report.warning_count
   });
+  let is_diff_mode = ctx.workspace.read().is_diff_mode();
 
   if (ctx.right_collapsed)() {
     return rsx! {};
+  }
+
+  if is_diff_mode {
+    return rsx! {
+      div {
+        class: "studio-pane",
+        div {
+          class: "studio-pane-body mt-0",
+          DiffPanelBody {}
+        }
+      }
+    };
   }
 
   rsx! {

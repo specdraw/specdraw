@@ -5,6 +5,7 @@
 //! workflow deterministically unit-testable without requiring a live WebView.
 
 mod commands;
+mod diff_view;
 mod edge_style;
 mod export;
 mod ops;
@@ -12,6 +13,7 @@ mod ops;
 mod tests;
 
 pub use commands::rank_command_actions;
+pub use diff_view::{DiffBaseSource, StudioDiffState};
 pub use export::{
   ExportJobFuture, export_bundle_with_engine, export_single_file_with_engine,
   render_clipboard_png_with_engine, render_clipboard_rgba_with_engine, run_in_export_thread,
@@ -826,6 +828,8 @@ pub struct StudioWorkspace {
   pub custom_font_dir: Option<PathBuf>,
   /// Optional repository-level `specdraw.toml` discovered when opening a file from disk.
   pub project_config: Option<LoadedProjectConfig>,
+  /// Optional active read-only three-tone Visual Diff state (Disk or Git HEAD).
+  pub active_diff: Option<StudioDiffState>,
 }
 
 fn apply_project_config_clone(
@@ -900,6 +904,7 @@ impl StudioWorkspace {
       reload_count: 0,
       custom_font_dir: None,
       project_config,
+      active_diff: None,
     })
   }
 
@@ -1008,6 +1013,7 @@ impl StudioWorkspace {
     self.parse_error_diag = None;
     self.selected = None;
     self.multi_selected_nodes.clear();
+    self.active_diff = None;
     Ok(())
   }
 

@@ -1,0 +1,300 @@
+name: SpecDraw PR Architecture Diff
+description: Run `specdraw diff --git` on a Pull Request, detect semantic and breaking architecture changes across IR and external sources, and idempotently update a sticky PR comment.
+
+branding:
+  icon: git-pull-request
+  color: orange
+
+inputs:
+  range:
+    description: Explicit Git revision range (e.g. main...HEAD). Defaults automatically to PR base...head or HEAD~1..HEAD.
+    required: false
+    default: ""
+  paths:
+    description: Optional space- or newline-separated path filters passed to `specdraw diff --git`.
+    required: false
+    default: ""
+  theme:
+    description: Theme preset for rendered diff SVGs (light, dark, blueprint, academic, sketch).
+    required: false
+    default: light
+  render-svg-dir:
+    description: Directory where highlighted three-tone diff SVGs are written when changes exist.
+    required: false
+    default: specdraw-diff-svgs
+  comment-pr:
+    description: Post or update an idempotent Pull Request comment when architecture changes are detected (true or false).
+    required: false
+    default: "true"
+  comment-marker:
+    description: Hidden HTML marker used to find and update the sticky PR comment idempotently.
+    required: false
+    default: "<!-- specdraw-pr-diff -->"
+  fail-on-breaking:
+    description: Fail the step if breaking architecture changes are detected (true or false).
+    required: false
+    default: "false"
+  version:
+    description: SpecDraw CLI release tag to install when setup is enabled (default latest).
+    required: false
+    default: latest
+  skip-setup:
+    description: Set to true to reuse an existing specdraw binary already on PATH.
+    required: false
+    default: "false"
+  verify-checksum:
+    description: Verify SHA-256 checksum when downloading SpecDraw CLI (true or false).
+    required: false
+    default: "true"
+  repo:
+    description: GitHub repository providing SpecDraw release archives.
+    required: false
+    default: specdraw/specdraw
+  github-token:
+    description: GitHub token with pull-requests:write permission for posting sticky PR comments.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  has-changes:
+    description: Whether any semantic architecture changes were detected (true or false).
+    value: ${{ steps.pr-diff-unix.outputs.has-changes || steps.pr-diff-windows.outputs.has-changes }}
+  has-breaking:
+    description: Whether any breaking architecture changes were detected (true or false).
+    value: ${{ steps.pr-diff-unix.outputs.has-breaking || steps.pr-diff-windows.outputs.has-breaking }}
+  report-json-path:
+    description: Path to the structured JSON diff report.
+    value: ${{ steps.pr-diff-unix.outputs.report-json-path || steps.pr-diff-windows.outputs.report-json-path }}
+  report-md-path:
+    description: Path to the Markdown PR summary report.
+    value: ${{ steps.pr-diff-unix.outputs.report-md-path || steps.pr-diff-windows.outputs.report-md-path }}
+  svg-dir:
+    description: Directory containing generated three-tone diff SVGs.
+    value: ${{ steps.pr-diff-unix.outputs.svg-dir || steps.pr-diff-windows.outputs.svg-dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install SpecDraw CLI if needed (Linux / macOS)
+      if: runner.os != 'Windows' && inputs.skip-setup != 'true'
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_VERIFY_CHECKSUM: ${{ inputs.verify-checksum }}
+        INPUT_REPO: ${{ inputs.repo }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        INSTALL_DIR="${RUNNER_TEMP}/specdraw-bin"
+        ARGS=(--version "${INPUT_VERSION}" --install-dir "${INSTALL_DIR}")
+        if [[ "${INPUT_VERIFY_CHECKSUM}" == "false" || "${INPUT_VERIFY_CHECKSUM}" == "0" ]]; then
+          ARGS+=(--no-verify)
+        fi
+        SPECDRAW_REPO="${INPUT_REPO}" sh "${ACTION_PATH}/../../../scripts/install.sh" "${ARGS[@]}"
+        echo "${INSTALL_DIR}" >> "${GITHUB_PATH}"
+
+    - name: Install SpecDraw CLI if needed (Windows)
+      if: runner.os == 'Windows' && inputs.skip-setup != 'true'
+      shell: pwsh
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_VERIFY_CHECKSUM: ${{ inputs.verify-checksum }}
+        INPUT_REPO: ${{ inputs.repo }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $installDir = Join-Path $env:RUNNER_TEMP 'specdraw-bin'
+        $env:SPECDRAW_REPO = $env:INPUT_REPO
+        $scriptPath = Join-Path $env:ACTION_PATH '..\..\..\scripts\install.ps1'
+        $params = @{
+          Version    = $env:INPUT_VERSION
+          InstallDir = $installDir
+        }
+        if ($env:INPUT_VERIFY_CHECKSUM -eq 'false' -or $env:INPUT_VERIFY_CHECKSUM -eq '0') {
+          $params['NoVerify'] = $true
+        }
+        & $scriptPath @params
+        Add-Content -Path $env:GITHUB_PATH -Value $installDir
+
+    - name: Run SpecDraw Git Architecture Diff (Linux / macOS)
+      id: pr-diff-unix
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        INPUT_RANGE: ${{ inputs.range }}
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_THEME: ${{ inputs.theme }}
+        INPUT_SVG_DIR: ${{ inputs.render-svg-dir }}
+        INPUT_COMMENT_PR: ${{ inputs.comment-pr }}
+        INPUT_COMMENT_MARKER: ${{ inputs.comment-marker }}
+        INPUT_FAIL_ON_BREAKING: ${{ inputs.fail-on-breaking }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        REPORT_JSON="${RUNNER_TEMP}/specdraw-pr-diff.json"
+        REPORT_MD="${RUNNER_TEMP}/specdraw-pr-diff.md"
+        SVG_DIR="${INPUT_SVG_DIR:-specdraw-diff-svgs}"
+
+        RANGE="${INPUT_RANGE}"
+        if [[ -z "${RANGE}" ]]; then
+          if [[ -n "${PR_BASE_SHA}" && -n "${PR_HEAD_SHA}" ]]; then
+            RANGE="${PR_BASE_SHA}...${PR_HEAD_SHA}"
+          else
+            RANGE="HEAD~1..HEAD"
+          fi
+        fi
+
+        FILTERS=()
+        while IFS= read -r token; do
+          [[ -n "${token}" ]] && FILTERS+=("${token}")
+        done < <(printf '%s\n' "${INPUT_PATHS}" | tr ' \t' '\n')
+
+        COMMON_ARGS=(diff --git "${RANGE}" --theme "${INPUT_THEME}")
+        if [[ -n "${SVG_DIR}" ]]; then
+          COMMON_ARGS+=(--render-svg-dir "${SVG_DIR}")
+        fi
+
+        specdraw "${COMMON_ARGS[@]}" --json "${FILTERS[@]}" > "${REPORT_JSON}"
+        specdraw "${COMMON_ARGS[@]}" --markdown "${FILTERS[@]}" > "${REPORT_MD}"
+
+        HAS_CHANGES="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("true" if d.get("has_changes") else "false")' "${REPORT_JSON}")"
+        HAS_BREAKING="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("true" if d.get("has_breaking") else "false")' "${REPORT_JSON}")"
+
+        {
+          echo "has-changes=${HAS_CHANGES}"
+          echo "has-breaking=${HAS_BREAKING}"
+          echo "report-json-path=${REPORT_JSON}"
+          echo "report-md-path=${REPORT_MD}"
+          echo "svg-dir=${SVG_DIR}"
+        } >> "${GITHUB_OUTPUT}"
+
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" && "${HAS_CHANGES}" == "true" ]]; then
+          cat "${REPORT_MD}" >> "${GITHUB_STEP_SUMMARY}"
+        fi
+
+        if [[ "${INPUT_COMMENT_PR}" == "true" && -n "${PR_NUMBER}" && -n "${GH_TOKEN}" ]]; then
+          MARKER="${INPUT_COMMENT_MARKER:-<!-- specdraw-pr-diff -->}"
+          EXISTING_ID="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
+            | python3 -c 'import json,sys; m=sys.argv[1]; cs=json.load(sys.stdin); hits=[c["id"] for c in cs if m in (c.get("body") or "")]; print(hits[-1] if hits else "")' "${MARKER}")"
+
+          if [[ "${HAS_CHANGES}" == "true" ]]; then
+            BODY_FILE="${RUNNER_TEMP}/specdraw-pr-comment.md"
+            {
+              echo "${MARKER}"
+              cat "${REPORT_MD}"
+              echo ""
+              echo "_Generated deterministically by [SpecDraw](https://github.com/specdraw/specdraw)._"
+            } > "${BODY_FILE}"
+
+            if [[ -n "${EXISTING_ID}" ]]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" -F "body=@${BODY_FILE}" > /dev/null
+            else
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -F "body=@${BODY_FILE}" > /dev/null
+            fi
+          elif [[ -n "${EXISTING_ID}" ]]; then
+            # Clean up a previously posted sticky comment when later pushes remove all architecture deltas.
+            BODY_FILE="${RUNNER_TEMP}/specdraw-pr-comment.md"
+            {
+              echo "${MARKER}"
+              echo "## SpecDraw Architecture Diff (\`${RANGE}\`)"
+              echo ""
+              echo "No semantic architecture changes in the latest revision."
+            } > "${BODY_FILE}"
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" -F "body=@${BODY_FILE}" > /dev/null
+          else
+            echo "Zero semantic architecture changes detected — skipping PR comment."
+          fi
+        fi
+
+        if [[ "${INPUT_FAIL_ON_BREAKING}" == "true" && "${HAS_BREAKING}" == "true" ]]; then
+          echo "::error::SpecDraw detected breaking architecture changes in ${RANGE}."
+          exit 1
+        fi
+
+    - name: Run SpecDraw Git Architecture Diff (Windows)
+      id: pr-diff-windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        INPUT_RANGE: ${{ inputs.range }}
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_THEME: ${{ inputs.theme }}
+        INPUT_SVG_DIR: ${{ inputs.render-svg-dir }}
+        INPUT_COMMENT_PR: ${{ inputs.comment-pr }}
+        INPUT_COMMENT_MARKER: ${{ inputs.comment-marker }}
+        INPUT_FAIL_ON_BREAKING: ${{ inputs.fail-on-breaking }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $reportJson = Join-Path $env:RUNNER_TEMP 'specdraw-pr-diff.json'
+        $reportMd = Join-Path $env:RUNNER_TEMP 'specdraw-pr-diff.md'
+        $svgDir = if ([string]::IsNullOrWhiteSpace($env:INPUT_SVG_DIR)) { 'specdraw-diff-svgs' } else { $env:INPUT_SVG_DIR }
+
+        $range = $env:INPUT_RANGE
+        if ([string]::IsNullOrWhiteSpace($range)) {
+          if (-not [string]::IsNullOrWhiteSpace($env:PR_BASE_SHA) -and -not [string]::IsNullOrWhiteSpace($env:PR_HEAD_SHA)) {
+            $range = "$($env:PR_BASE_SHA)...$($env:PR_HEAD_SHA)"
+          } else {
+            $range = 'HEAD~1..HEAD'
+          }
+        }
+
+        $filters = @($env:INPUT_PATHS -split '[\r\n\s]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $commonArgs = @('diff', '--git', $range, '--theme', $env:INPUT_THEME)
+        if (-not [string]::IsNullOrWhiteSpace($svgDir)) {
+          $commonArgs += @('--render-svg-dir', $svgDir)
+        }
+
+        & specdraw @commonArgs --json @filters | Set-Content -Path $reportJson -Encoding UTF8
+        & specdraw @commonArgs --markdown @filters | Set-Content -Path $reportMd -Encoding UTF8
+
+        $parsed = Get-Content -Path $reportJson -Raw | ConvertFrom-Json
+        $hasChanges = if ($parsed.has_changes) { 'true' } else { 'false' }
+        $hasBreaking = if ($parsed.has_breaking) { 'true' } else { 'false' }
+
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "has-changes=$hasChanges"
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "has-breaking=$hasBreaking"
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "report-json-path=$reportJson"
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "report-md-path=$reportMd"
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "svg-dir=$svgDir"
+
+        if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY) -and $hasChanges -eq 'true') {
+          Get-Content -Path $reportMd -Raw | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+        }
+
+        if ($env:INPUT_COMMENT_PR -eq 'true' -and -not [string]::IsNullOrWhiteSpace($env:PR_NUMBER) -and -not [string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
+          $marker = if ([string]::IsNullOrWhiteSpace($env:INPUT_COMMENT_MARKER)) { '<!-- specdraw-pr-diff -->' } else { $env:INPUT_COMMENT_MARKER }
+          $commentsRaw = & gh api "repos/$($env:GITHUB_REPOSITORY)/issues/$($env:PR_NUMBER)/comments" --paginate
+          $comments = if ([string]::IsNullOrWhiteSpace($commentsRaw)) { @() } else { $commentsRaw | ConvertFrom-Json }
+          $existing = @($comments | Where-Object { $_.body -and $_.body.Contains($marker) }) | Select-Object -Last 1
+
+          if ($hasChanges -eq 'true') {
+            $bodyFile = Join-Path $env:RUNNER_TEMP 'specdraw-pr-comment.md'
+            $mdBody = Get-Content -Path $reportMd -Raw
+            "$marker`n$mdBody`n_Generated deterministically by [SpecDraw](https://github.com/specdraw/specdraw)._" | Set-Content -Path $bodyFile -Encoding UTF8
+            if ($null -ne $existing) {
+              & gh api -X PATCH "repos/$($env:GITHUB_REPOSITORY)/issues/comments/$($existing.id)" -F "body=@$bodyFile" | Out-Null
+            } else {
+              & gh api -X POST "repos/$($env:GITHUB_REPOSITORY)/issues/$($env:PR_NUMBER)/comments" -F "body=@$bodyFile" | Out-Null
+            }
+          } elseif ($null -ne $existing) {
+            $bodyFile = Join-Path $env:RUNNER_TEMP 'specdraw-pr-comment.md'
+            "$marker`n## SpecDraw Architecture Diff (``$range``)`n`nNo semantic architecture changes in the latest revision." | Set-Content -Path $bodyFile -Encoding UTF8
+            & gh api -X PATCH "repos/$($env:GITHUB_REPOSITORY)/issues/comments/$($existing.id)" -F "body=@$bodyFile" | Out-Null
+          } else {
+            Write-Output 'Zero semantic architecture changes detected — skipping PR comment.'
+          }
+        }
+
+        if ($env:INPUT_FAIL_ON_BREAKING -eq 'true' -and $hasBreaking -eq 'true') {
+          Write-Error "SpecDraw detected breaking architecture changes in $range."
+          exit 1
+        }

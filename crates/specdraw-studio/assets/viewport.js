@@ -1814,6 +1814,28 @@ export async function run(dioxus) {
       return;
     }
 
+    if (typeof stage.getAttribute === "function" && stage.getAttribute("data-studio-readonly") === "true") {
+      clearHoverFocus();
+      event.preventDefault();
+      if (typeof stage.setPointerCapture === "function") {
+        try {
+          stage.setPointerCapture(event.pointerId);
+        } catch {}
+      }
+      const hit = event.button === 0 ? findHitEntity(targetEl) : null;
+      active = {
+        mode: "pan",
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        startPanX: camera.pan_x,
+        startPanY: camera.pan_y,
+        moved: false,
+        hitEntity: hit,
+      };
+      return;
+    }
+
     clearHoverFocus();
     const portEl =
       event.button === 0 &&

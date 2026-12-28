@@ -62,9 +62,28 @@ pub(crate) fn StudioCanvasPane() -> Element {
   };
 
   let ws_read = ctx.workspace.read();
-  let canvas_w = ws_read.rendered.width;
-  let canvas_h = ws_read.rendered.height;
-  let svg_markup = ws_read.rendered.svg.clone();
+  let active_diff_info = ws_read.active_diff.as_ref().map(|d| {
+    (
+      d.base_label.clone(),
+      d.diff.counts.total_added(),
+      d.diff.counts.total_modified(),
+      d.diff.counts.total_removed(),
+      d.diff.has_breaking,
+      d.diff.counts.breaking_changes,
+      d.width,
+      d.height,
+      d.svg.clone(),
+    )
+  });
+  let is_diff_mode = active_diff_info.is_some();
+  let (canvas_w, canvas_h, svg_markup) = match &active_diff_info {
+    Some((_, _, _, _, _, _, dw, dh, dsvg)) => (*dw, *dh, dsvg.clone()),
+    None => (
+      ws_read.rendered.width,
+      ws_read.rendered.height,
+      ws_read.rendered.svg.clone(),
+    ),
+  };
   let parse_error = ws_read.parse_error.clone();
   let selected_entity = ws_read.selected.clone();
   let multi_selected_ids = ws_read.multi_selected_nodes.clone();
@@ -105,9 +124,42 @@ pub(crate) fn StudioCanvasPane() -> Element {
                 }
               }
 
+              if let Some((base_label, add_n, mod_n, rem_n, has_brk, brk_n, _, _, _)) = &active_diff_info {
+                div {
+                  class: "studio-diff-banner",
+                  "data-testid": "studio-diff-banner",
+                  role: "status",
+                  div {
+                    class: "studio-diff-banner-left",
+                    strong {
+                      {locale.t("Visual Diff (Read-Only): ", "可视化架构对比（只读）：")}
+                    }
+                    span { class: "studio-id-chip", "{base_label}" }
+                    span { class: "studio-diff-pill is-add", "+{add_n}" }
+                    span { class: "studio-diff-pill is-mod", "~{mod_n}" }
+                    span { class: "studio-diff-pill is-rem", "-{rem_n}" }
+                    if *has_brk {
+                      Badge {
+                        variant: BadgeVariant::Destructive,
+                        size: BadgeSize::Xs,
+                        {format!("{} ({brk_n})", locale.t("BREAKING", "破坏性变更"))}
+                      }
+                    }
+                  }
+                  Button {
+                    variant: ButtonVariant::Outline,
+                    size: ButtonSize::Xs,
+                    "data-testid": "btn-exit-diff",
+                    onclick: move |_| ctx.do_exit_diff(),
+                    {locale.t("Exit Diff", "退出对比")}
+                  }
+                }
+              }
+
               div {
                 class: "studio-canvas-viewport",
                 "data-studio-stage": "{stage_id}",
+                "data-studio-readonly": if is_diff_mode { "true" } else { "false" },
                 div {
                   class: "studio-canvas-transform",
                   "data-studio-transform": "true",
@@ -227,13 +279,14 @@ pub(crate) fn StudioCanvasPane() -> Element {
                     ToolbarGroup {
                       "aria-label": locale.t("Create and history", "新增与历史操作"),
                       ToolbarButton {
+                        disabled: is_diff_mode,
                         "data-testid": "tb-add-node",
                         title: locale.t("Append a semantic node to the current diagram", "向当前图表添加一个新节点"),
                         onclick: move |_| ctx.do_add_node(),
                         {locale.t("+ Node", "+ 节点")}
                       }
                       ToolbarButton {
-                        disabled: !has_positional_overrides,
+                        disabled: is_diff_mode || !has_positional_overrides,
                         "data-testid": "tb-auto-layout",
                         title: locale.t(
                           "Clear pinned positions and re-run automatic layout (⌘Z to undo)",

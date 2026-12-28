@@ -4,6 +4,7 @@ pub(crate) mod actions;
 pub(crate) mod canvas;
 pub(crate) mod context_menu;
 pub(crate) mod dialogs;
+pub(crate) mod diff_panel;
 pub(crate) mod export_panel;
 pub(crate) mod inspector;
 pub(crate) mod lint_panel;
@@ -24,8 +25,8 @@ use crate::i18n::{self, UiLocale};
 use crate::preferences::StudioPreferences;
 use crate::recent::format_recent_label;
 use crate::state::{
-  BuiltInSample, EntityKind, EntitySelection, ExportArtifact, ExportThemeMode, FlowPreviewMode,
-  StudioNotice, StudioWorkspace,
+  BuiltInSample, DiffBaseSource, EntityKind, EntitySelection, ExportArtifact, ExportThemeMode,
+  FlowPreviewMode, StudioNotice, StudioWorkspace,
 };
 
 pub(crate) const STUDIO_CSS: &str = include_str!("../../assets/studio.css");
@@ -130,6 +131,7 @@ pub struct StudioLaunchConfig {
   pub initial_recent_files: Option<Vec<PathBuf>>,
   pub initial_editor_prefs: Option<StudioPreferences>,
   pub initial_export_in_progress: Option<String>,
+  pub initial_diff_base: Option<(DiffBaseSource, String, String)>,
 }
 
 impl Default for StudioLaunchConfig {
@@ -158,6 +160,7 @@ impl Default for StudioLaunchConfig {
       initial_recent_files: None,
       initial_editor_prefs: None,
       initial_export_in_progress: None,
+      initial_diff_base: None,
     }
   }
 }

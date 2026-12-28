@@ -1109,6 +1109,117 @@ impl StudioCtx {
     }
   }
 
+  pub fn do_enter_diff_disk(mut self) {
+    let mut ctx = self;
+    let mut workspace = ctx.workspace;
+    let mut right_collapsed = ctx.right_collapsed;
+    let stage_size = ctx.stage_size;
+    let loc = ctx.cur_locale();
+
+    let res = workspace
+      .write()
+      .enter_diff_with_disk()
+      .map(|d| (d.base_label.clone(), d.width, d.height, d.diff.has_changes));
+    match res {
+      Ok((label, dw, dh, has_changes)) => {
+        right_collapsed.set(false);
+        let (vw, vh) = *stage_size.peek();
+        let cam = ViewportCamera::fit_stage(f64::from(dw), f64::from(dh), vw, vh);
+        workspace.write().camera = cam;
+        ctx.sync_camera_to_js(cam);
+        ctx.push_notice(
+          loc.t("Visual Diff Active", "已进入可视化对比模式"),
+          if has_changes {
+            if loc.is_zh() {
+              format!("正在对比 {label} 与当前内存编辑态。")
+            } else {
+              format!("Comparing {label} against current in-memory document.")
+            }
+          } else {
+            loc
+              .t(
+                "No semantic architecture changes compared to disk.",
+                "与磁盘文件相比未检测到语义架构差异。",
+              )
+              .to_owned()
+          },
+          NoticeLevel::Info,
+        );
+      }
+      Err(err) => ctx.push_notice(
+        loc.t("Compare with Disk Failed", "对比磁盘文件失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
+    }
+  }
+
+  pub fn do_enter_diff_git_head(mut self) {
+    let mut ctx = self;
+    let mut workspace = ctx.workspace;
+    let mut right_collapsed = ctx.right_collapsed;
+    let stage_size = ctx.stage_size;
+    let loc = ctx.cur_locale();
+
+    let res = workspace
+      .write()
+      .enter_diff_with_git_head()
+      .map(|d| (d.base_label.clone(), d.width, d.height, d.diff.has_changes));
+    match res {
+      Ok((label, dw, dh, has_changes)) => {
+        right_collapsed.set(false);
+        let (vw, vh) = *stage_size.peek();
+        let cam = ViewportCamera::fit_stage(f64::from(dw), f64::from(dh), vw, vh);
+        workspace.write().camera = cam;
+        ctx.sync_camera_to_js(cam);
+        ctx.push_notice(
+          loc.t("Git HEAD Diff Active", "已进入 Git HEAD 对比模式"),
+          if has_changes {
+            if loc.is_zh() {
+              format!("正在对比 {label} 与当前文档。")
+            } else {
+              format!("Comparing {label} against current document.")
+            }
+          } else {
+            loc
+              .t(
+                "No semantic architecture changes compared to Git HEAD.",
+                "与 Git HEAD 相比未检测到语义架构差异。",
+              )
+              .to_owned()
+          },
+          NoticeLevel::Info,
+        );
+      }
+      Err(err) => ctx.push_notice(
+        loc.t("Compare with Git HEAD Failed", "对比 Git HEAD 失败"),
+        err,
+        NoticeLevel::Warning,
+      ),
+    }
+  }
+
+  pub fn do_exit_diff(mut self) {
+    let mut ctx = self;
+    let mut workspace = ctx.workspace;
+    let stage_size = ctx.stage_size;
+    if workspace.write().exit_diff() {
+      let (vw, vh) = *stage_size.peek();
+      let cam = {
+        let ws = workspace.read();
+        ViewportCamera::fit_stage(
+          f64::from(ws.rendered.width),
+          f64::from(ws.rendered.height),
+          vw,
+          vh,
+        )
+      };
+      workspace.write().camera = cam;
+      ctx.sync_camera_to_js(cam);
+      ctx.sync_peers_to_js(&workspace.read());
+    }
+  }
+
   pub fn do_auto_fix(mut self) {
     let mut ctx = self;
     let mut workspace = ctx.workspace;
@@ -2562,6 +2673,9 @@ impl StudioCtx {
         }
       }
       "cmd:auto-fix" => ctx.do_auto_fix(),
+      "cmd:diff-disk" => ctx.do_enter_diff_disk(),
+      "cmd:diff-git-head" => ctx.do_enter_diff_git_head(),
+      "cmd:exit-diff" => ctx.do_exit_diff(),
       "cmd:prune-orphans" => ctx.do_prune_orphans(),
       "cmd:reset-overrides" => ctx.do_reset_overrides(),
       _ => {}
