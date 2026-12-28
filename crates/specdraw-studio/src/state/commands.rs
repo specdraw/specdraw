@@ -136,6 +136,27 @@ impl StudioWorkspace {
         Some("⌘R"),
       ),
       mk(
+        "cmd:diff-disk",
+        "View",
+        "Compare with Disk (Visual Diff)",
+        "对比磁盘文件（三色架构 Diff）",
+        None,
+      ),
+      mk(
+        "cmd:diff-git-head",
+        "View",
+        "Compare with Git HEAD (Visual Diff)",
+        "对比 Git HEAD（三色架构 Diff）",
+        None,
+      ),
+      mk(
+        "cmd:exit-diff",
+        "View",
+        "Exit Visual Diff Mode",
+        "退出可视化对比模式",
+        None,
+      ),
+      mk(
         "cmd:toggle-left-panel",
         "View",
         "Toggle Left Sidebar (Outline & IR)",

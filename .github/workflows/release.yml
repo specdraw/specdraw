@@ -433,3 +433,113 @@ jobs:
         with:
           generate_release_notes: true
           files: release-assets/*
+
+  publish-vscode-extensions:
+    name: Publish VS Code Extension (Marketplace & Open VSX)
+    needs: [publish-release, build-vscode-vsix]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Download packaged .vsix
+        uses: actions/download-artifact@v8
+        with:
+          name: vscode-extension
+          path: dist
+
+      - name: Publish to Visual Studio Marketplace (secret-gated)
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${VSCE_PAT}" ]]; then
+            echo "::notice::VSCE_PAT secret is not configured — skipping Visual Studio Marketplace publish."
+            exit 0
+          fi
+          VSIX="$(ls dist/specdraw-*.vsix | head -n 1)"
+          test -f "${VSIX}"
+          npx --yes @vscode/vsce publish --packagePath "${VSIX}" --pat "${VSCE_PAT}"
+
+      - name: Publish to Open VSX Registry (secret-gated)
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${OVSX_PAT}" ]]; then
+            echo "::notice::OVSX_PAT secret is not configured — skipping Open VSX publish."
+            exit 0
+          fi
+          VSIX="$(ls dist/specdraw-*.vsix | head -n 1)"
+          test -f "${VSIX}"
+          npx --yes ovsx publish "${VSIX}" --pat "${OVSX_PAT}"
+
+  update-homebrew-tap:
+    name: Render & Sync Homebrew Tap (Formula + Cask)
+    needs: [publish-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Render and syntax-check Homebrew Formula & Cask
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          VERSION="${TAG_NAME#v}"
+          node scripts/render-homebrew.mjs \
+            --version "${VERSION}" \
+            --checksums release-assets/SHA256SUMS.txt \
+            --out-dir dist/homebrew
+          ruby -c dist/homebrew/Formula/specdraw.rb
+          ruby -c dist/homebrew/Casks/specdraw.rb
+
+      - name: Upload rendered Homebrew Formula & Cask
+        uses: actions/upload-artifact@v7
+        with:
+          name: homebrew-tap-files
+          path: dist/homebrew
+
+      - name: Push Formula & Cask to Homebrew Tap (secret-gated)
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          HOMEBREW_TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'specdraw/homebrew-tap' }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${HOMEBREW_TAP_TOKEN}" ]]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN secret is not configured — skipping push to ${HOMEBREW_TAP_REPO}."
+            exit 0
+          fi
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${HOMEBREW_TAP_REPO}.git" tap-repo
+          mkdir -p tap-repo/Formula tap-repo/Casks
+          cp dist/homebrew/Formula/specdraw.rb tap-repo/Formula/specdraw.rb
+          cp dist/homebrew/Casks/specdraw.rb tap-repo/Casks/specdraw.rb
+          cd tap-repo
+          git config user.name "specdraw-release-bot"
+          git config user.email "release-bot@specdraw.dev"
+          if git diff --quiet && git diff --cached --quiet && [[ -z "$(git status --porcelain)" ]]; then
+            echo "Homebrew tap already up to date for ${TAG_NAME}."
+            exit 0
+          fi
+          git add Formula/specdraw.rb Casks/specdraw.rb
+          git commit -m "chore: update specdraw formula and cask for ${TAG_NAME}"
+          git push origin HEAD

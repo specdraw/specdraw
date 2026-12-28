@@ -504,22 +504,22 @@
 
 ## Stage 23 — 路线 B：Git-Native 视觉架构 Diff、全端 Diff 闭环与分发破圈 (v0.13.0)
 
-- [ ] **S23.1**: 暴露 `wasm_diff` 桥接并在 Live Playground 与 VS Code 扩展落地零后端视觉架构 Diff
+- [x] **S23.1** *(DONE)*: 暴露 `wasm_diff` 桥接并在 Live Playground 与 VS Code 扩展落地零后端视觉架构 Diff（提交 `eb7b9aa`；新增 `wasm_diff`/`diff_json_payload` 返回三色纯 SVG（`3.24 MiB` / gzip `1.15 MiB`、零 `<foreignObject>`），落地无障碍标签页双栏 Playground Diff 模式与 VS Code `diffWithGitHead`/`diffWithFile`，6/6 真机 WASM + 真实 Git 仓库测试、Playground 与全仓 6 项门禁全绿）
   - 在 `crates/specdraw-core/src/wasm.rs` 新增 `wasm_diff(old_src, new_src, theme_json)`，单次返回结构化语义变更 JSON（新增/修改/删除与破坏性变更告警）及三色高亮变更 SVG
   - 在 `playground/` 新增「Diff 对比模式」（左右双栏 IR 输入 + 实时三色视觉 Diff 画布 + 变更摘要角标与 SVG/PNG 导出）
   - 在 `editors/vscode/` 新增 `specdraw.diffWithGitHead` 与 `specdraw.diffWithFile` 命令，零 CLI 依赖在 WebView 实时渲染 Git HEAD 视觉架构差异，并补齐真机 WASM 测试
-- [ ] **S23.2**: 实现 `specdraw diff --git <base>..<head>` 多源架构变更分析引擎
+- [x] **S23.2** *(DONE)*: 实现 `specdraw diff --git <base>..<head>` 多源架构变更分析引擎（提交 `adc9d24`；在 `specdraw-core::diff` 新增增删文件语义对比，在 `specdraw-cli/src/git_diff.rs` 实现 `base..head`/`base...head`/单 ref 工作区 Git 对象快照读取、全 7 类架构源自动识别、JSON/Markdown 变更报告、`--render-svg-dir` 批量三色高亮 SVG 与 4 壳补全；19 项单测 + 14 项含临时 Git 仓库多源集成测试与双 `wasm32` 全绿）
   - 在 `crates/specdraw-cli` 扩展 `specdraw diff` 支持 `--git <range>`，自动识别区间内变更的 `.specdraw.{yaml,json}` 与外部源码（`.sql` / `schema.prisma` / `docker-compose.yml` / `openapi.yaml` / `Cargo.toml`）
   - 直接从 Git 对象库读取新旧快照并确定性导入 IR 后运行 `diff_documents`，输出结构化 JSON / Markdown 变更报告（含删表/删服务/改接口等破坏性告警）与三色高亮变更 SVG
   - 补齐临时 Git 仓库端到端集成测试（覆盖 `.specdraw.yaml` 与多源外部代码变更及无变更退出码约定）
-- [ ] **S23.3**: 落地 PR 架构变更自动评论 Action（`.github/actions/pr-diff`）与 Studio 可视化 Diff 视图
+- [x] **S23.3** *(DONE)*: 落地 PR 架构变更自动评论 Action（`.github/actions/pr-diff`）与 Studio 可视化 Diff 视图（提交 `0c240f0`；新增 `.github/actions/pr-diff/action.yml` 幂等评论/零变更静默跳过复合 Action，在 `specdraw-studio` 落地只读「对比磁盘 / Git HEAD」三色高亮视图、变更条目聚焦定位及零高频 IPC 只读平移缩放；临时 Git 仓库单测、中英双语 `dioxus-ssr`、CSS 契约、`viewport_js_test.mjs` 与 `test_actions_and_install.mjs` 全绿）
   - 新增 `.github/actions/pr-diff/action.yml`：在 Pull Request 中自动执行 `specdraw diff --git`，以幂等隐藏标记更新同一条 PR 评论（含变更摘要、破坏性告警与差异对比图，零变更静默跳过）
   - 在 `crates/specdraw-studio` 新增「对比磁盘 / Git HEAD」只读三色高亮 Diff 模式与变更条目定位聚焦（不破坏正常编辑态与零高频 IPC 约束）
   - 补齐 Studio Diff 状态机 / 双语 `dioxus-ssr` 回归测试与 Action 干跑校验
-- [ ] **S23.4**: 补齐外部软件市场与包管理自动化分发（Homebrew Tap + VS Code Marketplace / Open VSX）
+- [x] **S23.4** *(DONE)*: 补齐外部软件市场与包管理自动化分发（Homebrew Tap + VS Code Marketplace / Open VSX）（提交 `44473f2`；在 `release.yml` 接入缺 Secret 安全跳过的 `VSCE_PAT`/`OVSX_PAT` 上架与 `HOMEBREW_TAP_TOKEN` Tap 同步 Job，新增 `packaging/homebrew/{specdraw,specdraw-studio}.rb.tmpl` 与 `scripts/render-homebrew.mjs` 6 摘要强校验，同步中英文 README 与扩展文档并通过 Ruby 语法与 fail-fast 自动化测试）
   - 在 `.github/workflows/release.yml` 接入按仓库 Secret 条件触发的自动上架 Job：`VSCE_PAT` 发布至 VS Code Marketplace、`OVSX_PAT` 发布至 Open VSX（缺 Secret 时安全跳过不阻断主发版）
   - 新增 Homebrew Formula（`specdraw` CLI）与 Cask（macOS `SpecDraw.app`）渲染模板与校验脚本，支持 Release 自动同步 SHA-256 至独立 Tap 仓库（`specdraw/homebrew-tap`，按 `HOMEBREW_TAP_TOKEN` 条件触发）
   - 同步中英文 `README`、`crates/specdraw-cli/README.md` 与 `editors/vscode/README.md` 的一键安装指引
-- [ ] **S23.5**: 完成 Stage 23 全仓门禁、文档/Skill 同步与 `v0.13.0` 发布准备
+- [x] **S23.5** *(DONE)*: 完成 Stage 23 全仓门禁、文档/Skill 同步与 `v0.13.0` 发布准备（提交 `420dfff`；版本升至 `0.13.0`，重编 `specdraw_core.wasm` 实测 `3.24 MiB` / gzip `1.15 MiB` 零 `<foreignObject>`，同步 `CHANGELOG`/`vision-and-roadmap`/`README`/`SKILL.md`/`ir-quickref`，全仓 294 项 Rust 测试 + `wasm` 测试、`fmt`/`clippy -D warnings`/`rustdoc -D warnings`、双 `wasm32`、4 套 JS/脚本测试、VS Code 真机 6/6 测试、MIT `LICENSE`/`THIRD_PARTY_NOTICES.md` 打包校验与 `cargo publish --dry-run --locked -p specdraw-core` 全绿，待用户确认推送 PR、合入 `main` 并发布 `v0.13.0`）
   - 升级工作区与 `editors/vscode/package.json` 版本至 `0.13.0`，重编 WASM，同步更新 `CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/`
   - 全绿通过全仓 6 项强制门禁、JS / VS Code / Git Diff 集成测试、`cargo package --list` MIT 合规检查与 `cargo publish --dry-run --locked`，经用户确认后合入并发布 `v0.13.0`

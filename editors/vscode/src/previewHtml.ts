@@ -96,6 +96,13 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
     .badge.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
     .badge.warn { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
     .badge.err { background: color-mix(in srgb, var(--err) 20%, transparent); color: var(--err); }
+    .badge.added { background: color-mix(in srgb, #16a34a 18%, transparent); color: #16a34a; }
+    .badge.modified { background: color-mix(in srgb, #d97706 20%, transparent); color: #d97706; }
+    .badge.removed { background: color-mix(in srgb, #dc2626 20%, transparent); color: #dc2626; }
+    .badge.breaking { background: #991b1b; color: #ffffff; }
+    .diff-badges { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .diff-badges[hidden] { display: none; }
+    #exit-diff-btn[hidden] { display: none; }
 
     .meta {
       opacity: 0.78;
@@ -188,6 +195,9 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
     .diag-code { font-family: var(--vscode-editor-font-family, monospace); font-weight: 600; font-size: 11px; flex-shrink: 0; }
     .diag-code.is-err { color: var(--err); }
     .diag-code.is-warn { color: var(--warn); }
+    .diag-code.is-add { color: #16a34a; }
+    .diag-code.is-mod { color: #d97706; }
+    .diag-code.is-rem { color: #dc2626; }
     .diag-sug { opacity: 0.75; }
 
     .empty-state {
@@ -208,9 +218,11 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
   <header class="toolbar">
     <div class="toolbar-group">
       <span id="status-badge" class="badge ok">SpecDraw Ready</span>
+      <span id="diff-badges" class="diff-badges" hidden></span>
       <span id="meta-label" class="meta">Zero-backend WASM preview</span>
     </div>
     <div class="toolbar-group">
+      <button id="exit-diff-btn" type="button" hidden>Live Preview</button>
       <select id="theme-select" aria-label="Diagram theme">
         <option value="auto"${safeTheme === 'auto' ? ' selected' : ''}>Theme: Auto (VS Code)</option>
         <option value="doc"${safeTheme === 'doc' ? ' selected' : ''}>Theme: Document</option>
@@ -248,6 +260,8 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
       const svgHost = document.getElementById('svg-host');
       const emptyState = document.getElementById('empty-state');
       const statusBadge = document.getElementById('status-badge');
+      const diffBadges = document.getElementById('diff-badges');
+      const exitDiffBtn = document.getElementById('exit-diff-btn');
       const metaLabel = document.getElementById('meta-label');
       const themeSelect = document.getElementById('theme-select');
       const diagBar = document.getElementById('diag-bar');
@@ -389,6 +403,9 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
       document.getElementById('export-png-btn').addEventListener('click', function () {
         vscode.postMessage({ type: 'exportPng' });
       });
+      exitDiffBtn.addEventListener('click', function () {
+        vscode.postMessage({ type: 'exitDiff' });
+      });
 
       function encodeUtf8Base64(text) {
         const bytes = new TextEncoder().encode(text);
@@ -465,6 +482,86 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
         diagBar.appendChild(frag);
       }
 
+      function renderDiffChanges(diff) {
+        diagBar.replaceChildren();
+        diffBadges.replaceChildren();
+        if (!diff) {
+          diffBadges.hidden = true;
+          diagBar.hidden = true;
+          return;
+        }
+        const c = diff.counts || {};
+        const addedTotal = (c.groups_added || 0) + (c.nodes_added || 0) + (c.edges_added || 0);
+        const modTotal = (c.groups_modified || 0) + (c.nodes_modified || 0) + (c.edges_modified || 0);
+        const remTotal = (c.groups_removed || 0) + (c.nodes_removed || 0) + (c.edges_removed || 0);
+
+        const mkPill = function (cls, text) {
+          const sp = document.createElement('span');
+          sp.className = 'badge ' + cls;
+          sp.textContent = text;
+          return sp;
+        };
+        diffBadges.append(
+          mkPill('added', '+' + addedTotal),
+          mkPill('modified', '~' + modTotal),
+          mkPill('removed', '-' + remTotal),
+        );
+        if (diff.has_breaking) {
+          diffBadges.append(mkPill('breaking', 'BREAKING (' + (c.breaking_changes || 1) + ')'));
+        }
+        diffBadges.hidden = false;
+
+        const entries = [];
+        const collect = function (kindLabel, set) {
+          if (!set) return;
+          for (const e of set.added || []) {
+            entries.push({ cls: 'is-add', tag: '+ ' + kindLabel, id: e.id, text: e.label, detail: e.detail || '', clickable: true });
+          }
+          for (const m of set.modified || []) {
+            const fields = (m.changes || []).map(function (ch) { return ch.field + (ch.breaking ? ' [BREAKING]' : ''); }).join(', ');
+            entries.push({ cls: 'is-mod', tag: '~ ' + kindLabel, id: m.id, text: m.label, detail: fields, clickable: true });
+          }
+          for (const e of set.removed || []) {
+            entries.push({ cls: 'is-rem', tag: '- ' + kindLabel, id: e.id, text: e.label, detail: (e.detail ? e.detail + ' ' : '') + '[BREAKING]', clickable: false });
+          }
+        };
+        collect('GROUP', diff.groups);
+        collect('NODE', diff.nodes);
+        collect('EDGE', diff.edges);
+
+        if (entries.length === 0) {
+          diagBar.hidden = true;
+          return;
+        }
+        diagBar.hidden = false;
+        const frag = document.createDocumentFragment();
+        for (const item of entries) {
+          const row = document.createElement(item.clickable ? 'button' : 'div');
+          if (item.clickable) row.type = 'button';
+          row.className = item.clickable ? 'diag-row is-clickable' : 'diag-row';
+
+          const code = document.createElement('span');
+          code.className = 'diag-code ' + item.cls;
+          code.textContent = '[' + item.tag + ']';
+
+          const lbl = document.createElement('span');
+          lbl.textContent = item.id + ' (' + item.text + ')';
+
+          const sug = document.createElement('span');
+          sug.className = 'diag-sug';
+          sug.textContent = item.detail ? ' — ' + item.detail : '';
+
+          row.append(code, lbl, sug);
+          if (item.clickable) {
+            row.addEventListener('click', function () {
+              vscode.postMessage({ type: 'jumpToNode', nodeId: item.id });
+            });
+          }
+          frag.appendChild(row);
+        }
+        diagBar.appendChild(frag);
+      }
+
       window.addEventListener('message', function (event) {
         const msg = event.data;
         if (!msg || typeof msg !== 'object') return;
@@ -474,6 +571,8 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
           emptyState.hidden = false;
           statusBadge.className = 'badge ok';
           statusBadge.textContent = 'Idle';
+          diffBadges.hidden = true;
+          exitDiffBtn.hidden = true;
           metaLabel.textContent = '';
           renderDiagnostics([]);
           return;
@@ -496,8 +595,52 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
             });
           return;
         }
+        if (msg.type === 'diff') {
+          stage.dataset.canvasTheme = msg.isDarkCanvas ? 'dark' : 'light';
+          exitDiffBtn.hidden = false;
+          if (msg.svg) {
+            emptyState.hidden = true;
+            svgHost.innerHTML = msg.svg;
+            const changedDims = diagramWidth !== msg.width || diagramHeight !== msg.height;
+            diagramWidth = Number(msg.width) || 0;
+            diagramHeight = Number(msg.height) || 0;
+            if (!hasFittedOnce || (msg.fitOnChange && changedDims)) {
+              hasFittedOnce = true;
+              fitCanvas();
+            }
+          } else {
+            emptyState.textContent = msg.error || 'Visual diff failed.';
+            emptyState.hidden = false;
+          }
+
+          const diff = msg.diff || null;
+          if (!diff) {
+            statusBadge.className = 'badge err';
+            statusBadge.textContent = 'DIFF ERROR';
+          } else if (diff.has_breaking) {
+            statusBadge.className = 'badge err';
+            statusBadge.textContent = 'DIFF · BREAKING';
+          } else if (diff.has_changes) {
+            statusBadge.className = 'badge warn';
+            statusBadge.textContent = 'DIFF · CHANGED';
+          } else {
+            statusBadge.className = 'badge ok';
+            statusBadge.textContent = 'DIFF · UNCHANGED';
+          }
+
+          const parts = [];
+          if (msg.baseLabel) parts.push(msg.baseLabel + ' -> ' + (msg.title || 'working tree'));
+          if (diagramWidth && diagramHeight) parts.push(diagramWidth + '×' + diagramHeight);
+          if (typeof msg.elapsedMs === 'number') parts.push(msg.elapsedMs.toFixed(1) + 'ms');
+          metaLabel.textContent = parts.join(' · ');
+
+          renderDiffChanges(diff);
+          return;
+        }
         if (msg.type === 'render') {
           stage.dataset.canvasTheme = msg.isDarkCanvas ? 'dark' : 'light';
+          diffBadges.hidden = true;
+          exitDiffBtn.hidden = true;
           if (msg.svg) {
             emptyState.hidden = true;
             svgHost.innerHTML = msg.svg;

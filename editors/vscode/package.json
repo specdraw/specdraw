@@ -2,7 +2,7 @@
   "name": "specdraw",
   "displayName": "SpecDraw — AI-Native Engineering Diagrams",
   "description": "Zero-backend Pure-Rust WASM live preview, line/column IR diagnostics, JSON Schema completions, and Markdown ```specdraw support for SpecDraw diagrams.",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": "specdraw",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -46,6 +46,8 @@
     "onCommand:specdraw.validateDocument",
     "onCommand:specdraw.convertFormat",
     "onCommand:specdraw.importSource",
+    "onCommand:specdraw.diffWithGitHead",
+    "onCommand:specdraw.diffWithFile",
     "onCommand:specdraw.exportSvg",
     "onCommand:specdraw.exportPng"
   ],
@@ -114,6 +116,15 @@
         "title": "SpecDraw: Import Source to SpecDraw IR"
       },
       {
+        "command": "specdraw.diffWithGitHead",
+        "title": "SpecDraw: Visual Diff with Git HEAD",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "specdraw.diffWithFile",
+        "title": "SpecDraw: Visual Diff with Another File..."
+      },
+      {
         "command": "specdraw.exportSvg",
         "title": "SpecDraw: Export Active Diagram as SVG"
       },
@@ -127,6 +138,11 @@
         {
           "command": "specdraw.openPreview",
           "when": "resourceFilename =~ /\\.(specdraw(\\.(ya?ml|json))?|md|mdx)$/i",
+          "group": "navigation"
+        },
+        {
+          "command": "specdraw.diffWithGitHead",
+          "when": "resourceFilename =~ /\\.(specdraw(\\.(ya?ml|json))?|sql|prisma|mmd|mermaid)$/i",
           "group": "navigation"
         }
       ]

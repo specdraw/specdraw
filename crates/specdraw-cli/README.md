@@ -7,6 +7,9 @@ Zero Node.js, zero Chromium, zero external process dependencies. Ships with bund
 ## Installation
 
 ```bash
+# Homebrew Tap (macOS / Linux CLI + completions; add `--cask` on macOS for SpecDraw.app)
+brew install specdraw/tap/specdraw
+
 # Prebuilt binary via cargo-binstall (no Rust compilation wait)
 cargo binstall specdraw-cli
 
@@ -46,8 +49,9 @@ specdraw fmt order.specdraw.yaml --prune-overrides --in-place
 specdraw validate order.specdraw.yaml flow.specdraw.yaml --strict
 specdraw validate order.specdraw.yaml --fix --in-place --strict
 
-# 6. Compute semantic architecture diff & optional three-tone highlighted SVG (supports --from for Compose/Prisma/SQL/OpenAPI/Mermaid)
+# 6. Compute semantic architecture diff & optional three-tone highlighted SVG (supports --from and --git <range>)
 specdraw diff before.specdraw.yaml after.specdraw.yaml --render-svg diff.svg --fail-on-breaking
+specdraw diff --git main...HEAD --markdown --render-svg-dir ./diff-svgs --fail-on-breaking
 
 # 7. Render SVG, 2x PNG (--scale 0.25..=8.0), vector PDF, and editable PPTX across themes, or pipe single SVG via --stdout
 #    (Optionally pass --font-dir DIR for custom TTF/OTF/TTC fonts, or rely on repo-level specdraw.toml defaults; --no-config / --no-strict disable project config or strictness)

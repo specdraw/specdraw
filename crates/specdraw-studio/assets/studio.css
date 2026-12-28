@@ -2545,4 +2545,116 @@
 [data-color] > span:first-child {
   forced-color-adjust: none;
 }
+
+/* Read-only Visual Architecture Diff banner & right-pane navigator. */
+.studio-diff-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--studio-surface-elevated);
+  color: var(--foreground);
+  font-size: 11.5px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.studio-diff-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.studio-diff-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.studio-diff-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.studio-diff-pill.is-add {
+  background: color-mix(in oklab, #16a34a 18%, var(--background));
+  color: #16a34a;
+}
+
+.studio-diff-pill.is-mod {
+  background: color-mix(in oklab, #d97706 18%, var(--background));
+  color: #d97706;
+}
+
+.studio-diff-pill.is-rem {
+  background: color-mix(in oklab, #dc2626 18%, var(--background));
+  color: #dc2626;
+}
+
+.studio-diff-source-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.studio-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.studio-diff-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--background);
+}
+
+.studio-diff-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.studio-diff-tag.is-add {
+  color: #16a34a;
+}
+
+.studio-diff-tag.is-mod {
+  color: #d97706;
+}
+
+.studio-diff-tag.is-rem {
+  color: #dc2626;
+}
+
+.studio-diff-item-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--foreground);
+  flex-wrap: wrap;
+}
+
+.studio-diff-item-detail {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  word-break: break-word;
+}
 }

@@ -13,6 +13,7 @@ import {
   mapReportDiagnostics,
 } from './diagnostics';
 import { extractSpecdrawFences, findFenceAtLine } from './fences';
+import { readGitHeadContent } from './gitDiff';
 import { locateEntityLine } from './locator';
 import { buildPreviewHtml } from './previewHtml';
 import {
@@ -32,6 +33,13 @@ interface ActiveDiagramTarget {
   fenceTheme?: string;
 }
 
+interface ActiveDiffSession {
+  mode: 'git-head' | 'file';
+  targetDoc: vscode.TextDocument;
+  baseFilePath?: string;
+  baseLabel: string;
+}
+
 class SpecDrawController implements vscode.Disposable {
   private readonly diagnostics: vscode.DiagnosticCollection;
   private readonly output: vscode.OutputChannel;
@@ -42,6 +50,7 @@ class SpecDrawController implements vscode.Disposable {
   private resolvePanelReady: (() => void) | null = null;
   private previewThemeChoice: string;
   private lastSourceDoc: vscode.TextDocument | null = null;
+  private activeDiff: ActiveDiffSession | null = null;
   private lastSvg = '';
   private lastWidth = 0;
   private lastHeight = 0;
@@ -113,7 +122,9 @@ class SpecDrawController implements vscode.Disposable {
       setTimeout(() => {
         this.debounceTimers.delete(key);
         void this.validateDocument(doc, false);
-        if (this.panel && this.lastSourceDoc?.uri.toString() === key) {
+        if (this.panel && this.activeDiff && this.activeDiff.targetDoc.uri.toString() === key) {
+          void this.refreshDiffPreview(false);
+        } else if (this.panel && this.lastSourceDoc?.uri.toString() === key) {
           void this.refreshPreview(doc, false);
         }
       }, delayMs),
@@ -200,6 +211,14 @@ class SpecDrawController implements vscode.Disposable {
   }
 
   public async openPreview(editor?: vscode.TextEditor): Promise<void> {
+    this.activeDiff = null;
+    await this.ensurePreviewPanel(editor);
+    if (this.lastSourceDoc) {
+      await this.refreshPreview(this.lastSourceDoc, true);
+    }
+  }
+
+  private async ensurePreviewPanel(editor?: vscode.TextEditor): Promise<void> {
     const active = editor ?? vscode.window.activeTextEditor;
     if (active && this.isSupportedDocument(active.document)) {
       this.lastSourceDoc = active.document;
@@ -207,39 +226,210 @@ class SpecDrawController implements vscode.Disposable {
 
     if (this.panel) {
       this.panel.reveal(vscode.ViewColumn.Beside, true);
-    } else {
-      this.panel = vscode.window.createWebviewPanel(
-        'specdrawPreview',
-        'SpecDraw Preview',
-        { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-        {
-          enableScripts: true,
-          retainContextWhenHidden: true,
-          localResourceRoots: [vscode.Uri.file(path.join(this.context.extensionPath, 'media'))],
-        },
-      );
-      this.panelReady = new Promise<void>((resolve) => {
-        this.resolvePanelReady = resolve;
-      });
-      const nonce = crypto.randomBytes(16).toString('base64');
-      this.panel.webview.html = buildPreviewHtml({
-        cspSource: this.panel.webview.cspSource,
-        nonce,
-        initialThemeChoice: this.previewThemeChoice,
-      });
-      this.panel.webview.onDidReceiveMessage((msg: unknown) => {
-        void this.handleWebviewMessage(msg);
-      });
-      this.panel.onDidDispose(() => {
-        this.panel = null;
-        this.panelReady = null;
-        this.resolvePanelReady = null;
-      });
+      return;
     }
 
-    if (this.lastSourceDoc) {
-      await this.refreshPreview(this.lastSourceDoc, true);
+    this.panel = vscode.window.createWebviewPanel(
+      'specdrawPreview',
+      'SpecDraw Preview',
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [vscode.Uri.file(path.join(this.context.extensionPath, 'media'))],
+      },
+    );
+    this.panelReady = new Promise<void>((resolve) => {
+      this.resolvePanelReady = resolve;
+    });
+    const nonce = crypto.randomBytes(16).toString('base64');
+    this.panel.webview.html = buildPreviewHtml({
+      cspSource: this.panel.webview.cspSource,
+      nonce,
+      initialThemeChoice: this.previewThemeChoice,
+    });
+    this.panel.webview.onDidReceiveMessage((msg: unknown) => {
+      void this.handleWebviewMessage(msg);
+    });
+    this.panel.onDidDispose(() => {
+      this.panel = null;
+      this.panelReady = null;
+      this.resolvePanelReady = null;
+      this.activeDiff = null;
+    });
+  }
+
+  public async diffWithGitHead(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.isUntitled) {
+      void vscode.window.showWarningMessage(
+        'Open a saved SpecDraw IR or supported source file inside a Git repository first.',
+      );
+      return;
     }
+    const targetDoc = editor.document;
+    this.lastSourceDoc = targetDoc;
+    this.activeDiff = {
+      mode: 'git-head',
+      targetDoc,
+      baseLabel: `HEAD:${path.basename(targetDoc.fileName)}`,
+    };
+    await this.ensurePreviewPanel(editor);
+    await this.refreshDiffPreview(true);
+  }
+
+  public async diffWithFile(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      void vscode.window.showWarningMessage(
+        'Open a target SpecDraw IR or supported source file before selecting a base file to compare.',
+      );
+      return;
+    }
+    const baseDir = editor.document.isUntitled
+      ? vscode.workspace.workspaceFolders?.[0]?.uri
+      : vscode.Uri.file(path.dirname(editor.document.fileName));
+    const picked = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      defaultUri: baseDir,
+      openLabel: 'Compare as Base (Before)',
+      title: 'Select Base File for SpecDraw Visual Diff',
+      filters: {
+        'SpecDraw & Architecture Sources': [
+          'yaml',
+          'yml',
+          'json',
+          'specdraw',
+          'sql',
+          'prisma',
+          'mmd',
+          'mermaid',
+          'toml',
+        ],
+        'All Files': ['*'],
+      },
+    });
+    if (!picked || picked.length === 0) return;
+    const baseFilePath = picked[0].fsPath;
+    const targetDoc = editor.document;
+    this.lastSourceDoc = targetDoc;
+    this.activeDiff = {
+      mode: 'file',
+      targetDoc,
+      baseFilePath,
+      baseLabel: path.basename(baseFilePath),
+    };
+    await this.ensurePreviewPanel(editor);
+    await this.refreshDiffPreview(true);
+  }
+
+  private normalizeSourceToIr(
+    engine: SpecDrawWasmEngine,
+    rawContent: string,
+    fileName: string,
+  ): { ok: true; ir: string } | { ok: false; error: string } {
+    if (isSpecdrawIrFilename(fileName)) {
+      return { ok: true, ir: rawContent };
+    }
+    const imported = engine.importSource(rawContent, { format: 'auto', enhance: false });
+    if (imported.ok && imported.yaml) {
+      return { ok: true, ir: imported.yaml };
+    }
+    return {
+      ok: false,
+      error: imported.error ?? `Unable to parse or import '${path.basename(fileName)}' as SpecDraw IR.`,
+    };
+  }
+
+  private async refreshDiffPreview(fitOnChange: boolean): Promise<void> {
+    if (!this.panel || !this.activeDiff) return;
+    const session = this.activeDiff;
+    const targetDoc = session.targetDoc;
+
+    let engine: SpecDrawWasmEngine;
+    try {
+      engine = await this.getEngine();
+    } catch (err) {
+      void vscode.window.showErrorMessage(`SpecDraw WASM engine failed to load: ${String(err)}`);
+      return;
+    }
+
+    let oldRaw = '';
+    let baseLabel = session.baseLabel;
+    let baseNameForDetect = targetDoc.fileName;
+
+    if (session.mode === 'git-head') {
+      const head = await readGitHeadContent(targetDoc.fileName);
+      if (!head.ok) {
+        void vscode.window.showWarningMessage(head.error);
+        void this.panel.webview.postMessage({
+          type: 'diff',
+          svg: '',
+          width: 0,
+          height: 0,
+          diff: null,
+          error: head.error,
+          baseLabel: 'HEAD',
+          title: path.basename(targetDoc.fileName),
+          isDarkCanvas: this.resolveThemeMode().isDark,
+          fitOnChange,
+        });
+        return;
+      }
+      oldRaw = head.content;
+      baseLabel = head.refLabel;
+    } else if (session.baseFilePath) {
+      try {
+        oldRaw = await fs.promises.readFile(session.baseFilePath, 'utf-8');
+        baseNameForDetect = session.baseFilePath;
+      } catch (err) {
+        const msg = `Failed reading base file '${session.baseFilePath}': ${String(err)}`;
+        void vscode.window.showErrorMessage(msg);
+        return;
+      }
+    }
+
+    const oldIr = this.normalizeSourceToIr(engine, oldRaw, baseNameForDetect);
+    if (!oldIr.ok) {
+      void vscode.window.showErrorMessage(`Base IR error: ${oldIr.error}`);
+      return;
+    }
+    const newIr = this.normalizeSourceToIr(engine, targetDoc.getText(), targetDoc.fileName);
+    if (!newIr.ok) {
+      void vscode.window.showErrorMessage(`Target IR error: ${newIr.error}`);
+      return;
+    }
+
+    const { mode, isDark } = this.resolveThemeMode();
+    const t0 = performance.now();
+    const res = engine.diff(oldIr.ir, newIr.ir, mode);
+    const elapsedMs = performance.now() - t0;
+
+    const baseSlug =
+      path.basename(targetDoc.fileName).replace(/\.(specdraw(\.(ya?ml|json))?|sql|prisma|mmd|mermaid|ya?ml|json|toml)$/i, '') ||
+      'diagram';
+    if (res.ok && res.svg) {
+      this.lastSvg = res.svg;
+      this.lastWidth = res.width;
+      this.lastHeight = res.height;
+      this.lastSlug = `${baseSlug}-diff`;
+    }
+
+    this.panel.title = `SpecDraw Diff: ${path.basename(targetDoc.fileName)}`;
+    void this.panel.webview.postMessage({
+      type: 'diff',
+      svg: res.svg,
+      width: res.width,
+      height: res.height,
+      diff: res.diff ?? null,
+      summaryText: res.summary_text,
+      error: res.error ?? null,
+      baseLabel,
+      title: path.basename(targetDoc.fileName),
+      isDarkCanvas: isDark,
+      elapsedMs,
+      fitOnChange,
+    });
   }
 
   public onActiveEditorChanged(editor?: vscode.TextEditor): void {
@@ -260,7 +450,10 @@ class SpecDrawController implements vscode.Disposable {
   }
 
   public onColorThemeChanged(): void {
-    if (this.panel && this.lastSourceDoc && this.previewThemeChoice === 'auto') {
+    if (!this.panel || this.previewThemeChoice !== 'auto') return;
+    if (this.activeDiff) {
+      void this.refreshDiffPreview(false);
+    } else if (this.lastSourceDoc) {
       void this.refreshPreview(this.lastSourceDoc, false);
     }
   }
@@ -616,6 +809,14 @@ class SpecDrawController implements vscode.Disposable {
       case 'ready':
         this.resolvePanelReady?.();
         this.resolvePanelReady = null;
+        if (this.activeDiff) {
+          await this.refreshDiffPreview(true);
+        } else if (this.lastSourceDoc) {
+          await this.refreshPreview(this.lastSourceDoc, true);
+        }
+        break;
+      case 'exitDiff':
+        this.activeDiff = null;
         if (this.lastSourceDoc) {
           await this.refreshPreview(this.lastSourceDoc, true);
         }
@@ -623,7 +824,9 @@ class SpecDrawController implements vscode.Disposable {
       case 'setTheme':
         if (typeof msg.theme === 'string') {
           this.previewThemeChoice = msg.theme;
-          if (this.lastSourceDoc) {
+          if (this.activeDiff) {
+            await this.refreshDiffPreview(false);
+          } else if (this.lastSourceDoc) {
             await this.refreshPreview(this.lastSourceDoc, false);
           }
         }
@@ -731,6 +934,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('specdraw.exportPng', () => controller.exportActivePng()),
     vscode.commands.registerCommand('specdraw.convertFormat', () => controller.convertActiveFormat()),
     vscode.commands.registerCommand('specdraw.importSource', () => controller.importActiveSource()),
+    vscode.commands.registerCommand('specdraw.diffWithGitHead', () => controller.diffWithGitHead()),
+    vscode.commands.registerCommand('specdraw.diffWithFile', () => controller.diffWithFile()),
     vscode.workspace.onDidOpenTextDocument((doc) => controller.scheduleValidation(doc)),
     vscode.workspace.onDidChangeTextDocument((ev) => controller.scheduleValidation(ev.document)),
     vscode.workspace.onDidSaveTextDocument((doc) => controller.scheduleValidation(doc)),

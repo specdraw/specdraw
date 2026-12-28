@@ -268,6 +268,15 @@ function stripHtmlTags(html) {
     html.includes('overscroll-behavior: contain'),
     'Modal dialog must include overscroll containment',
   );
+  assert.ok(html.includes('id="tab-diff"'), 'Playground must expose accessible Diff mode tab');
+  assert.ok(html.includes('id="panel-diff"'), 'Playground must expose Diff tabpanel');
+  assert.ok(html.includes('id="diff-old-input"'), 'Playground Diff mode must include Base IR editor');
+  assert.ok(html.includes('id="diff-new-input"'), 'Playground Diff mode must include Target IR editor');
+  assert.ok(html.includes('wasm.wasm_diff('), 'Playground Diff mode must call zero-backend wasm_diff');
+  assert.ok(
+    html.includes('aria-selected="true"'),
+    'Playground mode tabs must declare initial aria-selected state in HTML',
+  );
 }
 
 console.log('highlight_test.mjs: all syntax highlight, locator, indent, XSS, and i18n tests passed!');

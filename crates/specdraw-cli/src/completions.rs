@@ -108,7 +108,7 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "picture dioxuspress markdown" -- "${cur}") )
       return 0
       ;;
-    --out|-o|--out-dir|--render-svg|--font-dir|--config)
+    --out|-o|--out-dir|--render-svg|--render-svg-dir|--repo|--font-dir|--config)
       COMPREPLY=( $(compgen -f -- "${cur}") )
       return 0
       ;;
@@ -172,7 +172,7 @@ _specdraw_completions() {
       ;;
     diff)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--from --to --render-svg --theme --font-dir --json --fail-on-breaking --fail-on-changes --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--git --repo --from --to --render-svg --render-svg-dir --theme --font-dir --config --no-config --format --markdown --json --fail-on-breaking --fail-on-changes --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -276,17 +276,23 @@ _specdraw() {
       ;;
     diff)
       _arguments \
+        '--git[Compare Git revision range (e.g. main..HEAD)]:range:' \
+        '--repo[Git repository directory]:dir:_directories' \
         '--from[External source syntax]:format:(auto mermaid sql cargo openapi compose prisma)' \
         '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
         '--render-svg[Write highlighted diff SVG]:file:_files' \
+        '--render-svg-dir[Directory for multi-file diff SVGs]:dir:_directories' \
         '(-t --theme)'{-t,--theme}'[Theme preset]:theme:('${(j: :)theme_presets}')' \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
+        '--config[Explicit specdraw.toml config file]:file:_files' \
+        '--no-config[Disable automatic specdraw.toml discovery]' \
+        '(-f --format)'{-f,--format}'[Output format]:format:(text markdown json)' \
+        '--markdown[Emit GitHub-flavored Markdown report]' \
         '--json[Emit JSON diff report]' \
         '--fail-on-breaking[Exit non-zero on breaking changes]' \
         '--fail-on-changes[Exit non-zero on any semantic change]' \
         '(-h --help)'{-h,--help}'[Print help]' \
-        '1:old file:_files' \
-        '2:new file:_files'
+        '*:file:_files'
       ;;
     render)
       _arguments \
@@ -374,7 +380,11 @@ complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt sch
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l from -x -a "auto mermaid sql cargo openapi compose prisma"
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l to -x -a "auto arch c4 sequence er"
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -s t -l theme -x -a "$specdraw_theme_presets"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l git -x -d "Compare Git revision range (e.g. main..HEAD)"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l repo -r -d "Git repository directory"
 complete -c specdraw -n "__fish_seen_subcommand_from diff" -l render-svg -r -d "Write highlighted diff SVG"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l render-svg-dir -r -d "Write multi-file diff SVGs into directory"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l markdown -d "Emit GitHub-flavored Markdown report"
 complete -c specdraw -n "__fish_seen_subcommand_from diff" -l fail-on-breaking -d "Exit non-zero on breaking changes"
 complete -c specdraw -n "__fish_seen_subcommand_from diff" -l fail-on-changes -d "Exit non-zero on any semantic change"
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l enhance -d "Auto-enhance semantic tones"
@@ -432,7 +442,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
         'convert' { @('--to', '--format', '--out', '--json', '--strict', '--help') }
         'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
         'validate' { @('--font-dir', '--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
-        'diff' { @('--from', '--to', '--render-svg', '--theme', '--font-dir', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
+        'diff' { @('--git', '--repo', '--from', '--to', '--render-svg', '--render-svg-dir', '--theme', '--font-dir', '--config', '--no-config', '--format', '--markdown', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
         'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--font-dir', '--stdout', '--json', '--help') }
         'md' { @('--out-dir', '--font-dir', '--themes', '--embed', '--write', '--check', '--strict', '--no-strict', '--json', '--help') }
         'watch' { @('--out-dir', '--font-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }

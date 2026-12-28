@@ -1046,6 +1046,9 @@ pub(crate) fn init_workspace(config: &StudioLaunchConfig) -> StudioWorkspace {
   } else if let Some(sel) = &config.initial_selected {
     ws.set_single_selection(Some(sel.clone()));
   }
+  if let Some((source, label, old_raw)) = &config.initial_diff_base {
+    let _ = ws.enter_diff_with_source(*source, label.clone(), old_raw);
+  }
   ws
 }
 

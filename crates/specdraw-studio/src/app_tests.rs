@@ -2434,3 +2434,121 @@ overrides:
   );
   assert!(hits.iter().any(|a| a.id == "cmd:auto-fix"));
 }
+
+#[test]
+fn s23_3_studio_visual_diff_mode_renders_three_tone_svg_and_bilingual_ssr() {
+  use crate::preferences::{LocalePreference, StudioPreferences};
+  use crate::state::{BuiltInSample, DiffBaseSource, StudioWorkspace, rank_command_actions};
+
+  let base_yaml = r#"version: "0.1"
+meta:
+  slug: "diff-ssr"
+  title: "Diff SSR"
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "start", label: "Start", shape: "start" }
+    - { id: "legacy", label: "Legacy Gate", shape: "process" }
+    - { id: "done", label: "Done", shape: "end" }
+  edges:
+    - { from: "start", to: "legacy", kind: "main" }
+    - { from: "legacy", to: "done", kind: "main" }
+"#;
+  let target_yaml = r#"version: "0.1"
+meta:
+  slug: "diff-ssr"
+  title: "Diff SSR v2"
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "start", label: "Start", shape: "start" }
+    - { id: "ai_gate", label: "AI Gate", shape: "process" }
+    - { id: "done", label: "Done", shape: "end" }
+  edges:
+    - { from: "start", to: "ai_gate", kind: "main" }
+    - { from: "ai_gate", to: "done", kind: "main" }
+"#;
+
+  // 1. English SSR renders read-only diff banner, 3-tone SVG overlay, breaking badge, and change cards.
+  let en_html = render_with_config(StudioLaunchConfig {
+    initial_source: Some(target_yaml.to_owned()),
+    initial_diff_base: Some((
+      DiffBaseSource::GitHead,
+      "HEAD:flow.specdraw.yaml".to_owned(),
+      base_yaml.to_owned(),
+    )),
+    ..StudioLaunchConfig::default()
+  });
+  for token in [
+    r#"data-testid="studio-diff-banner""#,
+    r#"data-testid="studio-diff-panel""#,
+    r#"data-testid="studio-diff-item""#,
+    r#"data-studio-readonly="true""#,
+    "Visual Diff (Read-Only)",
+    "HEAD:flow.specdraw.yaml",
+    "specdraw-diff-overlay",
+    "BREAKING",
+    "ai_gate",
+    "legacy",
+  ] {
+    assert!(
+      en_html.contains(token),
+      "English Visual Diff SSR missing `{token}`"
+    );
+  }
+  assert!(
+    !en_html.contains("<foreignObject"),
+    "Studio Visual Diff SVG must never emit <foreignObject>"
+  );
+
+  // 2. zh-CN SSR localizes Diff banner, navigator panel, and Exit button cleanly.
+  let zh_html = render_with_config(StudioLaunchConfig {
+    initial_source: Some(target_yaml.to_owned()),
+    initial_diff_base: Some((
+      DiffBaseSource::Disk,
+      "Disk: flow.specdraw.yaml".to_owned(),
+      base_yaml.to_owned(),
+    )),
+    initial_editor_prefs: Some(StudioPreferences {
+      locale: LocalePreference::ZhCn,
+      ..StudioPreferences::default()
+    }),
+    ..StudioLaunchConfig::default()
+  });
+  for token in [
+    "可视化架构对比（只读）",
+    "退出对比",
+    "对比磁盘文件",
+    "对比 Git HEAD",
+    "语义变更列表",
+    "破坏性变更",
+    "定位",
+  ] {
+    assert!(
+      zh_html.contains(token),
+      "zh-CN Visual Diff SSR missing `{token}`"
+    );
+  }
+
+  // 3. Command palette fuzzy search surfaces Disk and Git HEAD diff actions in EN & ZH.
+  let ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("arch sample");
+  let en_hits = rank_command_actions(
+    ws.build_command_actions_for_locale(crate::i18n::UiLocale::En),
+    "git head",
+    10,
+  );
+  assert!(
+    en_hits.iter().any(|a| a.id == "cmd:diff-git-head"),
+    "EN command palette must match cmd:diff-git-head"
+  );
+  let zh_hits = rank_command_actions(
+    ws.build_command_actions_for_locale(crate::i18n::UiLocale::ZhCn),
+    "对比",
+    10,
+  );
+  assert!(
+    zh_hits.iter().any(|a| a.id == "cmd:diff-disk")
+      && zh_hits.iter().any(|a| a.id == "cmd:diff-git-head"),
+    "ZH command palette must match cmd:diff-disk and cmd:diff-git-head"
+  );
+}

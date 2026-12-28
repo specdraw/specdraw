@@ -85,6 +85,7 @@ pub(crate) fn StudioTopbar() -> Element {
     .as_ref()
     .is_some_and(|s| s.kind == EntityKind::Node);
   let has_positional_overrides = ws_read.has_positional_overrides();
+  let is_diff_mode = ws_read.is_diff_mode();
   drop(ws_read);
 
   let recent_snapshot = (ctx.recent_files)();
@@ -492,6 +493,29 @@ pub(crate) fn StudioTopbar() -> Element {
                     } else {
                       {i18n::flow_mode_label(locale, fm)}
                     }
+                  }
+                }
+                MenubarSeparator {}
+                MenubarItem {
+                  disabled: !has_file,
+                  onclick: move |_| ctx.do_enter_diff_disk(),
+                  span {
+                    "data-testid": "menu-diff-disk",
+                    {locale.t("Compare with Disk (Visual Diff)", "对比磁盘文件（架构 Diff）")}
+                  }
+                }
+                MenubarItem {
+                  disabled: !has_file,
+                  onclick: move |_| ctx.do_enter_diff_git_head(),
+                  span {
+                    "data-testid": "menu-diff-git-head",
+                    {locale.t("Compare with Git HEAD (Visual Diff)", "对比 Git HEAD（架构 Diff）")}
+                  }
+                }
+                if is_diff_mode {
+                  MenubarItem {
+                    onclick: move |_| ctx.do_exit_diff(),
+                    {locale.t("Exit Visual Diff Mode", "退出可视化对比模式")}
                   }
                 }
                 MenubarSeparator {}

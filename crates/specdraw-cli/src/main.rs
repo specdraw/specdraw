@@ -14,6 +14,7 @@
 //! - `mcp`         Start the stdio JSON-RPC 2.0 MCP server for AI Agents
 
 mod completions;
+mod git_diff;
 mod mcp;
 mod md;
 mod templates;
@@ -38,6 +39,7 @@ use specdraw_core::ir::{
 use specdraw_core::render::{Engine, RenderTarget};
 use specdraw_core::text::FontBundle;
 
+use crate::git_diff::{DiffOutputFormat, GitDiffOptions, run_git_diff};
 use crate::mcp::parse_kind;
 use crate::templates::starter_content;
 
@@ -1520,14 +1522,17 @@ fn load_document_for_diff(
 
 fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
   let mut positionals: Vec<String> = Vec::new();
+  let mut git_range: Option<String> = None;
+  let mut repo_dir: Option<PathBuf> = None;
   let mut from_fmt: Option<ImportFormat> = None;
   let mut target_kind = ImportTargetKind::Auto;
   let mut render_svg_path: Option<PathBuf> = None;
+  let mut render_svg_dir: Option<PathBuf> = None;
   let mut theme_override: Option<ThemePreset> = None;
   let mut font_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
   let mut no_config = false;
-  let mut json_out = false;
+  let mut out_format = DiffOutputFormat::Text;
   let mut fail_on_breaking = false;
   let mut fail_on_changes = false;
 
@@ -1536,9 +1541,26 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--json] [--fail-on-breaking] [--fail-on-changes]"
+          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
         );
         return Ok(ExitCode::SUCCESS);
+      }
+      "--git" => {
+        i += 1;
+        git_range = Some(
+          args
+            .get(i)
+            .ok_or("--git requires a Git range (e.g. main..HEAD, main...HEAD, or HEAD)")?
+            .clone(),
+        );
+      }
+      "--repo" => {
+        i += 1;
+        repo_dir = Some(PathBuf::from(
+          args
+            .get(i)
+            .ok_or("--repo requires a Git repository directory")?,
+        ));
       }
       "--font-dir" => {
         i += 1;
@@ -1579,6 +1601,13 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
         let val = args.get(i).ok_or("--render-svg requires an output path")?;
         render_svg_path = Some(PathBuf::from(val));
       }
+      "--render-svg-dir" => {
+        i += 1;
+        let val = args
+          .get(i)
+          .ok_or("--render-svg-dir requires an output directory path")?;
+        render_svg_dir = Some(PathBuf::from(val));
+      }
       "--theme" | "-t" => {
         i += 1;
         let val = args.get(i).ok_or("--theme requires a theme preset")?;
@@ -1589,7 +1618,17 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
         })?;
         theme_override = Some(parsed);
       }
-      "--json" => json_out = true,
+      "--format" | "-f" => {
+        i += 1;
+        let val = args
+          .get(i)
+          .ok_or("--format requires one of text, markdown, or json")?;
+        out_format = DiffOutputFormat::parse(val).ok_or_else(|| {
+          format!("unsupported --format '{val}'; expected text, markdown, or json")
+        })?;
+      }
+      "--json" => out_format = DiffOutputFormat::Json,
+      "--markdown" => out_format = DiffOutputFormat::Markdown,
       "--fail-on-breaking" => fail_on_breaking = true,
       "--fail-on-changes" => fail_on_changes = true,
       other if other.starts_with('-') && other != "-" => {
@@ -1600,9 +1639,52 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     i += 1;
   }
 
+  if let Some(range) = git_range {
+    let cfg_anchor = repo_dir.as_ref().map(|p| p.display().to_string());
+    let project_cfg =
+      load_project_config(config_path.as_deref(), no_config, cfg_anchor.as_deref())?;
+    let effective_theme =
+      theme_override.or_else(|| project_cfg.as_ref().and_then(|c| c.config.theme));
+    let git_opts = GitDiffOptions {
+      range,
+      repo_dir,
+      path_filters: positionals,
+      from_fmt,
+      target_kind,
+      render_svg_file: render_svg_path,
+      render_svg_dir,
+      theme: effective_theme,
+    };
+    let report = run_git_diff(&git_opts, || {
+      build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())
+    })?;
+
+    match out_format {
+      DiffOutputFormat::Json => {
+        let pretty = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+        println!("{pretty}");
+      }
+      DiffOutputFormat::Markdown => {
+        print!("{}", report.format_markdown());
+      }
+      DiffOutputFormat::Text => {
+        print!("{}", report.format_text());
+      }
+    }
+
+    if (fail_on_breaking && report.has_breaking) || (fail_on_changes && report.has_changes) {
+      return Ok(ExitCode::FAILURE);
+    }
+    return Ok(ExitCode::SUCCESS);
+  }
+
+  if repo_dir.is_some() || render_svg_dir.is_some() {
+    return Err("--repo and --render-svg-dir require `--git <RANGE>`".to_owned());
+  }
+
   if positionals.len() != 2 {
     return Err(
-      "diff requires exactly two inputs: `specdraw diff <OLD> <NEW>` (run `specdraw diff --help`)"
+      "diff requires two inputs (`specdraw diff <OLD> <NEW>`) or `--git <RANGE>` (run `specdraw diff --help`)"
         .to_owned(),
     );
   }
@@ -1641,17 +1723,29 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     }));
   }
 
-  if json_out {
-    let mut payload = serde_json::to_value(&diff).map_err(|e| e.to_string())?;
-    if let (Some(obj), Some(svg_info)) = (payload.as_object_mut(), svg_meta) {
-      obj.insert("rendered_svg".to_owned(), svg_info);
+  match out_format {
+    DiffOutputFormat::Json => {
+      let mut payload = serde_json::to_value(&diff).map_err(|e| e.to_string())?;
+      if let (Some(obj), Some(svg_info)) = (payload.as_object_mut(), svg_meta) {
+        obj.insert("rendered_svg".to_owned(), svg_info);
+      }
+      let pretty = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+      println!("{pretty}");
     }
-    let pretty = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
-    println!("{pretty}");
-  } else {
-    print!("{}", diff.format_text());
-    if let Some(svg_path) = &render_svg_path {
-      println!("Wrote highlighted diff SVG: {}", svg_path.display());
+    DiffOutputFormat::Markdown => {
+      println!(
+        "## SpecDraw Architecture Diff\n\n```text\n{}\n```",
+        diff.format_text().trim_end()
+      );
+      if let Some(svg_path) = &render_svg_path {
+        println!("\nVisual diff SVG: `{}`", svg_path.display());
+      }
+    }
+    DiffOutputFormat::Text => {
+      print!("{}", diff.format_text());
+      if let Some(svg_path) = &render_svg_path {
+        println!("Wrote highlighted diff SVG: {}", svg_path.display());
+      }
     }
   }
 

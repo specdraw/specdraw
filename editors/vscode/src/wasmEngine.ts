@@ -90,6 +90,68 @@ export interface WasmUnifiedImportResult {
   error?: string | null;
 }
 
+export interface DiffFieldChange {
+  field: string;
+  before?: string | null;
+  after?: string | null;
+  breaking: boolean;
+}
+
+export interface DiffEntityEntry {
+  id: string;
+  label: string;
+  detail?: string | null;
+}
+
+export interface DiffModifiedEntity {
+  id: string;
+  label: string;
+  changes: DiffFieldChange[];
+  breaking: boolean;
+}
+
+export interface DiffEntitySet {
+  added: DiffEntityEntry[];
+  removed: DiffEntityEntry[];
+  modified: DiffModifiedEntity[];
+}
+
+export interface DiffCounts {
+  groups_added: number;
+  groups_removed: number;
+  groups_modified: number;
+  nodes_added: number;
+  nodes_removed: number;
+  nodes_modified: number;
+  edges_added: number;
+  edges_removed: number;
+  edges_modified: number;
+  breaking_changes: number;
+}
+
+export interface DiagramDiff {
+  has_changes: boolean;
+  has_breaking: boolean;
+  old_kind: string;
+  new_kind: string;
+  kind_changed: boolean;
+  meta_changes?: DiffFieldChange[];
+  groups: DiffEntitySet;
+  nodes: DiffEntitySet;
+  edges: DiffEntitySet;
+  counts: DiffCounts;
+}
+
+export interface WasmDiffResult {
+  ok: boolean;
+  width: number;
+  height: number;
+  svg: string;
+  diff?: DiagramDiff | null;
+  summary_text: string;
+  error?: string | null;
+}
+
 interface RawWasmExports {
   memory: WebAssembly.Memory;
   wasm_alloc(len: number): number;
@@ -100,6 +162,14 @@ interface RawWasmExports {
   wasm_render(ptr: number, len: number, themeMode: number): number;
   wasm_convert_format(ptr: number, len: number, toJson: number): number;
   wasm_import_source(ptr: number, len: number, formatCode: number, flags: number): number;
+  wasm_diff(
+    oldPtr: number,
+    oldLen: number,
+    newPtr: number,
+    newLen: number,
+    themePtr: number,
+    themeLen: number,
+  ): number;
   wasm_result_ptr(): number;
   wasm_result_len(): number;
 }
@@ -310,6 +380,40 @@ export class SpecDrawWasmEngine {
       return this.readResultJson<WasmUnifiedImportResult>();
     } finally {
       this.exports.wasm_dealloc(ptr, bytes.length);
+    }
+  }
+
+  /**
+   * Computes a deterministic semantic topology diff between two IR documents and renders
+   * a three-tone highlighted pure SVG (`#16A34A` added, `#D97706` modified, `#DC2626` removed).
+   */
+  public diff(
+    oldSource: string,
+    newSource: string,
+    theme: PreviewThemeMode = 'doc',
+  ): WasmDiffResult {
+    const oldBytes = this.encoder.encode(oldSource);
+    const newBytes = this.encoder.encode(newSource);
+    const themeBytes = this.encoder.encode(
+      theme === 'doc' ? '' : JSON.stringify({ theme_mode: themeModeCode(theme) }),
+    );
+    const oldPtr = this.writeBytes(oldBytes);
+    const newPtr = this.writeBytes(newBytes);
+    const themePtr = this.writeBytes(themeBytes);
+    try {
+      this.exports.wasm_diff(
+        oldPtr,
+        oldBytes.length,
+        newPtr,
+        newBytes.length,
+        themePtr,
+        themeBytes.length,
+      );
+      return this.readResultJson<WasmDiffResult>();
+    } finally {
+      this.exports.wasm_dealloc(themePtr, themeBytes.length);
+      this.exports.wasm_dealloc(newPtr, newBytes.length);
+      this.exports.wasm_dealloc(oldPtr, oldBytes.length);
     }
   }
 

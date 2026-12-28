@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-28
+
+### Added
+- **Zero-Backend `wasm_diff` Bridge, Playground Diff Mode & VS Code Visual Git Diff**:
+  - Exposed `wasm_diff(old_src, new_src, theme_json)` in `specdraw-core::wasm` returning structured semantic deltas, breaking-change alerts, and a three-tone highlighted pure SVG (`#16A34A` / `#D97706` / `#DC2626`, zero `<foreignObject>`) within `3.24 MiB` raw / `1.15 MiB` gzip WASM budget.
+  - Added an accessible dual-pane **Diff Mode** to the zero-backend WASM Playground (`Edit` / `Diff` ARIA tabs, side-by-side Base & Target syntax-highlighted editors, live three-tone SVG preview, breaking-change summary pills, clickable change jump, bilingual EN/中文 UI, and SVG / 2× PNG export).
+  - Added `specdraw.diffWithGitHead` and `specdraw.diffWithFile` to the VS Code / Cursor extension for zero-CLI in-process visual architecture & schema diffs directly against Git `HEAD` or any file.
+- **Git-Native Multi-Source Architecture Diff Engine (`specdraw diff --git <RANGE>`)**:
+  - Extended `specdraw diff` with `--git <range>` (`base..head`, `base...head`, or single-ref working-tree comparison), `--repo`, `--render-svg-dir`, and `--markdown` / `--format text|markdown|json`.
+  - Reads snapshots directly from Git objects across `.specdraw.{yaml,json}` and external sources (`.sql`, `schema.prisma`, Docker Compose, `openapi.yaml`, `Cargo.toml`, `.mmd`), classifies added/modified/removed files (ignoring formatting & visual `overrides`), reports breaking changes, and enforces `--fail-on-breaking` / `--fail-on-changes` exit codes.
+- **Idempotent PR Architecture Diff GitHub Action & Desktop Studio Visual Diff View**:
+  - Added `.github/actions/pr-diff/action.yml` (Linux/macOS/Windows) to run `specdraw diff --git` on Pull Requests, render highlighted diff SVGs, and upsert a single sticky comment via `<!-- specdraw-pr-diff -->` (silently skipping zero-change PRs).
+  - Added read-only **"Compare with Disk"** and **"Compare with Git HEAD"** three-tone visual diff mode in Desktop Studio (`View` menu & `⌘K` Command Palette) with clickable entity locate/focus and zero-IPC 60fps read-only pan/zoom.
+- **Automated Distribution Pipeline (Homebrew Tap + VS Code Marketplace / Open VSX)**:
+  - Added secret-gated `publish-vscode-extensions` (`VSCE_PAT` / `OVSX_PAT`) and `update-homebrew-tap` (`HOMEBREW_TAP_TOKEN`) jobs to `.github/workflows/release.yml` (safely skipping without blocking main releases when secrets are absent).
+  - Added deterministic Homebrew Formula (`packaging/homebrew/specdraw.rb.tmpl`) and macOS Cask (`packaging/homebrew/specdraw-studio.rb.tmpl`) templates plus `scripts/render-homebrew.mjs` with 6-asset SHA-256 verification and Ruby syntax checks.
+
 ## [0.12.0] - 2026-12-28
 
 ### Added
