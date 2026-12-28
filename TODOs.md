@@ -389,7 +389,7 @@
   - 为 `editors/vscode/package.json` 补齐扩展图标（同步 `icon-128.png`），升级 `editors/vscode/scripts/sync-assets.mjs` 支持 `SPECDRAW_CLI_BIN` 复用预编 CLI，并在 `.github/workflows/release.yml` 新增 `build-vscode-vsix` job 输出 `specdraw-<version>.vsix` 纳入 `SHA256SUMS.txt`
   - 合并 `.github/workflows/release.yml` 中 `build-cli` 与 `build-studio` 的 macOS 双 target（`x86_64` + `aarch64`）至单台 `macos-15-intel` 顺序构建并令 `build-studio-macos` 排在 `build-cli-macos` 之后，将并发抢占 `macos-15-intel` 从 4 台降至峰值 1 台
   - 更新 `scripts/generate-showcase.sh` 纳入 `fixtures/arch-cloud-ai-icons.specdraw.yaml`（33 枚云原生/AI 图标），同步刷新 `docs/showcase/svg/`、`README.md` 与 `README.zh-CN.md` 展示图与实测 WASM 体积（`3.09 MiB` / gzip `1.09 MiB`）
-- [ ] **S19.2**: 对齐 Studio 与 Live Playground 多源导入体验及图标样例曝光 — 补齐原生桌面端导入弹窗的多格式支持与 Playground 图标/Cargo 展示缺口
+- [x] **S19.2** *(DONE)*: 对齐 Studio 与 Live Playground 多源导入体验及图标样例曝光 — 补齐原生桌面端导入弹窗的多格式支持与 Playground 图标/Cargo 展示缺口（提交 `92e2b09`；桌面端导入弹窗全面接入 `ImportFormat::Auto`、SQL/Cargo/OpenAPI 预设、目标图种切换与 JSON/YAML 智能高亮，Playground 下拉首屏新增 `arch-cloud-ai-icons.specdraw.yaml` 并补齐 Cargo 预设、语义化目标单选组与滚动隔离，全仓 253 项 Rust 测试、3 项 JS 测试与 6 项强制门禁全绿）
   - 升级 `crates/specdraw-studio` 导入弹窗与菜单（`ui/dialogs.rs`、`ui/topbar.rs`、`ui/actions.rs`、`state/ops.rs`、`i18n.rs`）为统一多源「导入外部源码（Mermaid / SQL DDL / Cargo / OpenAPI）」，支持自动格式探测、内置预设、目标图种切换（如 Cargo → Arch/C4、OpenAPI → Arch/Sequence）与中英双语高亮，补齐 `dioxus-ssr` 与单测
   - 升级 `playground/index.html` 与 `playground/i18n.mjs`：示例下拉首屏新增 `arch-cloud-ai-icons.specdraw.yaml`（33 枚云原生/AI 矢量图标），同步多源导入弹窗文案、Cargo 预设、目标图种选项与 Node 自动化测试
 - [ ] **S19.3**: 实现 Docker Compose (`--from compose`) 与 Prisma Schema (`--from prisma`) 零依赖确定性导入器 — 覆盖容器编排与全栈 ORM 两大高频真相源并打通全端闭环
