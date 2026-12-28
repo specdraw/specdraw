@@ -22,6 +22,10 @@ pub enum DroppedFileKind {
   Cargo,
   /// OpenAPI 3.x YAML/JSON specification routed through the OpenAPI importer.
   OpenApi,
+  /// Docker Compose YAML (`docker-compose.yml` / `compose.yaml`) routed through the Compose importer.
+  Compose,
+  /// Prisma Schema (`*.prisma`) routed through the Prisma -> ER importer.
+  Prisma,
   /// Any other extension not directly supported for drop-open.
   Unsupported,
 }
@@ -35,6 +39,8 @@ impl DroppedFileKind {
       Self::Sql => Some(ImportSourceFormat::Sql),
       Self::Cargo => Some(ImportSourceFormat::Cargo),
       Self::OpenApi => Some(ImportSourceFormat::OpenApi),
+      Self::Compose => Some(ImportSourceFormat::Compose),
+      Self::Prisma => Some(ImportSourceFormat::Prisma),
       Self::IrDocument | Self::Unsupported => None,
     }
   }
@@ -43,10 +49,20 @@ impl DroppedFileKind {
 /// Classifies an OS file path dropped onto the Studio window by filename/extension (case-insensitive).
 #[must_use]
 pub fn classify_dropped_file(path: &Path) -> DroppedFileKind {
-  if let Some(name) = path.file_name().and_then(|n| n.to_str())
-    && name.eq_ignore_ascii_case("cargo.toml")
-  {
-    return DroppedFileKind::Cargo;
+  if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+    let lower = name.to_ascii_lowercase();
+    if lower == "cargo.toml" {
+      return DroppedFileKind::Cargo;
+    }
+    if lower == "compose.yml"
+      || lower == "compose.yaml"
+      || (lower.starts_with("docker-compose.")
+        && (lower.ends_with(".yml") || lower.ends_with(".yaml")))
+      || lower.ends_with(".compose.yml")
+      || lower.ends_with(".compose.yaml")
+    {
+      return DroppedFileKind::Compose;
+    }
   }
   let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
     return DroppedFileKind::Unsupported;
@@ -55,6 +71,7 @@ pub fn classify_dropped_file(path: &Path) -> DroppedFileKind {
     "yaml" | "yml" | "json" | "specdraw" => DroppedFileKind::IrDocument,
     "mmd" | "mermaid" => DroppedFileKind::Mermaid,
     "sql" | "ddl" => DroppedFileKind::Sql,
+    "prisma" => DroppedFileKind::Prisma,
     _ => DroppedFileKind::Unsupported,
   }
 }
@@ -82,6 +99,8 @@ pub fn classify_dropped_file_with_content(path: &Path, content: &str) -> Dropped
   }
   match detect_import_format(content, path.to_str()) {
     Ok(ImportSourceFormat::OpenApi) => DroppedFileKind::OpenApi,
+    Ok(ImportSourceFormat::Compose) => DroppedFileKind::Compose,
+    Ok(ImportSourceFormat::Prisma) => DroppedFileKind::Prisma,
     Ok(ImportSourceFormat::Cargo) => DroppedFileKind::Cargo,
     Ok(ImportSourceFormat::Sql) => DroppedFileKind::Sql,
     Ok(ImportSourceFormat::Mermaid) => DroppedFileKind::Mermaid,
@@ -296,6 +315,14 @@ mod tests {
     assert_eq!(
       classify_dropped_file(Path::new("/repo/Cargo.toml")),
       DroppedFileKind::Cargo
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/repo/docker-compose.yml")),
+      DroppedFileKind::Compose
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/repo/prisma/schema.prisma")),
+      DroppedFileKind::Prisma
     );
     assert_eq!(
       classify_dropped_file(Path::new("/tmp/diagram.png")),

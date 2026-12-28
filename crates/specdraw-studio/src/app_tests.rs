@@ -2230,6 +2230,8 @@ fn ssr_renders_multi_source_import_dialog_with_code_presets_and_targets() {
   for token in [
     r#"data-testid="studio-mermaid-dialog""#,
     r#"data-testid="import-preset-sql""#,
+    r#"data-testid="import-preset-prisma""#,
+    r#"data-testid="import-preset-compose""#,
     r#"data-testid="import-preset-cargo""#,
     r#"data-testid="import-preset-openapi""#,
     r#"data-testid="import-target-auto""#,

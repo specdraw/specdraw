@@ -111,7 +111,7 @@ USAGE:
 
 SUBCOMMANDS:
   init         Generate a valid starter template (--kind arch|c4|gantt|mindmap|sequence|flowchart|class|er|state)
-  import       Convert Mermaid, SQL DDL, Cargo, or OpenAPI (--from auto|mermaid|sql|cargo|openapi) into IR + lint
+  import       Convert Mermaid, SQL, Cargo, OpenAPI, Compose, or Prisma (--from auto|...) into IR + lint
   convert      Upgrade canonical IR diagrams (e.g. --to arch for flowcharts) + auto-lint
   fmt          Canonicalize YAML/JSON formatting and optionally --prune-overrides
   validate     Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
@@ -215,18 +215,18 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--enhance] [--as-arch] [--json] [--strict]"
+          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--enhance] [--as-arch] [--json] [--strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
       "--from" => {
         i += 1;
-        let val = args
-          .get(i)
-          .ok_or("--from requires a source format (auto, mermaid, sql, cargo, openapi)")?;
+        let val = args.get(i).ok_or(
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma)",
+        )?;
         from_fmt = ImportFormat::parse(val).ok_or_else(|| {
           format!(
-            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, or openapi"
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, or prisma"
           )
         })?;
       }
@@ -1569,6 +1569,65 @@ mod tests {
         );
       }
     }
+
+    // Verify S19.3 Docker Compose (Arch + C4) and Prisma Schema (ER) auto-detection (`--strict`).
+    let compose_path = tmp_dir.join("cloud-ai-stack.compose.yaml");
+    fs::write(
+      &compose_path,
+      include_str!("../../../fixtures/compose/cloud-ai-stack.compose.yaml"),
+    )
+    .expect("write compose");
+    for (to_arg, expected_kind) in [("arch", DiagramKind::Arch), ("c4", DiagramKind::C4)] {
+      let out_yaml = tmp_dir.join(format!("compose-{to_arg}.specdraw.yaml"));
+      let code = run(&[
+        "import".into(),
+        compose_path.display().to_string(),
+        "--to".into(),
+        to_arg.into(),
+        "--enhance".into(),
+        "--strict".into(),
+        "--out".into(),
+        out_yaml.display().to_string(),
+      ])
+      .unwrap_or_else(|e| panic!("cli import compose --to {to_arg} failed: {e}"));
+      assert_eq!(code, ExitCode::SUCCESS);
+      let doc = Document::from_yaml(&fs::read_to_string(&out_yaml).expect("read compose yaml"))
+        .expect("parse compose yaml");
+      assert_eq!(doc.kind(), expected_kind);
+      let rep = engine.validate(&doc);
+      assert!(
+        rep.ok && rep.warning_count == 0,
+        "imported compose ({to_arg}) failed strict lint: {:?}",
+        rep.diagnostics
+      );
+    }
+
+    let prisma_path = tmp_dir.join("saas-billing.prisma");
+    fs::write(
+      &prisma_path,
+      include_str!("../../../fixtures/prisma/saas-billing.prisma"),
+    )
+    .expect("write prisma");
+    let prisma_out = tmp_dir.join("prisma-er.specdraw.yaml");
+    let prisma_code = run(&[
+      "import".into(),
+      prisma_path.display().to_string(),
+      "--strict".into(),
+      "--out".into(),
+      prisma_out.display().to_string(),
+    ])
+    .expect("cli import prisma");
+    assert_eq!(prisma_code, ExitCode::SUCCESS);
+    let prisma_doc =
+      Document::from_yaml(&fs::read_to_string(&prisma_out).expect("read prisma yaml"))
+        .expect("parse prisma yaml");
+    assert_eq!(prisma_doc.kind(), DiagramKind::Er);
+    let prisma_rep = engine.validate(&prisma_doc);
+    assert!(
+      prisma_rep.ok && prisma_rep.warning_count == 0,
+      "imported prisma failed strict lint: {:?}",
+      prisma_rep.diagnostics
+    );
 
     let _ = fs::remove_dir_all(&tmp_dir);
   }

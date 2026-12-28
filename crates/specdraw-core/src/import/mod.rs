@@ -1,10 +1,12 @@
 //! One-way importers converting external diagram, schema, and code formats into
-//! canonical IR v0.1 (`mermaid`, `sql`, `cargo`, `openapi`) with deterministic
-//! auto-detection (`--from auto`).
+//! canonical IR v0.1 (`mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`)
+//! with deterministic auto-detection (`--from auto`).
 
 pub mod cargo;
+pub mod compose;
 pub mod mermaid;
 pub mod openapi;
+pub mod prisma;
 pub mod sql;
 
 use std::path::Path;
@@ -16,10 +18,12 @@ use crate::convert::convert_flowchart_to_arch;
 use crate::ir::{DiagramKind, Document, ThemePreset};
 
 pub use cargo::import_cargo;
+pub use compose::import_compose;
 pub use mermaid::{
   MermaidImportOptions, MermaidImportResult, MermaidKind, import_mermaid, warning_code_histogram,
 };
 pub use openapi::import_openapi;
+pub use prisma::import_prisma;
 pub use sql::import_sql;
 
 /// Non-fatal import diagnostic for skipped directives or degraded constructs.
@@ -61,9 +65,9 @@ pub enum ImportError {
 fn format_unrecognized_error(hint: Option<&str>) -> String {
   match hint {
     Some(detail) => format!(
-      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi` explicitly"
+      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi|compose|prisma` explicitly"
     ),
-    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, or OpenAPI 3.x YAML/JSON (pass `--from mermaid|sql|cargo|openapi` explicitly)".to_owned(),
+    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, or Prisma Schema (pass `--from mermaid|sql|cargo|openapi|compose|prisma` explicitly)".to_owned(),
   }
 }
 
@@ -76,11 +80,20 @@ pub enum ImportSourceFormat {
   Cargo,
   #[serde(rename = "openapi")]
   OpenApi,
+  Compose,
+  Prisma,
 }
 
 impl ImportSourceFormat {
   /// All concrete external import formats supported by SpecDraw.
-  pub const ALL: [Self; 4] = [Self::Mermaid, Self::Sql, Self::Cargo, Self::OpenApi];
+  pub const ALL: [Self; 6] = [
+    Self::Mermaid,
+    Self::Sql,
+    Self::Cargo,
+    Self::OpenApi,
+    Self::Compose,
+    Self::Prisma,
+  ];
 
   /// Canonical lowercase CLI/MCP identifier.
   #[must_use]
@@ -90,6 +103,8 @@ impl ImportSourceFormat {
       Self::Sql => "sql",
       Self::Cargo => "cargo",
       Self::OpenApi => "openapi",
+      Self::Compose => "compose",
+      Self::Prisma => "prisma",
     }
   }
 
@@ -101,6 +116,8 @@ impl ImportSourceFormat {
       Self::Sql => "SQL DDL",
       Self::Cargo => "Cargo",
       Self::OpenApi => "OpenAPI 3.x",
+      Self::Compose => "Docker Compose",
+      Self::Prisma => "Prisma Schema",
     }
   }
 
@@ -112,6 +129,8 @@ impl ImportSourceFormat {
       "sql" | "ddl" => Some(Self::Sql),
       "cargo" | "cargo-metadata" | "cargo_metadata" => Some(Self::Cargo),
       "openapi" | "oas" | "swagger" => Some(Self::OpenApi),
+      "compose" | "docker-compose" | "docker_compose" => Some(Self::Compose),
+      "prisma" | "prisma-schema" | "prisma_schema" => Some(Self::Prisma),
       _ => None,
     }
   }
@@ -128,6 +147,8 @@ pub enum ImportFormat {
   Cargo,
   #[serde(rename = "openapi")]
   OpenApi,
+  Compose,
+  Prisma,
 }
 
 impl ImportFormat {
@@ -140,10 +161,12 @@ impl ImportFormat {
       Self::Sql => "sql",
       Self::Cargo => "cargo",
       Self::OpenApi => "openapi",
+      Self::Compose => "compose",
+      Self::Prisma => "prisma",
     }
   }
 
-  /// Parses `--from` values (`auto`, `mermaid`, `sql`, `cargo`, `openapi`).
+  /// Parses `--from` values (`auto`, `mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`).
   #[must_use]
   pub fn parse(raw: &str) -> Option<Self> {
     if raw.trim().eq_ignore_ascii_case("auto") {
@@ -160,6 +183,8 @@ impl From<ImportSourceFormat> for ImportFormat {
       ImportSourceFormat::Sql => Self::Sql,
       ImportSourceFormat::Cargo => Self::Cargo,
       ImportSourceFormat::OpenApi => Self::OpenApi,
+      ImportSourceFormat::Compose => Self::Compose,
+      ImportSourceFormat::Prisma => Self::Prisma,
     }
   }
 }
@@ -257,23 +282,28 @@ pub fn detect_import_format(
     return detect_json_format(trimmed);
   }
 
-  // 3. YAML OpenAPI 3.x / Swagger 2.0 vs SpecDraw IR YAML.
+  // 3. YAML OpenAPI 3.x / Swagger 2.0, Docker Compose, or SpecDraw IR YAML.
   if let Some(yaml_res) = detect_yaml_format(trimmed) {
     return yaml_res;
   }
 
-  // 4. SQL DDL signature (CREATE [TEMP|UNLOGGED|OR REPLACE] TABLE / ALTER TABLE ... FOREIGN KEY).
+  // 4. Prisma Schema signature (`model <Ident> { ... }` + Prisma keywords/attributes).
+  if looks_like_prisma_schema(trimmed) {
+    return Ok(ImportSourceFormat::Prisma);
+  }
+
+  // 5. SQL DDL signature (CREATE [TEMP|UNLOGGED|OR REPLACE] TABLE / ALTER TABLE ... FOREIGN KEY).
   if looks_like_sql_ddl(trimmed) {
     return Ok(ImportSourceFormat::Sql);
   }
 
-  // 5. Cargo.toml signature ([package] / [workspace] + cargo keys).
+  // 6. Cargo.toml signature ([package] / [workspace] + cargo keys).
   if looks_like_cargo_toml(trimmed) {
     return Ok(ImportSourceFormat::Cargo);
   }
 
-  // 6. Unambiguous filename/extension fallback so syntax-broken `.mmd`/`.sql`/`Cargo.toml`
-  // files route to their dedicated parser for richer diagnostics.
+  // 7. Unambiguous filename/extension fallback so syntax-broken `.mmd`/`.sql`/`Cargo.toml`/
+  // `compose.yaml`/`schema.prisma` files route to their dedicated parser for richer diagnostics.
   if let Some(hint_fmt) = detect_from_unambiguous_filename(source_name) {
     return Ok(hint_fmt);
   }
@@ -290,6 +320,8 @@ pub fn import_source(input: &str, options: &ImportOptions) -> Result<ImportResul
     ImportFormat::Sql => ImportSourceFormat::Sql,
     ImportFormat::Cargo => ImportSourceFormat::Cargo,
     ImportFormat::OpenApi => ImportSourceFormat::OpenApi,
+    ImportFormat::Compose => ImportSourceFormat::Compose,
+    ImportFormat::Prisma => ImportSourceFormat::Prisma,
   };
 
   let mut result = match source_format {
@@ -297,6 +329,8 @@ pub fn import_source(input: &str, options: &ImportOptions) -> Result<ImportResul
     ImportSourceFormat::Sql => sql::import_sql(input, options)?,
     ImportSourceFormat::Cargo => cargo::import_cargo(input, options)?,
     ImportSourceFormat::OpenApi => openapi::import_openapi(input, options)?,
+    ImportSourceFormat::Compose => compose::import_compose(input, options)?,
+    ImportSourceFormat::Prisma => prisma::import_prisma(input, options)?,
   };
 
   if options.enhance {
@@ -401,6 +435,8 @@ fn detect_yaml_format(trimmed: &str) -> Option<Result<ImportSourceFormat, Import
   let mut has_openapi = false;
   let mut has_swagger = false;
   let mut has_paths = false;
+  let mut has_services = false;
+  let mut has_compose_signal = false;
   let mut has_ir_version = false;
   let mut has_ir_meta = false;
   let mut has_ir_diagram = false;
@@ -410,8 +446,16 @@ fn detect_yaml_format(trimmed: &str) -> Option<Result<ImportSourceFormat, Import
     if line.is_empty() || line == "---" || line == "..." || line.starts_with('#') {
       continue;
     }
-    // Only inspect top-level (unindented) YAML keys.
     if line.starts_with(' ') || line.starts_with('\t') {
+      let inner = line.trim_start();
+      if inner.starts_with("image:")
+        || inner.starts_with("build:")
+        || inner.starts_with("depends_on:")
+        || inner.starts_with("ports:")
+        || inner.starts_with("container_name:")
+      {
+        has_compose_signal = true;
+      }
       continue;
     }
     if let Some(rest) = line.strip_prefix("openapi:") {
@@ -426,6 +470,14 @@ fn detect_yaml_format(trimmed: &str) -> Option<Result<ImportSourceFormat, Import
       }
     } else if line == "paths:" || line.starts_with("paths:") {
       has_paths = true;
+    } else if line == "services:" || line.starts_with("services:") {
+      has_services = true;
+    } else if line == "networks:"
+      || line.starts_with("networks:")
+      || line == "volumes:"
+      || line.starts_with("volumes:")
+    {
+      has_compose_signal = true;
     } else if line.starts_with("version:") {
       has_ir_version = true;
     } else if line == "meta:" || line.starts_with("meta:") {
@@ -446,7 +498,40 @@ fn detect_yaml_format(trimmed: &str) -> Option<Result<ImportSourceFormat, Import
       ),
     }));
   }
+  if has_services && has_compose_signal {
+    return Some(Ok(ImportSourceFormat::Compose));
+  }
   None
+}
+
+fn looks_like_prisma_schema(input: &str) -> bool {
+  let mut has_model_block = false;
+  let mut has_prisma_signal = false;
+
+  for raw in input.lines() {
+    let line = raw.split("//").next().unwrap_or("").trim();
+    if line.is_empty() {
+      continue;
+    }
+    if (line.starts_with("model ") || line.starts_with("view ")) && line.contains('{') {
+      has_model_block = true;
+    }
+    if (line.starts_with("datasource ") || line.starts_with("generator ")) && line.contains('{') {
+      has_prisma_signal = true;
+    }
+    if line.contains("@id")
+      || line.contains("@relation")
+      || line.contains("@@id")
+      || line.contains("@@unique")
+      || line.contains("@default(")
+      || line.contains("@unique")
+      || line.contains("@map(")
+    {
+      has_prisma_signal = true;
+    }
+  }
+
+  has_model_block && has_prisma_signal
 }
 
 fn looks_like_sql_ddl(input: &str) -> bool {
@@ -587,15 +672,26 @@ fn detect_from_unambiguous_filename(source_name: Option<&str>) -> Option<ImportS
     return None;
   }
   let path = Path::new(raw);
-  if let Some(file_name) = path.file_name().and_then(|n| n.to_str())
-    && file_name.eq_ignore_ascii_case("cargo.toml")
-  {
-    return Some(ImportSourceFormat::Cargo);
+  if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
+    let lower = file_name.to_ascii_lowercase();
+    if lower == "cargo.toml" {
+      return Some(ImportSourceFormat::Cargo);
+    }
+    if lower == "compose.yml"
+      || lower == "compose.yaml"
+      || lower.starts_with("docker-compose.")
+        && (lower.ends_with(".yml") || lower.ends_with(".yaml"))
+      || lower.ends_with(".compose.yml")
+      || lower.ends_with(".compose.yaml")
+    {
+      return Some(ImportSourceFormat::Compose);
+    }
   }
   let ext = path.extension().and_then(|e| e.to_str())?;
   match ext.to_ascii_lowercase().as_str() {
     "mmd" | "mermaid" => Some(ImportSourceFormat::Mermaid),
     "sql" | "ddl" => Some(ImportSourceFormat::Sql),
+    "prisma" => Some(ImportSourceFormat::Prisma),
     _ => None,
   }
 }
@@ -692,6 +788,20 @@ mod tests {
       detect_import_format(oas_json, Some("api.json")).expect("detect openapi json"),
       ImportSourceFormat::OpenApi
     );
+
+    // 5. Docker Compose YAML
+    let compose_yaml = "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - '8080:80'\n";
+    assert_eq!(
+      detect_import_format(compose_yaml, Some("stack.yaml")).expect("detect compose yaml"),
+      ImportSourceFormat::Compose
+    );
+
+    // 6. Prisma Schema
+    let prisma_src = "model User {\n  id String @id\n  email String @unique\n}\n";
+    assert_eq!(
+      detect_import_format(prisma_src, None).expect("detect prisma schema"),
+      ImportSourceFormat::Prisma
+    );
   }
 
   #[test]
@@ -753,6 +863,14 @@ mod tests {
       detect_import_format("[package]\nname = \"demo\"", Some("Cargo.toml")).expect("cargo hint"),
       ImportSourceFormat::Cargo
     );
+    assert_eq!(
+      detect_import_format("services: {}", Some("docker-compose.yml")).expect("compose hint"),
+      ImportSourceFormat::Compose
+    );
+    assert_eq!(
+      detect_import_format("datasource db {}", Some("schema.prisma")).expect("prisma hint"),
+      ImportSourceFormat::Prisma
+    );
   }
 
   #[test]
@@ -784,6 +902,11 @@ mod tests {
       Some(ImportFormat::Cargo)
     );
     assert_eq!(ImportFormat::parse("oas"), Some(ImportFormat::OpenApi));
+    assert_eq!(
+      ImportFormat::parse("docker-compose"),
+      Some(ImportFormat::Compose)
+    );
+    assert_eq!(ImportFormat::parse("prisma"), Some(ImportFormat::Prisma));
     assert_eq!(ImportFormat::parse("graphviz"), None);
 
     assert_eq!(

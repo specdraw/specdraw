@@ -54,8 +54,8 @@ impl StudioWorkspace {
       mk(
         "cmd:import-mermaid",
         "Actions",
-        "Import Source (Mermaid / SQL / Cargo / OpenAPI)...",
-        "导入外部源码（Mermaid / SQL / Cargo / OpenAPI）…",
+        "Import Source (Mermaid / SQL / Prisma / Compose / Cargo / OpenAPI)...",
+        "导入外部源码（Mermaid / SQL / Prisma / Compose / Cargo / OpenAPI）…",
         Some("⇧⌘M"),
       ),
       mk(

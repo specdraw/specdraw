@@ -51,6 +51,10 @@ pub(crate) const IMPORT_SAMPLE_SQL: &str =
 pub(crate) const IMPORT_SAMPLE_CARGO: &str = include_str!("../../../../Cargo.toml");
 pub(crate) const IMPORT_SAMPLE_OPENAPI: &str =
   include_str!("../../../../fixtures/openapi/commerce-api.yaml");
+pub(crate) const IMPORT_SAMPLE_COMPOSE: &str =
+  include_str!("../../../../fixtures/compose/cloud-ai-stack.compose.yaml");
+pub(crate) const IMPORT_SAMPLE_PRISMA: &str =
+  include_str!("../../../../fixtures/prisma/saas-billing.prisma");
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasContextMenuState {

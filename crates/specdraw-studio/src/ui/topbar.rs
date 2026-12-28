@@ -619,8 +619,8 @@ pub(crate) fn StudioTopbar() -> Element {
             size: ButtonSize::Xs,
             class: "gap-1.5",
             title: locale.t(
-              "Import Mermaid, SQL DDL, Cargo.toml, or OpenAPI 3.x source (⇧⌘M)",
-              "导入 Mermaid、SQL DDL、Cargo.toml 或 OpenAPI 3.x 源码 (⇧⌘M)",
+              "Import Mermaid, SQL, Prisma, Docker Compose, Cargo, or OpenAPI source (⇧⌘M)",
+              "导入 Mermaid、SQL、Prisma、Docker Compose、Cargo 或 OpenAPI 源码 (⇧⌘M)",
             ),
             "data-testid": "btn-import-mermaid",
             onclick: move |_| ctx.request_replace_action(PendingReplaceAction::OpenMermaidDialog),

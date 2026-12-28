@@ -280,23 +280,23 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, or OpenAPI 3.x YAML/JSON from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v0.1 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
+      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, or Prisma Schema from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v0.1 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
-            "enum": ["auto", "mermaid", "sql", "cargo", "openapi"],
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma"],
             "default": "auto",
-            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, or OpenAPI from content & optional `path`)."
+            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, OpenAPI, Docker Compose, or Prisma Schema from content & optional `path`)."
           },
           "path": {
             "type": "string",
-            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, or OpenAPI YAML/JSON; alternative to `source`)."
+            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, OpenAPI YAML/JSON, docker-compose.yml / compose.yaml, or schema.prisma; alternative to `source`)."
           },
           "source": {
             "type": "string",
-            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, or OpenAPI 3.x YAML/JSON)."
+            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, or Prisma Schema)."
           },
           "format": {
             "type": "string",
@@ -1709,5 +1709,73 @@ overrides:
     let bytes = fs::read(&pptx_path).expect("read generated pptx");
     assert!(bytes.starts_with(b"PK\x03\x04"));
     let _ = fs::remove_dir_all(&tmp);
+  }
+
+  #[test]
+  fn mcp_import_supports_auto_compose_and_prisma_schemas() {
+    let compose_src = include_str!("../../../fixtures/compose/cloud-ai-stack.compose.yaml");
+    let prisma_src = include_str!("../../../fixtures/prisma/saas-billing.prisma");
+    let requests = [
+      json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": { "source": compose_src, "target_kind": "arch", "enhance": true }
+        }
+      }),
+      json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": { "source": compose_src, "target_kind": "c4" }
+        }
+      }),
+      json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": { "source": prisma_src }
+        }
+      }),
+    ];
+    let input = requests
+      .iter()
+      .map(Value::to_string)
+      .collect::<Vec<_>>()
+      .join("\n")
+      + "\n";
+    let mut output = Vec::new();
+    serve_stdio(Cursor::new(input), &mut output).expect("serve stdio");
+    let lines: Vec<Value> = String::from_utf8(output)
+      .expect("utf8")
+      .lines()
+      .map(|l| serde_json::from_str(l).expect("jsonrpc"))
+      .collect();
+    assert_eq!(lines.len(), 3);
+
+    for (idx, expected_fmt, expected_kind) in [
+      (0, "compose", DiagramKind::Arch),
+      (1, "compose", DiagramKind::C4),
+      (2, "prisma", DiagramKind::Er),
+    ] {
+      assert_eq!(lines[idx]["result"]["isError"], false);
+      let payload: Value = serde_json::from_str(
+        lines[idx]["result"]["content"][0]["text"]
+          .as_str()
+          .expect("payload"),
+      )
+      .expect("parse payload");
+      assert_eq!(payload["ok"], true);
+      assert_eq!(payload["source_format"], expected_fmt);
+      assert_eq!(payload["report"]["warning_count"], 0);
+      let doc = Document::from_yaml(payload["output"].as_str().expect("yaml")).expect("parse doc");
+      assert_eq!(doc.kind(), expected_kind);
+    }
   }
 }

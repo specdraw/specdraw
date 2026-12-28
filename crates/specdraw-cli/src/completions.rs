@@ -93,7 +93,7 @@ _specdraw_completions() {
       return 0
       ;;
     --from)
-      COMPREPLY=( $(compgen -W "auto mermaid sql cargo openapi" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "auto mermaid sql cargo openapi compose prisma" -- "${cur}") )
       return 0
       ;;
     --to)
@@ -220,7 +220,7 @@ _specdraw() {
       ;;
     import)
       _arguments \
-        '--from[Source syntax]:format:(auto mermaid sql cargo openapi)' \
+        '--from[Source syntax]:format:(auto mermaid sql cargo openapi compose prisma)' \
         '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
         '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
         '(-o --out)'{-o,--out}'[Output file]:file:_files' \
@@ -338,7 +338,7 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a mcp 
 complete -c specdraw -n "__fish_seen_subcommand_from init schema" -s k -l kind -x -a "$specdraw_kinds"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt" -s f -l format -x -a "yaml json"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt schema" -s o -l out -r
-complete -c specdraw -n "__fish_seen_subcommand_from import" -l from -x -a "auto mermaid sql cargo openapi"
+complete -c specdraw -n "__fish_seen_subcommand_from import" -l from -x -a "auto mermaid sql cargo openapi compose prisma"
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l to -x -a "auto arch c4 sequence er"
 complete -c specdraw -n "__fish_seen_subcommand_from import" -s t -l theme -x -a "$specdraw_theme_presets"
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l enhance -d "Auto-enhance semantic tones"
@@ -383,7 +383,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     { $_ -in @('--themes', '-t') } { $themes; break }
     '--format' { @('yaml', 'json'); break }
     '--formats' { @('svg', 'png', 'pdf', 'pptx', 'svg,png', 'svg,png,pdf', 'svg,png,pdf,pptx'); break }
-    '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi'); break }
+    '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma'); break }
     '--to' { if ($tokens[1] -eq 'import') { @('auto', 'arch', 'c4', 'sequence', 'er') } else { @('arch') }; break }
     '--embed' { @('picture', 'dioxuspress', 'markdown'); break }
     default {

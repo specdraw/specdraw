@@ -46,10 +46,10 @@ use crate::state::{
 };
 use crate::ui::widgets::*;
 use crate::ui::{
-  CanvasContextMenuState, IMPORT_SAMPLE_CARGO, IMPORT_SAMPLE_OPENAPI, IMPORT_SAMPLE_SQL,
-  MERMAID_SAMPLE_C4, MERMAID_SAMPLE_CLASS, MERMAID_SAMPLE_ER, MERMAID_SAMPLE_FLOW,
-  MERMAID_SAMPLE_GANTT, MERMAID_SAMPLE_MINDMAP, MERMAID_SAMPLE_SEQ, MERMAID_SAMPLE_STATE,
-  PendingReplaceAction, STAGE_ID, StudioCtx,
+  CanvasContextMenuState, IMPORT_SAMPLE_CARGO, IMPORT_SAMPLE_COMPOSE, IMPORT_SAMPLE_OPENAPI,
+  IMPORT_SAMPLE_PRISMA, IMPORT_SAMPLE_SQL, MERMAID_SAMPLE_C4, MERMAID_SAMPLE_CLASS,
+  MERMAID_SAMPLE_ER, MERMAID_SAMPLE_FLOW, MERMAID_SAMPLE_GANTT, MERMAID_SAMPLE_MINDMAP,
+  MERMAID_SAMPLE_SEQ, MERMAID_SAMPLE_STATE, PendingReplaceAction, STAGE_ID, StudioCtx,
 };
 use crate::viewport::ViewportCommand;
 
@@ -172,14 +172,15 @@ pub(crate) fn MermaidImportDialog() -> Element {
     let err_line = highlight::extract_error_line(err.as_deref());
     let trimmed = draft.trim_start();
     let looks_json = trimmed.starts_with('{');
-    let looks_openapi_yaml = trimmed.starts_with("openapi:")
-      || draft
-        .lines()
-        .take(8)
-        .any(|l| l.trim_start().starts_with("openapi:"));
+    let looks_yaml_spec = trimmed.starts_with("openapi:")
+      || trimmed.starts_with("services:")
+      || draft.lines().take(10).any(|l| {
+        let s = l.trim_start();
+        s.starts_with("openapi:") || s == "services:" || s.starts_with("services:")
+      });
     let html = if looks_json {
       highlight::highlight_ir_html(&draft, SourceFormat::Json, err_line, None)
-    } else if looks_openapi_yaml {
+    } else if looks_yaml_spec {
       highlight::highlight_ir_html(&draft, SourceFormat::Yaml, err_line, None)
     } else {
       highlight::highlight_mermaid_html(&draft, err_line)
@@ -255,8 +256,10 @@ pub(crate) fn MermaidImportDialog() -> Element {
             {
               let cur_draft = mermaid_draft();
               let code_presets = [
-                ("sql", "SQL DDL", IMPORT_SAMPLE_SQL),
-                ("cargo", "Cargo.toml", IMPORT_SAMPLE_CARGO),
+                ("sql", "SQL", IMPORT_SAMPLE_SQL),
+                ("prisma", "Prisma", IMPORT_SAMPLE_PRISMA),
+                ("compose", "Compose", IMPORT_SAMPLE_COMPOSE),
+                ("cargo", "Cargo", IMPORT_SAMPLE_CARGO),
                 ("openapi", "OpenAPI", IMPORT_SAMPLE_OPENAPI),
               ];
               rsx! {
@@ -330,8 +333,8 @@ pub(crate) fn MermaidImportDialog() -> Element {
           DialogDescription {
             class: "text-xs text-muted-foreground",
             {locale.t(
-              "Auto-detects Mermaid (all 8 kinds), SQL DDL (PostgreSQL/MySQL/SQLite), Cargo.toml / cargo metadata JSON, or OpenAPI 3.x YAML/JSON into canonical IR v0.1 with all 8 geometric lint gates.",
-              "自动识别 Mermaid（全 8 类）、SQL 建表脚本（PostgreSQL/MySQL/SQLite）、Cargo.toml / cargo metadata JSON 或 OpenAPI 3.x 规格，转译为规范 IR v0.1 并执行 8 项几何质检。",
+              "Auto-detects Mermaid (8 kinds), SQL DDL, Prisma Schema, Docker Compose, Cargo.toml / metadata JSON, or OpenAPI 3.x into canonical IR v0.1 with all 8 geometric lint gates.",
+              "自动识别 Mermaid（全 8 类）、SQL 建表脚本、Prisma Schema、Docker Compose、Cargo.toml / metadata 或 OpenAPI 3.x，转译为规范 IR v0.1 并执行 8 项几何质检。",
             )}
           }
           {
@@ -368,8 +371,8 @@ pub(crate) fn MermaidImportDialog() -> Element {
                     "data-testid": "studio-mermaid-input",
                     "aria-label": locale.t("External diagram source", "外部图表源码"),
                     placeholder: locale.t(
-                      "Paste Mermaid, SQL DDL, Cargo.toml / cargo metadata JSON, or OpenAPI 3.x YAML/JSON...",
-                      "在此粘贴 Mermaid、SQL DDL、Cargo.toml / cargo metadata JSON 或 OpenAPI 3.x 规格…",
+                      "Paste Mermaid, SQL DDL, Prisma Schema, Docker Compose, Cargo.toml, or OpenAPI 3.x...",
+                      "在此粘贴 Mermaid、SQL DDL、Prisma Schema、Docker Compose、Cargo.toml 或 OpenAPI 3.x 源码…",
                     ),
                     spellcheck: "false",
                     autocomplete: "off",
