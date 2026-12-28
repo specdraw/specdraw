@@ -36,29 +36,16 @@
 
 ---
 
-## 3. 评估二：Open-Core 商业化边界与演进触发条件
+## 3. 评估二：开源协议决策更新（`v0.11.x` 全仓统一 MIT）
 
-### 3.1 永久开源核心（MIT，绝不回撤）
-开源核心的目标是建立 **AI-Native 工程图的事实 IR 标准与出版级渲染口碑**：
-- **`specdraw-core`**：统一声明式 IR v0.1 规范、JSON Schema、7 类核心工程图布局器、8px A* 正交避障路由器、8 项几何质检门禁、5 套基础/扩展主题（Light / Dark / Blueprint / Academic / Sketch）、SVG / PNG / PDF 无头导出与 WASM 编译目标。
-- **`specdraw` & `skills/specdraw`**：单二进制 CLI、stdio MCP Server、`import --from mermaid` 转换器与开源 AI Agent Skill。
-- **`specdraw-studio` 基础版**：本地文件监听热重载、平滑画布视口、拖拽写入 `overrides`、大纲/属性/质检定位与单图导出。
-- **零后端 WASM Playground**：静态部署至 GitHub Pages 或 `dioxuspress.dev`，零注册零成本体验与分享。
+> **协议更新（2026-12-28，Stage 21）**：早期 `v0.3` 曾评估将可编辑 PPTX 导出、语义架构 Diff 与桌面批量对齐分布留作未来商业 Pro 候选；在 `v0.5`–`v0.11.1` 迭代中，上述能力已全部直接落地在 MIT 开源主干内。经明确确认，**SpecDraw 全仓所有自研产出统一采用 [MIT License](../LICENSE)**（不设闭源商业版/付费墙）：
 
-### 3.2 未来 Pro / Team 商业化候选边界（`v0.4+`，当前 `v0.3` 不实现）
-
-| 候选能力 | 面向痛点 | 为何不进 MIT 核心 |
-| :--- | :--- | :--- |
-| **品牌主题编辑器 & 咨询/PPT 级高阶主题包** | 企业技术白皮书、咨询方案、发布会幻灯片需要统一 VI 色板与品牌字体打包 | 高度贴合商业交付与品牌规范，不阻塞开源工程师日常技术文档绘图 |
-| **办公套件高保真双向互导（PPTX / Figma / Confluence / Notion）** | 企业团队将架构图嵌入可二次编辑的 PPT 幻灯片或设计系统 | 维护外部 SaaS/二进制格式协议成本高，典型企业付费场景 |
-| **团队架构规范门禁与图库版本 Diff** | 中大型研发团队在 CI 中校验“禁止直连 DB / 必须经过网关”等组织架构红线并可视化架构演进 Diff | 依赖组织级策略引擎与 Git 历史对比工作流 |
-| **Desktop 进阶交互编辑（批量对齐分布、局部注释图层、多画板演示模式）** | 高频架构师/布道师的深度精修工作台 | 基础预览+微调已在开源版完整可用，进阶画板效率工具天然适合 Pro 订阅 |
-
-### 3.3 启动商业化开发的量化触发门禁（避免过早分散精力）
-在以下**全部三项**可量化里程碑达成前，不开发任何付费墙、账号系统或云端存储：
-1. **开源口碑门槛**：GitHub 仓库真实星标 `>= 1,000` 或 `crates.io` (`specdraw-core` / `specdraw`) 月下载量 `>= 3,000`，且外部社区提交过至少 5 个非作者 PR / Bug 报告；
-2. **核心稳定性门槛**：IR v0.1 在 3 个月内无破坏性 Schema 变更，CI 在 macOS/Linux/Windows 三端稳定发版（上游 `dioxus-ui` PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) 已合入 `dioxus-shadcn 0.10.0` 并完成桌面端正式版依赖升级）；
-3. **付费意愿验证门槛**：通过发布页 / Playground 收集到 `>= 30` 条明确指向上述 Pro 清单（如 PPTX 导出、企业品牌主题或团队架构规范检查）的真实询盘或候补登记。
+- **全部 MIT 覆盖范围**：
+  - **`specdraw-core`**：统一声明式 IR v0.1 规范、JSON Schema、9 类核心工程图布局器、33 枚纯 SVG 技术栈矢量图标、8px A* 正交避障路由器、21 项语义与几何质检门禁、5 套主题、6 类确定性导入器（Mermaid / SQL / Prisma / Docker Compose / Cargo / OpenAPI）、语义架构 Diff、SVG / PNG / PDF / 原生可编辑 PPTX 导出与 WASM 编译目标。
+  - **`specdraw-cli` & `skills/specdraw`**：单二进制 CLI、8 工具 stdio MCP Server 与开源 AI Agent Skill。
+  - **`specdraw-studio`**：原生中英双语 Dioxus 0.7 桌面工作台（含多选批量对齐分布、交互拐点、设置中心与全量导出）。
+  - **`playground/` & `editors/vscode/`**：零后端 WASM 在线体验站与 VS Code / Cursor 扩展。
+- **第三方内置字体**：4 套开源内置字体（`Inter`、`JetBrains Mono`、`Noto Sans SC`、`Maple Mono CN`）保持上游 **SIL Open Font License 1.1**，完整声明随所有分发包附带于 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ---
 

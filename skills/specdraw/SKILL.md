@@ -1,5 +1,6 @@
 ---
 name: specdraw
+license: MIT
 description: >-
   Generate publication-grade engineering diagrams (layered architecture `arch`,
   C4 software architecture `c4`, publication-grade Gantt roadmaps `gantt`,

@@ -1,6 +1,6 @@
 # 目标、方案决策与演进路线 (`vision-and-roadmap`)
 
-> 本文档定义 `SpecDraw` 项目的产品定位、架构选型决策（方案 A）、开源与商业化边界以及分阶段演进路线，是后续设计文档与 `TODOs.md` 的上游依据。
+> 本文档定义 `SpecDraw` 项目的产品定位、架构选型决策（方案 A）、全仓 MIT 开源协议边界以及分阶段演进路线，是后续设计文档与 `TODOs.md` 的上游依据。
 
 ---
 
@@ -20,10 +20,10 @@
 3. **出版级视觉美学（对 Mermaid 默认效果降维打击）**
    - 借鉴并升维已有 `svg-arch-diagram` 技能验证过的视觉方法论：Design-System 级 Light/Dark 双主题、语义节点形状、主链路高亮（hot-path）、圆角正交避障路由 + 跨线桥（line-jump）+ 无碰撞胶囊标签、真实字体测量驱动的精确中英文（CJK+Latin）排版。
    - **Desktop 与 CLI 像素一致**：输出纯标准 SVG 图元（禁用 `<foreignObject>`），由纯 Rust 文本排版引擎统一计算换行与包围盒，保证桌面预览、CLI 导出 PNG/PDF 与文档嵌入效果一致。
-4. **开源生态贡献 + 双向反哺 `dioxus-ui` + 稳健 Open-Core**
-   - 现成成熟的基础库直接复用；在 Rust 开源生态真正薄弱的环节（高审美多图种渲染、正交避障路由/标签放置、思维导图/时序图布局、AI 几何质检）做出干净独立的可复用 crate，贡献开源社区并建立技术知名度。
+4. **全栈 MIT 开源 + 双向反哺 `dioxus-ui`**
+   - 现成成熟的基础库直接复用；在 Rust 开源生态真正薄弱的环节（高审美多图种渲染、正交避障路由/标签放置、思维导图/时序图布局、AI 几何质检、确定性多源导入与语义 Diff）做出干净独立的可复用 crate，以 **MIT License** 完整开源。
    - 桌面端基于 Dioxus 0.7 与自研组件库 [dioxus-ui](https://github.com/dioxuspress/dioxus-ui)（`dioxus-shadcn`）构建，真实工程场景反向打磨并向其上游回馈通用能力。
-   - 不急于求成：先把开源内核、审美标杆与基础工作台打磨扎实，待具备稳定基础能力后再按 Open-Core 路径推进商业化。
+   - 全部自研产出（核心引擎、CLI/MCP、桌面端 Studio、WASM Playground、VS Code 扩展、AI Skill 与文档）统一采用 MIT 协议，不拆分闭源商业分支。
 
 ---
 
@@ -57,7 +57,7 @@
 | 以 Mermaid 作为核心 IR | 避免与 `mmdr`/`oxdraw` 同质竞争并被 Mermaid 表达力束缚 | 保持 Mermaid 仅作为单向增长导入入口（`import --from mermaid`） |
 | ProcessOn 全功能自由矢量画笔（自由画框、贝塞尔锚点编辑、多用户实时协同） | 80% 精力会被画布底层吞噬且与 AI-First 声明式定位冲突 | 桌面端已覆盖空间锁定、端口直连、图形化连线与多选对齐；仅在真实用户高频编辑需求突破现有声明式边界后再评估 |
 | 第 10 类以上长尾图种（如独立部署图 / 桑基图 / 柱状图） | 高频云原生节点形态已内聚进 `arch`/`flowchart`（`cloud`/`gateway`/`cache`/`user`），避免新增低复用布局维护面 | 单个新图种在社区收到 ≥10 条独立真实需求且无法被现有 9 大图种覆盖时再立项 |
-| 商业化付费墙 / 账号体系 / 云端存储 | 当前优先夯实开源口碑、审美标杆、crates.io/Playground 传播与 IR 标准 | 当开源稳定期后社区自然形成团队协作/企业集成需求（详见 [open-core-and-dsl-assessment.md](open-core-and-dsl-assessment.md)）再启动 Pro / Team |
+| 闭源商业版 / 付费墙 / 账号体系 / 云端存储 | 项目全仓统一采用 MIT 开源协议，以本地优先、零后端、无账号摩擦为核心价值 | 不计划将已有或核心能力闭源；仅在社区自然出现托管协作平台诉求时作为独立外围服务评估 |
 
 ---
 
@@ -75,19 +75,17 @@
 | **Stage 17** | `v0.9.0` 确定性代码/Schema 转图 | 让真实数据库/代码/接口规格确定性直出零幻觉出版级工程图 | `specdraw import --from auto`、SQL DDL → `er`、`Cargo.toml`/`cargo metadata` → `arch`/`c4`、OpenAPI 3.x → `sequence`/`arch` | 已交付（随 `v0.10.0` 发布） |
 | **Stage 18** | `v0.10.0` 审美护城河与高价值导出 | 拉开出版级视觉质感差距并打通汇报级可编辑交付物 | 内置 33 枚纯 SVG `<path>` 技术栈图标库（`icon`）、27 份全 9 图种高压复杂大图回归与路由精修、原生可编辑 DrawingML `.pptx` 矢量导出 | 已交付（`v0.10.0`） |
 | **Stage 19** | `v0.11.0` 多源生态闭环与语义架构 Diff | 补齐 Release/桌面/Playground 体验断层，扩展容器与 ORM 转图并落地 Git-Native 架构可视化 Diff | VS Code `.vsix` 自动化 Release + macOS 单机双 target 降并发、Studio/Playground 多源导入与图标样例对齐、`compose`（自动挂载技术栈图标）& `prisma` 导入器、`specdraw diff` + MCP + 三色高亮 Diff SVG | 已交付（`v0.11.0`） |
-| **Stage 20** | `v0.11.1` Release `.vsix` 修复与学术/复杂流程图攻坚 | 修复 Release `.vsix` 归档解压缺陷，并基于真实学术论文绘图反馈强化缺字形门禁、子图分离、胶囊文本、CJK 均衡折行与短边标签避让 | `.vsix` CI 修复、`MISSING_GLYPH`（第 21 项诊断码）与 75 枚数学/希腊字形速查表、兄弟子图/外部节点迭代分离、胶囊圆角钳制与弦长内缩、零依赖 `shape_balanced`、短水平边 6px 紧贴标签与 `flowchart.legend` | 就绪待发（`v0.11.1`） |
+| **Stage 20** | `v0.11.1` Release `.vsix` 修复与学术/复杂流程图攻坚 | 修复 Release `.vsix` 归档解压缺陷，并基于真实学术论文绘图反馈强化缺字形门禁、子图分离、胶囊文本、CJK 均衡折行与短边标签避让 | `.vsix` CI 修复、`MISSING_GLYPH`（第 21 项诊断码）与 75 枚数学/希腊字形速查表、兄弟子图/外部节点迭代分离、胶囊圆角钳制与弦长内缩、零依赖 `shape_balanced`、短水平边 6px 紧贴标签与 `flowchart.legend` | 已交付（`v0.11.1`） |
+| **Stage 21** | `v0.11.x` 全仓 MIT 合规、开源社区基建与多平台分发 | 统一全仓与全部发版产物的 MIT 协议与字体 OFL 声明，补齐开源健康文件、ARM64 Linux / Windows 安装脚本、VS Code 高频零后端命令与 Studio 关于弹窗 | 全仓 MIT `LICENSE` + `THIRD_PARTY_NOTICES.md`、`CHANGELOG`/`CONTRIBUTING`/`SECURITY` + Issue/PR 模板、Linux ARM64 CLI + `install.ps1`、VS Code 格式互转/导入/2× PNG、Studio 双语关于弹窗 | 进行中 |
 
 ---
 
-## 4. Open-Core 远期边界（先明确原则，不提前实现）
+## 4. 全仓 MIT 开源协议边界与第三方字体声明
 
-- **永久开源核心（建立生态标准与开发者口碑）**：
-  - `specdraw-core` 引擎 crate、统一声明式 IR 规范与 JSON Schema
-  - `specdraw` 单文件 CLI 与 MCP Server
-  - AI Agent Skill 规范包与核心基础主题（Light / Dark）
-  - 基础桌面预览/轻量微调/导出器与 WASM 在线 Playground
-- **未来商业化方向（Pro / Team，v0.3+ 后启动）**：
-  - 出版级 / 咨询风 / 手绘风 / 演示文稿高阶主题与组件样式库
-  - 桌面端深度交互编辑、团队设计规范校验与自定义主题编辑器
-  - 多工具生态互导（PPTX / Figma / Excalidraw / Confluence / Notion 同步）
-  - 团队图库版本 Diff 与私有化部署能力
+- **全部自研产出统一采用 [MIT License](../LICENSE)**：
+  - `specdraw-core` 引擎 crate、统一声明式 IR v0.1 规范、多源确定性导入器、语义 Diff 与可编辑 PPTX 导出
+  - `specdraw-cli` 单文件 CLI 与 8 工具 stdio MCP Server
+  - `specdraw-studio` 原生双语桌面工作台（含多选批量对齐分布与全量导出）
+  - 零后端 WASM 在线 Playground、VS Code / Cursor 扩展（`.vsix`）与开源 AI Agent Skill（`skills/specdraw/`）
+- **第三方内置字体声明（[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）**：
+  - 内置的 4 套开源字体（`Inter`、`JetBrains Mono`、`Noto Sans SC` GB2312 子集、`Maple Mono CN`）保持上游 **SIL Open Font License 1.1 (OFL-1.1)** 分发，并随源码 crate、桌面安装包、Playground 与 VS Code 扩展一并附带完整 OFL 声明。

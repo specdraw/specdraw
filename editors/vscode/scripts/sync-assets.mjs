@@ -41,6 +41,13 @@ const srcIcon = path.join(repoRoot, 'crates', 'specdraw-studio', 'assets', 'icon
 const destIcon = path.join(mediaDir, 'icon.png');
 fs.copyFileSync(srcIcon, destIcon);
 
+// 2b. Keep root MIT LICENSE and SIL OFL 1.1 THIRD_PARTY_NOTICES.md synchronized in extension root.
+fs.copyFileSync(path.join(repoRoot, 'LICENSE'), path.join(extDir, 'LICENSE'));
+fs.copyFileSync(
+  path.join(repoRoot, 'THIRD_PARTY_NOTICES.md'),
+  path.join(extDir, 'THIRD_PARTY_NOTICES.md'),
+);
+
 // 3. Export canonical JSON Schema via `specdraw` CLI (reuse `SPECDRAW_CLI_BIN` if supplied).
 const schemaPath = path.join(mediaDir, 'specdraw.schema.json');
 if (process.env.SKIP_SCHEMA !== '1' || !fs.existsSync(schemaPath)) {
