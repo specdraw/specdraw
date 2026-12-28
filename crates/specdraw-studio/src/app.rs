@@ -62,7 +62,7 @@ pub use crate::ui::{CanvasContextMenuState, StudioLaunchConfig};
 #[component]
 pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let initial_config = config.clone();
-  let workspace = use_signal(move || init_workspace(&initial_config));
+  let mut workspace = use_signal(move || init_workspace(&initial_config));
 
   // Host OS locale probed once at mount (deterministic `En` in hermetic unit/SSR tests).
   let system_locale = use_hook(|| {
@@ -96,6 +96,18 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     }
   });
   let prefs_store_sig = use_signal(move || prefs_store_path);
+  let custom_font_css = use_signal(move || {
+    if let Some(font_dir) = editor_prefs.peek().custom_font_dir_path()
+      && workspace
+        .write()
+        .set_custom_font_dir(Some(&font_dir))
+        .is_ok()
+      && let Ok((css, _)) = crate::fonts::build_custom_font_face_css(&font_dir)
+    {
+      return css;
+    }
+    String::new()
+  });
 
   let mut left_size = use_signal(|| 22.0_f64);
   let mut center_size = use_signal(|| 52.0_f64);
@@ -303,6 +315,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     system_locale,
     editor_prefs,
     prefs_store_sig,
+    custom_font_css,
     left_collapsed,
     right_collapsed,
     zen_restore,
@@ -584,10 +597,17 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let active_chrome_theme = resolve_chrome_theme(cur_editor_prefs.appearance, doc_preset);
   let editor_prefs_style = cur_editor_prefs.css_var_style();
   let editor_prefs_root_css = cur_editor_prefs.root_css_rule_with_scheme(chrome_is_dark);
+  let extra_font_css = custom_font_css();
 
   rsx! {
     document::Title { "{window_title}" }
     StaticStudioStyles {}
+    if !extra_font_css.is_empty() {
+      style {
+        "data-testid": "studio-custom-fonts-css",
+        dangerous_inner_html: "{extra_font_css}",
+      }
+    }
     style {
       "data-testid": "studio-editor-prefs-css",
       dangerous_inner_html: "{editor_prefs_root_css}",

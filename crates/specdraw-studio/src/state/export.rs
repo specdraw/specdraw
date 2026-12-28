@@ -9,7 +9,12 @@ use std::thread;
 
 use super::*;
 
-static BG_EXPORT_ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
+struct BgExportCache {
+  font_dir: Option<PathBuf>,
+  engine: Engine,
+}
+
+static BG_EXPORT_ENGINE: OnceLock<Mutex<BgExportCache>> = OnceLock::new();
 
 struct ExportJobState<T> {
   result: Option<Result<T, String>>,
@@ -45,6 +50,19 @@ where
   T: Send + 'static,
   F: FnOnce(&mut Engine) -> Result<T, String> + Send + 'static,
 {
+  run_in_export_thread_with_font_dir(None, job)
+}
+
+/// Runs a heavy export closure off the UI thread using bundled fonts plus an optional
+/// custom font directory, caching the built [`Engine`] whenever `font_dir` is unchanged.
+pub fn run_in_export_thread_with_font_dir<T, F>(
+  font_dir: Option<PathBuf>,
+  job: F,
+) -> ExportJobFuture<T>
+where
+  T: Send + 'static,
+  F: FnOnce(&mut Engine) -> Result<T, String> + Send + 'static,
+{
   let state = Arc::new(Mutex::new(ExportJobState {
     result: None,
     waker: None,
@@ -54,9 +72,34 @@ where
     .name("specdraw-export".to_owned())
     .spawn(move || {
       let outcome = {
-        let engine_lock = BG_EXPORT_ENGINE.get_or_init(|| Mutex::new(Engine::bundled()));
+        let engine_lock = BG_EXPORT_ENGINE.get_or_init(|| {
+          Mutex::new(BgExportCache {
+            font_dir: None,
+            engine: Engine::bundled(),
+          })
+        });
         match engine_lock.lock() {
-          Ok(mut engine) => job(&mut engine),
+          Ok(mut cache) => {
+            if cache.font_dir != font_dir {
+              let rebuilt = match font_dir.as_deref() {
+                Some(dir) => specdraw_core::text::FontBundle::bundled()
+                  .with_dir(dir)
+                  .map(Engine::from_bundle)
+                  .map_err(|e| format!("failed loading custom font directory: {e}")),
+                None => Ok(Engine::bundled()),
+              };
+              match rebuilt {
+                Ok(engine) => {
+                  cache.engine = engine;
+                  cache.font_dir = font_dir;
+                  job(&mut cache.engine)
+                }
+                Err(err) => Err(err),
+              }
+            } else {
+              job(&mut cache.engine)
+            }
+          }
           Err(_) => Err("Background export engine lock poisoned.".to_owned()),
         }
       };

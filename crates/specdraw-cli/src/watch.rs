@@ -19,8 +19,8 @@ use specdraw_core::ir::{Document, syntax_error_report, syntax_error_report_from_
 use specdraw_core::render::{Engine, RenderTarget};
 
 use crate::{
-  batch_output_stem, parse_formats_arg, render_document_variants, resolve_theme_variants,
-  validate_export_scale, validate_themes_arg,
+  batch_output_stem, build_engine, parse_formats_arg, render_document_variants,
+  resolve_theme_variants, validate_export_scale, validate_themes_arg,
 };
 
 const MIN_DEBOUNCE_MS: u64 = 10;
@@ -39,6 +39,7 @@ struct WatchedTarget {
 struct WatchConfig {
   inputs: Vec<String>,
   out_dir: PathBuf,
+  font_dir: Option<PathBuf>,
   stem_override: Option<String>,
   want_svg: bool,
   want_png: bool,
@@ -67,7 +68,7 @@ pub(crate) fn cmd_watch(args: &[String]) -> Result<ExitCode, String> {
     }
   }
 
-  let mut engine = Engine::bundled();
+  let mut engine = build_engine(cfg.font_dir.as_deref())?;
   let render_target =
     RenderTarget::from_outputs(cfg.want_svg || cfg.want_pptx, cfg.want_png || cfg.want_pdf);
 
@@ -169,6 +170,7 @@ pub(crate) fn cmd_watch(args: &[String]) -> Result<ExitCode, String> {
 fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
   let mut inputs: Vec<String> = Vec::new();
   let mut out_dir = PathBuf::from(".");
+  let mut font_dir: Option<PathBuf> = None;
   let mut stem_override: Option<String> = None;
   let mut formats_arg = String::from("svg");
   let mut themes_arg = String::from("doc");
@@ -182,13 +184,19 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw watch <INPUT>... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--debounce-ms 10..=10000] [--strict] [--json]"
+          "Usage: specdraw watch <INPUT>... [--out-dir DIR] [--font-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--debounce-ms 10..=10000] [--strict] [--json]"
         );
         return Ok(None);
       }
       "--out-dir" | "-o" => {
         i += 1;
         out_dir = PathBuf::from(args.get(i).ok_or("--out-dir requires a path")?);
+      }
+      "--font-dir" => {
+        i += 1;
+        font_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
       }
       "--stem" => {
         i += 1;
@@ -252,6 +260,7 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
   Ok(Some(WatchConfig {
     inputs,
     out_dir,
+    font_dir,
     stem_override,
     want_svg,
     want_png,

@@ -222,6 +222,8 @@ pub struct StudioPreferences {
   pub show_grid: bool,
   pub default_flow_mode: FlowPreviewMode,
   pub mermaid_auto_enhance: bool,
+  /// Optional external `.ttf` / `.otf` / `.ttc` font directory for diagram text fallback.
+  pub custom_font_dir: String,
 
   // Export defaults
   pub default_png_scale: u8,
@@ -240,6 +242,7 @@ impl Default for StudioPreferences {
       show_grid: true,
       default_flow_mode: FlowPreviewMode::Hover,
       mermaid_auto_enhance: false,
+      custom_font_dir: String::new(),
       default_png_scale: DEFAULT_PNG_SCALE,
       default_export_themes: ExportThemeMode::Both,
     }
@@ -254,8 +257,20 @@ impl StudioPreferences {
       .font_size_px
       .clamp(MIN_CODE_FONT_SIZE_PX, MAX_CODE_FONT_SIZE_PX);
     self.custom_font_family = sanitize_custom_font_input(&self.custom_font_family);
+    self.custom_font_dir = self.custom_font_dir.trim().to_owned();
     self.default_png_scale = self.default_png_scale.clamp(MIN_PNG_SCALE, MAX_PNG_SCALE);
     self
+  }
+
+  /// Returns the trimmed custom font directory path when configured.
+  #[must_use]
+  pub fn custom_font_dir_path(&self) -> Option<PathBuf> {
+    let trimmed = self.custom_font_dir.trim();
+    if trimmed.is_empty() {
+      None
+    } else {
+      Some(PathBuf::from(trimmed))
+    }
   }
 
   /// Resolves the effective [`UiLocale`] using host OS detection when set to `System`.
@@ -681,6 +696,7 @@ mod tests {
       show_grid: false,
       default_flow_mode: FlowPreviewMode::Auto,
       mermaid_auto_enhance: true,
+      custom_font_dir: "/opt/fonts".to_owned(),
       default_png_scale: 3,
       default_export_themes: ExportThemeMode::All,
     };

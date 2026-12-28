@@ -13,9 +13,9 @@ use std::process::ExitCode;
 use serde_json::{Value, json};
 use specdraw_core::diagnostics::ValidationReport;
 use specdraw_core::ir::{Document, syntax_error_report};
-use specdraw_core::render::{Engine, RenderTarget};
+use specdraw_core::render::RenderTarget;
 
-use crate::{resolve_theme_variants, validate_themes_arg};
+use crate::{build_engine, resolve_theme_variants, validate_themes_arg};
 
 const MANAGED_BEGIN_PREFIX: &str = "<!-- specdraw:begin ";
 const MANAGED_END_MARKER: &str = "<!-- specdraw:end -->";
@@ -44,6 +44,7 @@ impl EmbedMode {
 struct MdConfig {
   inputs: Vec<String>,
   out_dir: Option<PathBuf>,
+  font_dir: Option<PathBuf>,
   themes_arg: String,
   embed_mode: EmbedMode,
   write_md: bool,
@@ -101,7 +102,7 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
     return Ok(ExitCode::SUCCESS);
   }
 
-  let mut engine = Engine::bundled();
+  let mut engine = build_engine(cfg.font_dir.as_deref())?;
   let mut file_reports: Vec<Value> = Vec::with_capacity(md_files.len());
   let mut blocks_total = 0usize;
   let mut rendered_count = 0usize;
@@ -456,6 +457,7 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
 fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
   let mut inputs: Vec<String> = Vec::new();
   let mut out_dir: Option<PathBuf> = None;
+  let mut font_dir: Option<PathBuf> = None;
   let mut themes_arg = String::from("both");
   let mut embed_mode = EmbedMode::Picture;
   let mut write_md = false;
@@ -467,7 +469,7 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw md <PATH|DIR>... [--out-dir DIR] [--themes both|doc|light|dark|blueprint|academic|sketch|all] [--embed picture|dioxuspress|markdown] [--write] [--check] [--strict] [--json]"
+          "Usage: specdraw md <PATH|DIR>... [--out-dir DIR] [--font-dir DIR] [--themes both|doc|light|dark|blueprint|academic|sketch|all] [--embed picture|dioxuspress|markdown] [--write] [--check] [--strict] [--json]"
         );
         return Ok(None);
       }
@@ -475,6 +477,12 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
         i += 1;
         out_dir = Some(PathBuf::from(
           args.get(i).ok_or("--out-dir requires a directory path")?,
+        ));
+      }
+      "--font-dir" => {
+        i += 1;
+        font_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--font-dir requires a directory path")?,
         ));
       }
       "--themes" | "-t" => {
@@ -517,6 +525,7 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
   Ok(Some(MdConfig {
     inputs,
     out_dir,
+    font_dir,
     themes_arg,
     embed_mode,
     write_md,

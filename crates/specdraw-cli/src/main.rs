@@ -35,12 +35,25 @@ use specdraw_core::ir::{
   fix_document, syntax_error_report, syntax_error_report_from_message,
 };
 use specdraw_core::render::{Engine, RenderTarget};
+use specdraw_core::text::FontBundle;
 
 use crate::mcp::parse_kind;
 use crate::templates::starter_content;
 
 pub(crate) const MIN_EXPORT_SCALE: f32 = 0.25;
 pub(crate) const MAX_EXPORT_SCALE: f32 = 8.0;
+
+pub(crate) fn build_engine(font_dir: Option<&Path>) -> Result<Engine, String> {
+  match font_dir {
+    None => Ok(Engine::bundled()),
+    Some(dir) => {
+      let bundle = FontBundle::bundled()
+        .with_dir(dir)
+        .map_err(|e| format!("failed loading --font-dir: {e}"))?;
+      Ok(Engine::from_bundle(bundle))
+    }
+  }
+}
 
 pub(crate) fn validate_export_scale(scale: f32) -> Result<f32, String> {
   if !scale.is_finite() || !(MIN_EXPORT_SCALE..=MAX_EXPORT_SCALE).contains(&scale) {
@@ -92,12 +105,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     "watch" => watch::cmd_watch(&args[1..]),
     "schema" => cmd_schema(&args[1..]),
     "completions" => completions::cmd_completions(&args[1..]),
-    "mcp" => {
-      let stdin = io::stdin();
-      let stdout = io::stdout();
-      mcp::serve_stdio(stdin.lock(), stdout.lock())?;
-      Ok(ExitCode::SUCCESS)
-    }
+    "mcp" => cmd_mcp(&args[1..]),
     other => Err(format!(
       "unknown subcommand '{other}'. Run `specdraw --help` for usage."
     )),
@@ -212,13 +220,14 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   let mut json_report = false;
   let mut enhance = false;
   let mut as_arch = false;
+  let mut font_dir: Option<PathBuf> = None;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--enhance] [--as-arch] [--json] [--strict]"
+          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--enhance] [--as-arch] [--json] [--strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -272,6 +281,12 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
           format!("invalid --theme '{val}'; expected light, dark, blueprint, academic, or sketch")
         })?;
       }
+      "--font-dir" => {
+        i += 1;
+        font_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
+      }
       "--strict" => strict = true,
       "--json" => json_report = true,
       "--enhance" => enhance = true,
@@ -309,7 +324,7 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   };
   let imported = import_source(&raw, &opts).map_err(|e| e.to_string())?;
 
-  let mut engine = Engine::bundled();
+  let mut engine = build_engine(font_dir.as_deref())?;
   let report = engine.validate(&imported.document);
 
   let serialized = if as_json {
@@ -587,15 +602,22 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   let mut auto_fix = false;
   let mut in_place = false;
   let mut dry_run = false;
+  let mut font_dir: Option<PathBuf> = None;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw validate <INPUT.specdraw.yaml|->... [--json] [--strict] [--fix [--in-place|-i | --dry-run]]"
+          "Usage: specdraw validate <INPUT.specdraw.yaml|->... [--font-dir DIR] [--json] [--strict] [--fix [--in-place|-i | --dry-run]]"
         );
         return Ok(ExitCode::SUCCESS);
+      }
+      "--font-dir" => {
+        i += 1;
+        font_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
       }
       "--json" => {}
       "--strict" => strict = true,
@@ -626,7 +648,7 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
     return Err("cannot use `--in-place` with stdin (`-`) in `validate`".into());
   }
 
-  let mut engine = Engine::bundled();
+  let mut engine = build_engine(font_dir.as_deref())?;
 
   if inputs.len() == 1 {
     let input_arg = &inputs[0];
@@ -797,15 +819,22 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   let mut themes_arg = String::from("doc");
   let mut scale = 2.0_f32;
   let mut to_stdout = false;
+  let mut font_dir: Option<PathBuf> = None;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--stdout]"
+          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--font-dir DIR] [--stdout]"
         );
         return Ok(ExitCode::SUCCESS);
+      }
+      "--font-dir" => {
+        i += 1;
+        font_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
       }
       "--out-dir" | "-o" => {
         i += 1;
@@ -880,7 +909,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
   }
 
-  let mut engine = Engine::bundled();
+  let mut engine = build_engine(font_dir.as_deref())?;
   let target = RenderTarget::from_outputs(want_svg || want_pptx, want_png || want_pdf);
 
   if inputs.len() == 1 {
@@ -1305,6 +1334,33 @@ fn read_input(path_arg: &str) -> Result<String, String> {
   }
 }
 
+fn cmd_mcp(args: &[String]) -> Result<ExitCode, String> {
+  let mut font_dir: Option<PathBuf> = None;
+  let mut i = 0;
+  while i < args.len() {
+    match args[i].as_str() {
+      "-h" | "--help" => {
+        println!("Usage: specdraw mcp [--font-dir DIR]");
+        return Ok(ExitCode::SUCCESS);
+      }
+      "--font-dir" => {
+        i += 1;
+        font_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
+      }
+      other => return Err(format!("unknown option '{other}' in `mcp`")),
+    }
+    i += 1;
+  }
+
+  let engine = build_engine(font_dir.as_deref())?;
+  let stdin = io::stdin();
+  let stdout = io::stdout();
+  mcp::serve_stdio_with_engine(stdin.lock(), stdout.lock(), engine)?;
+  Ok(ExitCode::SUCCESS)
+}
+
 fn load_document_for_diff(
   path_arg: &str,
   from_fmt: Option<ImportFormat>,
@@ -1331,6 +1387,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
   let mut target_kind = ImportTargetKind::Auto;
   let mut render_svg_path: Option<PathBuf> = None;
   let mut theme_override: Option<ThemePreset> = None;
+  let mut font_dir: Option<PathBuf> = None;
   let mut json_out = false;
   let mut fail_on_breaking = false;
   let mut fail_on_changes = false;
@@ -1340,9 +1397,15 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--json] [--fail-on-breaking] [--fail-on-changes]"
+          "Usage: specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--json] [--fail-on-breaking] [--fail-on-changes]"
         );
         return Ok(ExitCode::SUCCESS);
+      }
+      "--font-dir" => {
+        i += 1;
+        font_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
       }
       "--from" => {
         i += 1;
@@ -1407,7 +1470,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
 
   let mut svg_meta: Option<serde_json::Value> = None;
   if let Some(svg_path) = &render_svg_path {
-    let mut engine = Engine::bundled();
+    let mut engine = build_engine(font_dir.as_deref())?;
     let rendered = render_diff_svg(&mut engine, &new_doc, &diff, theme_override)
       .map_err(|e| format!("failed rendering diff SVG: {e}"))?;
     if let Some(parent) = svg_path.parent()

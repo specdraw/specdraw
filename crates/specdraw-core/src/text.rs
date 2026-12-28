@@ -9,8 +9,30 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::{Path, PathBuf};
 
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Weight, Wrap, fontdb};
+#[cfg(not(target_arch = "wasm32"))]
+use thiserror::Error;
+
+/// Errors returned while loading external `.ttf` / `.otf` / `.ttc` fonts from disk.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Error)]
+pub enum FontLoadError {
+  #[error("failed reading font path '{path}': {source}")]
+  Io {
+    path: PathBuf,
+    #[source]
+    source: std::io::Error,
+  },
+  #[error("font path '{0}' is not a directory")]
+  NotADirectory(PathBuf),
+  #[error("no .ttf, .otf, or .ttc font files found in '{0}'")]
+  NoFontsFound(PathBuf),
+}
 
 /// Bundled font family names.
 pub const FONT_SANS_LATIN: &str = "Inter";
@@ -48,13 +70,19 @@ pub struct BundledFontAsset {
 #[derive(Debug, Clone, Default)]
 pub struct FontBundle {
   faces: Vec<Cow<'static, [u8]>>,
+  primary_sans: Option<String>,
+  primary_mono: Option<String>,
 }
 
 impl FontBundle {
   /// Creates an empty font bundle (useful for WASM or custom font injection).
   #[must_use]
   pub fn empty() -> Self {
-    Self { faces: Vec::new() }
+    Self {
+      faces: Vec::new(),
+      primary_sans: None,
+      primary_mono: None,
+    }
   }
 
   /// Returns structured descriptors for all 5 bundled SIL OFL 1.1 font faces
@@ -110,14 +138,106 @@ impl FontBundle {
         .iter()
         .map(|a| Cow::Borrowed(a.bytes))
         .collect(),
+      primary_sans: None,
+      primary_mono: None,
     }
   }
 
-  /// Appends a font binary (`.ttf` or `.otf`) to this bundle.
+  /// Appends a font binary (`.ttf`, `.otf`, or `.ttc`) to this bundle.
   #[must_use]
   pub fn with_font(mut self, bytes: impl Into<Cow<'static, [u8]>>) -> Self {
     self.faces.push(bytes.into());
     self
+  }
+
+  /// Sets an optional preferred primary sans-serif font family name (e.g. a brand font
+  /// loaded via [`Self::with_dir`]). Falls back to `Inter` if not present in the bundle.
+  #[must_use]
+  pub fn with_sans_family(mut self, family: impl Into<String>) -> Self {
+    let trimmed = family.into().trim().to_owned();
+    self.primary_sans = if trimmed.is_empty() {
+      None
+    } else {
+      Some(trimmed)
+    };
+    self
+  }
+
+  /// Sets an optional preferred primary monospace font family name.
+  /// Falls back to `JetBrains Mono` if not present in the bundle.
+  #[must_use]
+  pub fn with_mono_family(mut self, family: impl Into<String>) -> Self {
+    let trimmed = family.into().trim().to_owned();
+    self.primary_mono = if trimmed.is_empty() {
+      None
+    } else {
+      Some(trimmed)
+    };
+    self
+  }
+
+  /// Returns the preferred primary sans-serif font family override, if configured.
+  #[must_use]
+  pub fn primary_sans(&self) -> Option<&str> {
+    self.primary_sans.as_deref()
+  }
+
+  /// Returns the preferred primary monospace font family override, if configured.
+  #[must_use]
+  pub fn primary_mono(&self) -> Option<&str> {
+    self.primary_mono.as_deref()
+  }
+
+  /// Deterministically loads all `.ttf`, `.otf`, and `.ttc` font files from `dir`
+  /// (walking subdirectories up to depth 4 in sorted order) into this bundle.
+  ///
+  /// Fails fast if `dir` does not exist, is not a directory, or contains zero
+  /// supported font files.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn load_dir(&mut self, dir: &Path) -> Result<usize, FontLoadError> {
+    let meta = fs::metadata(dir).map_err(|source| FontLoadError::Io {
+      path: dir.to_path_buf(),
+      source,
+    })?;
+    if !meta.is_dir() {
+      return Err(FontLoadError::NotADirectory(dir.to_path_buf()));
+    }
+
+    let mut font_files = Vec::new();
+    collect_font_files(dir, 0, &mut font_files)?;
+    font_files.sort_by(|a, b| {
+      let a_key = a.to_string_lossy().to_ascii_lowercase();
+      let b_key = b.to_string_lossy().to_ascii_lowercase();
+      a_key.cmp(&b_key).then_with(|| a.cmp(b))
+    });
+
+    if font_files.is_empty() {
+      return Err(FontLoadError::NoFontsFound(dir.to_path_buf()));
+    }
+
+    let mut loaded = 0usize;
+    for file in font_files {
+      let bytes = fs::read(&file).map_err(|source| FontLoadError::Io {
+        path: file.clone(),
+        source,
+      })?;
+      if !bytes.is_empty() {
+        self.faces.push(Cow::Owned(bytes));
+        loaded += 1;
+      }
+    }
+
+    if loaded == 0 {
+      return Err(FontLoadError::NoFontsFound(dir.to_path_buf()));
+    }
+    Ok(loaded)
+  }
+
+  /// Builder convenience wrapper around [`Self::load_dir`].
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn with_dir(mut self, dir: &Path) -> Result<Self, FontLoadError> {
+    self.load_dir(dir)?;
+    Ok(self)
   }
 
   /// Returns raw slices for every loaded font face.
@@ -433,6 +553,7 @@ impl TextEngine {
     let mut face_family_map = HashMap::new();
     let mut sans_latin_family = String::new();
     let mut mono_family = String::new();
+    let mut first_family = String::new();
 
     for face in db.faces() {
       let primary = face
@@ -440,17 +561,34 @@ impl TextEngine {
         .first()
         .map(|(name, _)| name.clone())
         .unwrap_or_default();
+      if first_family.is_empty() && !primary.is_empty() {
+        first_family = primary.clone();
+      }
       face_family_map.insert(face.id, primary.clone());
 
-      if primary == FONT_SANS_LATIN && sans_latin_family.is_empty() {
-        sans_latin_family = primary;
+      if let Some(pref_sans) = bundle.primary_sans()
+        && primary.eq_ignore_ascii_case(pref_sans)
+      {
+        sans_latin_family = primary.clone();
+      } else if primary == FONT_SANS_LATIN && sans_latin_family.is_empty() {
+        sans_latin_family = primary.clone();
+      }
+
+      if let Some(pref_mono) = bundle.primary_mono()
+        && primary.eq_ignore_ascii_case(pref_mono)
+      {
+        mono_family = primary;
       } else if primary.contains(FONT_MONO) && mono_family.is_empty() {
         mono_family = primary;
       }
     }
 
     if sans_latin_family.is_empty() {
-      sans_latin_family = FONT_SANS_LATIN.to_owned();
+      sans_latin_family = if first_family.is_empty() {
+        FONT_SANS_LATIN.to_owned()
+      } else {
+        first_family
+      };
     }
     if mono_family.is_empty() {
       mono_family = FONT_MONO.to_owned();
@@ -1116,6 +1254,134 @@ fn font_family_stack(family: &str, is_mono: bool, mode: TextRenderMode) -> Strin
   }
 }
 
+/// Metadata + raw bytes for a dynamically loaded external font file (used by Studio
+/// `@font-face` synchronization so WebView matches `cosmic-text` / `resvg`).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone)]
+pub struct CustomFontFace {
+  pub family: String,
+  pub weight: u16,
+  pub format: &'static str,
+  pub mime: &'static str,
+  pub bytes: Vec<u8>,
+}
+
+/// Inspects all `.ttf` and `.otf` font files under `dir` and extracts their resolved
+/// family name, weight, CSS format/MIME metadata, and raw bytes.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_custom_font_faces(dir: &Path) -> Result<Vec<CustomFontFace>, FontLoadError> {
+  let meta = fs::metadata(dir).map_err(|source| FontLoadError::Io {
+    path: dir.to_path_buf(),
+    source,
+  })?;
+  if !meta.is_dir() {
+    return Err(FontLoadError::NotADirectory(dir.to_path_buf()));
+  }
+
+  let mut font_files = Vec::new();
+  collect_font_files(dir, 0, &mut font_files)?;
+  font_files.sort_by(|a, b| {
+    let a_key = a.to_string_lossy().to_ascii_lowercase();
+    let b_key = b.to_string_lossy().to_ascii_lowercase();
+    a_key.cmp(&b_key).then_with(|| a.cmp(b))
+  });
+
+  if font_files.is_empty() {
+    return Err(FontLoadError::NoFontsFound(dir.to_path_buf()));
+  }
+
+  let mut faces = Vec::new();
+  for file in font_files {
+    let ext = file
+      .extension()
+      .and_then(|e| e.to_str())
+      .map(str::to_ascii_lowercase);
+    let Some((format, mime)) = (match ext.as_deref() {
+      Some("ttf") => Some(("truetype", "font/ttf")),
+      Some("otf") => Some(("opentype", "font/otf")),
+      _ => None,
+    }) else {
+      continue;
+    };
+    let bytes = fs::read(&file).map_err(|source| FontLoadError::Io {
+      path: file.clone(),
+      source,
+    })?;
+    if bytes.is_empty() {
+      continue;
+    }
+    let mut probe = fontdb::Database::new();
+    probe.load_font_data(bytes.clone());
+    if let Some(info) = probe.faces().next() {
+      let family = info
+        .families
+        .first()
+        .map(|(name, _)| name.clone())
+        .unwrap_or_default();
+      if !family.is_empty() {
+        faces.push(CustomFontFace {
+          family,
+          weight: info.weight.0,
+          format,
+          mime,
+          bytes,
+        });
+      }
+    }
+  }
+  Ok(faces)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_FONT_DIR_DEPTH: usize = 4;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn collect_font_files(
+  dir: &Path,
+  depth: usize,
+  out: &mut Vec<PathBuf>,
+) -> Result<(), FontLoadError> {
+  if depth > MAX_FONT_DIR_DEPTH {
+    return Ok(());
+  }
+  let entries = fs::read_dir(dir).map_err(|source| FontLoadError::Io {
+    path: dir.to_path_buf(),
+    source,
+  })?;
+  for entry_res in entries {
+    let entry = entry_res.map_err(|source| FontLoadError::Io {
+      path: dir.to_path_buf(),
+      source,
+    })?;
+    let path = entry.path();
+    let is_hidden = path
+      .file_name()
+      .and_then(|n| n.to_str())
+      .is_some_and(|n| n.starts_with('.'));
+    if is_hidden {
+      continue;
+    }
+    let meta = fs::metadata(&path).map_err(|source| FontLoadError::Io {
+      path: path.clone(),
+      source,
+    })?;
+    if meta.is_dir() {
+      collect_font_files(&path, depth + 1, out)?;
+    } else if meta.is_file() && is_supported_font_file(&path) {
+      out.push(path);
+    }
+  }
+  Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_supported_font_file(path: &Path) -> bool {
+  path
+    .extension()
+    .and_then(|ext| ext.to_str())
+    .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "ttf" | "otf" | "ttc"))
+}
+
 /// Escapes XML special characters for safe SVG text and attribute interpolation.
 #[must_use]
 pub fn xml_escape(s: &str) -> String {
@@ -1627,5 +1893,98 @@ mod tests {
       usvg_sub_right.abs_diff(browser_sub_right) <= 2,
       "UsvgExact ({usvg_sub_right}) and BrowserClean ({browser_sub_right}) right edges must match within 2px"
     );
+  }
+
+  #[cfg(not(target_arch = "wasm32"))]
+  #[test]
+  fn font_bundle_load_dir_resolves_missing_glyphs_red_to_green_and_fails_fast_on_bad_dirs() {
+    let unique = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_nanos())
+      .unwrap_or(0);
+    let tmp_root = std::env::temp_dir().join(format!("specdraw-fontdir-{unique}"));
+    let nested_dir = tmp_root.join("cjk");
+    let empty_dir = tmp_root.join("empty");
+    fs::create_dir_all(&nested_dir).expect("create temp font dirs");
+    fs::create_dir_all(&empty_dir).expect("create empty dir");
+
+    // 1. Fail-fast checks: non-existent path, non-directory file, and empty directory.
+    let missing_path = tmp_root.join("does-not-exist");
+    assert!(matches!(
+      FontBundle::empty().with_dir(&missing_path),
+      Err(FontLoadError::Io { .. })
+    ));
+
+    let dummy_file = tmp_root.join("notes.txt");
+    fs::write(&dummy_file, b"not a font").expect("write dummy file");
+    assert!(matches!(
+      FontBundle::empty().with_dir(&dummy_file),
+      Err(FontLoadError::NotADirectory(_))
+    ));
+    assert!(matches!(
+      FontBundle::empty().with_dir(&empty_dir),
+      Err(FontLoadError::NoFontsFound(_))
+    ));
+
+    // 2. Red -> Green MISSING_GLYPH verification:
+    // Start with Latin-only Inter (no CJK), confirm CJK triggers missing glyphs (RED).
+    let latin_only = FontBundle::empty().with_font(INTER_REGULAR);
+    let mut red_engine = TextEngine::from_bundle(&latin_only);
+    let missing_before = red_engine.find_missing_glyphs("架构图");
+    assert_eq!(
+      missing_before,
+      vec!['架', '构', '图'],
+      "Latin-only bundle must flag CJK characters as missing"
+    );
+
+    // Load Noto Sans SC from nested directory via FontBundle::with_dir, confirm GREEN!
+    fs::write(
+      nested_dir.join("NotoSansSC-Regular.otf"),
+      NOTO_SANS_SC_REGULAR,
+    )
+    .expect("write CJK font");
+    fs::write(
+      tmp_root.join("JetBrainsMono-Regular.ttf"),
+      JETBRAINS_MONO_REGULAR,
+    )
+    .expect("write mono font");
+    // Hidden files and non-font files must be ignored cleanly.
+    fs::write(tmp_root.join(".hidden.ttf"), b"ignored").expect("write hidden");
+
+    let mut with_custom = FontBundle::empty().with_font(INTER_REGULAR);
+    let loaded_count = with_custom.load_dir(&tmp_root).expect("load_dir succeeds");
+    assert_eq!(loaded_count, 2);
+
+    let mut green_engine = TextEngine::from_bundle(&with_custom);
+    assert!(
+      green_engine
+        .find_missing_glyphs("架构图 `specdraw`")
+        .is_empty(),
+      "loading CJK + mono fonts via load_dir must eliminate missing glyphs"
+    );
+    let shaped = green_engine.shape(
+      "架构图",
+      TextStyle::sans(14.0, 20.0, FontWeight::Regular),
+      None,
+    );
+    assert!(
+      shaped.lines[0]
+        .runs
+        .iter()
+        .any(|r| r.family.contains("Noto Sans SC")),
+      "shaped run should resolve to dynamically loaded Noto Sans SC family"
+    );
+
+    // 3. Preferred primary sans family override works deterministically.
+    let branded = FontBundle::bundled().with_sans_family("JetBrains Mono");
+    let mut branded_engine = TextEngine::from_bundle(&branded);
+    let shaped_brand = branded_engine.shape(
+      "Hello",
+      TextStyle::sans(14.0, 20.0, FontWeight::Regular),
+      None,
+    );
+    assert_eq!(shaped_brand.lines[0].runs[0].family, "JetBrains Mono");
+
+    let _ = fs::remove_dir_all(&tmp_root);
   }
 }

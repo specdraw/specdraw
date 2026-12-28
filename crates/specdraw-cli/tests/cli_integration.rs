@@ -1031,3 +1031,89 @@ diagram:
 
   let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cli_font_dir_loads_external_fonts_and_fails_fast_on_invalid_or_empty_dir() {
+  let tmp = std::env::temp_dir().join(format!("specdraw-cli-fontdir-{}", std::process::id()));
+  let _ = fs::remove_dir_all(&tmp);
+  let empty_dir = tmp.join("empty");
+  let valid_dir = tmp.join("fonts");
+  let out_dir = tmp.join("out");
+  fs::create_dir_all(&empty_dir).expect("create empty dir");
+  fs::create_dir_all(&valid_dir).expect("create valid font dir");
+
+  let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+  let sample = manifest_dir.join("../../fixtures/arch-engine.specdraw.yaml");
+  let bundled_ttf = manifest_dir.join("../specdraw-core/assets/fonts/Inter-Regular.ttf");
+  fs::copy(&bundled_ttf, valid_dir.join("CustomInter.ttf")).expect("copy font");
+
+  // 1. Non-existent --font-dir fails fast with descriptive stderr.
+  let missing = Command::new(BIN)
+    .args([
+      "validate",
+      &sample.display().to_string(),
+      "--font-dir",
+      &tmp.join("missing").display().to_string(),
+    ])
+    .output()
+    .expect("run validate missing font-dir");
+  assert!(!missing.status.success());
+  assert!(String::from_utf8_lossy(&missing.stderr).contains("--font-dir"));
+
+  // 2. Empty --font-dir fails fast (no .ttf/.otf/.ttc files).
+  let empty = Command::new(BIN)
+    .args([
+      "validate",
+      &sample.display().to_string(),
+      "--font-dir",
+      &empty_dir.display().to_string(),
+    ])
+    .output()
+    .expect("run validate empty font-dir");
+  assert!(!empty.status.success());
+  assert!(String::from_utf8_lossy(&empty.stderr).contains("no .ttf, .otf, or .ttc"));
+
+  // 3. Valid --font-dir passes strict validate AND renders SVG+PNG cleanly.
+  let ok_val = Command::new(BIN)
+    .args([
+      "validate",
+      &sample.display().to_string(),
+      "--font-dir",
+      &valid_dir.display().to_string(),
+      "--strict",
+    ])
+    .output()
+    .expect("run validate valid font-dir");
+  assert!(
+    ok_val.status.success(),
+    "validate --font-dir failed: {}",
+    String::from_utf8_lossy(&ok_val.stderr)
+  );
+
+  let ok_render = Command::new(BIN)
+    .args([
+      "render",
+      &sample.display().to_string(),
+      "--font-dir",
+      &valid_dir.display().to_string(),
+      "--out-dir",
+      &out_dir.display().to_string(),
+      "--stem",
+      "arch-engine",
+      "--formats",
+      "svg,png",
+      "--themes",
+      "light",
+    ])
+    .output()
+    .expect("run render valid font-dir");
+  assert!(
+    ok_render.status.success(),
+    "render --font-dir failed: {}",
+    String::from_utf8_lossy(&ok_render.stderr)
+  );
+  assert!(out_dir.join("arch-engine.light.svg").exists());
+  assert!(out_dir.join("arch-engine.light.png").exists());
+
+  let _ = fs::remove_dir_all(&tmp);
+}

@@ -60,9 +60,18 @@ struct JsonRpcError {
   message: String,
 }
 
-/// Runs the stdio JSON-RPC loop over arbitrary `reader` and `writer` streams.
-pub fn serve_stdio<R: BufRead, W: Write>(mut reader: R, mut writer: W) -> Result<(), String> {
-  let mut engine = Engine::bundled();
+/// Runs the stdio JSON-RPC loop over arbitrary `reader` and `writer` streams using bundled fonts.
+#[cfg(test)]
+pub fn serve_stdio<R: BufRead, W: Write>(reader: R, writer: W) -> Result<(), String> {
+  serve_stdio_with_engine(reader, writer, Engine::bundled())
+}
+
+/// Runs the stdio JSON-RPC loop reusing a caller-supplied [`Engine`] (e.g. with `--font-dir`).
+pub fn serve_stdio_with_engine<R: BufRead, W: Write>(
+  mut reader: R,
+  mut writer: W,
+  mut engine: Engine,
+) -> Result<(), String> {
   let mut line = String::new();
 
   loop {

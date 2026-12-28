@@ -15,6 +15,7 @@ pub use commands::rank_command_actions;
 pub use export::{
   ExportJobFuture, export_bundle_with_engine, export_single_file_with_engine,
   render_clipboard_png_with_engine, render_clipboard_rgba_with_engine, run_in_export_thread,
+  run_in_export_thread_with_font_dir,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -821,6 +822,7 @@ pub struct StudioWorkspace {
   pub history: HistoryStack,
   pending_history_before: Option<(Document, String)>,
   pub reload_count: usize,
+  pub custom_font_dir: Option<PathBuf>,
 }
 
 impl StudioWorkspace {
@@ -871,7 +873,31 @@ impl StudioWorkspace {
       history: HistoryStack::default(),
       pending_history_before: None,
       reload_count: 0,
+      custom_font_dir: None,
     })
+  }
+
+  /// Applies or clears an external custom `.ttf`/`.otf`/`.ttc` font directory on the
+  /// active diagram rendering engine, re-rendering the current document immediately.
+  ///
+  /// Fails fast without modifying the active engine if `dir` is invalid or empty.
+  pub fn set_custom_font_dir(&mut self, dir: Option<&Path>) -> Result<usize, String> {
+    let (bundle, loaded_count, next_dir) = match dir {
+      Some(path) => {
+        let mut b = specdraw_core::text::FontBundle::bundled();
+        let n = b.load_dir(path).map_err(|e| e.to_string())?;
+        (b, n, Some(path.to_path_buf()))
+      }
+      None => (specdraw_core::text::FontBundle::bundled(), 0, None),
+    };
+    let mut next_engine = Engine::from_bundle(bundle);
+    let rendered = next_engine
+      .render_with_target(&self.doc, RenderTarget::BrowserOnly)
+      .map_err(|e| e.to_string())?;
+    self.engine = next_engine;
+    self.rendered = rendered;
+    self.custom_font_dir = next_dir;
+    Ok(loaded_count)
   }
 
   /// Switches the workspace to a built-in sample, reusing the cached `Engine` & fonts.

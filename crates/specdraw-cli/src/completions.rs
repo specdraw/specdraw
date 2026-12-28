@@ -108,7 +108,7 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "picture dioxuspress markdown" -- "${cur}") )
       return 0
       ;;
-    --out|-o|--out-dir|--render-svg)
+    --out|-o|--out-dir|--render-svg|--font-dir)
       COMPREPLY=( $(compgen -f -- "${cur}") )
       return 0
       ;;
@@ -120,7 +120,7 @@ _specdraw_completions() {
       ;;
     import)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--from --to --format --out --title --slug --theme --enhance --as-arch --json --strict --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--from --to --format --out --title --slug --theme --font-dir --enhance --as-arch --json --strict --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -141,28 +141,28 @@ _specdraw_completions() {
       ;;
     validate)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--json --strict --fix --in-place --dry-run --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--font-dir --json --strict --fix --in-place --dry-run --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
       ;;
     render)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --stdout --json --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --font-dir --stdout --json --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
       ;;
     md)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--out-dir --themes --embed --write --check --strict --no-strict --json --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--out-dir --font-dir --themes --embed --write --check --strict --no-strict --json --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
       ;;
     watch)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --debounce-ms --strict --json --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--out-dir --font-dir --stem --formats --themes --scale --debounce-ms --strict --json --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -172,7 +172,7 @@ _specdraw_completions() {
       ;;
     diff)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--from --to --render-svg --theme --json --fail-on-breaking --fail-on-changes --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--from --to --render-svg --theme --font-dir --json --fail-on-breaking --fail-on-changes --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -181,7 +181,7 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "${shells} --help" -- "${cur}") )
       ;;
     mcp)
-      COMPREPLY=( $(compgen -W "--help" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "--font-dir --help" -- "${cur}") )
       ;;
   esac
 }
@@ -235,6 +235,7 @@ _specdraw() {
         '--title[Document title]:title:' \
         '--slug[Document slug]:slug:' \
         '(-t --theme)'{-t,--theme}'[Theme preset]:theme:('${(j: :)theme_presets}')' \
+        '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
         '--enhance[Auto-enhance semantic tones and main path]' \
         '--as-arch[Upgrade flowchart into layered arch]' \
         '--json[Emit JSON report]' \
@@ -264,6 +265,7 @@ _specdraw() {
       ;;
     validate)
       _arguments \
+        '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
         '--json[Emit JSON report]' \
         '--strict[Fail on warnings]' \
         '--fix[Apply safe deterministic auto-fixes]' \
@@ -278,6 +280,7 @@ _specdraw() {
         '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
         '--render-svg[Write highlighted diff SVG]:file:_files' \
         '(-t --theme)'{-t,--theme}'[Theme preset]:theme:('${(j: :)theme_presets}')' \
+        '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
         '--json[Emit JSON diff report]' \
         '--fail-on-breaking[Exit non-zero on breaking changes]' \
         '--fail-on-changes[Exit non-zero on any semantic change]' \
@@ -292,6 +295,7 @@ _specdraw() {
         '(-f --formats)'{-f,--formats}'[Output formats]:formats:('${(j: :)render_formats}')' \
         '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
         '--scale[PNG raster scale 0.25..=8.0]:scale:(1 1.5 2 3)' \
+        '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
         '--stdout[Write single SVG to stdout]' \
         '--json[Emit JSON manifest]' \
         '(-h --help)'{-h,--help}'[Print help]' \
@@ -300,6 +304,7 @@ _specdraw() {
     md)
       _arguments \
         '(-o --out-dir)'{-o,--out-dir}'[SVG output directory]:dir:_directories' \
+        '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
         '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
         '--embed[Managed embed format]:embed:(picture dioxuspress markdown)' \
         '(-w --write)'{-w,--write}'[Insert or refresh managed embed blocks in Markdown]' \
@@ -313,6 +318,7 @@ _specdraw() {
     watch)
       _arguments \
         '(-o --out-dir)'{-o,--out-dir}'[Output directory]:dir:_directories' \
+        '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
         '--stem[Output file stem]:stem:' \
         '(-f --formats)'{-f,--formats}'[Output formats]:formats:('${(j: :)render_formats}')' \
         '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
@@ -331,6 +337,11 @@ _specdraw() {
       ;;
     completions)
       _arguments '1:shell:('${(j: :)shells}')'
+      ;;
+    mcp)
+      _arguments \
+        '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
+        '(-h --help)'{-h,--help}'[Print help]'
       ;;
   esac
 }
@@ -375,6 +386,7 @@ complete -c specdraw -n "__fish_seen_subcommand_from validate" -l fix -d "Apply 
 complete -c specdraw -n "__fish_seen_subcommand_from validate" -l dry-run -d "Preview auto-fixes without writing"
 complete -c specdraw -n "__fish_seen_subcommand_from import convert validate md watch" -l strict -d "Fail on warnings"
 complete -c specdraw -n "__fish_seen_subcommand_from render md watch" -s o -l out-dir -r
+complete -c specdraw -n "__fish_seen_subcommand_from import validate diff render md watch mcp" -l font-dir -r -d "Custom .ttf/.otf/.ttc font directory"
 complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s f -l formats -x -a "svg png pdf pptx svg,png svg,png,pdf svg,png,pdf,pptx"
 complete -c specdraw -n "__fish_seen_subcommand_from render md watch" -s t -l themes -x -a "$specdraw_themes"
 complete -c specdraw -n "__fish_seen_subcommand_from md" -l embed -x -a "picture dioxuspress markdown"
@@ -414,16 +426,17 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     default {
       switch ($tokens[1]) {
         'init' { @('--kind', '--format', '--slug', '--out', '--help') }
-        'import' { @('--from', '--to', '--format', '--out', '--title', '--slug', '--theme', '--enhance', '--as-arch', '--json', '--strict', '--help') }
+        'import' { @('--from', '--to', '--format', '--out', '--title', '--slug', '--theme', '--font-dir', '--enhance', '--as-arch', '--json', '--strict', '--help') }
         'convert' { @('--to', '--format', '--out', '--json', '--strict', '--help') }
         'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
-        'validate' { @('--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
-        'diff' { @('--from', '--to', '--render-svg', '--theme', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
-        'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--stdout', '--json', '--help') }
-        'md' { @('--out-dir', '--themes', '--embed', '--write', '--check', '--strict', '--no-strict', '--json', '--help') }
-        'watch' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
+        'validate' { @('--font-dir', '--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
+        'diff' { @('--from', '--to', '--render-svg', '--theme', '--font-dir', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
+        'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--font-dir', '--stdout', '--json', '--help') }
+        'md' { @('--out-dir', '--font-dir', '--themes', '--embed', '--write', '--check', '--strict', '--no-strict', '--json', '--help') }
+        'watch' { @('--out-dir', '--font-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
         'schema' { @('--kind', '--out', '--help') }
         'completions' { $shells }
+        'mcp' { @('--font-dir', '--help') }
         default { @('--help', '--version') }
       }
     }
