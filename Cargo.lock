@@ -4779,7 +4779,7 @@ dependencies = [
 
 [[package]]
 name = "specdraw-cli"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "notify",
  "serde",
@@ -4789,7 +4789,7 @@ dependencies = [
 
 [[package]]
 name = "specdraw-core"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "cosmic-text",
  "crc32fast",
@@ -4807,7 +4807,7 @@ dependencies = [
 
 [[package]]
 name = "specdraw-studio"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "arboard",
  "dioxus",
