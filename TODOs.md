@@ -385,7 +385,7 @@
 
 ## Stage 19 — Release 工程收尾、多源导入闭环、Compose/Prisma 导入器与语义架构 Diff (`v0.11.0`)
 
-- [ ] **S19.1**: 完成 Release 工程收尾与展示刷新 — 补齐 VS Code `.vsix` 图标与自动化打包流水线、降低 `release.yml` macOS runner 并发峰值（4 机 → 1 机）、刷新 README 云原生/AI 图标展示图与实测指标
+- [x] **S19.1** *(DONE)*: 完成 Release 工程收尾与展示刷新 — 补齐 VS Code `.vsix` 图标与自动化打包流水线、降低 `release.yml` macOS runner 并发峰值（4 机 → 1 机）、刷新 README 云原生/AI 图标展示图与实测指标（提交 `2210a04`；VS Code `sync-assets.mjs` 支持 `SPECDRAW_CLI_BIN` + 128px 图标并通过 4/4 测试，`release.yml` 拆分 `build-cli-macos` / `build-studio-macos` 单机双 target 串行并新增 `build-vscode-vsix` 产物任务，刷新 14 份纯 SVG showcase 含云原生/AI 图标并同步中英文 README，全仓 6 项强制门禁全绿）
   - 为 `editors/vscode/package.json` 补齐扩展图标（同步 `icon-128.png`），升级 `editors/vscode/scripts/sync-assets.mjs` 支持 `SPECDRAW_CLI_BIN` 复用预编 CLI，并在 `.github/workflows/release.yml` 新增 `build-vscode-vsix` job 输出 `specdraw-<version>.vsix` 纳入 `SHA256SUMS.txt`
   - 合并 `.github/workflows/release.yml` 中 `build-cli` 与 `build-studio` 的 macOS 双 target（`x86_64` + `aarch64`）至单台 `macos-15-intel` 顺序构建并令 `build-studio-macos` 排在 `build-cli-macos` 之后，将并发抢占 `macos-15-intel` 从 4 台降至峰值 1 台
   - 更新 `scripts/generate-showcase.sh` 纳入 `fixtures/arch-cloud-ai-icons.specdraw.yaml`（33 枚云原生/AI 图标），同步刷新 `docs/showcase/svg/`、`README.md` 与 `README.zh-CN.md` 展示图与实测 WASM 体积（`3.09 MiB` / gzip `1.09 MiB`）
