@@ -44,7 +44,10 @@
     "onLanguage:markdown",
     "onCommand:specdraw.openPreview",
     "onCommand:specdraw.validateDocument",
-    "onCommand:specdraw.exportSvg"
+    "onCommand:specdraw.convertFormat",
+    "onCommand:specdraw.importSource",
+    "onCommand:specdraw.exportSvg",
+    "onCommand:specdraw.exportPng"
   ],
   "main": "./out/extension.js",
   "scripts": {
@@ -103,8 +106,20 @@
         "title": "SpecDraw: Validate & Show Topology Summary"
       },
       {
+        "command": "specdraw.convertFormat",
+        "title": "SpecDraw: Convert Format (YAML <-> JSON)"
+      },
+      {
+        "command": "specdraw.importSource",
+        "title": "SpecDraw: Import Source to SpecDraw IR"
+      },
+      {
         "command": "specdraw.exportSvg",
         "title": "SpecDraw: Export Active Diagram as SVG"
+      },
+      {
+        "command": "specdraw.exportPng",
+        "title": "SpecDraw: Export Active Diagram as PNG (2x)"
       }
     ],
     "menus": {

@@ -450,7 +450,7 @@
   - 新增根目录 `CHANGELOG.md`（Keep a Changelog 格式梳理 `v0.4.0`–`v0.11.1`）与 `editors/vscode/CHANGELOG.md`
   - 新增 `CONTRIBUTING.md`（开发环境、6 项门禁、红→绿质检规则、Commit 规范与 `dioxus-ui` 反哺边界）与 `SECURITY.md`
   - 新增 `.github/ISSUE_TEMPLATE/{bug_report,diagram_lint_feedback,feature_request,config}.yml` 与 `.github/PULL_REQUEST_TEMPLATE.md`
-- [ ] **S21.4**: 扩展多平台零摩擦分发（Linux ARM64 CLI + Windows `install.ps1` + VS Code 商店清单就绪）
+- [x] **S21.4** *(DONE)*: 扩展多平台零摩擦分发（Linux ARM64 CLI + Windows `install.ps1` + VS Code 商店清单就绪）（提交 `1236175`；`release.yml` 新增 `ubuntu-24.04-arm` 原生构建 `aarch64-unknown-linux-gnu`，`install.sh` 实测 `--dry-run` 全 4 平台匹配，新增 `scripts/install.ps1` 含 SHA-256 校验，补齐 VS Code 商店清单字段与中英文安装文档）
   - 在 `.github/workflows/release.yml` 新增 `ubuntu-24.04-arm` 原生构建 `specdraw-cli-aarch64-unknown-linux-gnu.tar.gz` 并接入 `SHA256SUMS.txt`；更新 `scripts/install.sh` 支持 Linux `aarch64`/`arm64` 自动探测与校验
   - 新增 Windows PowerShell 一键安装脚本 `scripts/install.ps1`（支持 `-Version`/`-InstallDir`/`-NoVerify`/`-DryRun` 与 SHA-256 校验），同步安装说明至中英文 `README`、`crates/specdraw-cli/README.md` 与 `skills/specdraw/SKILL.md`
   - 完善 `editors/vscode/package.json` 与 `editors/vscode/README.md` 的 VS Code Marketplace / Open VSX 上架字段（`homepage`/`bugs`/`galleryBanner`/`qna`/MIT 声明）

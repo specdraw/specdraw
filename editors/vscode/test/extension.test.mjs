@@ -15,7 +15,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const extDir = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(extDir, '..', '..');
 
-const { SpecDrawWasmEngine } = require(path.join(extDir, 'out', 'wasmEngine.js'));
+const {
+  SpecDrawWasmEngine,
+  buildEmbeddedFontStyleCss,
+  embedFontsInSvg,
+} = require(path.join(extDir, 'out', 'wasmEngine.js'));
 const { extractSpecdrawFences, findFenceAtLine } = require(path.join(extDir, 'out', 'fences.js'));
 const { locateEntityLine } = require(path.join(extDir, 'out', 'locator.js'));
 const { mapReportDiagnostics, isSpecdrawIrFilename, isMarkdownFilename } = require(
@@ -30,8 +34,30 @@ const schemaPath = path.join(extDir, 'media', 'specdraw.schema.json');
 test('manifest, TextMate grammar, and exported JSON Schema are valid and aligned', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(extDir, 'package.json'), 'utf-8'));
   assert.equal(pkg.name, 'specdraw');
+  assert.equal(pkg.license, 'MIT');
+  assert.equal(pkg.homepage, 'https://specdraw.github.io/specdraw/');
   assert.equal(pkg.main, './out/extension.js');
   assert.equal(pkg.icon, 'media/icon.png');
+  assert.ok(fs.existsSync(path.join(extDir, 'LICENSE')), 'editors/vscode/LICENSE must exist');
+  assert.equal(
+    fs.readFileSync(path.join(extDir, 'LICENSE'), 'utf-8'),
+    fs.readFileSync(path.join(repoRoot, 'LICENSE'), 'utf-8'),
+  );
+  assert.ok(
+    fs.existsSync(path.join(extDir, 'THIRD_PARTY_NOTICES.md')),
+    'editors/vscode/THIRD_PARTY_NOTICES.md must exist',
+  );
+  const commandIds = pkg.contributes.commands.map((c) => c.command);
+  for (const id of [
+    'specdraw.openPreview',
+    'specdraw.validateDocument',
+    'specdraw.convertFormat',
+    'specdraw.importSource',
+    'specdraw.exportSvg',
+    'specdraw.exportPng',
+  ]) {
+    assert.ok(commandIds.includes(id), `missing command ${id}`);
+  }
   const iconBytes = fs.readFileSync(path.join(extDir, pkg.icon));
   assert.deepEqual([...iconBytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   assert.ok(pkg.contributes.jsonValidation.some((v) => v.fileMatch === '*.specdraw.json'));
@@ -201,6 +227,65 @@ test('preview WebView HTML enforces strict nonce CSP, color-scheme, and zero uns
   assert.ok(html.includes("script-src 'nonce-test-nonce-123'"));
   assert.ok(html.includes('<script nonce="test-nonce-123">'));
   assert.equal(html.includes('unsafe-eval'), false);
+  assert.equal(html.includes('blob:'), false);
   assert.ok(html.includes('jumpToNode'));
   assert.ok(html.includes('exportSvg'));
+  assert.ok(html.includes('exportPng'));
+  assert.ok(html.includes('rasterizePng'));
+  assert.ok(html.includes('pngRendered'));
+});
+
+test('real WASM bridge supports YAML<->JSON conversion, 6-source import, and embedded-font SVG', async () => {
+  const engine = await SpecDrawWasmEngine.loadFromMedia(wasmPath, fontsDir);
+  const archYaml = fs.readFileSync(
+    path.join(repoRoot, 'fixtures', 'arch-engine.specdraw.yaml'),
+    'utf-8',
+  );
+
+  // 1. Lossless YAML -> JSON -> YAML round-trip + invalid syntax rejection.
+  const asJson = engine.convertFormat(archYaml, true);
+  assert.equal(asJson.ok, true);
+  assert.equal(asJson.format, 'json');
+  const parsed = JSON.parse(asJson.output);
+  assert.equal(parsed.diagram.kind, 'arch');
+
+  const backYaml = engine.convertFormat(asJson.output, false);
+  assert.equal(backYaml.ok, true);
+  assert.equal(backYaml.format, 'yaml');
+  assert.equal(engine.validate(backYaml.output).ok, true);
+
+  const badFmt = engine.convertFormat('not: valid: [', true);
+  assert.equal(badFmt.ok, false);
+  assert.ok(badFmt.error);
+
+  // 2. Auto-detect all 6 external source formats and verify rendered SVG.
+  const importCases = [
+    ['mermaid', fs.readFileSync(path.join(repoRoot, 'fixtures', 'mermaid', 'order-flow.mmd'), 'utf-8')],
+    ['sql', fs.readFileSync(path.join(repoRoot, 'fixtures', 'sql', 'postgres-saas.sql'), 'utf-8')],
+    ['prisma', fs.readFileSync(path.join(repoRoot, 'fixtures', 'prisma', 'saas-billing.prisma'), 'utf-8')],
+    [
+      'compose',
+      fs.readFileSync(path.join(repoRoot, 'fixtures', 'compose', 'cloud-ai-stack.compose.yaml'), 'utf-8'),
+    ],
+    ['cargo', fs.readFileSync(path.join(repoRoot, 'Cargo.toml'), 'utf-8')],
+    ['openapi', fs.readFileSync(path.join(repoRoot, 'fixtures', 'openapi', 'commerce-api.yaml'), 'utf-8')],
+  ];
+  for (const [expectedFmt, src] of importCases) {
+    const res = engine.importSource(src, { format: 'auto', enhance: true });
+    assert.equal(res.ok, true, `import failed for ${expectedFmt}: ${res.error}`);
+    assert.equal(res.source_format, expectedFmt);
+    const rendered = engine.render(res.yaml, 'editorial-light');
+    assert.equal(rendered.ok, true, `render failed for imported ${expectedFmt}`);
+    assert.ok(rendered.svg.startsWith('<svg '));
+  }
+
+  // 3. Embedded SIL OFL font CSS injects cleanly for self-contained 2x PNG rasterization.
+  const fontCss = await buildEmbeddedFontStyleCss(fontsDir);
+  assert.ok(fontCss.includes("font-family:'Inter'"));
+  assert.ok(fontCss.includes("font-family:'JetBrains Mono'"));
+  assert.ok(fontCss.includes("font-family:'Noto Sans SC'"));
+  const lightSvg = engine.render(archYaml, 'editorial-light').svg;
+  const selfContained = embedFontsInSvg(lightSvg, fontCss);
+  assert.ok(selfContained.includes('<style>@font-face'));
+  assert.equal(selfContained.includes('<foreignObject'), false);
 });
