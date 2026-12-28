@@ -1263,3 +1263,350 @@ diagram:
 
   let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cli_diff_git_range_analyzes_ir_and_multi_source_changes_with_exit_codes() {
+  let tmp = temp_dir("git-diff");
+  let repo = tmp.join("repo");
+  fs::create_dir_all(repo.join("docs")).expect("mkdir docs");
+  fs::create_dir_all(repo.join("db")).expect("mkdir db");
+  fs::create_dir_all(repo.join("prisma")).expect("mkdir prisma");
+  fs::create_dir_all(repo.join("api")).expect("mkdir api");
+
+  let run_git = |args: &[&str]| {
+    let out = Command::new("git")
+      .arg("-C")
+      .arg(&repo)
+      .args(args)
+      .output()
+      .expect("run git");
+    assert!(
+      out.status.success(),
+      "git {:?} failed: {}",
+      args,
+      String::from_utf8_lossy(&out.stderr)
+    );
+  };
+
+  run_git(&["init", "-b", "main"]);
+  run_git(&["config", "user.email", "test@specdraw.dev"]);
+  run_git(&["config", "user.name", "SpecDraw Test"]);
+
+  let ir_v1 = r#"version: "0.1"
+meta:
+  slug: "orders-flow"
+  title: "Orders Flow"
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "start", label: "Start", shape: "start" }
+    - { id: "pay", label: "Charge", shape: "process" }
+    - { id: "done", label: "Done", shape: "end" }
+  edges:
+    - { from: "start", to: "pay", kind: "main" }
+    - { from: "pay", to: "done", kind: "main" }
+"#;
+  let sql_v1 = r#"CREATE TABLE users (
+  id UUID PRIMARY KEY,
+  email VARCHAR(255) NOT NULL,
+  legacy_token VARCHAR(64)
+);
+CREATE TABLE orders (
+  id UUID PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES users(id)
+);
+"#;
+  let prisma_v1 = r#"datasource db {
+  provider = "postgresql"
+}
+model Tenant {
+  id   String @id
+  slug String @unique
+}
+"#;
+  let compose_v1 = r#"name: acme-stack
+services:
+  gateway:
+    image: nginx:1.27
+    depends_on: [api, legacy_worker]
+  api:
+    image: ghcr.io/acme/api:1.0
+  legacy_worker:
+    image: ghcr.io/acme/worker:1.0
+"#;
+  let openapi_v1 = r#"openapi: 3.1.0
+info:
+  title: Acme API
+  version: 1.0.0
+paths:
+  /v1/orders:
+    get:
+      tags: [Orders]
+      operationId: listOrders
+      responses:
+        '200':
+          description: OK
+"#;
+  let cargo_v1 = r#"[package]
+name = "acme-gateway"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = "1.0"
+"#;
+
+  fs::write(repo.join("docs/orders.specdraw.yaml"), ir_v1).expect("write ir v1");
+  fs::write(repo.join("db/schema.sql"), sql_v1).expect("write sql v1");
+  fs::write(repo.join("prisma/schema.prisma"), prisma_v1).expect("write prisma v1");
+  fs::write(repo.join("docker-compose.yml"), compose_v1).expect("write compose v1");
+  fs::write(repo.join("api/openapi.yaml"), openapi_v1).expect("write openapi v1");
+  fs::write(repo.join("Cargo.toml"), cargo_v1).expect("write cargo v1");
+  fs::write(repo.join("README.md"), "# Acme\n").expect("write readme v1");
+
+  run_git(&["add", "."]);
+  run_git(&["commit", "-m", "Initial baseline"]);
+
+  // Commit 2: Visual override-only change in IR + README edit -> ZERO semantic changes.
+  let ir_override_only = format!("{ir_v1}overrides:\n  nodes:\n    pay: {{ dx: 16, dy: -8 }}\n");
+  fs::write(repo.join("docs/orders.specdraw.yaml"), &ir_override_only).expect("write override ir");
+  fs::write(repo.join("README.md"), "# Acme v1.1\nUpdated docs.\n").expect("write readme v2");
+  run_git(&["add", "."]);
+  run_git(&["commit", "-m", "Visual override and docs only"]);
+
+  let no_delta = Command::new(BIN)
+    .args([
+      "diff",
+      "--git",
+      "HEAD~1..HEAD",
+      "--repo",
+      &repo.display().to_string(),
+      "--json",
+      "--fail-on-changes",
+    ])
+    .output()
+    .expect("run zero-delta git diff");
+  assert!(
+    no_delta.status.success(),
+    "override-only commit must exit 0 even with --fail-on-changes: stdout={} stderr={}",
+    String::from_utf8_lossy(&no_delta.stdout),
+    String::from_utf8_lossy(&no_delta.stderr)
+  );
+  let no_delta_json: Value = serde_json::from_slice(&no_delta.stdout).expect("parse zero json");
+  assert_eq!(no_delta_json["has_changes"], false);
+  assert_eq!(no_delta_json["has_breaking"], false);
+  assert_eq!(no_delta_json["scanned_files"], 1);
+  assert_eq!(no_delta_json["changed_files"], 0);
+
+  // Commit 3: Non-breaking additive change on Prisma only.
+  let prisma_v2 = r#"datasource db {
+  provider = "postgresql"
+}
+model Tenant {
+  id       String    @id
+  slug     String    @unique
+  projects Project[]
+}
+model Project {
+  id       String @id
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+}
+"#;
+  fs::write(repo.join("prisma/schema.prisma"), prisma_v2).expect("write prisma v2");
+  run_git(&["add", "."]);
+  run_git(&["commit", "-m", "Add Project model"]);
+
+  let additive_brk_ok = Command::new(BIN)
+    .args([
+      "diff",
+      "--git",
+      "HEAD~1..HEAD",
+      "--repo",
+      &repo.display().to_string(),
+      "--fail-on-breaking",
+    ])
+    .output()
+    .expect("run additive diff with --fail-on-breaking");
+  assert!(
+    additive_brk_ok.status.success(),
+    "additive-only change must pass --fail-on-breaking"
+  );
+  let additive_chg_fail = Command::new(BIN)
+    .args([
+      "diff",
+      "--git",
+      "HEAD~1..HEAD",
+      "--repo",
+      &repo.display().to_string(),
+      "--fail-on-changes",
+    ])
+    .output()
+    .expect("run additive diff with --fail-on-changes");
+  assert!(
+    !additive_chg_fail.status.success(),
+    "additive change must fail under --fail-on-changes"
+  );
+
+  // Commit 4: Breaking multi-source architecture changes across IR, SQL, Compose, OpenAPI, Cargo.
+  let ir_v2 = r#"version: "0.1"
+meta:
+  slug: "orders-flow"
+  title: "Orders Flow v2"
+diagram:
+  kind: "flowchart"
+  nodes:
+    - { id: "start", label: "Start", shape: "start" }
+    - { id: "fraud", label: "Fraud Check", shape: "decision" }
+    - { id: "pay", label: "Charge v2", shape: "process" }
+    - { id: "done", label: "Done", shape: "end" }
+  edges:
+    - { from: "start", to: "fraud", kind: "main" }
+    - { from: "fraud", to: "pay", kind: "main" }
+    - { from: "pay", to: "done", kind: "main" }
+"#;
+  let sql_v2 = r#"CREATE TABLE users (
+  id UUID PRIMARY KEY,
+  email VARCHAR(255) NOT NULL
+);
+CREATE TABLE orders (
+  id UUID PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES users(id)
+);
+CREATE TABLE audit_logs (
+  id UUID PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES users(id)
+);
+"#;
+  let compose_v2 = r#"name: acme-stack
+services:
+  gateway:
+    image: nginx:1.27
+    depends_on: [api, kafka]
+  api:
+    image: ghcr.io/acme/api:2.0
+  kafka:
+    image: bitnami/kafka:3.8
+"#;
+  let openapi_v2 = r#"openapi: 3.1.0
+info:
+  title: Acme API
+  version: 2.0.0
+paths:
+  /v2/orders:
+    post:
+      tags: [Orders]
+      operationId: createOrder
+      responses:
+        '201':
+          description: Created
+"#;
+  let cargo_v2 = r#"[package]
+name = "acme-gateway"
+version = "0.2.0"
+edition = "2024"
+
+[dependencies]
+serde = "1.0"
+axum = "0.8"
+"#;
+
+  fs::write(repo.join("docs/orders.specdraw.yaml"), ir_v2).expect("write ir v2");
+  fs::write(repo.join("db/schema.sql"), sql_v2).expect("write sql v2");
+  fs::write(repo.join("docker-compose.yml"), compose_v2).expect("write compose v2");
+  fs::write(repo.join("api/openapi.yaml"), openapi_v2).expect("write openapi v2");
+  fs::write(repo.join("Cargo.toml"), cargo_v2).expect("write cargo v2");
+  run_git(&["add", "."]);
+  run_git(&["commit", "-m", "Multi-source architecture v2"]);
+
+  let svg_dir = tmp.join("diff-svgs");
+  let multi_out = Command::new(BIN)
+    .args([
+      "diff",
+      "--git",
+      "HEAD~1..HEAD",
+      "--repo",
+      &repo.display().to_string(),
+      "--render-svg-dir",
+      &svg_dir.display().to_string(),
+      "--json",
+      "--fail-on-breaking",
+    ])
+    .output()
+    .expect("run multi-source git diff");
+  assert!(
+    !multi_out.status.success(),
+    "breaking multi-source commit must exit non-zero under --fail-on-breaking"
+  );
+  let multi_json: Value = serde_json::from_slice(&multi_out.stdout).expect("parse multi json");
+  assert_eq!(multi_json["ok"], true);
+  assert_eq!(multi_json["has_changes"], true);
+  assert_eq!(multi_json["has_breaking"], true);
+  assert_eq!(multi_json["changed_files"], 5);
+  assert!(multi_json["breaking_files"].as_u64().unwrap_or(0) >= 3);
+
+  let files = multi_json["files"].as_array().expect("files array");
+  for f in files {
+    let svg_path = f["rendered_svg"]["path"]
+      .as_str()
+      .expect("rendered svg path");
+    let svg_content = fs::read_to_string(svg_path).expect("read rendered diff svg");
+    assert!(svg_content.starts_with("<svg "));
+    assert!(!svg_content.contains("<foreignObject"));
+    assert!(svg_content.contains("specdraw-diff-overlay"));
+  }
+
+  // Markdown format emits GitHub PR table + breaking warning banner.
+  let md_out = Command::new(BIN)
+    .args([
+      "diff",
+      "--git",
+      "HEAD~1..HEAD",
+      "--repo",
+      &repo.display().to_string(),
+      "--markdown",
+    ])
+    .output()
+    .expect("run markdown git diff");
+  assert!(md_out.status.success());
+  let md_text = String::from_utf8(md_out.stdout).expect("utf8 md");
+  assert!(md_text.contains("## SpecDraw Architecture Diff (`HEAD~1..HEAD`)"));
+  assert!(md_text.contains("> [!WARNING]"));
+  assert!(md_text.contains("| `db/schema.sql` | `sql` | `er` |"));
+  assert!(md_text.contains("| `docker-compose.yml` | `compose` |"));
+  assert!(md_text.contains("<details>"));
+
+  // Single-ref working tree diff (`--git HEAD`) detects uncommitted edits.
+  let ir_worktree = ir_v2.replace("Fraud Check", "Fraud AI v3");
+  fs::write(repo.join("docs/orders.specdraw.yaml"), ir_worktree).expect("write worktree ir");
+  let wt_out = Command::new(BIN)
+    .args([
+      "diff",
+      "--git",
+      "HEAD",
+      "--repo",
+      &repo.display().to_string(),
+      "--json",
+    ])
+    .output()
+    .expect("run worktree git diff");
+  assert!(wt_out.status.success());
+  let wt_json: Value = serde_json::from_slice(&wt_out.stdout).expect("parse worktree json");
+  assert_eq!(wt_json["has_changes"], true);
+  assert_eq!(wt_json["head_ref"], "WORKTREE");
+
+  // Invalid revision fails cleanly.
+  let bad_rev = Command::new(BIN)
+    .args([
+      "diff",
+      "--git",
+      "nonexistent_ref_xyz..HEAD",
+      "--repo",
+      &repo.display().to_string(),
+    ])
+    .output()
+    .expect("run bad rev diff");
+  assert!(!bad_rev.status.success());
+
+  let _ = fs::remove_dir_all(&tmp);
+}

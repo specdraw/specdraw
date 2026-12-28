@@ -1,0 +1,874 @@
+//! Git-native multi-source architecture diff engine (`specdraw diff --git <RANGE>`).
+//!
+//! Reads base and head snapshots directly from the Git object database (or working
+//! tree for single-ref comparisons), detects changed `.specdraw.{yaml,json}` files
+//! alongside external architecture sources (`.sql`, `schema.prisma`, Docker Compose,
+//! `openapi.yaml`, `Cargo.toml`, `.mmd`), deterministically normalizes each pair to
+//! SpecDraw IR v0.1, computes [`DiagramDiff`]s, and renders optional three-tone
+//! highlighted pure SVGs (zero `<foreignObject>`).
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Serialize;
+use specdraw_core::diff::{
+  DiagramDiff, diff_added_document, diff_documents, diff_removed_document, render_diff_svg,
+};
+use specdraw_core::import::{ImportFormat, ImportOptions, ImportTargetKind, import_source};
+use specdraw_core::ir::{Document, ThemePreset};
+use specdraw_core::render::Engine;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DiffOutputFormat {
+  Text,
+  Markdown,
+  Json,
+}
+
+impl DiffOutputFormat {
+  pub(crate) fn parse(raw: &str) -> Option<Self> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "text" | "plain" => Some(Self::Text),
+      "markdown" | "md" => Some(Self::Markdown),
+      "json" => Some(Self::Json),
+      _ => None,
+    }
+  }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct GitDiffOptions {
+  pub range: String,
+  pub repo_dir: Option<PathBuf>,
+  pub path_filters: Vec<String>,
+  pub from_fmt: Option<ImportFormat>,
+  pub target_kind: ImportTargetKind,
+  pub render_svg_file: Option<PathBuf>,
+  pub render_svg_dir: Option<PathBuf>,
+  pub theme: Option<ThemePreset>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct RenderedSvgMeta {
+  pub path: String,
+  pub width: u32,
+  pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct GitFileDiffEntry {
+  pub path: String,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub old_path: Option<String>,
+  pub git_status: String,
+  pub source_kind: String,
+  pub status: String,
+  pub has_changes: bool,
+  pub has_breaking: bool,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub diff: Option<DiagramDiff>,
+  pub summary_text: String,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub rendered_svg: Option<RenderedSvgMeta>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct GitDiffReport {
+  pub ok: bool,
+  pub range: String,
+  pub base_ref: String,
+  pub head_ref: String,
+  pub has_changes: bool,
+  pub has_breaking: bool,
+  pub scanned_files: usize,
+  pub changed_files: usize,
+  pub breaking_files: usize,
+  pub total_added: usize,
+  pub total_modified: usize,
+  pub total_removed: usize,
+  pub total_breaking: usize,
+  pub files: Vec<GitFileDiffEntry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceKind {
+  SpecDrawIr,
+  External(ImportFormat),
+}
+
+impl SourceKind {
+  const fn label(self) -> &'static str {
+    match self {
+      Self::SpecDrawIr => "specdraw",
+      Self::External(ImportFormat::Sql) => "sql",
+      Self::External(ImportFormat::Prisma) => "prisma",
+      Self::External(ImportFormat::Compose) => "compose",
+      Self::External(ImportFormat::OpenApi) => "openapi",
+      Self::External(ImportFormat::Cargo) => "cargo",
+      Self::External(ImportFormat::Mermaid) => "mermaid",
+      Self::External(ImportFormat::Auto) => "auto",
+    }
+  }
+}
+
+#[derive(Debug, Clone)]
+struct GitChangedPath {
+  status_code: String,
+  old_path: Option<String>,
+  path: String,
+}
+
+#[derive(Debug, Clone)]
+struct ResolvedGitRange {
+  base_rev: String,
+  head_rev: Option<String>,
+  base_label: String,
+  head_label: String,
+  diff_spec: Vec<String>,
+}
+
+fn run_git(repo_dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+  let out = Command::new("git")
+    .arg("-C")
+    .arg(repo_dir)
+    .args(args)
+    .output()
+    .map_err(|e| format!("failed executing `git`: {e}"))?;
+  if !out.status.success() {
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    return Err(if stderr.is_empty() {
+      format!("git {:?} exited with {}", args, out.status)
+    } else {
+      format!("git {:?} failed: {stderr}", args)
+    });
+  }
+  Ok(out.stdout)
+}
+
+fn run_git_utf8(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
+  let bytes = run_git(repo_dir, args)?;
+  String::from_utf8(bytes).map_err(|e| format!("git output was not valid UTF-8: {e}"))
+}
+
+fn resolve_repo_root(start_dir: &Path) -> Result<PathBuf, String> {
+  let raw = run_git_utf8(start_dir, &["rev-parse", "--show-toplevel"])?;
+  let trimmed = raw.trim();
+  if trimmed.is_empty() {
+    return Err("failed resolving Git repository root".to_owned());
+  }
+  Ok(PathBuf::from(trimmed))
+}
+
+fn verify_rev(repo_root: &Path, rev: &str) -> Result<String, String> {
+  let spec = format!("{rev}^{{commit}}");
+  let out = run_git_utf8(repo_root, &["rev-parse", "--verify", &spec])
+    .map_err(|_| format!("invalid Git revision '{rev}'"))?;
+  Ok(out.trim().to_owned())
+}
+
+fn resolve_git_range(repo_root: &Path, range: &str) -> Result<ResolvedGitRange, String> {
+  let trimmed = range.trim();
+  if trimmed.is_empty() {
+    return Err("--git requires a non-empty revision range (e.g. main..HEAD)".to_owned());
+  }
+
+  if let Some((base_raw, head_raw)) = trimmed.split_once("...") {
+    let base_label = if base_raw.trim().is_empty() {
+      "HEAD"
+    } else {
+      base_raw.trim()
+    };
+    let head_label = if head_raw.trim().is_empty() {
+      "HEAD"
+    } else {
+      head_raw.trim()
+    };
+    let base_commit = verify_rev(repo_root, base_label)?;
+    let head_commit = verify_rev(repo_root, head_label)?;
+    let merge_base = run_git_utf8(repo_root, &["merge-base", &base_commit, &head_commit])
+      .map(|s| s.trim().to_owned())
+      .unwrap_or_else(|_| base_commit.clone());
+    return Ok(ResolvedGitRange {
+      base_rev: merge_base.clone(),
+      head_rev: Some(head_commit.clone()),
+      base_label: base_label.to_owned(),
+      head_label: head_label.to_owned(),
+      diff_spec: vec![format!("{merge_base}..{head_commit}")],
+    });
+  }
+
+  if let Some((base_raw, head_raw)) = trimmed.split_once("..") {
+    let base_label = if base_raw.trim().is_empty() {
+      "HEAD"
+    } else {
+      base_raw.trim()
+    };
+    let head_label = if head_raw.trim().is_empty() {
+      "HEAD"
+    } else {
+      head_raw.trim()
+    };
+    let base_commit = verify_rev(repo_root, base_label)?;
+    let head_commit = verify_rev(repo_root, head_label)?;
+    return Ok(ResolvedGitRange {
+      base_rev: base_commit.clone(),
+      head_rev: Some(head_commit.clone()),
+      base_label: base_label.to_owned(),
+      head_label: head_label.to_owned(),
+      diff_spec: vec![format!("{base_commit}..{head_commit}")],
+    });
+  }
+
+  // Single revision compares `<rev>` against current working tree.
+  let base_commit = verify_rev(repo_root, trimmed)?;
+  Ok(ResolvedGitRange {
+    base_rev: base_commit.clone(),
+    head_rev: None,
+    base_label: trimmed.to_owned(),
+    head_label: "WORKTREE".to_owned(),
+    diff_spec: vec![base_commit],
+  })
+}
+
+fn list_changed_paths(
+  repo_root: &Path,
+  resolved: &ResolvedGitRange,
+  path_filters: &[String],
+) -> Result<Vec<GitChangedPath>, String> {
+  let mut args: Vec<&str> = vec!["diff", "--name-status", "-z", "--find-renames"];
+  for s in &resolved.diff_spec {
+    args.push(s.as_str());
+  }
+  if !path_filters.is_empty() {
+    args.push("--");
+    for p in path_filters {
+      args.push(p.as_str());
+    }
+  }
+
+  let raw = run_git(repo_root, &args)?;
+  parse_nul_name_status(&raw)
+}
+
+fn parse_nul_name_status(raw: &[u8]) -> Result<Vec<GitChangedPath>, String> {
+  let mut entries = Vec::new();
+  let mut parts = raw.split(|&b| b == 0).peekable();
+
+  while let Some(status_bytes) = parts.next() {
+    if status_bytes.is_empty() {
+      continue;
+    }
+    let status_code = String::from_utf8_lossy(status_bytes).into_owned();
+    let kind_ch = status_code.chars().next().unwrap_or('?');
+    if matches!(kind_ch, 'R' | 'C') {
+      let old_bytes = parts
+        .next()
+        .ok_or_else(|| format!("malformed git diff -z output after '{status_code}'"))?;
+      let new_bytes = parts
+        .next()
+        .ok_or_else(|| format!("malformed git diff -z output after '{status_code}'"))?;
+      entries.push(GitChangedPath {
+        status_code,
+        old_path: Some(String::from_utf8_lossy(old_bytes).into_owned()),
+        path: String::from_utf8_lossy(new_bytes).into_owned(),
+      });
+    } else {
+      let path_bytes = parts
+        .next()
+        .ok_or_else(|| format!("malformed git diff -z output after '{status_code}'"))?;
+      entries.push(GitChangedPath {
+        status_code,
+        old_path: None,
+        path: String::from_utf8_lossy(path_bytes).into_owned(),
+      });
+    }
+  }
+  Ok(entries)
+}
+
+fn read_git_blob(repo_root: &Path, rev: &str, rel_path: &str) -> Result<String, String> {
+  let spec = format!("{rev}:{rel_path}");
+  run_git_utf8(repo_root, &["show", &spec])
+}
+
+fn read_head_snapshot(
+  repo_root: &Path,
+  head_rev: Option<&str>,
+  rel_path: &str,
+) -> Result<String, String> {
+  match head_rev {
+    Some(rev) => read_git_blob(repo_root, rev, rel_path),
+    None => fs::read_to_string(repo_root.join(rel_path))
+      .map_err(|e| format!("failed reading working-tree file '{rel_path}': {e}")),
+  }
+}
+
+fn is_specdraw_ir_path(lower: &str) -> bool {
+  lower.ends_with(".specdraw.yaml")
+    || lower.ends_with(".specdraw.yml")
+    || lower.ends_with(".specdraw.json")
+    || lower.ends_with(".specdraw")
+}
+
+fn is_ignored_external_dir(lower: &str) -> bool {
+  lower.starts_with(".github/")
+    || lower.contains("/.github/")
+    || lower.starts_with("node_modules/")
+    || lower.contains("/node_modules/")
+    || lower.starts_with("target/")
+    || lower.contains("/target/")
+}
+
+fn is_compose_filename(file_name_lower: &str) -> bool {
+  matches!(
+    file_name_lower,
+    "compose.yml" | "compose.yaml" | "docker-compose.yml" | "docker-compose.yaml"
+  ) || file_name_lower.starts_with("docker-compose.")
+    && (file_name_lower.ends_with(".yml") || file_name_lower.ends_with(".yaml"))
+    || file_name_lower.ends_with(".compose.yml")
+    || file_name_lower.ends_with(".compose.yaml")
+}
+
+fn looks_like_openapi(sample: &str) -> bool {
+  let head: String = sample.chars().take(1_200).collect();
+  head.lines().any(|line| {
+    let trimmed = line.trim_start();
+    trimmed.starts_with("openapi:")
+      || trimmed.starts_with("\"openapi\"")
+      || trimmed.starts_with("'openapi'")
+  })
+}
+
+fn looks_like_sql_ddl(sample: &str) -> bool {
+  sample.to_ascii_lowercase().contains("create table")
+}
+
+fn looks_like_prisma(sample: &str) -> bool {
+  sample.lines().any(|l| l.trim_start().starts_with("model "))
+}
+
+fn detect_source_kind(
+  rel_path: &str,
+  sample_content: &str,
+  explicit_from: Option<ImportFormat>,
+) -> Option<SourceKind> {
+  let lower = rel_path.to_ascii_lowercase();
+  if is_specdraw_ir_path(&lower) {
+    return Some(SourceKind::SpecDrawIr);
+  }
+  if let Some(fmt) = explicit_from {
+    return Some(SourceKind::External(fmt));
+  }
+  if is_ignored_external_dir(&lower) {
+    return None;
+  }
+
+  let file_name = Path::new(&lower)
+    .file_name()
+    .and_then(|n| n.to_str())
+    .unwrap_or("");
+
+  if lower.ends_with(".sql") || lower.ends_with(".ddl") {
+    return looks_like_sql_ddl(sample_content).then_some(SourceKind::External(ImportFormat::Sql));
+  }
+  if lower.ends_with(".prisma") {
+    return looks_like_prisma(sample_content).then_some(SourceKind::External(ImportFormat::Prisma));
+  }
+  if is_compose_filename(file_name) {
+    return Some(SourceKind::External(ImportFormat::Compose));
+  }
+  if file_name == "cargo.toml" {
+    return Some(SourceKind::External(ImportFormat::Cargo));
+  }
+  if lower.ends_with(".mmd") || lower.ends_with(".mermaid") {
+    return Some(SourceKind::External(ImportFormat::Mermaid));
+  }
+  if lower.ends_with(".yaml") || lower.ends_with(".yml") || lower.ends_with(".json") {
+    let name_hint = file_name.contains("openapi") || file_name.contains("swagger");
+    if (name_hint || looks_like_openapi(sample_content)) && looks_like_openapi(sample_content) {
+      return Some(SourceKind::External(ImportFormat::OpenApi));
+    }
+  }
+  None
+}
+
+fn parse_snapshot_to_doc(
+  kind: SourceKind,
+  raw: &str,
+  rel_path: &str,
+  target_kind: ImportTargetKind,
+) -> Result<Document, String> {
+  match kind {
+    SourceKind::SpecDrawIr => {
+      Document::parse(raw).map_err(|e| format!("failed parsing IR '{rel_path}': {e}"))
+    }
+    SourceKind::External(from) => {
+      let opts = ImportOptions {
+        from,
+        source_name: Some(rel_path.to_owned()),
+        target_kind,
+        ..ImportOptions::default()
+      };
+      let imported =
+        import_source(raw, &opts).map_err(|e| format!("failed importing '{rel_path}': {e}"))?;
+      Ok(imported.document)
+    }
+  }
+}
+
+fn sanitize_svg_filename(rel_path: &str) -> String {
+  let mut out = String::with_capacity(rel_path.len() + 10);
+  for ch in rel_path.chars() {
+    if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+      out.push(ch);
+    } else {
+      out.push('_');
+    }
+  }
+  let trimmed = out.trim_matches('_');
+  let stem = if trimmed.is_empty() {
+    "diagram"
+  } else {
+    trimmed
+  };
+  format!("{stem}.diff.svg")
+}
+
+/// Executes `specdraw diff --git <RANGE>` and returns the structured report.
+pub(crate) fn run_git_diff(
+  opts: &GitDiffOptions,
+  mut engine_factory: impl FnMut() -> Result<Engine, String>,
+) -> Result<GitDiffReport, String> {
+  let start_dir = opts.repo_dir.clone().unwrap_or_else(|| PathBuf::from("."));
+  let repo_root = resolve_repo_root(&start_dir)?;
+  let resolved = resolve_git_range(&repo_root, &opts.range)?;
+  let changed_paths = list_changed_paths(&repo_root, &resolved, &opts.path_filters)?;
+
+  let mut engine: Option<Engine> = None;
+  let mut entries: Vec<GitFileDiffEntry> = Vec::new();
+  let mut pending_svgs: Vec<(usize, Document, DiagramDiff)> = Vec::new();
+
+  for item in changed_paths {
+    let status_ch = item.status_code.chars().next().unwrap_or('?');
+    let old_rel = item.old_path.as_deref().unwrap_or(item.path.as_str());
+
+    let (old_raw, new_raw) = match status_ch {
+      'A' => {
+        let Ok(new_text) = read_head_snapshot(&repo_root, resolved.head_rev.as_deref(), &item.path)
+        else {
+          continue;
+        };
+        (None, Some(new_text))
+      }
+      'D' => {
+        let Ok(old_text) = read_git_blob(&repo_root, &resolved.base_rev, old_rel) else {
+          continue;
+        };
+        (Some(old_text), None)
+      }
+      'M' | 'R' | 'C' | 'T' => {
+        let old_text = read_git_blob(&repo_root, &resolved.base_rev, old_rel).ok();
+        let new_text =
+          read_head_snapshot(&repo_root, resolved.head_rev.as_deref(), &item.path).ok();
+        (old_text, new_text)
+      }
+      _ => continue,
+    };
+
+    let sample = new_raw
+      .as_deref()
+      .or(old_raw.as_deref())
+      .unwrap_or_default();
+    let Some(source_kind) = detect_source_kind(&item.path, sample, opts.from_fmt) else {
+      continue;
+    };
+
+    match (old_raw, new_raw) {
+      (Some(old_text), Some(new_text)) => {
+        let old_doc = parse_snapshot_to_doc(source_kind, &old_text, old_rel, opts.target_kind)?;
+        let new_doc = parse_snapshot_to_doc(source_kind, &new_text, &item.path, opts.target_kind)?;
+        let diff = diff_documents(&old_doc, &new_doc);
+        let summary_text = diff.format_text();
+        let has_changes = diff.has_changes;
+        let has_breaking = diff.has_breaking;
+        let idx = entries.len();
+        entries.push(GitFileDiffEntry {
+          path: item.path.clone(),
+          old_path: item.old_path.clone(),
+          git_status: item.status_code.clone(),
+          source_kind: source_kind.label().to_owned(),
+          status: if has_changes {
+            "changed".to_owned()
+          } else {
+            "unchanged".to_owned()
+          },
+          has_changes,
+          has_breaking,
+          diff: Some(diff.clone()),
+          summary_text,
+          rendered_svg: None,
+          note: (!has_changes).then(|| {
+            "Formatting or visual overrides changed with zero semantic architecture delta."
+              .to_owned()
+          }),
+        });
+        if has_changes {
+          pending_svgs.push((idx, new_doc, diff));
+        }
+      }
+      (None, Some(new_text)) => {
+        let new_doc = parse_snapshot_to_doc(source_kind, &new_text, &item.path, opts.target_kind)?;
+        let diff = diff_added_document(&new_doc);
+        let summary_text = diff.format_text();
+        let has_changes = diff.has_changes;
+        let idx = entries.len();
+        entries.push(GitFileDiffEntry {
+          path: item.path.clone(),
+          old_path: None,
+          git_status: item.status_code.clone(),
+          source_kind: source_kind.label().to_owned(),
+          status: "added_file".to_owned(),
+          has_changes,
+          has_breaking: false,
+          diff: Some(diff.clone()),
+          summary_text,
+          rendered_svg: None,
+          note: Some("New architecture source added in range.".to_owned()),
+        });
+        if has_changes {
+          pending_svgs.push((idx, new_doc, diff));
+        }
+      }
+      (Some(old_text), None) => {
+        let old_doc = parse_snapshot_to_doc(source_kind, &old_text, old_rel, opts.target_kind)?;
+        let diff = diff_removed_document(&old_doc);
+        let summary_text = diff.format_text();
+        entries.push(GitFileDiffEntry {
+          path: item.path.clone(),
+          old_path: item.old_path.clone(),
+          git_status: item.status_code.clone(),
+          source_kind: source_kind.label().to_owned(),
+          status: "removed_file".to_owned(),
+          has_changes: true,
+          has_breaking: true,
+          diff: Some(diff),
+          summary_text,
+          rendered_svg: None,
+          note: Some("Architecture source deleted in range [BREAKING].".to_owned()),
+        });
+      }
+      (None, None) => {}
+    }
+  }
+
+  // Render three-tone highlighted SVGs if requested.
+  if (opts.render_svg_dir.is_some() || opts.render_svg_file.is_some()) && !pending_svgs.is_empty() {
+    if opts.render_svg_dir.is_none() && opts.render_svg_file.is_some() && pending_svgs.len() > 1 {
+      return Err(format!(
+        "--render-svg targets a single file, but {} architecture files changed; use --render-svg-dir <DIR> instead",
+        pending_svgs.len()
+      ));
+    }
+
+    let eng = match engine.as_mut() {
+      Some(e) => e,
+      None => {
+        engine = Some(engine_factory()?);
+        engine
+          .as_mut()
+          .ok_or_else(|| "failed initializing render engine".to_owned())?
+      }
+    };
+
+    for (entry_idx, new_doc, diff) in pending_svgs {
+      let target_path = if let Some(dir) = &opts.render_svg_dir {
+        dir.join(sanitize_svg_filename(&entries[entry_idx].path))
+      } else if let Some(single) = &opts.render_svg_file {
+        single.clone()
+      } else {
+        continue;
+      };
+
+      let rendered = render_diff_svg(eng, &new_doc, &diff, opts.theme).map_err(|e| {
+        format!(
+          "failed rendering diff SVG for '{}': {e}",
+          entries[entry_idx].path
+        )
+      })?;
+      if let Some(parent) = target_path.parent()
+        && !parent.as_os_str().is_empty()
+      {
+        fs::create_dir_all(parent)
+          .map_err(|e| format!("failed creating output dir '{}': {e}", parent.display()))?;
+      }
+      fs::write(&target_path, rendered.svg.as_bytes())
+        .map_err(|e| format!("failed writing '{}': {e}", target_path.display()))?;
+      entries[entry_idx].rendered_svg = Some(RenderedSvgMeta {
+        path: target_path.display().to_string(),
+        width: rendered.width,
+        height: rendered.height,
+      });
+    }
+  }
+
+  let scanned_files = entries.len();
+  let mut changed_files = 0usize;
+  let mut breaking_files = 0usize;
+  let mut total_added = 0usize;
+  let mut total_modified = 0usize;
+  let mut total_removed = 0usize;
+  let mut total_breaking = 0usize;
+
+  for entry in &entries {
+    if entry.has_changes {
+      changed_files += 1;
+    }
+    if entry.has_breaking {
+      breaking_files += 1;
+    }
+    if let Some(d) = &entry.diff {
+      total_added += d.counts.total_added();
+      total_modified += d.counts.total_modified();
+      total_removed += d.counts.total_removed();
+      total_breaking += d.counts.breaking_changes;
+    }
+  }
+
+  Ok(GitDiffReport {
+    ok: true,
+    range: opts.range.clone(),
+    base_ref: resolved.base_label,
+    head_ref: resolved.head_label,
+    has_changes: changed_files > 0,
+    has_breaking: breaking_files > 0,
+    scanned_files,
+    changed_files,
+    breaking_files,
+    total_added,
+    total_modified,
+    total_removed,
+    total_breaking,
+    files: entries,
+  })
+}
+
+impl GitDiffReport {
+  /// Formats a concise terminal report across all scanned architecture sources.
+  #[must_use]
+  pub(crate) fn format_text(&self) -> String {
+    let mut out = String::new();
+    if !self.has_changes {
+      let _ = writeln!(
+        out,
+        "No semantic architecture changes in Git range '{}' ({} file(s) scanned).",
+        self.range, self.scanned_files
+      );
+      return out;
+    }
+
+    let brk = if self.has_breaking {
+      format!(" [BREAKING: {}]", self.total_breaking)
+    } else {
+      String::new()
+    };
+    let _ = writeln!(
+      out,
+      "SpecDraw Git Architecture Diff ({}): {} changed file(s), +{} added, ~{} modified, -{} removed{brk}",
+      self.range, self.changed_files, self.total_added, self.total_modified, self.total_removed
+    );
+
+    for entry in &self.files {
+      if !entry.has_changes {
+        continue;
+      }
+      let _ = writeln!(
+        out,
+        "\n=== {} [{} | {}] ===",
+        entry.path, entry.source_kind, entry.status
+      );
+      out.push_str(&entry.summary_text);
+      if let Some(svg) = &entry.rendered_svg {
+        let _ = writeln!(
+          out,
+          "Wrote highlighted diff SVG: {} ({}x{})",
+          svg.path, svg.width, svg.height
+        );
+      }
+    }
+    out
+  }
+
+  /// Formats a GitHub-flavored Markdown report ready for PR comments and job summaries.
+  #[must_use]
+  pub(crate) fn format_markdown(&self) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "## SpecDraw Architecture Diff (`{}`)\n", self.range);
+
+    if !self.has_changes {
+      let _ = writeln!(
+        out,
+        "No semantic architecture changes detected across {} scanned file(s).",
+        self.scanned_files
+      );
+      return out;
+    }
+
+    if self.has_breaking {
+      let _ = writeln!(
+        out,
+        "> [!WARNING]\n> **{} breaking architecture change(s)** detected across **{}** file(s) (removed services, tables, columns, endpoints, or public members).\n",
+        self.total_breaking, self.breaking_files
+      );
+    }
+
+    let _ = writeln!(
+      out,
+      "**Summary:** {} file(s) changed · **+{}** added · **~{}** modified · **-{}** removed{}\n",
+      self.changed_files,
+      self.total_added,
+      self.total_modified,
+      self.total_removed,
+      if self.has_breaking {
+        format!(" · **{} breaking**", self.total_breaking)
+      } else {
+        String::new()
+      }
+    );
+
+    out.push_str("| File | Source | Kind | +Added | ~Modified | -Removed | Breaking |\n");
+    out.push_str("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n");
+    for entry in &self.files {
+      if !entry.has_changes {
+        continue;
+      }
+      let (kind_str, add, mod_n, rem, brk) = match &entry.diff {
+        Some(d) => (
+          d.new_kind.as_str(),
+          d.counts.total_added(),
+          d.counts.total_modified(),
+          d.counts.total_removed(),
+          d.counts.breaking_changes,
+        ),
+        None => ("-", 0, 0, 0, 0),
+      };
+      let brk_cell = if brk > 0 {
+        format!("**YES ({brk})**")
+      } else {
+        "No".to_owned()
+      };
+      let _ = writeln!(
+        out,
+        "| `{}` | `{}` | `{}` | +{} | ~{} | -{} | {} |",
+        entry.path, entry.source_kind, kind_str, add, mod_n, rem, brk_cell
+      );
+    }
+
+    for entry in &self.files {
+      if !entry.has_changes {
+        continue;
+      }
+      let badge = if entry.has_breaking {
+        " — BREAKING"
+      } else {
+        ""
+      };
+      let _ = writeln!(
+        out,
+        "\n<details>\n<summary><code>{}</code> ({}{})</summary>\n",
+        entry.path, entry.source_kind, badge
+      );
+      if let Some(note) = &entry.note {
+        let _ = writeln!(out, "_{note}_\n");
+      }
+      let safe_summary = entry.summary_text.replace("```", "` ` `");
+      let _ = writeln!(out, "```text\n{}\n```", safe_summary.trim_end());
+      if let Some(svg) = &entry.rendered_svg {
+        let _ = writeln!(
+          out,
+          "\nVisual diff SVG: `{}` ({}x{})",
+          svg.path, svg.width, svg.height
+        );
+      }
+      out.push_str("\n</details>\n");
+    }
+
+    out
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn detects_all_supported_git_source_types_and_ignores_non_arch_files() {
+    assert_eq!(
+      detect_source_kind("docs/system.specdraw.yaml", "", None),
+      Some(SourceKind::SpecDrawIr)
+    );
+    assert_eq!(
+      detect_source_kind(
+        "db/schema.sql",
+        "CREATE TABLE users (id INT PRIMARY KEY);",
+        None
+      ),
+      Some(SourceKind::External(ImportFormat::Sql))
+    );
+    assert_eq!(
+      detect_source_kind("db/seed.sql", "INSERT INTO users VALUES (1);", None),
+      None
+    );
+    assert_eq!(
+      detect_source_kind(
+        "prisma/schema.prisma",
+        "model User {\n  id String @id\n}",
+        None
+      ),
+      Some(SourceKind::External(ImportFormat::Prisma))
+    );
+    assert_eq!(
+      detect_source_kind(
+        "docker-compose.yml",
+        "services:\n  api:\n    image: nginx",
+        None
+      ),
+      Some(SourceKind::External(ImportFormat::Compose))
+    );
+    assert_eq!(
+      detect_source_kind("Cargo.toml", "[package]\nname = \"demo\"", None),
+      Some(SourceKind::External(ImportFormat::Cargo))
+    );
+    assert_eq!(
+      detect_source_kind(
+        "api/openapi.yaml",
+        "openapi: 3.1.0\ninfo:\n  title: API",
+        None
+      ),
+      Some(SourceKind::External(ImportFormat::OpenApi))
+    );
+    assert_eq!(
+      detect_source_kind(".github/workflows/ci.yml", "name: CI\non: push", None),
+      None
+    );
+    assert_eq!(detect_source_kind("README.md", "# Hello", None), None);
+  }
+
+  #[test]
+  fn parses_nul_delimited_git_name_status_including_renames() {
+    let raw =
+      b"M\0docs/arch.specdraw.yaml\0R100\0db/old.sql\0db/new.sql\0A\0prisma/schema.prisma\0";
+    let parsed = parse_nul_name_status(raw).expect("parse git -z");
+    assert_eq!(parsed.len(), 3);
+    assert_eq!(parsed[0].status_code, "M");
+    assert_eq!(parsed[0].path, "docs/arch.specdraw.yaml");
+    assert_eq!(parsed[1].status_code, "R100");
+    assert_eq!(parsed[1].old_path.as_deref(), Some("db/old.sql"));
+    assert_eq!(parsed[1].path, "db/new.sql");
+    assert_eq!(parsed[2].status_code, "A");
+    assert_eq!(parsed[2].path, "prisma/schema.prisma");
+  }
+}

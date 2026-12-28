@@ -860,6 +860,69 @@ pub fn diff_documents(old_doc: &Document, new_doc: &Document) -> DiagramDiff {
   }
 }
 
+/// Builds a [`DiagramDiff`] representing a newly introduced architecture document
+/// where every group, node, and edge in `new_doc` is classified as added.
+#[must_use]
+pub fn diff_added_document(new_doc: &Document) -> DiagramDiff {
+  let kind = new_doc.kind();
+  let empty = SemanticSnapshot::default();
+  let new_snap = extract_snapshot(new_doc);
+  let groups = diff_groups(&empty.groups, &new_snap.groups);
+  let nodes = diff_nodes(&empty.nodes, &new_snap.nodes, kind);
+  let edges = diff_edges(&empty.edges, &new_snap.edges);
+  let counts = DiffCounts {
+    groups_added: groups.added.len(),
+    nodes_added: nodes.added.len(),
+    edges_added: edges.added.len(),
+    ..DiffCounts::default()
+  };
+  let has_changes = !groups.is_empty() || !nodes.is_empty() || !edges.is_empty();
+  DiagramDiff {
+    has_changes,
+    has_breaking: false,
+    old_kind: kind,
+    new_kind: kind,
+    kind_changed: false,
+    meta_changes: Vec::new(),
+    groups,
+    nodes,
+    edges,
+    counts,
+  }
+}
+
+/// Builds a [`DiagramDiff`] representing a deleted architecture document where
+/// every group, node, and edge in `old_doc` is classified as removed (breaking).
+#[must_use]
+pub fn diff_removed_document(old_doc: &Document) -> DiagramDiff {
+  let kind = old_doc.kind();
+  let old_snap = extract_snapshot(old_doc);
+  let empty = SemanticSnapshot::default();
+  let groups = diff_groups(&old_snap.groups, &empty.groups);
+  let nodes = diff_nodes(&old_snap.nodes, &empty.nodes, kind);
+  let edges = diff_edges(&old_snap.edges, &empty.edges);
+  let breaking_changes = (nodes.removed.len() + edges.removed.len()).max(1);
+  let counts = DiffCounts {
+    groups_removed: groups.removed.len(),
+    nodes_removed: nodes.removed.len(),
+    edges_removed: edges.removed.len(),
+    breaking_changes,
+    ..DiffCounts::default()
+  };
+  DiagramDiff {
+    has_changes: true,
+    has_breaking: true,
+    old_kind: kind,
+    new_kind: kind,
+    kind_changed: false,
+    meta_changes: Vec::new(),
+    groups,
+    nodes,
+    edges,
+    counts,
+  }
+}
+
 fn push_meta_change(
   out: &mut Vec<FieldChange>,
   field: &str,
