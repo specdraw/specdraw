@@ -520,6 +520,6 @@
   - 在 `.github/workflows/release.yml` 接入按仓库 Secret 条件触发的自动上架 Job：`VSCE_PAT` 发布至 VS Code Marketplace、`OVSX_PAT` 发布至 Open VSX（缺 Secret 时安全跳过不阻断主发版）
   - 新增 Homebrew Formula（`specdraw` CLI）与 Cask（macOS `SpecDraw.app`）渲染模板与校验脚本，支持 Release 自动同步 SHA-256 至独立 Tap 仓库（`specdraw/homebrew-tap`，按 `HOMEBREW_TAP_TOKEN` 条件触发）
   - 同步中英文 `README`、`crates/specdraw-cli/README.md` 与 `editors/vscode/README.md` 的一键安装指引
-- [ ] **S23.5**: 完成 Stage 23 全仓门禁、文档/Skill 同步与 `v0.13.0` 发布准备
+- [x] **S23.5** *(DONE)*: 完成 Stage 23 全仓门禁、文档/Skill 同步与 `v0.13.0` 发布准备（提交 `420dfff`；版本升至 `0.13.0`，重编 `specdraw_core.wasm` 实测 `3.24 MiB` / gzip `1.15 MiB` 零 `<foreignObject>`，同步 `CHANGELOG`/`vision-and-roadmap`/`README`/`SKILL.md`/`ir-quickref`，全仓 294 项 Rust 测试 + `wasm` 测试、`fmt`/`clippy -D warnings`/`rustdoc -D warnings`、双 `wasm32`、4 套 JS/脚本测试、VS Code 真机 6/6 测试、MIT `LICENSE`/`THIRD_PARTY_NOTICES.md` 打包校验与 `cargo publish --dry-run --locked -p specdraw-core` 全绿，待用户确认推送 PR、合入 `main` 并发布 `v0.13.0`）
   - 升级工作区与 `editors/vscode/package.json` 版本至 `0.13.0`，重编 WASM，同步更新 `CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/`
   - 全绿通过全仓 6 项强制门禁、JS / VS Code / Git Diff 集成测试、`cargo package --list` MIT 合规检查与 `cargo publish --dry-run --locked`，经用户确认后合入并发布 `v0.13.0`
