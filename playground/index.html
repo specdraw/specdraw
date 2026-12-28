@@ -923,6 +923,8 @@
     /* Native Modal Mermaid Dialog with Highlighted Code Editor */
     dialog.mermaid-dialog {
       inline-size: min(680px, calc(100vw - 28px));
+      max-block-size: calc(100dvh - 32px);
+      overflow: auto;
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 0;
@@ -963,7 +965,10 @@
       line-height: 1.45;
     }
     .mermaid-editor-shell {
+      flex: 0 0 248px;
       block-size: 248px;
+      min-block-size: 160px;
+      max-block-size: 40dvh;
       border: 1px solid var(--border);
       border-radius: 8px;
     }
@@ -1099,7 +1104,7 @@
         <option value="marked" data-i18n="flowMarked">Flow: Marked</option>
         <option value="off" data-i18n="flowOff">Flow: Off</option>
       </select>
-      <button id="import-mmd-btn" type="button" data-i18n="importMermaid" title="Import Mermaid, SQL DDL, Cargo.toml, or OpenAPI 3.x">Import</button>
+      <button id="import-mmd-btn" type="button" data-i18n="importMermaid" title="Import Mermaid, SQL, Prisma, Docker Compose, Cargo, or OpenAPI">Import</button>
       <button id="share-link-btn" type="button" data-i18n="shareLink">Share</button>
       <button id="export-btn" class="primary export-trigger" type="button" popovertarget="export-panel">
         <span data-i18n="exportMenu">Export</span>
@@ -1205,7 +1210,7 @@
 
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-card">
-      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .json, .mmd, .sql, Cargo.toml, or OpenAPI</h2>
+      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .json, .mmd, .sql, .prisma, compose.yaml, Cargo.toml, or OpenAPI</h2>
       <p data-i18n="dropHintDesc">Parsed locally in WebAssembly — zero files uploaded.</p>
     </div>
   </div>
@@ -1307,7 +1312,7 @@
     const MERMAID_SAMPLES = {
       flow: 'flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| pay{Risk Check}\n  pay -->|Low| db[(Orders DB)]\n  pay -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> finish([Complete])',
       seq: 'sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  participant DB as Postgres\n  User->>API: POST /orders\n  activate API\n  API->>DB: INSERT order\n  DB-->>API: order_id\n  API-->>User: 201 Created\n  deactivate API',
-      mindmap: 'mindmap\n  root((SpecDraw))\n    ir[Declarative IR]\n      :::blue\n      YAML / JSON Lossless\n      JSON Schema 2020-12\n    core{{Pure-Rust Engine}}\n      :::teal\n      cosmic-text Typography\n      8px A* Orthogonal Routing\n    agent)AI Agent Loop(\n      :::purple\n      CLI + stdio MCP\n      8-Gate Geometric Lint',
+      mindmap: 'mindmap\n  root((SpecDraw))\n    ir[Declarative IR]\n      :::blue\n      YAML / JSON Lossless\n      JSON Schema 2020-12\n      Semantic Diff\n    core{{Pure-Rust Engine}}\n      :::teal\n      cosmic-text Typography\n      8px A* Orthogonal Routing\n      Built-in Tech Icons\n    agent)AI Agent Loop(\n      :::purple\n      CLI + stdio MCP\n      8-Gate Geometric Lint\n      6 External Importers\n    studio(Desktop Studio)\n      :::orange\n      Dioxus 0.7 Native\n      WASM Playground\n      VS Code Live Preview',
       class: 'classDiagram\n  direction TB\n  namespace domain {\n    class Order {\n      +id: OrderId\n      -total_cents: i64\n      +mark_paid(tx_id: String)\n    }\n    class OrderItem {\n      <<struct>>\n      +sku: String\n      +qty: u32\n    }\n  }\n  class PaymentGateway {\n    <<interface>>\n    +charge(req: ChargeReq) Receipt\n  }\n  PaymentGateway <|.. StripeAdapter : implements\n  Order "1" *-- "1..*" OrderItem : owns\n  Order ..> PaymentGateway : invokes',
       er: 'erDiagram\n  direction TB\n  ORGANIZATIONS["Tenant"] {\n    uuid id PK\n    varchar(64) slug UK\n  }\n  SUBSCRIPTIONS["Active Plan"] {\n    uuid id PK\n    uuid org_id FK\n    timestamptz renew_at "nullable"\n  }\n  INVOICES["Billing"] {\n    uuid id PK\n    uuid sub_id FK\n    bigint amount_cents\n  }\n  ORGANIZATIONS ||--o{ SUBSCRIPTIONS : owns\n  SUBSCRIPTIONS ||--o{ INVOICES : generates',
       state: 'stateDiagram-v2\n  direction TB\n  [*] --> Created\n  state "Payment Phase" as Payment {\n    Authorizing --> Authorizing : retry [attempts < 3] / switchChannel()\n    state PayCheck <<choice>>\n    Authorizing --> PayCheck : webhook_recv\n    PayCheck --> Paid : [verified == true]\n  }\n  Created --> Authorizing : submit_pay\n  PayCheck --> Cancelled : [timeout]\n  Paid --> Fulfilled : ship_confirmed\n  Fulfilled --> [*]\n  Cancelled --> [*]\n  classDef ok fill:#dcfce7\n  class Paid,Fulfilled ok',
@@ -1316,7 +1321,7 @@
       sql: '-- PostgreSQL Multi-Tenant Billing Schema\nCREATE TABLE organizations (\n  id UUID PRIMARY KEY,\n  slug VARCHAR(64) NOT NULL UNIQUE,\n  name VARCHAR(120) NOT NULL\n);\n\nCREATE TABLE users (\n  id UUID PRIMARY KEY,\n  email VARCHAR(255) NOT NULL UNIQUE,\n  display_name VARCHAR(120) NOT NULL\n);\n\nCREATE TABLE memberships (\n  org_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  role VARCHAR(32) NOT NULL DEFAULT \'member\',\n  PRIMARY KEY (org_id, user_id)\n);\n\nCREATE TABLE subscriptions (\n  id UUID PRIMARY KEY,\n  org_id UUID NOT NULL UNIQUE REFERENCES organizations(id),\n  plan_code VARCHAR(32) NOT NULL,\n  renews_at TIMESTAMPTZ\n);\n\nCREATE TABLE invoices (\n  id UUID PRIMARY KEY,\n  subscription_id UUID NOT NULL REFERENCES subscriptions(id),\n  amount_cents BIGINT NOT NULL,\n  paid_at TIMESTAMPTZ\n);',
       prisma: 'datasource db {\n  provider = "postgresql"\n}\n\nmodel Organization {\n  id           String        @id @default(uuid())\n  slug         String        @unique\n  name         String\n  subscription Subscription?\n  projects     Project[]\n}\n\nmodel Subscription {\n  id       String       @id @default(uuid())\n  orgId    String       @unique\n  plan     String\n  org      Organization @relation(fields: [orgId], references: [id])\n  invoices Invoice[]\n}\n\nmodel Invoice {\n  id             String       @id @default(uuid())\n  subscriptionId String\n  amountCents    Int\n  subscription   Subscription @relation(fields: [subscriptionId], references: [id])\n}\n\nmodel Project {\n  id    String       @id @default(uuid())\n  orgId String\n  name  String\n  org   Organization @relation(fields: [orgId], references: [id])\n}\n',
       compose: 'name: cloud-ai-platform\nservices:\n  envoy-edge:\n    image: envoyproxy/envoy:v1.31-latest\n    ports: ["443:8443"]\n    depends_on: [api-gateway]\n  api-gateway:\n    image: ghcr.io/acme/rust-api:1.4\n    depends_on:\n      agent-runtime: { condition: service_healthy }\n      redis-cache: { condition: service_healthy }\n      postgres-db: { condition: service_healthy }\n  agent-runtime:\n    build: ./services/agent-python\n    depends_on: [vllm-inference, kafka-bus, qdrant-vector]\n  vllm-inference:\n    image: vllm/vllm-openai:v0.6.4\n  kafka-bus:\n    image: bitnami/kafka:3.8\n  redis-cache:\n    image: redis:7.4-alpine\n  postgres-db:\n    image: postgres:16-alpine\n  qdrant-vector:\n    image: qdrant/qdrant:v1.12\n',
-      cargo: '[workspace]\nmembers = [\n  "crates/core-engine",\n  "crates/api-server",\n  "crates/worker-jobs",\n  "crates/cli-tool",\n]\nresolver = "2"\n\n[workspace.dependencies]\ntokio = "1"\nserde = "1"\nsqlx = "0.8"\naxum = "0.8"\nreqwest = "0.12"\n',
+      cargo: '[package]\nname = "commerce-gateway"\nversion = "0.11.0"\nedition = "2024"\n\n[dependencies]\ncommerce-core = { path = "../commerce-core" }\ncommerce-auth = { path = "../commerce-auth" }\naxum = "0.8"\ntokio = "1.42"\nsqlx = "0.8"\nserde = "1.0"\n',
       openapi: 'openapi: 3.1.0\ninfo:\n  title: Commerce API\n  version: 2.0.0\nservers:\n  - url: https://api.commerce.dev/v2\nsecurity:\n  - bearerAuth: []\npaths:\n  /v2/orders:\n    post:\n      tags: [Orders]\n      operationId: createOrder\n      requestBody:\n        content:\n          application/json:\n            schema:\n              $ref: \'#/components/schemas/OrderRequest\'\n      responses:\n        \'201\':\n          description: Created\n          content:\n            application/json:\n              schema:\n                $ref: \'#/components/schemas/Order\'\n        \'400\':\n          description: Invalid payload\n  /v2/payments/charge:\n    post:\n      tags: [Payments]\n      operationId: chargePayment\n      responses:\n        \'200\':\n          description: Authorized\n          content:\n            application/json:\n              schema:\n                $ref: \'#/components/schemas/Receipt\'\ncomponents:\n  securitySchemes:\n    bearerAuth:\n      type: http\n      scheme: bearer\n  schemas:\n    OrderRequest: { type: object }\n    Order: { type: object }\n    Receipt: { type: object }',
     };
 
@@ -2342,7 +2347,7 @@
         const text = await file.text();
         const lower = file.name.toLowerCase();
         if (lower.endsWith('.mmd') || lower.endsWith('.mermaid')) {
-          importMermaidSource(text, { enhance: true, asArch: false, formatCode: 1, closeDialog: false });
+          importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 1, closeDialog: false });
         } else if (lower.endsWith('.sql') || lower.endsWith('.ddl')) {
           importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 2, closeDialog: false });
         } else if (lower.endsWith('.prisma')) {
