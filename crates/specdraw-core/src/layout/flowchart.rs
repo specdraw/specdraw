@@ -18,6 +18,7 @@ use crate::ir::{
   DiagramKind, Document, FlowDirection, FlowGroup, FlowNode, FlowShape, FlowchartDiagram,
   ResolvedOverrides, Tone, deterministic_edge_key,
 };
+use crate::layout::layered::{GroupSepBox, separate_groups_and_foreign_nodes};
 use crate::lint::{LintEdge, LintGroup, LintLabel, LintNode, LintScene, TextBoxCheck};
 use crate::render::RenderTarget;
 use crate::render::icons;
@@ -323,10 +324,13 @@ pub fn render_flowchart(
       // top-row nodes inside narrow single-column subgraphs stays clear of the header obstacle.
       let pad_top = SUBGRAPH_HEADER_H + 26.0;
       let pad_bot = 18.0;
-      let min_x = union.x - pad_x;
+      let base_min_x = union.x - pad_x;
+      let base_max_x = union.right() + pad_x;
+      let title_min_w = f64::from(title_shaped.max_line_width) + 44.0;
+      let extra_w = (title_min_w - (base_max_x - base_min_x)).max(0.0);
+      let min_x = base_min_x - extra_w * 0.5;
+      let max_x = base_max_x + extra_w * 0.5;
       let min_y = union.y - pad_top;
-      let max_x =
-        (union.right() + pad_x).max(min_x + f64::from(title_shaped.max_line_width) + 36.0);
       let max_y = union.bottom() + pad_bot;
       // Blend with dagre's reserved box without overflowing past dagre's outer separation.
       Rect::new(
@@ -349,9 +353,41 @@ pub fn render_flowchart(
     });
   }
 
-  // Ensure parent subgraphs strictly enclose child subgraphs with clear nested padding.
-  // Process bottom-up (deepest first).
+  // Ensure parent subgraphs strictly enclose child subgraphs with clear nested padding,
+  // then separate any sibling subgraphs or foreign nodes overlapping due to long group titles.
   enclose_nested_flow_groups(&mut raw_groups);
+  if !raw_groups.is_empty() {
+    let mut node_rect_map: HashMap<String, Rect> = raw_nodes
+      .iter()
+      .map(|n| (n.node.id.clone(), n.rect))
+      .collect();
+    let mut sep_boxes: Vec<GroupSepBox> = raw_groups
+      .iter()
+      .map(|g| GroupSepBox {
+        id: g.group.id.clone(),
+        parent: g.group.parent.clone(),
+        depth: g.depth,
+        rect: g.rect,
+        member_ids: g.member_ids.clone(),
+      })
+      .collect();
+    separate_groups_and_foreign_nodes(
+      &mut sep_boxes,
+      &mut node_rect_map,
+      flow.direction,
+      16.0,
+      SUBGRAPH_HEADER_H + 10.0,
+      16.0,
+    );
+    for n in &mut raw_nodes {
+      if let Some(&r) = node_rect_map.get(&n.node.id) {
+        n.rect = r;
+      }
+    }
+    for (gr, sb) in raw_groups.iter_mut().zip(sep_boxes) {
+      gr.rect = sb.rect;
+    }
+  }
 
   // 4a. Normalize pure semantic coordinates onto the base canvas.
   let has_corridor = flow.edges.iter().any(|e| e.corridor.is_some());
@@ -1331,5 +1367,129 @@ diagram:
         assert!(rendered.svg.contains(&format!(r#"data-node="{id}""#)));
       }
     }
+  }
+
+  #[test]
+  fn long_title_sibling_subgraphs_separate_cleanly_in_tb_and_lr_without_boundary_violations() {
+    let yaml = r#"version: "0.1"
+meta:
+  slug: "dual-branch-long-titles"
+  title: "`360°-JEPA` Dual-Branch Long-Title Subgraph Regression"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  groups:
+    - id: "sg_student"
+      title: "Student 可训练分支（旋转掩码 256×512 ERP）"
+      tone: "blue"
+    - id: "sg_teacher"
+      title: "Teacher EMA 动量分支（直立完整 384×768 ERP · Stop-Grad）"
+      tone: "purple"
+  nodes:
+    - id: "pano_in"
+      label: "无标注 360° 全景图 I: S² → R³"
+      shape: "start"
+    - id: "ctx_view"
+      label: "随机 SO(3) 旋转 + 50% 掩码"
+      group: "sg_student"
+    - id: "student_enc"
+      label: "未修改预训练 ViT 编码器 f_θ"
+      group: "sg_student"
+    - id: "tgt_view"
+      label: "规范直立完整全景图"
+      group: "sg_teacher"
+    - id: "teacher_enc"
+      label: "EMA 动量教师编码器 f_ξ"
+      group: "sg_teacher"
+    - id: "ray_align"
+      label: "u_i^T = R_T⁻¹ R_S u_i"
+      shape: "subroutine"
+    - id: "frozen_deploy"
+      label: "丢弃 Teacher 与 Predictor，冻结导出原 ViT"
+      subtitle: "恒定 335.81 GFLOPs 零增量 · 15/16 骨干提点\n旋转 mIoU +17.81 · 极区语义保持 >10×"
+      shape: "end"
+  edges:
+    - { from: "pano_in", to: "ctx_view", kind: "main" }
+    - { from: "pano_in", to: "tgt_view" }
+    - { from: "ctx_view", to: "student_enc", kind: "main" }
+    - { from: "tgt_view", to: "teacher_enc" }
+    - { from: "student_enc", to: "teacher_enc", label: "EMA m=0.996", kind: "dashed" }
+    - { from: "teacher_enc", to: "ray_align" }
+    - { from: "student_enc", to: "frozen_deploy", kind: "main" }
+    - { from: "ray_align", to: "frozen_deploy" }
+"#;
+    let mut engine = Engine::bundled();
+    for dir in [FlowDirection::Tb, FlowDirection::Lr] {
+      let mut doc = Document::from_yaml(yaml).expect("parse dual-branch flowchart");
+      if let Diagram::Flowchart(ref mut fc) = doc.diagram {
+        fc.direction = dir;
+      }
+      let rendered = engine.render(&doc).expect("render dual-branch flowchart");
+      assert!(
+        rendered.report.ok,
+        "direction {dir:?} failed lint: {:?}",
+        rendered.report.diagnostics
+      );
+      assert_eq!(
+        rendered.report.error_count, 0,
+        "direction {dir:?} had errors: {:?}",
+        rendered.report.diagnostics
+      );
+      assert_eq!(rendered.scene.groups.len(), 2);
+      assert!(
+        !rendered.scene.groups[0]
+          .rect
+          .intersects_with_gap(&rendered.scene.groups[1].rect, 12.0),
+        "sibling subgraphs must maintain >= 12px gap under {dir:?}: {:?} vs {:?}",
+        rendered.scene.groups[0].rect,
+        rendered.scene.groups[1].rect
+      );
+    }
+  }
+
+  #[test]
+  fn layered_long_title_sibling_packages_separate_cleanly_without_overlap() {
+    let yaml = r#"version: "0.1"
+meta:
+  slug: "class-long-pkg-titles"
+  title: "Long-Title Sibling Packages Regression"
+diagram:
+  kind: "class"
+  direction: "tb"
+  packages:
+    - id: "pkg_a"
+      title: "Student Trainable Domain Package (High-Throughput Write Path · v2)"
+      tone: "blue"
+    - id: "pkg_b"
+      title: "Teacher Momentum Read-Model Package (Async Snapshot Materializer · Stop-Write)"
+      tone: "purple"
+  classes:
+    - id: "c_in"
+      name: "Gateway"
+    - id: "c_a"
+      name: "Command"
+      package: "pkg_a"
+    - id: "c_b"
+      name: "Projection"
+      package: "pkg_b"
+  relations:
+    - { from: "c_in", to: "c_a", kind: "dependency" }
+    - { from: "c_in", to: "c_b", kind: "dependency" }
+    - { from: "c_a", to: "c_b", kind: "association", label: "sync" }
+"#;
+    let doc = Document::from_yaml(yaml).expect("parse class long-pkg");
+    let mut engine = Engine::bundled();
+    let rendered = engine.render(&doc).expect("render class long-pkg");
+    assert!(
+      rendered.report.ok,
+      "layered long-title sibling packages failed lint: {:?}",
+      rendered.report.diagnostics
+    );
+    assert_eq!(rendered.scene.groups.len(), 2);
+    assert!(
+      !rendered.scene.groups[0]
+        .rect
+        .intersects_with_gap(&rendered.scene.groups[1].rect, 12.0)
+    );
   }
 }
