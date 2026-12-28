@@ -99,8 +99,8 @@ pub fn render_flowchart(
     Vec::with_capacity(flow.nodes.len());
   for node in &flow.nodes {
     let has_icon = node.icon.as_deref().and_then(icons::lookup_icon).is_some();
-    let (extra_left, extra_right) = flow_node_text_insets(node.shape, has_icon);
-    let extra_w = extra_left + extra_right;
+    let (base_left, base_right) = flow_node_text_insets(node.shape, has_icon);
+    let base_extra_w = base_left + base_right;
     let extra_h = match node.shape {
       FlowShape::Database => 14.0,
       FlowShape::Decision => 8.0,
@@ -110,8 +110,13 @@ pub fn render_flowchart(
       _ => 0.0,
     };
     let explicit_w = overrides.nodes.get(&node.id).and_then(|o| o.width);
+    let est_pill_pad = match node.shape {
+      FlowShape::Start => 8.0,
+      FlowShape::End => 20.0,
+      _ => 0.0,
+    };
     let max_text_w = explicit_w
-      .map(|w| (w - NODE_PAD_X * 2.0 - extra_w).max(60.0))
+      .map(|w| (w - NODE_PAD_X * 2.0 - base_extra_w - est_pill_pad).max(60.0))
       .unwrap_or(200.0) as f32;
 
     let label_shaped = text_engine.shape(&node.label, title_style, Some(max_text_w));
@@ -131,12 +136,13 @@ pub fn render_flowchart(
         .as_ref()
         .map_or(0.0, |s| 3.0 + f64::from(s.total_height));
 
-    let w = snap_to_grid(
-      explicit_w
-        .unwrap_or(text_w + NODE_PAD_X * 2.0 + extra_w)
-        .max(128.0),
-    );
-    let h = snap_to_grid((text_h + NODE_PAD_Y * 2.0 + extra_h).max(48.0));
+    let h = ceil_to_grid((text_h + NODE_PAD_Y * 2.0 + extra_h).max(48.0));
+    let (extra_left, extra_right) = flow_node_effective_insets(node.shape, has_icon, h, text_h);
+    let extra_w = extra_left + extra_right;
+    let w = match explicit_w {
+      Some(ew) => snap_to_grid(ew.max(64.0)),
+      None => ceil_to_grid((text_w + NODE_PAD_X * 2.0 + extra_w).max(128.0)),
+    };
 
     measured_nodes.push((node, w, h, label_shaped, sub_shaped));
   }
@@ -806,16 +812,21 @@ fn build_lint_scene(
       .as_deref()
       .and_then(icons::lookup_icon)
       .is_some();
-    let (extra_left, extra_right) = flow_node_text_insets(pn.node.shape, has_icon);
-    let extra_w = extra_left + extra_right;
-    let avail_w = (pn.rect.w - NODE_PAD_X * 2.0 - extra_w + 6.0) as f32;
     let content_h =
       pn.label_shaped.total_height + pn.sub_shaped.as_ref().map_or(0.0, |s| 3.0 + s.total_height);
+    let (extra_left, extra_right) =
+      flow_node_effective_insets(pn.node.shape, has_icon, pn.rect.h, f64::from(content_h));
+    let extra_w = extra_left + extra_right;
+    let avail_w = (pn.rect.w - NODE_PAD_X * 2.0 - extra_w) as f32;
+    let measured_w = pn
+      .label_shaped
+      .max_line_width
+      .max(pn.sub_shaped.as_ref().map_or(0.0, |s| s.max_line_width));
 
     text_checks.push(TextBoxCheck {
       target_id: pn.node.id.clone(),
       role: "flowchart node",
-      measured_w: pn.label_shaped.max_line_width,
+      measured_w,
       measured_h: content_h,
       avail_w,
       avail_h: (pn.rect.h - 10.0) as f32,
@@ -972,7 +983,7 @@ fn render_flow_node(
 
   match pn.node.shape {
     FlowShape::Start => {
-      let rx = r.h * 0.5;
+      let rx = pill_corner_radius(r.h);
       canvas.push_raw(&format!(
         r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{}" stroke="{}" stroke-width="1.8"{shadow}/>"#,
         r.x, r.y, r.w, r.h, pal.fill, pal.accent
@@ -980,7 +991,7 @@ fn render_flow_node(
       canvas.push_raw("\n");
     }
     FlowShape::End => {
-      let rx = r.h * 0.5;
+      let rx = pill_corner_radius(r.h);
       canvas.push_raw(&format!(
         r#"      <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{}" stroke="{}" stroke-width="2.0"{shadow}/>
       <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="none" stroke="{}" stroke-width="1.0" opacity="0.6"/>
@@ -1178,16 +1189,17 @@ fn render_flow_node(
     icons::render_icon_medallion(canvas, icon, cx, cy, 24.0, 15.0, pal);
   }
 
-  let (extra_left, extra_right) = flow_node_text_insets(pn.node.shape, has_icon);
-  let left_pad = NODE_PAD_X + extra_left;
-  let right_pad = NODE_PAD_X + extra_right;
-  let text_x = r.x + left_pad;
-  let text_w = (r.w - left_pad - right_pad).max(40.0);
   let title_h = f64::from(pn.label_shaped.total_height);
   let sub_h = pn
     .sub_shaped
     .as_ref()
     .map_or(0.0, |s| 3.0 + f64::from(s.total_height));
+  let (extra_left, extra_right) =
+    flow_node_effective_insets(pn.node.shape, has_icon, r.h, title_h + sub_h);
+  let left_pad = NODE_PAD_X + extra_left;
+  let right_pad = NODE_PAD_X + extra_right;
+  let text_x = r.x + left_pad;
+  let text_w = (r.w - left_pad - right_pad).max(40.0);
   let extra_top = match pn.node.shape {
     FlowShape::Database => 5.0,
     FlowShape::Cache => -2.0,
@@ -1221,6 +1233,48 @@ fn render_flow_node(
   }
 
   canvas.push_raw("    </g>\n");
+}
+
+fn ceil_to_grid(v: f64) -> f64 {
+  (v / 8.0).ceil() * 8.0
+}
+
+fn pill_corner_radius(h: f64) -> f64 {
+  (h * 0.5).min(28.0)
+}
+
+/// Exact horizontal inset required on each side of a `Start` / `End` capsule so the
+/// top and bottom text lines clear the rounded corner arc (and `End`'s 3.5px inner border).
+fn pill_horizontal_inset(shape: FlowShape, h: f64, text_h: f64) -> f64 {
+  let border_inset = match shape {
+    FlowShape::Start => 0.0,
+    FlowShape::End => 4.0,
+    _ => return 0.0,
+  };
+  let rx = (pill_corner_radius(h) - border_inset).max(4.0);
+  let top_clear = ((h - text_h) * 0.5 - border_inset).max(0.0);
+  let chord_inset = if top_clear >= rx {
+    0.0
+  } else {
+    let dy = rx - top_clear;
+    rx - (rx * rx - dy * dy).max(0.0).sqrt()
+  };
+  border_inset + chord_inset
+}
+
+fn flow_node_effective_insets(shape: FlowShape, has_icon: bool, h: f64, text_h: f64) -> (f64, f64) {
+  let (base_l, base_r) = flow_node_text_insets(shape, has_icon);
+  let pill = pill_horizontal_inset(shape, h, text_h);
+  if pill > 0.0 {
+    let left = if has_icon {
+      base_l + pill * 0.5
+    } else {
+      base_l + pill
+    };
+    (left, base_r + pill)
+  } else {
+    (base_l, base_r)
+  }
 }
 
 fn flow_shape_text_insets(shape: FlowShape) -> (f64, f64) {
@@ -1490,6 +1544,99 @@ diagram:
       !rendered.scene.groups[0]
         .rect
         .intersects_with_gap(&rendered.scene.groups[1].rect, 12.0)
+    );
+  }
+
+  #[test]
+  fn pill_capsule_caps_corner_radius_and_reverse_verifies_subtitle_text_overflow() {
+    use crate::diagnostics::DiagnosticCode;
+    use crate::ir::NodeOverride;
+
+    let yaml = r#"version: "0.1"
+meta:
+  slug: "pill-overflow-repro"
+  title: "Pill Capsule Multiline & Subtitle Overflow Check"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  nodes:
+    - id: "start_node"
+      label: "开始"
+      shape: "start"
+    - id: "end_node"
+      label: "冻结导出"
+      subtitle: "恒定 335.81 GFLOPs 零增量 · 15/16 骨干提点\n旋转 mIoU +17.81 · 极区语义保持 >10×"
+      shape: "end"
+  edges:
+    - { from: "start_node", to: "end_node", kind: "main" }
+"#;
+    let mut engine = Engine::bundled();
+
+    // 1. Default auto-sized multi-line End capsule caps rx at 28px and clears inner border cleanly.
+    let doc = Document::from_yaml(yaml).expect("parse pill repro");
+    let green = engine.render(&doc).expect("render auto pill");
+    assert!(
+      green.report.ok,
+      "auto-sized multiline end pill must pass lint: {:?}",
+      green.report.diagnostics
+    );
+    let end_rect = green
+      .scene
+      .nodes
+      .iter()
+      .find(|n| n.id == "end_node")
+      .expect("end_node rect")
+      .rect;
+    assert!(
+      end_rect.h >= 88.0,
+      "expected tall multiline pill, got h={}",
+      end_rect.h
+    );
+    assert!(
+      green.svg.contains(r#"rx="28.0""#),
+      "tall multiline end pill must cap corner radius at 28.0px"
+    );
+    assert!(
+      !green.svg.contains(r#"rx="56.0""#),
+      "tall multiline end pill must not render giant h/2 egg corner radius"
+    );
+
+    // 2. Reverse verification: keep `label` short ("结束" ~26px) while `subtitle` wraps
+    //    wider (~56px) than the capsule's curved chord interior (`avail_w ~38px` at width=88).
+    //    Previously missed because `build_lint_scene` ignored `sub_shaped.max_line_width`
+    //    and returned (0, 0) insets for `Start`/`End` pills.
+    let mut narrow_doc = doc;
+    if let Diagram::Flowchart(ref mut fc) = narrow_doc.diagram {
+      fc.nodes[1].label = "结束".into();
+      fc.nodes[1].subtitle = Some("恒定 335.81 GFLOPs 零增量 · 15/16 骨干提点".into());
+    }
+    narrow_doc.overrides.nodes.insert(
+      "end_node".into(),
+      NodeOverride {
+        width: Some(88.0),
+        ..NodeOverride::default()
+      },
+    );
+    let red = engine.render(&narrow_doc).expect("render cramped pill");
+    assert!(
+      !red.report.ok,
+      "cramped end pill subtitle must trigger TEXT_OVERFLOW"
+    );
+    assert!(
+      red.report.diagnostics.iter().any(|d| {
+        d.code == DiagnosticCode::TextOverflow && d.target_id.as_deref() == Some("end_node")
+      }),
+      "expected TEXT_OVERFLOW on end_node, got: {:?}",
+      red.report.diagnostics
+    );
+
+    // 3. Removing the cramped width override resolves TEXT_OVERFLOW -> GREEN.
+    narrow_doc.overrides.nodes.clear();
+    let fixed = engine.render(&narrow_doc).expect("render widened pill");
+    assert!(
+      fixed.report.ok,
+      "widened end pill must pass TEXT_OVERFLOW: {:?}",
+      fixed.report.diagnostics
     );
   }
 }
