@@ -491,7 +491,7 @@
   - 在 `crates/specdraw-core/src/routing.rs` 识别高扇出（`>= 3`）同源/同汇边，沿共享干线段合并通道并分配对称分支点与圆角转折，降低高密度架构图与流程图的平行线拥挤度（保持双向边分离、胶囊标签避让与端口朝向惩罚不退化）
   - 为 `fixtures/stress/` 全部 27 份高压语料建立确定性几何指标基线回归锁（校验 `errors == 0`、`crossings`、`total_bends`、`total_edge_length` 与画布面积上限，防后续布局/路由改动静默退化）
   - 补齐总线捆绑红→绿对比测试与典型高扇出图 2× PNG 视觉目检
-- [ ] **S22.7**: 增量拆解 Studio 巨型模块并补齐 Lint 面板一键「Auto-Fix」闭环
+- [x] **S22.7** *(DONE)*: 增量拆解 Studio 巨型模块并补齐 Lint 面板一键「Auto-Fix」闭环（提交 `a06398c`；将 `state/ops.rs`（184 KB）拆分为 `state/ops/{mod,selection,rename,node,edge,diagram}.rs`、将 `ui/inspector.rs`（275 KB）拆分为 `ui/inspector/{mod,document,multi_select,node,edge}.rs` 零多余转发壳层，接入 `specdraw_core::ir::fix_document` 实现单步原子 Undo 的一键 Auto-Fix 及双语 Lint/命令面板入口，全仓 289/289 测试、6 项门禁与脚本测试全绿）
   - 按真实变化边界将 `crates/specdraw-studio/src/ui/inspector.rs`（275 KB）拆分为 `inspector/{mod,node,edge,group,theme,document}.rs`，将 `crates/specdraw-studio/src/state/ops.rs`（184 KB）拆分为 `ops/{mod,node,edge,group,rename,diagram}.rs`（纯模块整理，严禁增加转发壳层）
   - 在 `specdraw-studio` Lint 诊断面板接入 `specdraw_core::fix::fix_document`，提供一键「Auto-Fix」安全自修按钮与修复摘要提示，整次修复封装为单步原子 Undo 历史记录（`⌘Z` 一键回退）
   - 补齐拆分零行为回归全套测试与 Auto-Fix 单步 Undo / 中英双语 `dioxus-ssr` 回归测试
