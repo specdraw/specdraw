@@ -10,14 +10,14 @@ Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknow
 
 ```toml
 [dependencies]
-specdraw-core = "0.10"
+specdraw-core = "0.11"
 ```
 
 For minimal WASM or custom-font builds without PNG/PDF exporters, JSON Schema, or bundled fonts:
 
 ```toml
 [dependencies]
-specdraw-core = { version = "0.10", default-features = false }
+specdraw-core = { version = "0.11", default-features = false }
 ```
 
 ## Quick Example
@@ -69,9 +69,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **Unified Edge Visual Styling**: Inline `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), custom `tone` / `#RRGGBB` `color`, and `override > inline > semantic default` resolution across connector-based kinds
 - **Spatial Stability & Conversion**: Backward-compatible absolute node pinning (`overrides.nodes.<id>.{x, y}`), deterministic Flowchart → Layered Architecture upgrade (`convert::convert_flowchart_to_arch`), and bounded IR numerics with cross-edge A\* scratch reuse
 - **On-Demand Rendering Targets**: `Engine::render_with_target` (`RenderTarget::{LintOnly, BrowserOnly, UsvgOnly, Dual}`) skips unused SVG serialization during `validate` and live interactive previews
-- **Deterministic Multi-Format Importers (`import::import_source`)**: Auto-detects (`--from auto`) and imports **Mermaid** (all 8 diagram kinds with `classDef`/`style`/`linkStyle`/v11 cloud shapes & `enhance`), **SQL DDL** (PostgreSQL / MySQL / SQLite → `er` with Crow's-Foot cardinality & join-table inference), **Cargo** (`cargo metadata` JSON & `Cargo.toml` → `arch` / `c4` with external tail folding), and **OpenAPI 3.x** (YAML/JSON → `arch` / `sequence`)
+- **Deterministic Multi-Format Importers (`import::import_source`)**: Auto-detects (`--from auto`) and imports **Mermaid** (all 8 diagram kinds with `classDef`/`style`/`linkStyle`/v11 cloud shapes & `enhance`), **Docker Compose** (`docker-compose.yml` / `compose.yaml` → `arch` / `c4` with automatic tech-stack icon matching), **Prisma Schema** (`schema.prisma` → `er` with Crow's-Foot cardinality & implicit M:N tables), **SQL DDL** (PostgreSQL / MySQL / SQLite → `er` with Crow's-Foot cardinality & join-table inference), **Cargo** (`cargo metadata` JSON & `Cargo.toml` → `arch` / `c4` with external tail folding), and **OpenAPI 3.x** (YAML/JSON → `arch` / `sequence`)
+- **Semantic Architecture Diff (`diff::diff_documents`, `diff::render_diff_svg`)**: Compares any two IR documents ignoring formatting whitespace and visual `overrides`, classifies added/removed/modified groups, nodes, ER columns, UML members & edges with breaking-change detection, and renders three-tone (`+ NEW` emerald / `~ MOD` amber / `- Removed` crimson) highlighted pure-SVG diff diagrams
 - **IR Validator 2.0 & Safe Auto-Fix**: Structured syntax diagnostics with exact `line`/`column`, `field_path`, and Damerau-Levenshtein `Did you mean` hints (`ir::syntax`), 6 AI semantic quality warnings (`DISCONNECTED_NODE`, `DUPLICATE_EDGE`, `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`, `PLACEHOLDER_TEXT`, `HIGH_EDGE_CROSSINGS`), compact topology `ValidationSummary`, and deterministic lossless `ir::fix_document`
-- **WASM Bridge (`--features wasm`)**: Exposes `wasm_validate` (`RenderTarget::LintOnly`), `wasm_render`, `wasm_convert_format` (YAML ↔ JSON), `wasm_import_source` (auto-detect Mermaid/SQL/Cargo/OpenAPI), `wasm_import_mermaid`, `wasm_import_mermaid_opts` (`enhance` / `as_arch`), and `wasm_convert_to_arch` with zero host imports and zero `'unsafe-eval'`
+- **WASM Bridge (`--features wasm`)**: Exposes `wasm_validate` (`RenderTarget::LintOnly`), `wasm_render`, `wasm_convert_format` (YAML ↔ JSON), `wasm_import_source` (auto-detect Mermaid/SQL/Cargo/OpenAPI/Compose/Prisma), `wasm_import_mermaid`, `wasm_import_mermaid_opts` (`enhance` / `as_arch`), and `wasm_convert_to_arch` with zero host imports and zero `'unsafe-eval'`
 
 ## Bundled Fonts & License
 

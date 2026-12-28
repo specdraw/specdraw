@@ -47,7 +47,7 @@
 | **核心自研（开源资产）** | 8px 网格 A* 正交避障路由 / 跨线桥 / 胶囊标签放置 | 自研（从 Python 工程化迁移至 Rust） | 填补现有 Rust layout crate 缺乏工程级正交路由的空白 |
 | **核心自研（开源资产）** | 思维导图双向 Tidy Tree + UML 时序图 + 架构泳道布局 | 自研 | Rust 生态高质量专用布局稀缺，且视觉反差最大 |
 
-### 当前版本（v0.10.x）明确不做与可执行重估条件
+### 当前版本（v0.11.x）明确不做与可执行重估条件
 
 > 注：原列为延期项的 **Studio 界面中英文双语切换（`en` / `zh-CN`）与独立设置中心** 已在 Stage 11 (`v0.6.0`) 完整落地；**Mermaid 单向导入** 已覆盖 8 类主流语法并落地 `--enhance` 与 `--as-arch` 升格。当前仍坚持以下克制边界：
 
@@ -74,7 +74,7 @@
 | **Stage 16** | `v0.8.0` 校验护栏与文档/IDE 生态 | 强化 AI 确定性 IR 校验闭环、打通 Markdown/DioxusPress 文档管线与 VS Code 零后端扩展 | IR 校验器 2.0（精准行列/`Did you mean`/语义质量告警/拓扑摘要/`--fix`/`wasm_validate`/Agent Hook）、`.specdraw` 可选别名、`specdraw md`（`--write`/`--check`）、`editors/vscode` 扩展与 `v0.8.0` 全平台发版 | 已交付（`v0.8.0`） |
 | **Stage 17** | `v0.9.0` 确定性代码/Schema 转图 | 让真实数据库/代码/接口规格确定性直出零幻觉出版级工程图 | `specdraw import --from auto`、SQL DDL → `er`、`Cargo.toml`/`cargo metadata` → `arch`/`c4`、OpenAPI 3.x → `sequence`/`arch` | 已交付（随 `v0.10.0` 发布） |
 | **Stage 18** | `v0.10.0` 审美护城河与高价值导出 | 拉开出版级视觉质感差距并打通汇报级可编辑交付物 | 内置 33 枚纯 SVG `<path>` 技术栈图标库（`icon`）、27 份全 9 图种高压复杂大图回归与路由精修、原生可编辑 DrawingML `.pptx` 矢量导出 | 已交付（`v0.10.0`） |
-| **Stage 19** | `v0.11.0` 多源生态闭环与语义架构 Diff | 补齐 Release/桌面/Playground 体验断层，扩展容器与 ORM 转图并落地 Git-Native 架构可视化 Diff | VS Code `.vsix` 自动化 Release + macOS 单机双 target 降并发、Studio/Playground 多源导入与图标样例对齐、`compose`（自动挂载技术栈图标）& `prisma` 导入器、`specdraw diff` + MCP + 三色高亮 Diff SVG | 已交付（待 `v0.11.0` 发布） |
+| **Stage 19** | `v0.11.0` 多源生态闭环与语义架构 Diff | 补齐 Release/桌面/Playground 体验断层，扩展容器与 ORM 转图并落地 Git-Native 架构可视化 Diff | VS Code `.vsix` 自动化 Release + macOS 单机双 target 降并发、Studio/Playground 多源导入与图标样例对齐、`compose`（自动挂载技术栈图标）& `prisma` 导入器、`specdraw diff` + MCP + 三色高亮 Diff SVG | 已交付（`v0.11.0`） |
 
 ---
 
