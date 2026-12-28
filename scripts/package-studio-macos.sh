@@ -61,7 +61,15 @@ if [[ -z "${VERSION}" ]]; then
 fi
 
 if [[ -z "${BINARY_PATH}" ]]; then
-  CARGO_TGT="${CARGO_TARGET_DIR:-${ROOT_DIR}/target}"
+  CARGO_TGT="${CARGO_TARGET_DIR:-}"
+  if [[ -z "${CARGO_TGT}" ]] && command -v cargo >/dev/null 2>&1; then
+    CARGO_TGT="$(
+      cargo metadata --format-version 1 --no-deps --manifest-path "${ROOT_DIR}/Cargo.toml" 2>/dev/null \
+        | sed -nE 's/.*"target_directory":"([^"]+)".*/\1/p' \
+        | head -n 1 || true
+    )"
+  fi
+  CARGO_TGT="${CARGO_TGT:-${ROOT_DIR}/target}"
   if [[ -f "${CARGO_TGT}/${TARGET_TRIPLE}/release/specdraw-studio" ]]; then
     BINARY_PATH="${CARGO_TGT}/${TARGET_TRIPLE}/release/specdraw-studio"
   elif [[ -f "${CARGO_TGT}/release/specdraw-studio" ]]; then
@@ -91,6 +99,8 @@ mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
 cp "${BINARY_PATH}" "${APP_DIR}/Contents/MacOS/SpecDraw"
 chmod +x "${APP_DIR}/Contents/MacOS/SpecDraw"
 cp "${ICNS_PATH}" "${APP_DIR}/Contents/Resources/app-icon.icns"
+cp "${ROOT_DIR}/LICENSE" "${APP_DIR}/Contents/Resources/LICENSE"
+cp "${ROOT_DIR}/THIRD_PARTY_NOTICES.md" "${APP_DIR}/Contents/Resources/THIRD_PARTY_NOTICES.md"
 
 cat > "${APP_DIR}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -186,6 +196,9 @@ if [[ "${SKIP_DMG}" -eq 0 ]]; then
 
   cp -R "${APP_DIR}" "${STAGE_DIR}/"
   ln -s /Applications "${STAGE_DIR}/Applications"
+  cp "${ROOT_DIR}/LICENSE" "${STAGE_DIR}/LICENSE"
+  cp "${ROOT_DIR}/THIRD_PARTY_NOTICES.md" "${STAGE_DIR}/THIRD_PARTY_NOTICES.md"
+  cp "${ROOT_DIR}/README.md" "${STAGE_DIR}/README.md"
 
   rm -f "${DMG_PATH}"
   hdiutil create \

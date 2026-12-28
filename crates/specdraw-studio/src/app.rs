@@ -38,7 +38,8 @@ use crate::state::{
 use crate::ui::canvas::StudioCanvasPane;
 use crate::ui::context_menu::CanvasContextMenuOverlay;
 use crate::ui::dialogs::{
-  CommandPaletteDialog, MermaidImportDialog, NewDiagramDialog, ShortcutsDialog, UnsavedGuardDialog,
+  AboutDialog, CommandPaletteDialog, MermaidImportDialog, NewDiagramDialog, ShortcutsDialog,
+  UnsavedGuardDialog,
 };
 use crate::ui::inspector::StudioRightPane;
 use crate::ui::settings::SettingsDialog;
@@ -246,6 +247,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let shortcuts_open = use_signal(move || initial_shortcuts_open);
   let initial_settings_open = config.initial_settings_open;
   let settings_open = use_signal(move || initial_settings_open);
+  let initial_about_open = config.initial_about_open;
+  let about_open = use_signal(move || initial_about_open);
   let initial_drop_open = config.initial_drop_overlay_open;
   let mut file_drop_active = use_signal(move || initial_drop_open);
   let mut file_drag_depth = use_signal(|| 0_u32);
@@ -354,6 +357,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     pending_replace,
     shortcuts_open,
     settings_open,
+    about_open,
     file_drop_active,
     file_drag_depth,
     recent_files,
@@ -708,6 +712,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     UnsavedGuardDialog {}
     ShortcutsDialog {}
     SettingsDialog {}
+    AboutDialog {}
 
     if file_drop_active() {
       div {

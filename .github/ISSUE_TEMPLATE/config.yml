@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Live WASM Playground
+    url: https://specdraw.github.io/specdraw/
+    about: Reproduce or share a diagram via a zero-backend URL link before filing an issue
+  - name: Security Advisories
+    url: https://github.com/specdraw/specdraw/security/advisories/new
+    about: Privately report security vulnerabilities instead of opening a public issue

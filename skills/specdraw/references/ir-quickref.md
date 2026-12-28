@@ -156,9 +156,9 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 - `specdraw fmt <file...> [--format yaml|json] [--prune-overrides] [--in-place]`
 - `specdraw validate <file...> [--strict] [--fix [--in-place | --dry-run]]` (reuses one engine across multiple files; emits `summary` + semantic & geometric diagnostics)
 - `specdraw diff <old> <new> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to ...] [--render-svg PATH] [--theme <preset>] [--json] [--fail-on-breaking]` (semantic topology diff ignoring overrides/whitespace + three-tone highlighted pure-SVG overlay)
-- `specdraw render <file...> [--out-dir DIR] [--formats svg,png,pdf] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--stdout]`
+- `specdraw render <file...> [--out-dir DIR] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--stdout]`
 - `specdraw md <path|dir...> [--out-dir DIR] [--themes both|...] [--embed picture|dioxuspress] [--write | --check] [--strict]`
-- `specdraw watch <file...> [--out-dir DIR] [--formats svg,png,pdf] [--themes ...] [--scale 0.25..=8.0] [--debounce-ms 120] [--strict] [--json]`
+- `specdraw watch <file...> [--out-dir DIR] [--formats svg,png,pdf,pptx] [--themes ...] [--scale 0.25..=8.0] [--debounce-ms 120] [--strict] [--json]`
 - `specdraw schema [--kind <kind>] [--out PATH]`
 - `specdraw completions <bash|zsh|fish|powershell>`
 - `specdraw mcp` (stdio JSON-RPC 2.0 MCP server)

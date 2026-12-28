@@ -1,0 +1,27 @@
+# Changelog — SpecDraw for VS Code & Cursor
+
+All notable changes to the `specdraw` VS Code / Cursor extension are documented in this file.
+
+## [Unreleased]
+
+## [0.11.2] - 2026-12-28
+
+### Added
+- MIT `LICENSE` and SIL OFL 1.1 `THIRD_PARTY_NOTICES.md` bundled directly in `.vsix` packages (eliminating `vsce` missing-license warning).
+- Marketplace / Open VSX manifest metadata (`homepage`, `bugs`, `galleryBanner`, `qna`).
+- Zero-backend commands powered by `specdraw_core.wasm`:
+  - `SpecDraw: Convert Format (YAML <-> JSON)` (`specdraw.convertFormat`)
+  - `SpecDraw: Import Source to SpecDraw IR` (`specdraw.importSource` — Mermaid, SQL DDL, Prisma, Docker Compose, Cargo, OpenAPI)
+  - `SpecDraw: Export Active Diagram as PNG (2x)` (`specdraw.exportPng`, font-consistent 2× rasterization in strict-CSP WebView)
+
+## [0.11.1] - 2026-12-28
+
+### Added
+- Automated `.vsix` artifact publishing in GitHub Releases (`specdraw-0.11.1.vsix`) with 128px extension icon.
+- Bundled `specdraw_core.wasm` updated with `MISSING_GLYPH` lint, `flowchart.legend`, improved subgraph separation, pill caption sizing, and balanced CJK wrapping.
+
+## [0.8.0] - 2026-12-27
+
+### Added
+- Initial zero-backend Pure-Rust WASM extension supporting `*.specdraw.yaml`, `*.specdraw.yml`, `*.specdraw.json`, `*.specdraw`, and Markdown ```` ```specdraw ```` fenced blocks.
+- Draft 2020-12 JSON Schema completions, TextMate YAML syntax injection for Markdown fences, live line/column diagnostics with `Did you mean` hints, and strict-CSP dual-theme side WebView preview with pan/zoom, click-node-to-source navigation, and SVG export.

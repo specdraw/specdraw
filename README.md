@@ -9,6 +9,8 @@
 **English** | [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/specdraw/specdraw/actions/workflows/ci.yml/badge.svg)](https://github.com/specdraw/specdraw/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/specdraw/specdraw?color=2563eb)](https://github.com/specdraw/specdraw/releases)
+[![crates.io](https://img.shields.io/crates/v/specdraw-core.svg?label=crates.io)](https://crates.io/crates/specdraw-core)
 [![Live Playground](https://img.shields.io/badge/Live%20Playground-WASM-ea580c.svg)](https://specdraw.github.io/specdraw/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
@@ -72,9 +74,12 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
 ### 1. Install CLI & Render a Diagram
 
 ```bash
-# Prebuilt binary (no Rust compilation wait): cargo-binstall or curl installer (SHA-256 verified)
+# Prebuilt binary (no Rust compilation wait): cargo-binstall or SHA-256 verified installer
 cargo binstall specdraw-cli
+# macOS (arm64/x86_64) & Linux (x86_64/arm64):
 # curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# Windows (PowerShell):
+# irm https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.ps1 | iex
 # Or from crates.io / source: cargo install specdraw-cli
 
 # Generate a starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
@@ -146,10 +151,14 @@ Pair with the included Agent Skill in [skills/specdraw/SKILL.md](skills/specdraw
 
 ### 4. Launch SpecDraw Desktop App (Dioxus 0.7)
 
-Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Apple Silicon & Intel, `SpecDraw-*.tar.gz` + `.desktop` for Linux, `SpecDraw-*.zip` for Windows), standalone CLI/MCP binaries (`specdraw-cli-*`), or the VS Code / Cursor extension package (`specdraw-*.vsix`) from [GitHub Releases](https://github.com/specdraw/specdraw/releases), or run from source:
+Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Apple Silicon & Intel, `SpecDraw-*.tar.gz` + `.desktop` for Linux, `SpecDraw-*.zip` for Windows), standalone CLI/MCP binaries (`specdraw-cli-*`), or the VS Code / Cursor extension package (`specdraw-*.vsix`) from [GitHub Releases](https://github.com/specdraw/specdraw/releases), run from source, or build and install CLI + Desktop App + Antigravity (`agy`) Skill locally in one command:
 
 ```bash
+# Run Studio directly from source
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
+
+# Or build & install CLI (/usr/local/bin/specdraw), Desktop App (/Applications/SpecDraw.app), and agy Skill (~/.gemini/skills/specdraw)
+./scripts/install-local.sh
 ```
 
 ### 5. Try or Build the Zero-Backend Browser WASM Playground
@@ -187,8 +196,8 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 
 | Crate / Path | Role | Boundary |
 | :--- | :--- | :--- |
-| `crates/specdraw-core` | IR v0.1, multi-format importers (Mermaid/SQL/Cargo/OpenAPI), `cosmic-text` shaper, 9 layouts, 8px A* router + waypoints, 8 lint gates, 5 themes, SVG/PNG/PDF/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
-| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`render`/`md`/`watch`/`schema`/`completions`) & 7-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
+| `crates/specdraw-core` | IR v0.1, 6 deterministic importers (Mermaid/SQL/Prisma/Compose/Cargo/OpenAPI), `cosmic-text` shaper, 9 layouts, 33 pure-SVG icons, 8px A* router + waypoints, semantic diff, 21 lint rules, 5 themes, SVG/PNG/PDF/PPTX/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
+| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`diff`/`render`/`md`/`watch`/`schema`/`completions`) & 8-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
 | `crates/specdraw-studio` | Native bilingual **SpecDraw** Desktop App (Dioxus 0.7 + `dioxus-shadcn`) with `Settings (⌘,)`, live watching, background PNG/PDF export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
 | `editors/vscode` | Zero-backend VS Code & Cursor TypeScript extension reusing `specdraw_core.wasm` + `specdraw.schema.json` (live diagnostics, completions & strict-CSP side preview) | Zero external CLI daemon required |
 | `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 9 zero-lint examples, `PostToolUse` & GitHub Actions validation hooks) | Strictly synced with `specdraw-core` schema |
@@ -211,8 +220,8 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 ## Ecosystem & Credits
 
 - Desktop app UI components are powered by [`dioxus-ui` (`dioxus-shadcn`)](https://github.com/dioxuspress/dioxus-ui); generic desktop workbench primitives discovered while building SpecDraw are contributed directly back upstream.
-- Bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC`) are distributed under the SIL Open Font License 1.1.
+- Bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC`, and Desktop Studio's `Maple Mono CN`) are distributed under the SIL Open Font License 1.1 — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 
-Released under the [MIT License](LICENSE).
+All SpecDraw source code, documentation, AI Agent Skill, Playground, Desktop Studio, and VS Code / Cursor extension are released under the [MIT License](LICENSE). Third-party font notices are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

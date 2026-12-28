@@ -887,3 +887,161 @@ pub(crate) fn ShortcutsDialog() -> Element {
 
   }
 }
+
+const SPECDRAW_GITHUB_URL: &str = "https://github.com/specdraw/specdraw";
+const SPECDRAW_PLAYGROUND_URL: &str = "https://specdraw.github.io/specdraw/";
+
+#[component]
+pub(crate) fn AboutDialog() -> Element {
+  let ctx = use_context::<StudioCtx>();
+  let mut about_open = ctx.about_open;
+  let locale = ctx.locale();
+  let app_version = env!("CARGO_PKG_VERSION");
+
+  rsx! {
+    Dialog {
+      open: Some(about_open()),
+      on_open_change: move |next| about_open.set(next),
+      DialogOverlay {}
+      DialogContent {
+        class: "p-4 max-w-lg overflow-hidden rounded-xl",
+        "data-testid": "studio-about-dialog",
+        div {
+          class: "flex flex-col gap-3",
+          div {
+            class: "flex items-center justify-between gap-2",
+            div {
+              class: "flex items-center gap-2",
+              span {
+                class: "studio-brand-mark",
+                "aria-hidden": "true",
+                svg {
+                  width: "24",
+                  height: "24",
+                  view_box: "0 0 1024 1024",
+                  fill: "none",
+                  rect { x: "32", y: "32", width: "960", height: "960", rx: "224", fill: "#0F172A" }
+                  path {
+                    d: "M 440 284 H 304 A 64 64 0 0 0 240 348 V 448 A 64 64 0 0 0 304 512 H 720 A 64 64 0 0 1 784 576 V 676 A 64 64 0 0 1 720 740 H 672",
+                    fill: "none",
+                    stroke: "#EA580C",
+                    stroke_width: "76",
+                    stroke_linecap: "butt",
+                    stroke_linejoin: "round",
+                  }
+                  polygon { points: "598,740 676,684 676,796", fill: "#EA580C" }
+                  rect { x: "440", y: "196", width: "400", height: "176", rx: "44", fill: "#0284C7" }
+                  rect { x: "184", y: "652", width: "400", height: "176", rx: "44", fill: "#F8FAFC" }
+                }
+              }
+              DialogTitle { class: "text-sm font-semibold", {locale.t("About SpecDraw", "关于 SpecDraw")} }
+            }
+            div {
+              class: "flex items-center gap-1.5",
+              Badge {
+                variant: BadgeVariant::Secondary,
+                style: BadgeStyle::Soft,
+                size: BadgeSize::Xs,
+                "data-testid": "studio-about-version",
+                "v{app_version}"
+              }
+              Badge {
+                variant: BadgeVariant::Outline,
+                size: BadgeSize::Xs,
+                "IR v{specdraw_core::IR_VERSION}"
+              }
+            }
+          }
+
+          DialogDescription {
+            class: "text-xs text-muted-foreground",
+            {locale.t(
+              "AI-native declarative engineering diagram workbench in pure Rust — 9 diagram kinds, 33 pure-SVG icons, 5 WCAG-AA themes, 6 deterministic importers, semantic diff, and zero-<foreignObject> SVG/PNG/PDF/PPTX export.",
+              "面向 AI Agent 与工程师的纯 Rust 声明式工程图工作台——内置 9 大工程图种、33 枚纯 SVG 技术栈图标、5 套 WCAG-AA 主题、6 类确定性导入器、语义架构 Diff 及零 foreignObject SVG/PNG/PDF/PPTX 导出。",
+            )}
+          }
+
+          div {
+            class: "studio-section-card",
+            "data-testid": "studio-about-license",
+            div {
+              class: "flex flex-col gap-1.5",
+              div {
+                class: "flex items-center justify-between gap-2",
+                span {
+                  class: "text-xs font-semibold",
+                  {locale.t("Open-Source License", "开源许可协议")}
+                }
+                Badge {
+                  variant: BadgeVariant::Success,
+                  style: BadgeStyle::Soft,
+                  size: BadgeSize::Xs,
+                  "MIT License"
+                }
+              }
+              p {
+                class: "text-xs text-muted-foreground",
+                {locale.t(
+                  "Copyright (c) 2026 SpecDraw Contributors. All SpecDraw source code, CLI/MCP server, Desktop Studio, WASM Playground, VS Code extension, and AI Agent Skill are released under the MIT License.",
+                  "Copyright (c) 2026 SpecDraw Contributors。SpecDraw 全部自研源码、CLI/MCP 服务、桌面工作台、WASM Playground、VS Code 扩展与 AI Agent Skill 均基于 MIT License 开源。",
+                )}
+              }
+              p {
+                class: "text-xs text-muted-foreground",
+                {locale.t(
+                  "Bundled fonts (Inter, JetBrains Mono, Noto Sans SC, Maple Mono CN) are distributed under the SIL Open Font License 1.1 (see THIRD_PARTY_NOTICES.md). Desktop UI powered by Dioxus 0.7 & dioxus-shadcn.",
+                  "内置字体（Inter、JetBrains Mono、Noto Sans SC、Maple Mono CN）遵循上游 SIL OFL 1.1 协议分发（详见 THIRD_PARTY_NOTICES.md）。桌面端 UI 基于 Dioxus 0.7 与 dioxus-shadcn 构建。",
+                )}
+              }
+            }
+          }
+
+          div {
+            class: "studio-section-card",
+            div {
+              class: "flex flex-col gap-1.5",
+              div {
+                class: "flex items-center justify-between gap-2",
+                span {
+                  class: "text-xs text-muted-foreground truncate",
+                  "{SPECDRAW_GITHUB_URL}"
+                }
+                Button {
+                  variant: ButtonVariant::Outline,
+                  size: ButtonSize::Xs,
+                  "data-testid": "btn-copy-github-url",
+                  onclick: move |_| ctx.do_copy_url("GitHub URL", "GitHub 仓库链接", SPECDRAW_GITHUB_URL),
+                  {locale.t("Copy GitHub", "拷贝仓库地址")}
+                }
+              }
+              div {
+                class: "flex items-center justify-between gap-2",
+                span {
+                  class: "text-xs text-muted-foreground truncate",
+                  "{SPECDRAW_PLAYGROUND_URL}"
+                }
+                Button {
+                  variant: ButtonVariant::Outline,
+                  size: ButtonSize::Xs,
+                  "data-testid": "btn-copy-playground-url",
+                  onclick: move |_| ctx.do_copy_url("Playground URL", "在线 Playground 链接", SPECDRAW_PLAYGROUND_URL),
+                  {locale.t("Copy Playground", "拷贝 Playground")}
+                }
+              }
+            }
+          }
+
+          div {
+            class: "flex items-center justify-end gap-2",
+            Button {
+              variant: ButtonVariant::Outline,
+              size: ButtonSize::Sm,
+              onclick: move |_| about_open.set(false),
+              {locale.t("Close", "关闭")}
+            }
+          }
+        }
+      }
+    }
+  }
+}

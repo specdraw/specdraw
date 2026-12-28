@@ -58,6 +58,7 @@ pub(crate) fn StudioTopbar() -> Element {
   let mut flow_mode = ctx.flow_mode;
   let mut command_open = ctx.command_open;
   let mut shortcuts_open = ctx.shortcuts_open;
+  let mut about_open = ctx.about_open;
   let mut recent_files = ctx.recent_files;
   let mut recent_store_sig = ctx.recent_store_sig;
   let locale = ctx.locale();
@@ -515,6 +516,26 @@ pub(crate) fn StudioTopbar() -> Element {
                     key: "{preset.as_str()}",
                     onclick: move |_| ctx.toggle_doc_theme(preset),
                     "{i18n::theme_preset_label(locale, preset)}"
+                  }
+                }
+              }
+            }
+
+            MenubarMenu {
+              value: "help".to_owned(),
+              MenubarTrigger { {locale.t("Help", "帮助")} }
+              MenubarContent {
+                MenubarItem {
+                  onclick: move |_| shortcuts_open.set(true),
+                  {locale.t("Keyboard Shortcuts", "快捷键速查")}
+                  MenubarShortcut { "?" }
+                }
+                MenubarSeparator {}
+                MenubarItem {
+                  onclick: move |_| about_open.set(true),
+                  span {
+                    "data-testid": "menu-open-about",
+                    {locale.t("About SpecDraw", "关于 SpecDraw")}
                   }
                 }
               }

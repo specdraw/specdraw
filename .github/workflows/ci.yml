@@ -72,6 +72,20 @@ jobs:
           npm run build --prefix editors/vscode
           npm test --prefix editors/vscode
 
+      - name: Verify MIT LICENSE & THIRD_PARTY_NOTICES packaging parity
+        run: |
+          for target in crates/specdraw-core/LICENSE crates/specdraw-cli/LICENSE editors/vscode/LICENSE skills/specdraw/LICENSE; do
+            cmp -s LICENSE "$target"
+          done
+          for notice in crates/specdraw-core/THIRD_PARTY_NOTICES.md crates/specdraw-cli/THIRD_PARTY_NOTICES.md editors/vscode/THIRD_PARTY_NOTICES.md; do
+            cmp -s THIRD_PARTY_NOTICES.md "$notice"
+          done
+          for crate in specdraw-core specdraw-cli; do
+            LIST="$(cargo package --list --allow-dirty --locked -p "$crate")"
+            echo "$LIST" | grep -qx "LICENSE"
+            echo "$LIST" | grep -qx "THIRD_PARTY_NOTICES.md"
+          done
+
       - name: Verify AI Skill examples and Mermaid corpus pass strict 8-gate geometric lint
         run: |
           cargo build -p specdraw-cli

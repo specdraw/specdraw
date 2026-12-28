@@ -428,10 +428,43 @@
 - [x] **S20.7** *(DONE)*: 为 `FlowchartDiagram` 新增可选 `legend` 图例支持并同步 Schema、跨线建议与 AI Skill（`FB-specdraw-03` & `FB-specdraw-05`）（提交 `e2193c2`；向后兼容新增 `FlowchartDiagram.legend` 并复用 `SvgCanvas::render_legend` 与 `MISSING_GLYPH`/转换保留，强化 `HIGH_EDGE_CROSSINGS` 走廊/泳道锚点建议，同步 `editors/vscode/media/specdraw.schema.json` 与 `skills/specdraw/references/ir-quickref.md`）
   - 在 `crates/specdraw-core/src/ir/mod.rs` 为 `FlowchartDiagram` 新增向后兼容可选字段 `legend: Vec<LegendItem>`，在 `layout/flowchart.rs` 复用 `SvgCanvas::render_legend`（同步纳入 `MISSING_GLYPH` 扫描与 `diff`）
   - 增强 `HIGH_EDGE_CROSSINGS` 修复建议文案（引导目的端外侧 `corridor` 或 `"layer:<id>"` 锚点），同步 `editors/vscode/media/specdraw.schema.json` 与 `skills/specdraw/references/ir-quickref.md`（含下标/上标与反引号规范）
-- [ ] **S20.8**: 完成真实复现用例 2x PNG 视觉验收、全仓门禁、WASM 重编与 `v0.11.1` 发布准备
+- [x] **S20.8** *(DONE)*: 完成真实复现用例 2x PNG 视觉验收、全仓门禁、WASM 重编与 `v0.11.1` 正式发布（提交 `05ca728`，PR #14 双端 CI 全绿合入 `main` @ `3c5f358`；推送附注标签 `v0.11.1` 触发 Release Run `#52245191374` 全部 10 个 Job 绿灯产出 12 份产物含 `specdraw-0.11.1.vsix` 与 `SHA256SUMS.txt`；`specdraw-core 0.11.1` 与 `specdraw-cli 0.11.1` 已发布至 `crates.io`；本地 `dist/SpecDraw.app` 与 `dist/SpecDraw-aarch64-apple-darwin.dmg` 已重编并通过 `plutil`/`codesign --verify --deep --strict` 校验；全仓 272+1(`wasm`) 项测试、`specdraw_core.wasm` `3.16 MiB` / gzip `1.12 MiB`、3 项 JS 与 VS Code 4/4 真机测试全绿）
   - 用新引擎实测 `feedback_repro_360jepa_flowchart.specdraw.yaml`（验证 `U+1D40` 报 `MISSING_GLYPH`，修正 `^T` 后 `--strict` 0 错 0 警，2x PNG 目检无子图重叠、无胶囊截字、无孤字折行）
   - 升级工作区与 `editors/vscode/package.json` 至 `0.11.1`，重编 WASM Playground（验证 `< 4 MiB`），通过全仓 6 项强制门禁、`cargo doc -D warnings`、3 项 JS 测试、VS Code 4 项真机 WASM 测试与 `cargo publish --dry-run --locked`
   - 经用户确认后推送分支/PR、合入 `main`、打标 `v0.11.1` 验收全 9 个 Release Job 绿灯，发布 `crates.io` 并重编本地 `dist/SpecDraw.app`
+
+---
+
+## Stage 21 — 全仓 MIT 合规、开源社区基建、多平台分发与端体验补齐
+
+- [x] **S21.1** *(DONE)*: 补齐全仓 MIT 协议文件与第三方内置字体 SIL OFL 1.1 合规声明 — 覆盖 `THIRD_PARTY_NOTICES.md`、`crates/{specdraw-core,specdraw-cli}` crates.io 打包、`editors/vscode`、`skills/specdraw`、全端 Release 产物与愿景文档统一 MIT 定位（提交 `d407826`；已验证全量文件 `cmp` 一致、Workflow YAML 与打包脚本语法通过、且 `cargo package --list` 确认 `specdraw-core` 与 `specdraw-cli` 均包含 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）
+  - 新增根目录 `THIRD_PARTY_NOTICES.md`（附完整 SIL OFL 1.1 原文与 `Inter`/`JetBrains Mono`/`Noto Sans SC`/`Maple Mono CN` 四套字体上游信息）
+  - 补齐 `crates/specdraw-core/`、`crates/specdraw-cli/`、`editors/vscode/`、`skills/specdraw/` 的 MIT `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，纳入 `Cargo.toml` `include` 清单与 `editors/vscode/scripts/sync-assets.mjs`、`skills/specdraw/SKILL.md` frontmatter（`license: MIT`）
+  - 补齐 `.github/workflows/release.yml`（`playground`/`skill`/CLI/Desktop 归档）、`scripts/package-studio-macos.sh` 与 `scripts/package-studio-linux.sh` 中的 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，在 `.github/workflows/ci.yml` 增加 `cargo package --list` 打包合规检查
+  - 同步更新 `docs/vision-and-roadmap.md` 与 `docs/open-core-and-dsl-assessment.md`，移除与全仓统一 MIT 冲突的旧 Open-Core 商业分割描述并更新 Stage 20 为已交付
+- [x] **S21.2** *(DONE)*: 同步文档、AI Skill、速查卡与 GitHub 仓库元数据漂移 — 修复 `README.md`/`README.zh-CN.md`、`skills/specdraw/` 与 GitHub 仓库 Description / Homepage / Topics 滞后项（提交 `25e9ae3`；已通过 `gh repo edit` 同步 GitHub 描述为 9 图种全栈能力、设置 Homepage 为 `https://specdraw.github.io/specdraw/` 并新增 5 枚 Topics）
+  - 修正 `README.md` 与 `README.zh-CN.md` Workspace 表格（补齐 `Compose/Prisma`、`33 图标`、`PPTX`、`diff` 与 8 工具 MCP）、顶部补充 `crates.io`/`Release` 徽章、底部字体致谢补齐 `Maple Mono CN` 与 `THIRD_PARTY_NOTICES.md`
+  - 修正 `skills/specdraw/SKILL.md` 第 3 节 MCP 列表（补 `specdraw_diff` 与 `Compose`/`Prisma`）及 `skills/specdraw/references/ir-quickref.md`（`render`/`watch` 补 `pptx`）
+  - 更新 GitHub 仓库元数据（Description 反映 9 图种全栈能力、Homepage 指向 `https://specdraw.github.io/specdraw/`、补充 `c4`/`gantt`/`pptx`/`er-diagram`/`vscode-extension` Topics）
+- [x] **S21.3** *(DONE)*: 补齐开源社区健康文件与 GitHub Issue/PR 模板 — `CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md`、`editors/vscode/CHANGELOG.md`、`.github/ISSUE_TEMPLATE/` 与 `.github/PULL_REQUEST_TEMPLATE.md`（提交 `74e3446`；4 份 Issue Template YAML 语法校验全通过）
+  - 新增根目录 `CHANGELOG.md`（Keep a Changelog 格式梳理 `v0.4.0`–`v0.11.1`）与 `editors/vscode/CHANGELOG.md`
+  - 新增 `CONTRIBUTING.md`（开发环境、6 项门禁、红→绿质检规则、Commit 规范与 `dioxus-ui` 反哺边界）与 `SECURITY.md`
+  - 新增 `.github/ISSUE_TEMPLATE/{bug_report,diagram_lint_feedback,feature_request,config}.yml` 与 `.github/PULL_REQUEST_TEMPLATE.md`
+- [x] **S21.4** *(DONE)*: 扩展多平台零摩擦分发（Linux ARM64 CLI + Windows `install.ps1` + VS Code 商店清单就绪）（提交 `1236175`；`release.yml` 新增 `ubuntu-24.04-arm` 原生构建 `aarch64-unknown-linux-gnu`，`install.sh` 实测 `--dry-run` 全 4 平台匹配，新增 `scripts/install.ps1` 含 SHA-256 校验，补齐 VS Code 商店清单字段与中英文安装文档）
+  - 在 `.github/workflows/release.yml` 新增 `ubuntu-24.04-arm` 原生构建 `specdraw-cli-aarch64-unknown-linux-gnu.tar.gz` 并接入 `SHA256SUMS.txt`；更新 `scripts/install.sh` 支持 Linux `aarch64`/`arm64` 自动探测与校验
+  - 新增 Windows PowerShell 一键安装脚本 `scripts/install.ps1`（支持 `-Version`/`-InstallDir`/`-NoVerify`/`-DryRun` 与 SHA-256 校验），同步安装说明至中英文 `README`、`crates/specdraw-cli/README.md` 与 `skills/specdraw/SKILL.md`
+  - 完善 `editors/vscode/package.json` 与 `editors/vscode/README.md` 的 VS Code Marketplace / Open VSX 上架字段（`homepage`/`bugs`/`galleryBanner`/`qna`/MIT 声明）
+- [x] **S21.5** *(DONE)*: 增强 VS Code / Cursor 扩展零后端高频命令 — 新增 YAML↔JSON 无损互转、6 源外部源码一键导入与严格 CSP 2× PNG 导出（提交 `4b6f650`；复用已编译 `specdraw_core.wasm` 零体积增长，补齐 `panelReady` 防竞态握手与内置 SIL OFL 字体嵌入，5/5 真机 WASM 自动化测试全绿）
+  - 扩展 `editors/vscode/src/wasmEngine.ts` 封装已编译的 `wasm_convert_format` 与 `wasm_import_source`（零 Rust 变更、零 WASM 体积增长）
+  - 在 `editors/vscode/src/{extension.ts,previewHtml.ts}` 与 `package.json` 新增 `specdraw.convertFormat`、`specdraw.importSource`（自动探测 Mermaid/SQL/Prisma/Compose/Cargo/OpenAPI）与 `specdraw.exportPng`（WebView 内嵌 SIL OFL `@font-face` + Canvas 2× 光栅化经原生保存弹窗落盘）
+  - 在 `editors/vscode/test/extension.test.mjs` 补齐真实 WASM 格式转换、6 源导入、PNG 导出协议与 MIT `LICENSE` 校验测试
+- [x] **S21.6** *(DONE)*: 为 SpecDraw Desktop Studio 新增双语「关于 SpecDraw / MIT 协议」弹窗并完成 Stage 21 全仓门禁验收（提交 `b4b9778`；新增 `Help` 菜单项、`cmd:about` 与挂载于 Transform 外的双语 `AboutDialog`，全仓 273 项 Rust 测试、`cargo fmt`/`clippy -D warnings`/`rustdoc -D warnings`、双 `wasm32`、3 项 JS、5 项 VS Code 真机 WASM 测试及 MIT `LICENSE` + `THIRD_PARTY_NOTICES.md` 打包一致性校验全绿）
+  - 在 `crates/specdraw-studio` 新增双语 `AboutDialog`（从 `Help` 菜单与 `⌘K` 命令面板打开），展示品牌图标、版本（`CARGO_PKG_VERSION`）、IR 版本、MIT License、SIL OFL 1.1 字体致谢及一键拷贝仓库 / Playground URL，并补齐中英双语 `dioxus-ssr` 与模糊搜索回归测试
+  - 全绿通过全仓 6 项强制门禁、`cargo doc -D warnings`、3 项 JS 测试、VS Code 扩展全量测试与 `cargo package --list` MIT `LICENSE` 合规检查，汇总交付待确认合并与发版
+- [ ] **S21.7** *(TODO)*: 新增本机一键编译安装脚本 `scripts/install-local.sh`（系统目录 CLI + `/Applications/SpecDraw.app` + `agy` Skill）、合入 `main`、发布 `v0.11.2`（GitHub Release 全平台 + `crates.io`）并完成本机系统级安装与验收
+  - 编写 `scripts/install-local.sh`（自动识别 Cargo `target_directory`，支持 macOS/Linux 系统目录安装 `specdraw` CLI、原子替换 `/Applications/SpecDraw.app` + 签名校验、部署 `skills/specdraw` 至 `~/.gemini/skills/specdraw` 并同步 `~/.agents/skills/specdraw` 软链）并升级 `package-studio-macos.sh` 自动识别全局 `target-dir`
+  - 升级全仓与 VS Code 扩展版本至 `0.11.2`，更新 `CHANGELOG.md` / `editors/vscode/CHANGELOG.md` / `docs/vision-and-roadmap.md`，通过全仓门禁与 `cargo publish --dry-run --locked`
+  - 推送 PR 通过双端 CI 合入 `main`，打附注标签 `v0.11.2` 验收全平台 Release（含 Linux ARM64 CLI 与零告警 MIT `.vsix`），发布 `crates.io` 并执行本机 `./scripts/install-local.sh` 完成系统级安装验证
 
 
 

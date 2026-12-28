@@ -2067,6 +2067,26 @@ impl StudioCtx {
     }
   }
 
+  pub fn do_copy_url(mut self, label_en: &str, label_zh: &str, url: &str) {
+    let mut ctx = self;
+    let loc = ctx.cur_locale();
+    match clipboard::copy_text(url) {
+      Ok(()) => {
+        let title = if loc.is_zh() {
+          format!("已拷贝{label_zh}")
+        } else {
+          format!("Copied {label_en}")
+        };
+        ctx.push_notice(&title, url.to_owned(), NoticeLevel::Success);
+      }
+      Err(err) => ctx.push_notice(
+        loc.t("Clipboard Error", "剪贴板异常"),
+        err,
+        NoticeLevel::Error,
+      ),
+    }
+  }
+
   pub fn do_copy_ir(mut self) {
     let mut ctx = self;
     let mut workspace = ctx.workspace;
@@ -2279,6 +2299,7 @@ impl StudioCtx {
     let mut command_open = ctx.command_open;
     let mut command_query = ctx.command_query;
     let mut shortcuts_open = ctx.shortcuts_open;
+    let mut about_open = ctx.about_open;
     let mut recent_files = ctx.recent_files;
     let mut export_themes = ctx.export_themes;
 
@@ -2339,6 +2360,7 @@ impl StudioCtx {
       "cmd:toggle-zen-mode" => ctx.do_toggle_zen_mode(),
       "cmd:toggle-minimap" => minimap_open.set(!minimap_open()),
       "cmd:shortcuts" => shortcuts_open.set(true),
+      "cmd:about" => about_open.set(true),
       "cmd:flow-hover" => ctx.set_flow_mode_pref(FlowPreviewMode::Hover),
       "cmd:flow-auto" => ctx.set_flow_mode_pref(FlowPreviewMode::Auto),
       "cmd:flow-all" => ctx.set_flow_mode_pref(FlowPreviewMode::All),
@@ -2848,6 +2870,7 @@ impl StudioCtx {
     let mut pending_replace = ctx.pending_replace;
     let mut shortcuts_open = ctx.shortcuts_open;
     let mut settings_open = ctx.settings_open;
+    let mut about_open = ctx.about_open;
     let mut viewport_channel = ctx.viewport_channel;
     let mods = event.modifiers();
     if event.key() == Key::Escape {
@@ -2856,6 +2879,8 @@ impl StudioCtx {
       }
       if pending_replace.read().is_some() {
         pending_replace.set(None);
+      } else if about_open() {
+        about_open.set(false);
       } else if settings_open() {
         settings_open.set(false);
       } else if shortcuts_open() {
@@ -2877,6 +2902,7 @@ impl StudioCtx {
       return;
     }
     let overlays_open = pending_replace.read().is_some()
+      || about_open()
       || settings_open()
       || shortcuts_open()
       || context_menu.read().is_some()

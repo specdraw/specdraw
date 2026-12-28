@@ -45,6 +45,10 @@ jobs:
             target: x86_64-unknown-linux-gnu
             ext: tar.gz
             bin: specdraw
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: tar.gz
+            bin: specdraw
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             ext: zip
@@ -102,7 +106,7 @@ jobs:
         run: |
           mkdir -p dist/pkg
           cp target/${{ matrix.target }}/release/${{ matrix.bin }} dist/pkg/
-          cp LICENSE README.md dist/pkg/
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md dist/pkg/
           tar -czf dist/specdraw-cli-${{ matrix.target }}.tar.gz -C dist/pkg .
 
       - name: Package Windows archive
@@ -111,7 +115,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist/pkg | Out-Null
           Copy-Item target/${{ matrix.target }}/release/${{ matrix.bin }} dist/pkg/
-          Copy-Item LICENSE, README.md dist/pkg/
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, README.md dist/pkg/
           Compress-Archive -Path dist/pkg/* -DestinationPath dist/specdraw-cli-${{ matrix.target }}.zip
 
       - name: Upload CLI artifact
@@ -166,7 +170,7 @@ jobs:
             rm -rf "dist/pkg-${target}"
             mkdir -p "dist/pkg-${target}"
             cp "target/${target}/release/specdraw" "dist/pkg-${target}/"
-            cp LICENSE README.md "dist/pkg-${target}/"
+            cp LICENSE THIRD_PARTY_NOTICES.md README.md "dist/pkg-${target}/"
             tar -czf "dist/specdraw-cli-${target}.tar.gz" -C "dist/pkg-${target}" .
           done
 
@@ -218,8 +222,11 @@ jobs:
 
       - name: Package Playground and AI Skill archives
         run: |
-          mkdir -p dist
-          tar -czf dist/specdraw-playground.tar.gz -C playground index.html share.mjs highlight.mjs i18n.mjs README.md dist
+          rm -rf dist/playground-pkg
+          mkdir -p dist/playground-pkg
+          cp playground/index.html playground/share.mjs playground/highlight.mjs playground/i18n.mjs playground/README.md LICENSE THIRD_PARTY_NOTICES.md dist/playground-pkg/
+          cp -r playground/dist dist/playground-pkg/dist
+          tar -czf dist/specdraw-playground.tar.gz -C dist/playground-pkg index.html share.mjs highlight.mjs i18n.mjs README.md LICENSE THIRD_PARTY_NOTICES.md dist
           tar -czf dist/specdraw-skill.tar.gz -C skills specdraw
 
       - name: Upload Playground and Skill artifacts
@@ -342,7 +349,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/desktop-pkg | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\${{ matrix.bin }}" "dist/desktop-pkg/SpecDraw.exe"
           Copy-Item crates/specdraw-studio/assets/icons/app-icon.ico dist/desktop-pkg/
-          Copy-Item LICENSE, README.md dist/desktop-pkg/
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, README.md dist/desktop-pkg/
           Compress-Archive -Path dist/desktop-pkg/* -DestinationPath "dist/SpecDraw-${{ matrix.target }}.zip"
 
       - name: Upload Desktop artifact

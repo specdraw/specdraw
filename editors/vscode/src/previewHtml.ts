@@ -222,6 +222,7 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
       </select>
       <button id="fit-btn" type="button">Fit</button>
       <button id="export-svg-btn" type="button">Export SVG</button>
+      <button id="export-png-btn" type="button">Export PNG (2×)</button>
     </div>
   </header>
 
@@ -385,6 +386,41 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
       document.getElementById('export-svg-btn').addEventListener('click', function () {
         vscode.postMessage({ type: 'exportSvg' });
       });
+      document.getElementById('export-png-btn').addEventListener('click', function () {
+        vscode.postMessage({ type: 'exportPng' });
+      });
+
+      function encodeUtf8Base64(text) {
+        const bytes = new TextEncoder().encode(text);
+        const chunk = 0x8000;
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        return btoa(binary);
+      }
+
+      async function rasterizeSvgToPngDataUrl(svgMarkup, width, height, scale) {
+        const w = Math.max(1, Number(width) || 0);
+        const h = Math.max(1, Number(height) || 0);
+        const s = Math.max(1, Number(scale) || 2);
+        const dataUri = 'data:image/svg+xml;base64,' + encodeUtf8Base64(svgMarkup);
+        const img = new Image();
+        img.decoding = 'async';
+        await new Promise(function (resolve, reject) {
+          img.onload = resolve;
+          img.onerror = function () { reject(new Error('SVG rasterization failed')); };
+          img.src = dataUri;
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * s));
+        canvas.height = Math.max(1, Math.round(h * s));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D context unavailable');
+        ctx.scale(s, s);
+        ctx.drawImage(img, 0, 0, w, h);
+        return canvas.toDataURL('image/png');
+      }
 
       function renderDiagnostics(diags) {
         diagBar.replaceChildren();
@@ -440,6 +476,24 @@ export function buildPreviewHtml(opts: PreviewHtmlOptions): string {
           statusBadge.textContent = 'Idle';
           metaLabel.textContent = '';
           renderDiagnostics([]);
+          return;
+        }
+        if (msg.type === 'rasterizePng') {
+          rasterizeSvgToPngDataUrl(msg.svg || '', msg.width, msg.height, msg.scale || 2)
+            .then(function (dataUrl) {
+              vscode.postMessage({
+                type: 'pngRendered',
+                requestId: msg.requestId,
+                dataUrl: dataUrl,
+              });
+            })
+            .catch(function (err) {
+              vscode.postMessage({
+                type: 'pngError',
+                requestId: msg.requestId,
+                error: String(err),
+              });
+            });
           return;
         }
         if (msg.type === 'render') {

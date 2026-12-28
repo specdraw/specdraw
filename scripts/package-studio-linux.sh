@@ -62,6 +62,7 @@ chmod +x "${PKG_ROOT}/specdraw-desktop"
 cp "${ROOT_DIR}/crates/specdraw-studio/assets/icons/icon-256.png" "${PKG_ROOT}/icon-256.png"
 cp "${ROOT_DIR}/assets/brand/specdraw-icon.svg" "${PKG_ROOT}/specdraw-icon.svg"
 cp "${ROOT_DIR}/LICENSE" "${PKG_ROOT}/LICENSE"
+cp "${ROOT_DIR}/THIRD_PARTY_NOTICES.md" "${PKG_ROOT}/THIRD_PARTY_NOTICES.md"
 cp "${ROOT_DIR}/README.md" "${PKG_ROOT}/README.md"
 
 cat > "${PKG_ROOT}/specdraw.desktop" <<'EOF'

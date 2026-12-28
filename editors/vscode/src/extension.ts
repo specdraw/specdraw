@@ -15,7 +15,13 @@ import {
 import { extractSpecdrawFences, findFenceAtLine } from './fences';
 import { locateEntityLine } from './locator';
 import { buildPreviewHtml } from './previewHtml';
-import { PreviewThemeMode, SpecDrawWasmEngine, ValidationReport } from './wasmEngine';
+import {
+  buildEmbeddedFontStyleCss,
+  embedFontsInSvg,
+  PreviewThemeMode,
+  SpecDrawWasmEngine,
+  ValidationReport,
+} from './wasmEngine';
 
 interface ActiveDiagramTarget {
   document: vscode.TextDocument;
@@ -32,10 +38,19 @@ class SpecDrawController implements vscode.Disposable {
   private readonly context: vscode.ExtensionContext;
   private enginePromise: Promise<SpecDrawWasmEngine> | null = null;
   private panel: vscode.WebviewPanel | null = null;
+  private panelReady: Promise<void> | null = null;
+  private resolvePanelReady: (() => void) | null = null;
   private previewThemeChoice: string;
   private lastSourceDoc: vscode.TextDocument | null = null;
   private lastSvg = '';
+  private lastWidth = 0;
+  private lastHeight = 0;
   private lastSlug = 'diagram';
+  private embeddedFontCssPromise: Promise<string> | null = null;
+  private pngRequests = new Map<
+    string,
+    { resolve: (dataUrl: string) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }
+  >();
   private debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   public constructor(context: vscode.ExtensionContext) {
@@ -52,6 +67,11 @@ class SpecDrawController implements vscode.Disposable {
       clearTimeout(timer);
     }
     this.debounceTimers.clear();
+    for (const pending of this.pngRequests.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error('SpecDraw preview disposed'));
+    }
+    this.pngRequests.clear();
     this.diagnostics.dispose();
     this.output.dispose();
     this.panel?.dispose();
@@ -198,6 +218,9 @@ class SpecDrawController implements vscode.Disposable {
           localResourceRoots: [vscode.Uri.file(path.join(this.context.extensionPath, 'media'))],
         },
       );
+      this.panelReady = new Promise<void>((resolve) => {
+        this.resolvePanelReady = resolve;
+      });
       const nonce = crypto.randomBytes(16).toString('base64');
       this.panel.webview.html = buildPreviewHtml({
         cspSource: this.panel.webview.cspSource,
@@ -209,6 +232,8 @@ class SpecDrawController implements vscode.Disposable {
       });
       this.panel.onDidDispose(() => {
         this.panel = null;
+        this.panelReady = null;
+        this.resolvePanelReady = null;
       });
     }
 
@@ -238,6 +263,189 @@ class SpecDrawController implements vscode.Disposable {
     if (this.panel && this.lastSourceDoc && this.previewThemeChoice === 'auto') {
       void this.refreshPreview(this.lastSourceDoc, false);
     }
+  }
+
+  private getEmbeddedFontCss(): Promise<string> {
+    if (!this.embeddedFontCssPromise) {
+      const fontsDir = path.join(this.context.extensionPath, 'media', 'fonts');
+      this.embeddedFontCssPromise = buildEmbeddedFontStyleCss(fontsDir).catch((err) => {
+        this.embeddedFontCssPromise = null;
+        throw err;
+      });
+    }
+    return this.embeddedFontCssPromise;
+  }
+
+  public async exportActivePng(): Promise<void> {
+    const active = vscode.window.activeTextEditor;
+    if (!this.panel) {
+      await this.openPreview(active);
+    }
+    if (!this.lastSvg && this.lastSourceDoc) {
+      await this.refreshPreview(this.lastSourceDoc, false);
+    }
+    if (!this.panel || !this.lastSvg || !this.lastWidth || !this.lastHeight) {
+      void vscode.window.showWarningMessage('No valid rendered SpecDraw diagram available to export as PNG.');
+      return;
+    }
+
+    let dataUrl: string;
+    try {
+      if (this.panelReady) {
+        await this.panelReady;
+      }
+      const fontCss = await this.getEmbeddedFontCss();
+      const selfContainedSvg = embedFontsInSvg(this.lastSvg, fontCss);
+      const requestId = crypto.randomBytes(8).toString('hex');
+      dataUrl = await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.pngRequests.delete(requestId);
+          reject(new Error('Timed out waiting for WebView 2x PNG rasterization'));
+        }, 15_000);
+        this.pngRequests.set(requestId, { resolve, reject, timer });
+        void this.panel?.webview.postMessage({
+          type: 'rasterizePng',
+          requestId,
+          svg: selfContainedSvg,
+          width: this.lastWidth,
+          height: this.lastHeight,
+          scale: 2,
+        });
+      });
+    } catch (err) {
+      void vscode.window.showErrorMessage(`Failed to render 2x PNG: ${String(err)}`);
+      return;
+    }
+
+    const prefix = 'data:image/png;base64,';
+    if (!dataUrl.startsWith(prefix)) {
+      void vscode.window.showErrorMessage('WebView returned invalid PNG payload.');
+      return;
+    }
+    const pngBytes = Buffer.from(dataUrl.slice(prefix.length), 'base64');
+
+    const baseDir = this.lastSourceDoc
+      ? path.dirname(this.lastSourceDoc.fileName)
+      : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
+    const defaultUri = vscode.Uri.file(path.join(baseDir, `${this.lastSlug}.png`));
+    const target = await vscode.window.showSaveDialog({
+      defaultUri,
+      filters: { 'PNG Image': ['png'] },
+      title: 'Export SpecDraw PNG (2x)',
+    });
+    if (!target) return;
+    await fs.promises.writeFile(target.fsPath, pngBytes);
+    void vscode.window.showInformationMessage(`Exported 2x PNG to ${path.basename(target.fsPath)}`);
+  }
+
+  public async convertActiveFormat(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || !this.isSupportedDocument(editor.document)) {
+      void vscode.window.showWarningMessage(
+        'Open a .specdraw.yaml, .specdraw.json, .specdraw, or Markdown ```specdraw file first.',
+      );
+      return;
+    }
+    const doc = editor.document;
+    const target = this.resolveTarget(doc, editor.selection.active.line);
+    if (!target) {
+      void vscode.window.showWarningMessage('Place the cursor inside a ```specdraw code block first.');
+      return;
+    }
+
+    let engine: SpecDrawWasmEngine;
+    try {
+      engine = await this.getEngine();
+    } catch (err) {
+      void vscode.window.showErrorMessage(`SpecDraw WASM engine failed to load: ${String(err)}`);
+      return;
+    }
+
+    const toJson = !target.source.trimStart().startsWith('{');
+    const converted = engine.convertFormat(target.source, toJson);
+    if (!converted.ok || !converted.output) {
+      void vscode.window.showErrorMessage(
+        `Format conversion failed: ${converted.error ?? 'invalid SpecDraw IR'}`,
+      );
+      return;
+    }
+
+    const edit = new vscode.WorkspaceEdit();
+    if (isSpecdrawIrFilename(doc.fileName)) {
+      const fullRange = new vscode.Range(
+        doc.positionAt(0),
+        doc.positionAt(doc.getText().length),
+      );
+      edit.replace(doc.uri, fullRange, converted.output);
+    } else {
+      const fences = extractSpecdrawFences(doc.getText());
+      const fence = findFenceAtLine(fences, editor.selection.active.line + 1);
+      if (!fence) return;
+      const bodyLineCount = fence.body.split(/\r?\n/).length;
+      const startLine0 = Math.max(0, fence.bodyStartLine - 1);
+      const endLine0 = Math.min(doc.lineCount - 1, startLine0 + Math.max(0, bodyLineCount - 1));
+      const range = new vscode.Range(
+        new vscode.Position(startLine0, 0),
+        doc.lineAt(endLine0).range.end,
+      );
+      edit.replace(doc.uri, range, converted.output.trimEnd());
+    }
+
+    await vscode.workspace.applyEdit(edit);
+    void vscode.window.showInformationMessage(
+      `Converted SpecDraw IR to ${converted.format.toUpperCase()}.`,
+    );
+  }
+
+  public async importActiveSource(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      void vscode.window.showWarningMessage(
+        'Open a Mermaid, SQL, Prisma, Docker Compose, Cargo.toml, or OpenAPI file to import.',
+      );
+      return;
+    }
+
+    let engine: SpecDrawWasmEngine;
+    try {
+      engine = await this.getEngine();
+    } catch (err) {
+      void vscode.window.showErrorMessage(`SpecDraw WASM engine failed to load: ${String(err)}`);
+      return;
+    }
+
+    const imported = engine.importSource(editor.document.getText(), {
+      format: 'auto',
+      enhance: true,
+    });
+    if (!imported.ok || !imported.yaml) {
+      void vscode.window.showErrorMessage(
+        `SpecDraw import failed: ${imported.error ?? 'unrecognized source format'}`,
+      );
+      return;
+    }
+
+    const newDoc = await vscode.workspace.openTextDocument({
+      language: 'yaml',
+      content: imported.yaml,
+    });
+    const shown = await vscode.window.showTextDocument(newDoc, {
+      viewColumn: vscode.ViewColumn.Beside,
+      preview: false,
+    });
+    this.lastSourceDoc = shown.document;
+    await this.validateDocument(shown.document, false);
+    if (this.panel) {
+      await this.refreshPreview(shown.document, true);
+    }
+
+    const formatLabel = imported.source_format ?? 'external';
+    const kindLabel = imported.source_kind ? ` (${imported.source_kind})` : '';
+    const warnSuffix =
+      imported.warnings.length > 0 ? ` · ${imported.warnings.length} warning(s)` : '';
+    void vscode.window.showInformationMessage(
+      `Imported ${formatLabel}${kindLabel} to SpecDraw YAML${warnSuffix}.`,
+    );
   }
 
   public async exportActiveSvg(): Promise<void> {
@@ -379,6 +587,8 @@ class SpecDrawController implements vscode.Disposable {
 
     if (res.svg) {
       this.lastSvg = res.svg;
+      this.lastWidth = res.width;
+      this.lastHeight = res.height;
       this.lastSlug =
         res.report.summary?.kind
           ? path.basename(doc.fileName).replace(/\.(specdraw(\.(ya?ml|json))?|md|mdx)$/i, '') || 'diagram'
@@ -404,6 +614,8 @@ class SpecDrawController implements vscode.Disposable {
     const msg = raw as Record<string, unknown>;
     switch (msg.type) {
       case 'ready':
+        this.resolvePanelReady?.();
+        this.resolvePanelReady = null;
         if (this.lastSourceDoc) {
           await this.refreshPreview(this.lastSourceDoc, true);
         }
@@ -419,6 +631,29 @@ class SpecDrawController implements vscode.Disposable {
       case 'exportSvg':
         await this.exportActiveSvg();
         break;
+      case 'exportPng':
+        await this.exportActivePng();
+        break;
+      case 'pngRendered': {
+        const reqId = typeof msg.requestId === 'string' ? msg.requestId : '';
+        const pending = this.pngRequests.get(reqId);
+        if (pending && typeof msg.dataUrl === 'string') {
+          clearTimeout(pending.timer);
+          this.pngRequests.delete(reqId);
+          pending.resolve(msg.dataUrl);
+        }
+        break;
+      }
+      case 'pngError': {
+        const reqId = typeof msg.requestId === 'string' ? msg.requestId : '';
+        const pending = this.pngRequests.get(reqId);
+        if (pending) {
+          clearTimeout(pending.timer);
+          this.pngRequests.delete(reqId);
+          pending.reject(new Error(typeof msg.error === 'string' ? msg.error : 'PNG export error'));
+        }
+        break;
+      }
       case 'jumpToNode':
         if (typeof msg.nodeId === 'string') {
           await this.jumpToSource(null, msg.nodeId);
@@ -493,6 +728,9 @@ export function activate(context: vscode.ExtensionContext): void {
       return undefined;
     }),
     vscode.commands.registerCommand('specdraw.exportSvg', () => controller.exportActiveSvg()),
+    vscode.commands.registerCommand('specdraw.exportPng', () => controller.exportActivePng()),
+    vscode.commands.registerCommand('specdraw.convertFormat', () => controller.convertActiveFormat()),
+    vscode.commands.registerCommand('specdraw.importSource', () => controller.importActiveSource()),
     vscode.workspace.onDidOpenTextDocument((doc) => controller.scheduleValidation(doc)),
     vscode.workspace.onDidChangeTextDocument((ev) => controller.scheduleValidation(ev.document)),
     vscode.workspace.onDidSaveTextDocument((doc) => controller.scheduleValidation(doc)),

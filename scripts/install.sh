@@ -3,7 +3,7 @@
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
-#   sh scripts/install.sh [--version v0.7.0] [--install-dir ~/.local/bin] [--no-verify] [--dry-run]
+#   sh scripts/install.sh [--version v0.11.2] [--install-dir ~/.local/bin] [--no-verify] [--dry-run]
 
 set -eu
 
@@ -21,7 +21,7 @@ USAGE:
   install.sh [OPTIONS]
 
 OPTIONS:
-  --version <TAG>        Release tag to install (e.g. v0.7.0 or 0.7.0; default: latest)
+  --version <TAG>        Release tag to install (e.g. v0.11.2 or 0.11.2; default: latest)
   --install-dir <DIR>    Target directory for `specdraw` binary (default: ~/.local/bin)
   --no-verify            Skip SHA-256 checksum verification against SHA256SUMS.txt
   --dry-run              Print resolved target and URLs without downloading or installing
@@ -84,6 +84,7 @@ detect_target() {
     Linux)
       case "$arch" in
         x86_64|amd64) echo "x86_64-unknown-linux-gnu" ;;
+        aarch64|arm64) echo "aarch64-unknown-linux-gnu" ;;
         *)
           echo "error: no prebuilt Linux binary for '$arch' yet. Install from crates.io: cargo install specdraw-cli" >&2
           exit 1

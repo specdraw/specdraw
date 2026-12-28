@@ -2,10 +2,19 @@
   "name": "specdraw",
   "displayName": "SpecDraw — AI-Native Engineering Diagrams",
   "description": "Zero-backend Pure-Rust WASM live preview, line/column IR diagnostics, JSON Schema completions, and Markdown ```specdraw support for SpecDraw diagrams.",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "publisher": "specdraw",
   "icon": "media/icon.png",
   "license": "MIT",
+  "homepage": "https://specdraw.github.io/specdraw/",
+  "bugs": {
+    "url": "https://github.com/specdraw/specdraw/issues"
+  },
+  "qna": "https://github.com/specdraw/specdraw/issues",
+  "galleryBanner": {
+    "color": "#0f172a",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/specdraw/specdraw.git"
@@ -35,7 +44,10 @@
     "onLanguage:markdown",
     "onCommand:specdraw.openPreview",
     "onCommand:specdraw.validateDocument",
-    "onCommand:specdraw.exportSvg"
+    "onCommand:specdraw.convertFormat",
+    "onCommand:specdraw.importSource",
+    "onCommand:specdraw.exportSvg",
+    "onCommand:specdraw.exportPng"
   ],
   "main": "./out/extension.js",
   "scripts": {
@@ -94,8 +106,20 @@
         "title": "SpecDraw: Validate & Show Topology Summary"
       },
       {
+        "command": "specdraw.convertFormat",
+        "title": "SpecDraw: Convert Format (YAML <-> JSON)"
+      },
+      {
+        "command": "specdraw.importSource",
+        "title": "SpecDraw: Import Source to SpecDraw IR"
+      },
+      {
         "command": "specdraw.exportSvg",
         "title": "SpecDraw: Export Active Diagram as SVG"
+      },
+      {
+        "command": "specdraw.exportPng",
+        "title": "SpecDraw: Export Active Diagram as PNG (2x)"
       }
     ],
     "menus": {
