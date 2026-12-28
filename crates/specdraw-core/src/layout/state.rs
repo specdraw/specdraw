@@ -85,7 +85,7 @@ pub fn render_state(
       .map(|w| (w - STATE_PAD_X * 2.0).max(72.0))
       .unwrap_or(210.0) as f32;
 
-    let label_shaped = text_engine.shape(&st.label, title_style, Some(max_text_w));
+    let label_shaped = text_engine.shape_balanced(&st.label, title_style, Some(max_text_w));
     let entry_shaped = st
       .entry_action
       .as_deref()

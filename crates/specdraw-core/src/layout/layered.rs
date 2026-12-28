@@ -311,10 +311,13 @@ pub fn solve_layered_layout(
       let pad_x = 24.0;
       let pad_top = config.group_header_h + 28.0;
       let pad_bot = 20.0;
-      let min_x = union.x - pad_x;
+      let base_min_x = union.x - pad_x;
+      let base_max_x = union.right() + pad_x;
+      let title_min_w = f64::from(title_shaped.max_line_width) + 44.0;
+      let extra_w = (title_min_w - (base_max_x - base_min_x)).max(0.0);
+      let min_x = base_min_x - extra_w * 0.5;
+      let max_x = base_max_x + extra_w * 0.5;
       let min_y = union.y - pad_top;
-      let max_x =
-        (union.right() + pad_x).max(min_x + f64::from(title_shaped.max_line_width) + 36.0);
       let max_y = union.bottom() + pad_bot;
       Rect::new(
         dagre_rect.x.min(min_x),
@@ -340,6 +343,29 @@ pub fn solve_layered_layout(
   }
 
   enclose_nested_layered_groups(&mut raw_groups, &group_map, config.group_header_h);
+  if !raw_groups.is_empty() {
+    let mut sep_boxes: Vec<GroupSepBox> = raw_groups
+      .iter()
+      .map(|g| GroupSepBox {
+        id: g.id.clone(),
+        parent: g.parent.clone(),
+        depth: g.depth,
+        rect: g.rect,
+        member_ids: g.member_ids.clone(),
+      })
+      .collect();
+    separate_groups_and_foreign_nodes(
+      &mut sep_boxes,
+      &mut raw_rects,
+      direction,
+      18.0,
+      config.group_header_h + 24.0,
+      18.0,
+    );
+    for (gr, sb) in raw_groups.iter_mut().zip(sep_boxes) {
+      gr.rect = sb.rect;
+    }
+  }
 
   // 4a. Normalize pure semantic coordinates onto the base canvas.
   let has_self_loop = edges_in.iter().any(|e| e.from == e.to);
@@ -934,6 +960,293 @@ fn enclose_nested_layered_groups(
         let max_x = cur.right().max(child_union.right() + 18.0);
         let max_y = cur.bottom().max(child_union.bottom() + 18.0);
         raw_groups[i].rect = Rect::new(min_x, min_y, max_x - min_x, max_y - min_y);
+      }
+    }
+  }
+}
+
+/// Lightweight group geometry snapshot shared by `flowchart` and `layered` (`class`/`er`/`state`/`c4`)
+/// for post-Dagre sibling-subgraph and foreign-node separation.
+pub(crate) struct GroupSepBox {
+  pub id: String,
+  pub parent: Option<String>,
+  pub depth: usize,
+  pub rect: Rect,
+  pub member_ids: Vec<String>,
+}
+
+/// Bounded iterative pass that eliminates sibling-subgraph overlaps and foreign-node
+/// intrusions caused by post-Dagre title width expansion or tight compound packing.
+///
+/// Well-separated layouts (`>= 12px` between sibling groups and `>= 8px` from foreign
+/// nodes) exit on iteration 0 with zero perturbation.
+pub(crate) fn separate_groups_and_foreign_nodes(
+  groups: &mut [GroupSepBox],
+  node_rects: &mut HashMap<String, Rect>,
+  direction: FlowDirection,
+  nested_pad_x: f64,
+  nested_pad_top: f64,
+  nested_pad_bot: f64,
+) {
+  if groups.is_empty() {
+    return;
+  }
+
+  const GROUP_TRIGGER_GAP: f64 = 12.0;
+  const GROUP_TARGET_GAP: f64 = 24.0;
+  const FOREIGN_TRIGGER_GAP: f64 = 8.0;
+  const FOREIGN_TARGET_GAP: f64 = 20.0;
+  const PEER_NODE_TRIGGER_GAP: f64 = 12.0;
+  const PEER_NODE_TARGET_GAP: f64 = 20.0;
+
+  let horizontal_flow = matches!(direction, FlowDirection::Lr | FlowDirection::Rl);
+
+  // Precompute descendant group indices for each group so moving a group translates
+  // its entire nested subtree atomically.
+  let n_groups = groups.len();
+  let mut descendants: Vec<Vec<usize>> = vec![Vec::new(); n_groups];
+  for (cand_idx, cand) in groups.iter().enumerate() {
+    let mut cur_parent = cand.parent.as_deref();
+    let mut steps = 0usize;
+    while let Some(pid) = cur_parent {
+      if steps > n_groups {
+        break;
+      }
+      if let Some(p_idx) = groups.iter().position(|g| g.id == pid) {
+        descendants[p_idx].push(cand_idx);
+        cur_parent = groups[p_idx].parent.as_deref();
+      } else {
+        break;
+      }
+      steps += 1;
+    }
+  }
+
+  let mut sorted_node_ids: Vec<String> = node_rects.keys().cloned().collect();
+  sorted_node_ids.sort();
+
+  // Order group indices deepest-first so inner siblings separate before outer parents re-enclose.
+  let mut depth_order: Vec<usize> = (0..n_groups).collect();
+  depth_order.sort_by(|&a, &b| {
+    groups[b]
+      .depth
+      .cmp(&groups[a].depth)
+      .then_with(|| groups[a].id.cmp(&groups[b].id))
+  });
+
+  for _iter in 0..16 {
+    let mut changed = false;
+
+    // Pass 1: Separate overlapping or cramped sibling / unrelated subgraphs.
+    for pos_a in 0..depth_order.len() {
+      let i = depth_order[pos_a];
+      for &j in &depth_order[(pos_a + 1)..] {
+        if descendants[i].contains(&j) || descendants[j].contains(&i) {
+          continue;
+        }
+        let a = groups[i].rect;
+        let b = groups[j].rect;
+        if !a.intersects_with_gap(&b, GROUP_TRIGGER_GAP) {
+          continue;
+        }
+
+        let overlap_x = a.right().min(b.right()) - a.x.max(b.x);
+        let overlap_y = a.bottom().min(b.bottom()) - a.y.max(b.y);
+        let vert_aligned = (a.center_y() - b.center_y()).abs() < a.h.min(b.h) * 0.55;
+        let horiz_aligned = (a.center_x() - b.center_x()).abs() < a.w.min(b.w) * 0.55;
+
+        let separate_x = if !horizontal_flow && vert_aligned {
+          true
+        } else if horizontal_flow && horiz_aligned {
+          false
+        } else {
+          overlap_x < overlap_y || ((overlap_x - overlap_y).abs() < 1.0 && !horizontal_flow)
+        };
+
+        if separate_x {
+          let a_first = (a.center_x(), a.x, groups[i].id.as_str())
+            <= (b.center_x(), b.x, groups[j].id.as_str());
+          let (left_idx, right_idx) = if a_first { (i, j) } else { (j, i) };
+          let raw_dx = groups[left_idx].rect.right() + GROUP_TARGET_GAP - groups[right_idx].rect.x;
+          let dx = snap_to_grid(raw_dx.ceil()).max(8.0);
+          shift_group_subtree(groups, &descendants, node_rects, right_idx, dx, 0.0);
+        } else {
+          let a_first = (a.center_y(), a.y, groups[i].id.as_str())
+            <= (b.center_y(), b.y, groups[j].id.as_str());
+          let (top_idx, bot_idx) = if a_first { (i, j) } else { (j, i) };
+          let raw_dy = groups[top_idx].rect.bottom() + GROUP_TARGET_GAP - groups[bot_idx].rect.y;
+          let dy = snap_to_grid(raw_dy.ceil()).max(8.0);
+          shift_group_subtree(groups, &descendants, node_rects, bot_idx, 0.0, dy);
+        }
+
+        enclose_sep_groups(
+          groups,
+          node_rects,
+          nested_pad_x,
+          nested_pad_top,
+          nested_pad_bot,
+        );
+        changed = true;
+      }
+    }
+
+    // Pass 2: Push foreign nodes (not belonging to the group) out of any intruded group box.
+    let mut moved_foreign: Vec<String> = Vec::new();
+    for &g_idx in &depth_order {
+      let g_rect = groups[g_idx].rect;
+      for nid in &sorted_node_ids {
+        if groups[g_idx].member_ids.iter().any(|m| m == nid) {
+          continue;
+        }
+        let Some(&n_rect) = node_rects.get(nid) else {
+          continue;
+        };
+        if !g_rect.intersects_with_gap(&n_rect, FOREIGN_TRIGGER_GAP) {
+          continue;
+        }
+
+        // Choose the shortest cardinal escape vector out of the intruded group.
+        let left_dx = (g_rect.x - FOREIGN_TARGET_GAP) - n_rect.right();
+        let right_dx = (g_rect.right() + FOREIGN_TARGET_GAP) - n_rect.x;
+        let up_dy = (g_rect.y - FOREIGN_TARGET_GAP) - n_rect.bottom();
+        let down_dy = (g_rect.bottom() + FOREIGN_TARGET_GAP) - n_rect.y;
+
+        let candidates = [
+          (snap_outward(left_dx), 0.0),
+          (snap_outward(right_dx), 0.0),
+          (0.0, snap_outward(up_dy)),
+          (0.0, snap_outward(down_dy)),
+        ];
+        let (dx, dy) = candidates
+          .into_iter()
+          .min_by(|a, b| {
+            let ma = a.0.abs() + a.1.abs();
+            let mb = b.0.abs() + b.1.abs();
+            ma.total_cmp(&mb)
+          })
+          .unwrap_or((0.0, 8.0));
+
+        if let Some(r) = node_rects.get_mut(nid) {
+          r.x += dx;
+          r.y += dy;
+          moved_foreign.push(nid.clone());
+          changed = true;
+        }
+      }
+    }
+
+    // Pass 3: Ensure any foreign node nudged in Pass 2 does not collide with another node.
+    for moved_id in &moved_foreign {
+      for other_id in &sorted_node_ids {
+        if moved_id == other_id {
+          continue;
+        }
+        let (Some(&mr), Some(&or)) = (node_rects.get(moved_id), node_rects.get(other_id)) else {
+          continue;
+        };
+        if !mr.intersects_with_gap(&or, PEER_NODE_TRIGGER_GAP) {
+          continue;
+        }
+        let left_dx = (or.x - PEER_NODE_TARGET_GAP) - mr.right();
+        let right_dx = (or.right() + PEER_NODE_TARGET_GAP) - mr.x;
+        let up_dy = (or.y - PEER_NODE_TARGET_GAP) - mr.bottom();
+        let down_dy = (or.bottom() + PEER_NODE_TARGET_GAP) - mr.y;
+        let (dx, dy) = [
+          (snap_outward(left_dx), 0.0),
+          (snap_outward(right_dx), 0.0),
+          (0.0, snap_outward(up_dy)),
+          (0.0, snap_outward(down_dy)),
+        ]
+        .into_iter()
+        .min_by(|a, b| (a.0.abs() + a.1.abs()).total_cmp(&(b.0.abs() + b.1.abs())))
+        .unwrap_or((0.0, 8.0));
+
+        if let Some(r) = node_rects.get_mut(moved_id) {
+          r.x += dx;
+          r.y += dy;
+          changed = true;
+        }
+      }
+    }
+
+    if !moved_foreign.is_empty() {
+      enclose_sep_groups(
+        groups,
+        node_rects,
+        nested_pad_x,
+        nested_pad_top,
+        nested_pad_bot,
+      );
+    }
+
+    if !changed {
+      break;
+    }
+  }
+}
+
+fn snap_outward(delta: f64) -> f64 {
+  if delta >= 0.0 {
+    snap_to_grid(delta.ceil()).max(8.0)
+  } else {
+    -snap_to_grid((-delta).ceil()).max(8.0)
+  }
+}
+
+fn shift_group_subtree(
+  groups: &mut [GroupSepBox],
+  descendants: &[Vec<usize>],
+  node_rects: &mut HashMap<String, Rect>,
+  root_idx: usize,
+  dx: f64,
+  dy: f64,
+) {
+  groups[root_idx].rect.x += dx;
+  groups[root_idx].rect.y += dy;
+  for &child_idx in &descendants[root_idx] {
+    groups[child_idx].rect.x += dx;
+    groups[child_idx].rect.y += dy;
+  }
+  for mid in &groups[root_idx].member_ids {
+    if let Some(r) = node_rects.get_mut(mid) {
+      r.x += dx;
+      r.y += dy;
+    }
+  }
+}
+
+fn enclose_sep_groups(
+  groups: &mut [GroupSepBox],
+  node_rects: &HashMap<String, Rect>,
+  pad_x: f64,
+  pad_top: f64,
+  pad_bot: f64,
+) {
+  let max_depth = groups.iter().map(|g| g.depth).max().unwrap_or(0);
+  for d in (0..=max_depth).rev() {
+    let child_bounds: Vec<(String, Rect)> = groups
+      .iter()
+      .filter(|g| g.depth == d + 1)
+      .filter_map(|g| g.parent.clone().map(|p| (p, g.rect)))
+      .collect();
+    for pg in groups.iter_mut().filter(|g| g.depth == d) {
+      for mid in &pg.member_ids {
+        if let Some(&mr) = node_rects.get(mid) {
+          let nx = pg.rect.x.min(mr.x - pad_x);
+          let ny = pg.rect.y.min(mr.y - pad_top);
+          let nr = pg.rect.right().max(mr.right() + pad_x);
+          let nb = pg.rect.bottom().max(mr.bottom() + pad_bot);
+          pg.rect = Rect::new(nx, ny, nr - nx, nb - ny);
+        }
+      }
+      for (pid, crect) in &child_bounds {
+        if pid == &pg.id {
+          let nx = pg.rect.x.min(crect.x - pad_x);
+          let ny = pg.rect.y.min(crect.y - pad_top);
+          let nr = pg.rect.right().max(crect.right() + pad_x);
+          let nb = pg.rect.bottom().max(crect.bottom() + pad_bot);
+          pg.rect = Rect::new(nx, ny, nr - nx, nb - ny);
+        }
       }
     }
   }

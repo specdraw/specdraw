@@ -164,12 +164,12 @@ pub fn render_sequence(
   let mut header_box_h = 52.0_f64;
 
   for p in &seq.participants {
-    let ts = text_engine.shape(&p.label, title_style, Some(220.0));
+    let ts = text_engine.shape_balanced(&p.label, title_style, Some(220.0));
     let ss = p
       .subtitle
       .as_deref()
       .filter(|s| !s.trim().is_empty())
-      .map(|s| text_engine.shape(s, sub_style, Some(220.0)));
+      .map(|s| text_engine.shape_balanced(s, sub_style, Some(220.0)));
     let w = f64::from(ts.max_line_width)
       .max(ss.as_ref().map_or(0.0, |s| f64::from(s.max_line_width)))
       + PARTICIPANT_PAD_X * 2.0

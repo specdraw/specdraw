@@ -1063,6 +1063,14 @@ pub fn localize_diagnostic(locale: UiLocale, diag: &Diagnostic) -> LocalizedDiag
       ),
       "请修改对应节点或标题文案，或从 `meta.forbidden` 中移除该词条。".to_owned(),
     ),
+    DiagnosticCode::MissingGlyph => (
+      "内置字体缺字形",
+      format!(
+        "文本包含内置字体未覆盖的字符（会渲染为方框）：{}",
+        diag.message
+      ),
+      "请将缺失字符替换为 ASCII 或内置字体支持的数学/希腊符号（例如用 `^T` 替代 `ᵀ`）。".to_owned(),
+    ),
     DiagnosticCode::AspectRatioOutOfRange => (
       "画布长宽比失衡",
       format!(
@@ -1116,7 +1124,7 @@ pub fn localize_diagnostic(locale: UiLocale, diag: &Diagnostic) -> LocalizedDiag
     DiagnosticCode::HighEdgeCrossings => (
       "连线交叉过多",
       format!("当前图交叉边数偏高，影响可读性：{}", diag.message),
-      "建议调整节点/分组顺序、切换布局方向（`tb` ↔ `lr`），或为长跨度回边指定外走廊 `corridor`。"
+      "建议调整节点/分组顺序、切换布局方向（`tb` ↔ `lr`）、为长跨度跳线指定目的端外侧走廊 `corridor`（`left`/`right`），或改用 `layer:<id>` 泳道锚点。"
         .to_owned(),
     ),
   };
@@ -1244,7 +1252,7 @@ mod tests {
   }
 
   #[test]
-  fn localize_diagnostic_covers_all_20_codes_in_en_and_zh() {
+  fn localize_diagnostic_covers_all_21_codes_in_en_and_zh() {
     let all_codes = [
       DiagnosticCode::IrSyntaxError,
       DiagnosticCode::DuplicateId,
@@ -1257,6 +1265,7 @@ mod tests {
       DiagnosticCode::LabelCollision,
       DiagnosticCode::SubgraphBoundaryViolation,
       DiagnosticCode::ForbiddenToken,
+      DiagnosticCode::MissingGlyph,
       DiagnosticCode::AspectRatioOutOfRange,
       DiagnosticCode::RoutingFallback,
       DiagnosticCode::OrphanOverride,

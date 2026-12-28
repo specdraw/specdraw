@@ -317,6 +317,7 @@ pub struct TextEngine {
   face_family_map: HashMap<fontdb::ID, String>,
   sans_latin_family: String,
   mono_family: String,
+  glyph_cache: HashMap<(bool, char), bool>,
 }
 
 impl TextEngine {
@@ -361,6 +362,7 @@ impl TextEngine {
       face_family_map,
       sans_latin_family,
       mono_family,
+      glyph_cache: HashMap::new(),
     }
   }
 
@@ -506,11 +508,257 @@ impl TextEngine {
     }
   }
 
+  /// Shapes and wraps `text` like [`Self::shape`], then balances multi-line
+  /// paragraphs with short orphan last lines (e.g. CJK widow breaks like
+  /// `"15/16 骨\n干提点"`) without increasing line count or breaking explicit `\n`.
+  ///
+  /// Intended for centered titles/subtitles inside diagram cards and pills.
+  pub fn shape_balanced(
+    &mut self,
+    text: &str,
+    style: TextStyle,
+    max_width: Option<f32>,
+  ) -> ShapedText {
+    let Some(limit) = max_width else {
+      return self.shape(text, style, None);
+    };
+    if text.is_empty() || limit <= 1.0 {
+      return self.shape(text, style, Some(limit));
+    }
+
+    // Balance each explicit `\n` paragraph independently so one short paragraph
+    // never distorts wrapping in another paragraph.
+    if text.contains('\n') {
+      let mut all_lines: Vec<ShapedLine> = Vec::new();
+      let mut max_line_width = 0.0_f32;
+      let mut y_offset = 0.0_f32;
+
+      for para in text.split('\n') {
+        if para.is_empty() {
+          y_offset += style.line_height;
+          continue;
+        }
+        let shaped = self.shape_balanced_paragraph(para, style, limit);
+        max_line_width = max_line_width.max(shaped.max_line_width);
+        let para_h = shaped.total_height;
+        for mut line in shaped.lines {
+          line.baseline_y += y_offset;
+          line.top_y += y_offset;
+          all_lines.push(line);
+        }
+        y_offset += para_h;
+      }
+
+      return ShapedText {
+        style,
+        lines: all_lines,
+        max_line_width,
+        total_height: y_offset,
+      };
+    }
+
+    self.shape_balanced_paragraph(text, style, limit)
+  }
+
+  fn shape_balanced_paragraph(
+    &mut self,
+    para: &str,
+    style: TextStyle,
+    max_width: f32,
+  ) -> ShapedText {
+    let base = self.shape(para, style, Some(max_width));
+    let base_n = base.lines.len();
+    if base_n <= 1 || base.max_line_width <= 1.0 {
+      return base;
+    }
+
+    let last_w = base.lines.last().map_or(0.0, |l| l.width);
+    // Only rebalance when the final line is noticeably short (< 55% of widest line)
+    // or starts with a leading punctuation mark.
+    if last_w >= base.max_line_width * 0.55 && !has_leading_forbidden_punct(&base) {
+      return base;
+    }
+
+    let sum_w: f32 = base.lines.iter().map(|l| l.width).sum();
+    let mut lo = (sum_w / (base_n as f32) * 0.88).max(base.max_line_width * 0.42);
+    let mut hi = base.max_line_width;
+    let mut best = base;
+    let mut best_score = balance_score(&best);
+
+    for _ in 0..5 {
+      if hi - lo < 4.0 {
+        break;
+      }
+      let mid = (lo + hi) * 0.5;
+      let cand = self.shape(para, style, Some(mid));
+      if cand.lines.len() == base_n && cand.max_line_width <= max_width + 0.1 {
+        let score = balance_score(&cand);
+        if score < best_score {
+          best = cand;
+          best_score = score;
+        }
+        hi = mid;
+      } else {
+        lo = mid;
+      }
+    }
+
+    best
+  }
+
   /// Convenience helper measuring single-line natural width & height (`max_width = None`).
   pub fn measure_natural(&mut self, text: &str, style: TextStyle) -> (f32, f32) {
     let shaped = self.shape(text, style, None);
     (shaped.max_line_width, shaped.total_height)
   }
+
+  /// Returns distinct visible characters in `text` that resolve to `.notdef`
+  /// (`glyph_id == 0`) across the loaded [`FontBundle`], preserving first-seen order.
+  ///
+  /// Splits inline `` `code` `` spans identically to [`Self::shape`] and caches
+  /// per-`(is_mono, char)` support so repeated checks across large diagrams are O(n).
+  pub fn find_missing_glyphs(&mut self, text: &str) -> Vec<char> {
+    if text.is_empty() || self.face_family_map.is_empty() {
+      return Vec::new();
+    }
+
+    let spans = if text.contains('`') {
+      parse_inline_code_spans(text)
+    } else {
+      vec![InlineSpan {
+        text,
+        is_mono: false,
+      }]
+    };
+
+    let mut unknown_sans: Vec<char> = Vec::new();
+    let mut unknown_mono: Vec<char> = Vec::new();
+
+    for span in &spans {
+      for ch in span.text.chars() {
+        if is_ignorable_glyph_char(ch) {
+          continue;
+        }
+        if !self.glyph_cache.contains_key(&(span.is_mono, ch)) {
+          let bucket = if span.is_mono {
+            &mut unknown_mono
+          } else {
+            &mut unknown_sans
+          };
+          if !bucket.contains(&ch) {
+            bucket.push(ch);
+          }
+        }
+      }
+    }
+
+    if !unknown_sans.is_empty() {
+      self.probe_glyph_support(&unknown_sans, false);
+    }
+    if !unknown_mono.is_empty() {
+      self.probe_glyph_support(&unknown_mono, true);
+    }
+
+    let mut missing = Vec::new();
+    for span in &spans {
+      for ch in span.text.chars() {
+        if is_ignorable_glyph_char(ch) {
+          continue;
+        }
+        if self.glyph_cache.get(&(span.is_mono, ch)) == Some(&false) && !missing.contains(&ch) {
+          missing.push(ch);
+        }
+      }
+    }
+    missing
+  }
+
+  fn probe_glyph_support(&mut self, chars: &[char], is_mono: bool) {
+    let mut probe = String::with_capacity(chars.len() * 5);
+    for (idx, &ch) in chars.iter().enumerate() {
+      if idx > 0 {
+        probe.push(' ');
+      }
+      probe.push(ch);
+    }
+
+    let mut buffer = Buffer::new(&mut self.font_system, Metrics::new(14.0, 20.0));
+    buffer.set_wrap(Wrap::None);
+    buffer.set_size(None, None);
+
+    let family = if is_mono {
+      Family::Name(&self.mono_family)
+    } else {
+      Family::Name(&self.sans_latin_family)
+    };
+    let attrs = Attrs::new()
+      .family(family)
+      .weight(Weight(FontWeight::Regular.as_u16()));
+    buffer.set_text(&probe, &attrs, Shaping::Advanced, None);
+    buffer.shape_until_scroll(&mut self.font_system, false);
+
+    // Default every probed character to unsupported until a non-zero glyph is observed.
+    for &ch in chars {
+      self.glyph_cache.insert((is_mono, ch), false);
+    }
+
+    for run in buffer.layout_runs() {
+      for g in run.glyphs.iter() {
+        if g.glyph_id == 0 {
+          continue;
+        }
+        if let Some(slice) = run.text.get(g.start..g.end) {
+          for ch in slice.chars() {
+            if !is_ignorable_glyph_char(ch) {
+              self.glyph_cache.insert((is_mono, ch), true);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn has_leading_forbidden_punct(shaped: &ShapedText) -> bool {
+  shaped.lines.iter().skip(1).any(|line| {
+    line.text.trim_start().starts_with([
+      '·', '，', '。', '、', '；', '：', '）', '】', '》', '」', '』', '！', '？', ')', ']', ',',
+      '.', ';', ':',
+    ])
+  })
+}
+
+/// Lower score is better: strongly avoids leading forbidden punctuation on wrapped lines,
+/// then minimizes width spread (`max_line_width - min_line_width`) across lines.
+fn balance_score(shaped: &ShapedText) -> (u8, i32) {
+  let punct_penalty = u8::from(has_leading_forbidden_punct(shaped));
+  let min_w = shaped
+    .lines
+    .iter()
+    .map(|l| l.width)
+    .fold(f32::INFINITY, f32::min);
+  let spread = if min_w.is_finite() {
+    ((shaped.max_line_width - min_w).max(0.0) * 10.0).round() as i32
+  } else {
+    0
+  };
+  (punct_penalty, spread)
+}
+
+fn is_ignorable_glyph_char(ch: char) -> bool {
+  ch.is_control()
+    || ch.is_whitespace()
+    || matches!(
+      ch,
+      '\u{00AD}'
+        | '\u{200B}'
+        | '\u{200C}'
+        | '\u{200D}'
+        | '\u{2060}'
+        | '\u{FE0E}'
+        | '\u{FE0F}'
+        | '\u{FEFF}'
+    )
 }
 
 fn push_font_run(
@@ -752,5 +1000,96 @@ mod tests {
     assert!(svg.contains("&lt;"));
     assert!(svg.contains("&amp;"));
     assert!(svg.contains("&gt;"));
+  }
+
+  #[test]
+  fn find_missing_glyphs_detects_tofu_and_probes_academic_symbols() {
+    let mut engine = TextEngine::bundled();
+
+    // U+1D40 ('ᵀ') is absent from bundled Inter / Noto Sans SC / JetBrains Mono.
+    let missing = engine.find_missing_glyphs("3D 方向 `zᵀ` 损失");
+    assert_eq!(missing, vec!['\u{1D40}']);
+
+    // ASCII '^T' and common bundled Greek/math/CJK glyphs are fully supported.
+    assert!(
+      engine
+        .find_missing_glyphs(
+          "360°-JEPA `z^T` ± × ÷ ≤ ≥ ≈ ≠ → ↔ α β γ θ λ μ π σ φ ω Δ Σ Ω 中文 100%"
+        )
+        .is_empty()
+    );
+
+    // Probe bundled-font coverage across common academic math & Greek symbols.
+    let verified_supported = [
+      '°', '±', '×', '÷', '·', '≤', '≥', '≈', '≠', '∞', '√', '∑', '∏', '∫', '∂', '∇', '∈', '∉',
+      '⊂', '⊆', '∪', '∩', '∀', '∃', '⊗', '⊕', '⊙', '→', '←', '↔', '⇒', '⇔', '↑', '↓', '¹', '²',
+      '³', '⁰', '⁴', 'ⁿ', 'ⁱ', '₀', '₁', '₂', 'ℓ', 'ℝ', '𝔼', 'α', 'β', 'γ', 'δ', 'ε', 'θ', 'λ',
+      'μ', 'π', 'ρ', 'σ', 'τ', 'φ', 'ψ', 'ω', 'Δ', 'Θ', 'Λ', 'Π', 'Σ', 'Φ', 'Ψ', 'Ω', '—', '…',
+      '•', '✓', '✗',
+    ];
+    for ch in verified_supported {
+      let plain = ch.to_string();
+      assert!(
+        engine.find_missing_glyphs(&plain).is_empty(),
+        "expected bundled fonts to cover '{ch}' (U+{:04X})",
+        ch as u32
+      );
+      let backticked = format!("`{ch}`");
+      assert!(
+        engine.find_missing_glyphs(&backticked).is_empty(),
+        "expected bundled fonts to cover backticked '{ch}' (U+{:04X})",
+        ch as u32
+      );
+    }
+    for ch in ['\u{1D40}', '\u{2112}'] {
+      let s = ch.to_string();
+      assert_eq!(engine.find_missing_glyphs(&s), vec![ch]);
+    }
+  }
+
+  #[test]
+  fn shape_balanced_eliminates_cjk_orphan_widows_and_preserves_explicit_newlines() {
+    let mut engine = TextEngine::bundled();
+    let style = TextStyle::sans(11.0, 15.0, FontWeight::Regular);
+    let subtitle =
+      "恒定 335.81 GFLOPs 零增量 · 15/16 骨干提点\n旋转 mIoU +17.81 · 极区语义保持 >10×";
+
+    let raw = engine.shape(subtitle, style, Some(200.0));
+    let balanced = engine.shape_balanced(subtitle, style, Some(200.0));
+
+    // Must preserve exact total line count and stay within max_width.
+    assert_eq!(balanced.lines.len(), raw.lines.len());
+    assert!(balanced.fits_width(200.0));
+    assert!(balanced.max_line_width <= raw.max_line_width + 0.5);
+
+    // Every wrapped orphan line should be substantially fuller than the raw widow break.
+    let raw_min_w = raw
+      .lines
+      .iter()
+      .map(|l| l.width)
+      .fold(f32::INFINITY, f32::min);
+    let bal_min_w = balanced
+      .lines
+      .iter()
+      .map(|l| l.width)
+      .fold(f32::INFINITY, f32::min);
+    assert!(
+      bal_min_w > raw_min_w * 1.8,
+      "expected balanced min line width ({bal_min_w:.1}px) to substantially beat raw orphan ({raw_min_w:.1}px); lines={:?}",
+      balanced.lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+    );
+    // Must not split "骨干提点" into "骨" / "干提点".
+    assert!(
+      !balanced.lines.iter().any(|l| l.text.trim() == "干提点"),
+      "must not leave orphan '干提点': {:?}",
+      balanced.lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+    );
+
+    // Single-line text is untouched by shape_balanced.
+    let single = "短标题";
+    assert_eq!(
+      engine.shape_balanced(single, style, Some(200.0)),
+      engine.shape(single, style, Some(200.0))
+    );
   }
 }

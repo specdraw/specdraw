@@ -1568,8 +1568,23 @@ fn collect_document_texts(doc: &Document) -> Vec<(Option<String>, String)> {
   if let Some(sub) = &doc.meta.subtitle {
     texts.push((None, sub.clone()));
   }
+  collect_diagram_texts(&doc.diagram, &mut texts);
+  texts
+}
 
-  match &doc.diagram {
+/// Collects every visible text string rendered on the canvas across `meta` and all
+/// 9 diagram kinds (excluding non-rendered `<title>`/`<desc>` accessibility metadata).
+pub(crate) fn collect_rendered_texts(doc: &Document) -> Vec<(Option<String>, String)> {
+  let mut texts: Vec<(Option<String>, String)> = vec![(None, doc.meta.title.clone())];
+  if let Some(sub) = &doc.meta.subtitle {
+    texts.push((None, sub.clone()));
+  }
+  collect_diagram_texts(&doc.diagram, &mut texts);
+  texts
+}
+
+fn collect_diagram_texts(diagram: &Diagram, texts: &mut Vec<(Option<String>, String)>) {
+  match diagram {
     Diagram::Arch(arch) => {
       for layer in &arch.layers {
         texts.push((Some(layer.id.clone()), layer.name.clone()));
@@ -1594,7 +1609,7 @@ fn collect_document_texts(doc: &Document) -> Vec<(Option<String>, String)> {
       }
     }
     Diagram::Mindmap(mindmap) => {
-      collect_mindmap_texts(&mindmap.root, &mut texts);
+      collect_mindmap_texts(&mindmap.root, texts);
       for rel in &mindmap.relations {
         if let Some(label) = &rel.label {
           let tid = rel
@@ -1612,7 +1627,7 @@ fn collect_document_texts(doc: &Document) -> Vec<(Option<String>, String)> {
           texts.push((Some(p.id.clone()), sub.clone()));
         }
       }
-      collect_seq_texts(&seq.events, &mut texts);
+      collect_seq_texts(&seq.events, texts);
     }
     Diagram::Flowchart(flow) => {
       for g in &flow.groups {
@@ -1633,6 +1648,9 @@ fn collect_document_texts(doc: &Document) -> Vec<(Option<String>, String)> {
           texts.push((tid, label.clone()));
         }
       }
+      for item in &flow.legend {
+        texts.push((None, item.label.clone()));
+      }
     }
     Diagram::Class(class) => {
       for pkg in &class.packages {
@@ -1645,12 +1663,18 @@ fn collect_document_texts(doc: &Document) -> Vec<(Option<String>, String)> {
         }
       }
       for r in &class.relations {
+        let tid = r
+          .id
+          .clone()
+          .or_else(|| Some(format!("{}->{}", r.from, r.to)));
         if let Some(label) = &r.label {
-          let tid = r
-            .id
-            .clone()
-            .or_else(|| Some(format!("{}->{}", r.from, r.to)));
-          texts.push((tid, label.clone()));
+          texts.push((tid.clone(), label.clone()));
+        }
+        if let Some(card) = &r.from_cardinality {
+          texts.push((tid.clone(), card.clone()));
+        }
+        if let Some(card) = &r.to_cardinality {
+          texts.push((tid, card.clone()));
         }
       }
     }
@@ -1748,8 +1772,6 @@ fn collect_document_texts(doc: &Document) -> Vec<(Option<String>, String)> {
       }
     }
   }
-
-  texts
 }
 
 fn check_forbidden_tokens(

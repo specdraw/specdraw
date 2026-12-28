@@ -370,8 +370,8 @@ pub fn convert_flowchart_to_arch(doc: &Document) -> Result<Document, String> {
     });
   }
 
-  let mut legend = Vec::new();
-  if seen_kinds.len() >= 2 || seen_kinds.contains(&EdgeKind::Main) {
+  let mut legend = flow.legend.clone();
+  if legend.is_empty() && (seen_kinds.len() >= 2 || seen_kinds.contains(&EdgeKind::Main)) {
     for (kind, label) in [
       (EdgeKind::Main, "Primary Path"),
       (EdgeKind::Normal, "Standard Flow"),

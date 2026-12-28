@@ -75,6 +75,7 @@
 | **Stage 17** | `v0.9.0` 确定性代码/Schema 转图 | 让真实数据库/代码/接口规格确定性直出零幻觉出版级工程图 | `specdraw import --from auto`、SQL DDL → `er`、`Cargo.toml`/`cargo metadata` → `arch`/`c4`、OpenAPI 3.x → `sequence`/`arch` | 已交付（随 `v0.10.0` 发布） |
 | **Stage 18** | `v0.10.0` 审美护城河与高价值导出 | 拉开出版级视觉质感差距并打通汇报级可编辑交付物 | 内置 33 枚纯 SVG `<path>` 技术栈图标库（`icon`）、27 份全 9 图种高压复杂大图回归与路由精修、原生可编辑 DrawingML `.pptx` 矢量导出 | 已交付（`v0.10.0`） |
 | **Stage 19** | `v0.11.0` 多源生态闭环与语义架构 Diff | 补齐 Release/桌面/Playground 体验断层，扩展容器与 ORM 转图并落地 Git-Native 架构可视化 Diff | VS Code `.vsix` 自动化 Release + macOS 单机双 target 降并发、Studio/Playground 多源导入与图标样例对齐、`compose`（自动挂载技术栈图标）& `prisma` 导入器、`specdraw diff` + MCP + 三色高亮 Diff SVG | 已交付（`v0.11.0`） |
+| **Stage 20** | `v0.11.1` Release `.vsix` 修复与学术/复杂流程图攻坚 | 修复 Release `.vsix` 归档解压缺陷，并基于真实学术论文绘图反馈强化缺字形门禁、子图分离、胶囊文本、CJK 均衡折行与短边标签避让 | `.vsix` CI 修复、`MISSING_GLYPH`（第 21 项诊断码）与 75 枚数学/希腊字形速查表、兄弟子图/外部节点迭代分离、胶囊圆角钳制与弦长内缩、零依赖 `shape_balanced`、短水平边 6px 紧贴标签与 `flowchart.legend` | 就绪待发（`v0.11.1`） |
 
 ---
 

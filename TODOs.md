@@ -401,6 +401,39 @@
   - 实现可视化高亮 Diff 渲染（复用现有 9 图种布局与 5 套主题引擎，生成绿=新增 / 红=删除 / 琥珀=修改 + 变更徽标图例的纯 SVG，零 `<foreignObject>`）
   - 新增 `specdraw diff <OLD> <NEW>`（终端人类可读摘要、`--json`、`--render-svg <PATH>`、`--theme`、`--fail-on-breaking`）与 MCP `specdraw_diff` 工具，同步 4 款 Shell 补全、AI Skill、文档与全仓 6 项强制门禁验收
 
+---
+
+## Stage 20 — Release `.vsix` 修复与真实学术/复杂流程图质量攻坚 (`v0.11.1`)
+
+> 源自真实学术论文绘图反馈（Phase 113 `FB-specdraw-01..08`）与 `v0.11.0` Release Run `#52217786530` 实测根因诊断。
+
+- [x] **S20.1** *(DONE)*: 修复 Release 流水线 VS Code `.vsix` `tar` 解压失败（`.github/workflows/release.yml`）（提交 `f1c869e`；改为无成员过滤完整解压 `specdraw-cli-x86_64-unknown-linux-gnu.tar.gz` 并新增 `test -x prebuilt/cli/specdraw` 快速校验，本地 YAML 语法与相同 `tar -C ... .` 归档解压往返实测通过）
+  - `build-cli` 以 `tar -C dist/pkg .` 归档出 `./specdraw` 成员，导致 `build-vscode-vsix` 指定 `specdraw` 成员过滤报 `Not found in archive`（exit 2）；改为直接完整解压该精简归档并验证可执行位与归档结构
+- [x] **S20.2** *(DONE)*: 落地 `MISSING_GLYPH` 缺字形质检与内置字体 Unicode 覆盖提示（`FB-specdraw-08`）（提交 `09287cb`；新增 `DiagnosticCode::MissingGlyph` 与 Studio 21 项诊断双语覆盖、在 `TextEngine` 实现 `(is_mono, char)` 缓存缺字形扫描并接入 `Engine::validate`/`render_with_target` 覆盖全 9 图种，补齐 `U+1D40`→`^T` 红绿反向单测与 75 枚实测验证数学/希腊字符速查表）
+  - 在 `specdraw-core::diagnostics` 新增 `DiagnosticCode::MissingGlyph`（`Severity::Error`）并同步 Studio `i18n.rs` 中英双语诊断文案
+  - 在 `TextEngine` 新增缺字形扫描（捕获 `g.glyph_id == 0`，排除空白/控制字符），在 `Engine::render_with_target` 统一覆盖全 9 类图种 + `meta` + `legend` + 连线标签（全端 CLI / MCP / WASM / Studio / `LintOnly` 生效）
+  - 补齐红→绿反向验证测试（`U+1D40` `ᵀ` 报红、ASCII `^T` 报绿），并在 `skills/specdraw/references/ir-quickref.md` 新增实测可用数学/希腊字符速查表与避坑指南
+- [x] **S20.3** *(DONE)*: 修复 `flowchart` / `layered` 长标题子图与兄弟子图/外部节点边界重叠（`FB-specdraw-06`）（提交 `2be2142`；长标题分组改为居中对称扩展，新增共享有界迭代分离通道 `separate_groups_and_foreign_nodes` 覆盖 `flowchart`/`class`/`er`/`state`/`c4` 并补齐 TB/LR 双分支长标题与兄弟包回归单测，全量 135 项核心测试与 `clippy` 全绿）
+  - 在 `layout/flowchart.rs` 与共享 `layout/layered.rs`（覆盖 `class`/`er`/`state`/`c4`）的 `enclose_nested_*_groups` 之后新增有界迭代分离通道：按排布方向（`TB`/`BT` 优先水平分离，`LR`/`RL` 优先垂直分离）整体平移重叠兄弟子图及全部后代节点（+24px 间距）、推开闯入子图的非归属节点并重新收紧外层嵌套分组
+  - 纳入双分支长标题子图回归用例（脱敏复现 `360-JEPA` 拓扑），验证 0 `SUBGRAPH_BOUNDARY_VIOLATION` 与 0 `NODE_OVERLAP`
+- [x] **S20.4** *(DONE)*: 修复 `flowchart` `start`/`end` 胶囊多行文字溢出与副标题宽漏检（`FB-specdraw-07`）（提交 `e5bdf1a`；胶囊圆角钳制 `min(h*0.5, 28)`、半圆弦长+`End` 内框边距统一接入测量/渲染/质检、自动加宽改用 `ceil_to_grid` 并补齐副标题 `TEXT_OVERFLOW` 红→绿反向验证测试）
+  - 将 `Start`/`End` 胶囊圆角半径上限钳制为 `rx = (r.h * 0.5).min(28.0)`，在 `flow_shape_text_insets` 按半圆弦长几何公式计算首末行水平内缩（`End` 额外计入 `3.5px` 内框边距）并同步应用于自动加宽与 `build_lint_scene`
+  - 修复 `flowchart.rs::build_lint_scene` 仅检测 `label_shaped.max_line_width` 而遗漏 `sub_shaped.max_line_width` 的漏洞，补齐胶囊超界报红→自动加宽报绿的反向验证测试
+- [x] **S20.5** *(DONE)*: 落地 CJK/英文居中文本零依赖孤字均衡折行（`FB-specdraw-02`）（提交 `aef2db5`；在 `TextEngine` 新增 `shape_balanced` 按显式 `\n` 分段二分收窄孤字行宽并规避行首标点悬垂，接入 `flowchart`/`arch`/`c4`/`state`/`sequence` 居中标题与副标题，零新增依赖，全量 137 项核心测试与 `clippy` 通过）
+  - 在 `crates/specdraw-core/src/text.rs` 为居中节点标题/副标题新增 `shape_balanced`：当多行折行末行宽 `< 0.40 * max_line_width` 时，在不增加行数且不破坏显式 `\n` 的前提下二分收窄最大行宽，消除 `"15/16 骨\n干提点"` 等孤字换行（零新增依赖、不增 WASM 体积）
+  - 补齐 CJK 孤字均衡、显式 `\n` 保留与单行无副作用单元测试
+- [x] **S20.6** *(DONE)*: 优化短水平边胶囊标签紧贴避让算法（`FB-specdraw-01`）（提交 `468f51e`；针对短水平段计算相交邻近节点 6px 紧贴上下候选位并新增 10px 临近连线光晕惩罚，消除高卡片超 64px 碰撞与泳道边线漂移，全量 138 项核心测试与 `clippy` 通过）
+  - 在 `crates/specdraw-core/src/routing.rs` `place_pill_label` 中针对短水平段（`len < lw + 12.0`）补充基于相交邻近节点包围盒的紧贴候选位（`obs.y - lh/2 - 6.0` / `obs.bottom() + lh/2 + 6.0`），优先选择远离跨层连线拥挤侧的位置，避免粗步长跃迁至泳道顶底边线
+  - 补齐短水平边胶囊标签贴靠距离与零碰撞回归测试
+- [x] **S20.7** *(DONE)*: 为 `FlowchartDiagram` 新增可选 `legend` 图例支持并同步 Schema、跨线建议与 AI Skill（`FB-specdraw-03` & `FB-specdraw-05`）（提交 `e2193c2`；向后兼容新增 `FlowchartDiagram.legend` 并复用 `SvgCanvas::render_legend` 与 `MISSING_GLYPH`/转换保留，强化 `HIGH_EDGE_CROSSINGS` 走廊/泳道锚点建议，同步 `editors/vscode/media/specdraw.schema.json` 与 `skills/specdraw/references/ir-quickref.md`）
+  - 在 `crates/specdraw-core/src/ir/mod.rs` 为 `FlowchartDiagram` 新增向后兼容可选字段 `legend: Vec<LegendItem>`，在 `layout/flowchart.rs` 复用 `SvgCanvas::render_legend`（同步纳入 `MISSING_GLYPH` 扫描与 `diff`）
+  - 增强 `HIGH_EDGE_CROSSINGS` 修复建议文案（引导目的端外侧 `corridor` 或 `"layer:<id>"` 锚点），同步 `editors/vscode/media/specdraw.schema.json` 与 `skills/specdraw/references/ir-quickref.md`（含下标/上标与反引号规范）
+- [ ] **S20.8**: 完成真实复现用例 2x PNG 视觉验收、全仓门禁、WASM 重编与 `v0.11.1` 发布准备
+  - 用新引擎实测 `feedback_repro_360jepa_flowchart.specdraw.yaml`（验证 `U+1D40` 报 `MISSING_GLYPH`，修正 `^T` 后 `--strict` 0 错 0 警，2x PNG 目检无子图重叠、无胶囊截字、无孤字折行）
+  - 升级工作区与 `editors/vscode/package.json` 至 `0.11.1`，重编 WASM Playground（验证 `< 4 MiB`），通过全仓 6 项强制门禁、`cargo doc -D warnings`、3 项 JS 测试、VS Code 4 项真机 WASM 测试与 `cargo publish --dry-run --locked`
+  - 经用户确认后推送分支/PR、合入 `main`、打标 `v0.11.1` 验收全 9 个 Release Job 绿灯，发布 `crates.io` 并重编本地 `dist/SpecDraw.app`
+
+
 
 
 

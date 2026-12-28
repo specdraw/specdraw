@@ -953,6 +953,12 @@
               "type": "string",
               "const": "flowchart"
             },
+            "legend": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LegendItem"
+              }
+            },
             "nodes": {
               "type": "array",
               "items": {

@@ -259,8 +259,9 @@ jobs:
         run: |
           mkdir -p playground/dist prebuilt/cli
           tar -xzf prebuilt/specdraw-playground.tar.gz -C playground dist/specdraw_core.wasm
-          tar -xzf prebuilt/specdraw-cli-x86_64-unknown-linux-gnu.tar.gz -C prebuilt/cli specdraw
+          tar -xzf prebuilt/specdraw-cli-x86_64-unknown-linux-gnu.tar.gz -C prebuilt/cli
           chmod +x prebuilt/cli/specdraw
+          test -x prebuilt/cli/specdraw
 
       - name: Build, test, and package .vsix
         env:

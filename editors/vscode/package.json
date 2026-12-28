@@ -2,7 +2,7 @@
   "name": "specdraw",
   "displayName": "SpecDraw — AI-Native Engineering Diagrams",
   "description": "Zero-backend Pure-Rust WASM live preview, line/column IR diagnostics, JSON Schema completions, and Markdown ```specdraw support for SpecDraw diagrams.",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "publisher": "specdraw",
   "icon": "media/icon.png",
   "license": "MIT",
