@@ -475,7 +475,7 @@
   - `.github/actions/setup-specdraw/action.yml`：支持 `version` / SHA-256 校验 / 自动匹配 Linux x64/arm64、macOS arm64/x64、Windows x64 预编译 CLI 并注入 `PATH`
   - `.github/actions/md-check/action.yml`：在 CI 一键运行 `specdraw md check`（支持 `--strict`）守护仓库 Markdown 图表零漂移
   - `scripts/install-local.sh --register-mcp`：幂等写入或更新 `specdraw` stdio MCP 入口至 `~/.gemini/config/mcp_config.json`（含 `--dry-run` 与备份保护），补齐脚本验证测试与文档示例
-- [ ] **S22.3**: 实现零依赖轻量内联上下标排版（`^{sup}` / `_{sub}`）与全端渲染透传 — 覆盖纯 SVG `<tspan>`、`resvg`/`svg2pdf`、`PPTX` DrawingML 与全 9 图种
+- [x] **S22.3** *(DONE)*: 实现零依赖轻量内联上下标排版（`^{sup}` / `_{sub}`）与全端渲染透传 — 覆盖纯 SVG `<tspan>`、`resvg`/`svg2pdf`、`PPTX` DrawingML 与全 9 图种（提交 `a33c551`；零新增依赖、零 `<foreignObject>`，通过 `resvg` 像素质心实测、PPTX DrawingML `baseline="30000"`/`"-25000"`、全 9 图种与 2× PNG 视觉目检，全仓 279 项测试与双 `wasm32` 全绿）
   - 在 `crates/specdraw-core/src/text.rs` 扩展内联 span 解析与 `FontRun`（新增 `ScriptStyle::Normal | Sup | Sub`），复用 `Buffer::set_rich_text` 缩放字号并精确计算宽度、行高与基线偏移；保留反引号代码段字面量与 `\` 转义，零 `<foreignObject>`、零新增依赖、不增 WASM 体积
   - 在 `crates/specdraw-core/src/render/svg.rs` 输出纯标准 `<tspan>` 绝对基线定位，在 `crates/specdraw-core/src/render/pptx.rs` 映射为 DrawingML `baseline="30000"` / `"-25000"`，并联动 `MISSING_GLYPH` 建议文案提示 `^{T}` / `_{i}` 替代缺字 Unicode 上下标
   - 补齐红→绿测宽/折行/溢出质检/SVG/PPTX 回归测试，并对论文架构与公式标签样例进行 2× PNG 视觉目检
