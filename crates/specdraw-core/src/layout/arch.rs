@@ -161,12 +161,12 @@ pub fn render_arch(
         let has_icon = node.icon.as_deref().and_then(icons::lookup_icon).is_some();
         let (extra_left, extra_right) = arch_node_text_insets(node.shape, has_icon, is_container);
         let avail_text_w = (w - NODE_PAD_X * 2.0 - extra_left - extra_right).max(48.0) as f32;
-        let title_shaped = text_engine.shape(&node.title, title_style, Some(avail_text_w));
+        let title_shaped = text_engine.shape_balanced(&node.title, title_style, Some(avail_text_w));
         let subtitle_shaped = node
           .subtitle
           .as_deref()
           .filter(|s| !s.trim().is_empty())
-          .map(|sub| text_engine.shape(sub, subtitle_style, Some(avail_text_w)));
+          .map(|sub| text_engine.shape_balanced(sub, subtitle_style, Some(avail_text_w)));
 
         let content_h = f64::from(title_shaped.total_height)
           + subtitle_shaped

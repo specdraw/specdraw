@@ -123,7 +123,7 @@ pub fn render_c4(
       .map(|w| (w - CARD_PAD_X * 2.0 - right_inset).max(112.0))
       .unwrap_or(MAX_BODY_W) as f32;
 
-    let name_shaped = text_engine.shape(&el.name, name_style, Some(max_text_w));
+    let name_shaped = text_engine.shape_balanced(&el.name, name_style, Some(max_text_w));
     let tag_text = el.formatted_tag();
     let tag_shaped = text_engine.shape(&tag_text, tag_style, Some(max_text_w));
     let desc_shaped = el
@@ -131,7 +131,7 @@ pub fn render_c4(
       .as_deref()
       .map(str::trim)
       .filter(|s| !s.is_empty())
-      .map(|d| text_engine.shape(d, desc_style, Some(max_text_w)));
+      .map(|d| text_engine.shape_balanced(d, desc_style, Some(max_text_w)));
 
     let mut max_line_w =
       f64::from(name_shaped.max_line_width).max(f64::from(tag_shaped.max_line_width));

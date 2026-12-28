@@ -119,12 +119,12 @@ pub fn render_flowchart(
       .map(|w| (w - NODE_PAD_X * 2.0 - base_extra_w - est_pill_pad).max(60.0))
       .unwrap_or(200.0) as f32;
 
-    let label_shaped = text_engine.shape(&node.label, title_style, Some(max_text_w));
+    let label_shaped = text_engine.shape_balanced(&node.label, title_style, Some(max_text_w));
     let sub_shaped = node
       .subtitle
       .as_deref()
       .filter(|s| !s.trim().is_empty())
-      .map(|s| text_engine.shape(s, sub_style, Some(max_text_w)));
+      .map(|s| text_engine.shape_balanced(s, sub_style, Some(max_text_w)));
 
     let text_w = f64::from(label_shaped.max_line_width).max(
       sub_shaped
