@@ -94,4 +94,4 @@ Pair with the open-source Agent Skill at [github.com/specdraw/specdraw/tree/main
 
 ## License
 
-Released under the [MIT License](https://github.com/specdraw/specdraw/blob/main/LICENSE). Bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC` subset) are distributed under SIL OFL 1.1.
+Released under the [MIT License](LICENSE). Bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC` subset) are distributed under SIL OFL 1.1 (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

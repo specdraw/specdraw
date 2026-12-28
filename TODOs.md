@@ -437,7 +437,7 @@
 
 ## Stage 21 — 全仓 MIT 合规、开源社区基建、多平台分发与端体验补齐
 
-- [ ] **S21.1**: 补齐全仓 MIT 协议文件与第三方内置字体 SIL OFL 1.1 合规声明 — 覆盖 `THIRD_PARTY_NOTICES.md`、`crates/{specdraw-core,specdraw-cli}` crates.io 打包、`editors/vscode`、`skills/specdraw`、全端 Release 产物与愿景文档统一 MIT 定位
+- [x] **S21.1** *(DONE)*: 补齐全仓 MIT 协议文件与第三方内置字体 SIL OFL 1.1 合规声明 — 覆盖 `THIRD_PARTY_NOTICES.md`、`crates/{specdraw-core,specdraw-cli}` crates.io 打包、`editors/vscode`、`skills/specdraw`、全端 Release 产物与愿景文档统一 MIT 定位（提交 `d407826`；已验证全量文件 `cmp` 一致、Workflow YAML 与打包脚本语法通过、且 `cargo package --list` 确认 `specdraw-core` 与 `specdraw-cli` 均包含 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）
   - 新增根目录 `THIRD_PARTY_NOTICES.md`（附完整 SIL OFL 1.1 原文与 `Inter`/`JetBrains Mono`/`Noto Sans SC`/`Maple Mono CN` 四套字体上游信息）
   - 补齐 `crates/specdraw-core/`、`crates/specdraw-cli/`、`editors/vscode/`、`skills/specdraw/` 的 MIT `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，纳入 `Cargo.toml` `include` 清单与 `editors/vscode/scripts/sync-assets.mjs`、`skills/specdraw/SKILL.md` frontmatter（`license: MIT`）
   - 补齐 `.github/workflows/release.yml`（`playground`/`skill`/CLI/Desktop 归档）、`scripts/package-studio-macos.sh` 与 `scripts/package-studio-linux.sh` 中的 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，在 `.github/workflows/ci.yml` 增加 `cargo package --list` 打包合规检查

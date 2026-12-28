@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Bundled Fonts & License
 
-- Crate source code is released under the [MIT License](https://github.com/specdraw/specdraw/blob/main/LICENSE).
-- Optional bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC` GB2312 subset) are distributed under the SIL Open Font License 1.1 (see `assets/fonts/README.md`).
+- Crate source code is released under the [MIT License](LICENSE).
+- Optional bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC` GB2312 subset) are distributed under the SIL Open Font License 1.1 (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `assets/fonts/README.md`).
 
 Full documentation, IR v0.1 specification, AI Agent Skill, and Desktop Studio live at [github.com/specdraw/specdraw](https://github.com/specdraw/specdraw).

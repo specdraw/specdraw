@@ -9,6 +9,8 @@
 [English](README.md) | **简体中文**
 
 [![CI](https://github.com/specdraw/specdraw/actions/workflows/ci.yml/badge.svg)](https://github.com/specdraw/specdraw/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/specdraw/specdraw?color=2563eb)](https://github.com/specdraw/specdraw/releases)
+[![crates.io](https://img.shields.io/crates/v/specdraw-core.svg?label=crates.io)](https://crates.io/crates/specdraw-core)
 [![Live Playground](https://img.shields.io/badge/Live%20Playground-WASM-ea580c.svg)](https://specdraw.github.io/specdraw/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
@@ -187,8 +189,8 @@ python3 -m http.server 8080 --directory playground
 
 | Crate / 目录 | 职责 | 架构硬边界 |
 | :--- | :--- | :--- |
-| `crates/specdraw-core` | IR v0.1、多源确定性导入（Mermaid/SQL/Cargo/OpenAPI）、`cosmic-text` 排版、9 图种布局、8px A* 路由与拐点、8 项几何质检、5 套主题、SVG/PNG/PDF/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
-| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`render`/`md`/`watch`/`schema`/`completions`）与 7 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
+| `crates/specdraw-core` | IR v0.1、6 类确定性导入器（Mermaid/SQL/Prisma/Compose/Cargo/OpenAPI）、`cosmic-text` 排版、9 图种布局、33 枚纯 SVG 图标、8px A* 路由与拐点、语义 Diff、21 项质检、5 套主题、SVG/PNG/PDF/PPTX/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
+| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`diff`/`render`/`md`/`watch`/`schema`/`completions`）与 8 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
 | `crates/specdraw-studio` | 原生中英双语 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，含 `设置 ⌘,`、文件热重载、后台非阻塞导出与零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
 | `editors/vscode` | 零外部后端 VS Code / Cursor TypeScript 扩展，复用 `specdraw_core.wasm` 与 JSON Schema 提供补全、行列波浪线诊断与侧边实时预览 | 零外部守护进程依赖 |
 | `skills/specdraw` | 开源 AI Agent Skill（`SKILL.md`、字段速查表、9 类零告警样例与 `PostToolUse`/CI 强制校验 Hook 模板） | 与 `specdraw-core` Schema 严格同步 |
@@ -211,8 +213,8 @@ python3 -m http.server 8080 --directory playground
 ## 生态与致谢
 
 - 桌面端 UI 组件基于开源组件库 [`dioxus-ui`（`dioxus-shadcn`）](https://github.com/dioxuspress/dioxus-ui) 构建；SpecDraw 在真实桌面场景中提炼出的通用工作台原语会持续反向贡献回 `dioxus-ui` 上游。
-- 内置字体（`Inter`、`JetBrains Mono`、`Noto Sans SC`）遵循 SIL Open Font License 1.1 分发。
+- 内置字体（`Inter`、`JetBrains Mono`、`Noto Sans SC` 以及桌面端 `Maple Mono CN`）遵循 SIL Open Font License 1.1 分发，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 开源协议
 
-基于 [MIT License](LICENSE) 开源。
+SpecDraw 全部自研源码、文档、AI Agent Skill、WASM Playground、桌面端 Studio 与 VS Code / Cursor 扩展均基于 [MIT License](LICENSE) 开源；第三方内置字体声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

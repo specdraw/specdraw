@@ -131,13 +131,14 @@ Register the single-binary `specdraw` CLI as a stdio MCP server (zero Node.js / 
 }
 ```
 
-Exposed MCP tools (all document-consuming tools accept `path` in addition to `source`/`document` to minimize context tokens):
+Exposed MCP tools (8 tools; all document-consuming tools accept `path` in addition to `source`/`document` to minimize context tokens):
 - `specdraw_schema` — Export IR v0.1 JSON Schema (full or per `kind`)
 - `specdraw_init` — Generate a zero-lint starter `.specdraw.yaml` / `.specdraw.json`
-- `specdraw_import` — Auto-detect (`from: "auto"`) and convert Mermaid, SQL DDL (→ `er`), Cargo (`Cargo.toml`/`cargo metadata` → `arch`/`c4`), or OpenAPI 3.x (→ `arch`/`sequence`) from `path` or `source` with optional `theme`, `enhance`, and `target_kind`
+- `specdraw_import` — Auto-detect (`from: "auto"`) and convert Mermaid (8 kinds), Docker Compose (→ `arch`/`c4` with auto tech-stack icons), Prisma Schema (→ `er`), SQL DDL (→ `er`), Cargo (`Cargo.toml`/`cargo metadata` → `arch`/`c4`), or OpenAPI 3.x (→ `arch`/`sequence`) from `path` or `source` with optional `theme`, `enhance`, and `target_kind`
 - `specdraw_convert` — Upgrade canonical Flowchart IR into 12-column layered `arch` IR
 - `specdraw_format` — Canonicalize YAML ↔ JSON and optionally `prune_overrides: true`
 - `specdraw_validate` — Run IR + AI semantic lint + layout + A* routing + all geometric lint gates (supports `strict: true`, `include_summary: true`, and safe `fix: true`)
+- `specdraw_diff` — Compare two IR documents or external specs (`from: "auto"|...`), detect breaking structural changes, and optionally return a three-tone highlighted pure-SVG diff diagram
 - `specdraw_render` — Render SVG / PNG / PDF / editable PPTX artifacts with optional `include_png_preview: true` for visual self-check
 
 ### Automatic Post-Write Enforcement Hooks & CI
