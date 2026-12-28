@@ -4,6 +4,14 @@ All notable changes to the `specdraw` VS Code / Cursor extension are documented 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-28
+
+### Added
+- **Zero-Backend Visual Architecture Diff (`wasm_diff`)**:
+  - `SpecDraw: Visual Diff with Git HEAD` (`specdraw.diffWithGitHead`) — reads committed `HEAD` directly from Git and renders a three-tone highlighted pure-SVG diff (`#16A34A` added, `#D97706` modified, `#DC2626` removed) with breaking-change badges and clickable jump-to-source items inside the side WebView (supports `.specdraw.{yaml,json}` as well as auto-imported `.sql`, `.prisma`, Docker Compose, `Cargo.toml`, `openapi.yaml`, and `.mmd`).
+  - `SpecDraw: Visual Diff with Another File...` (`specdraw.diffWithFile`) — select any baseline file to visually compare against the active editor with live theme switching and SVG / 2× PNG export.
+- Automated Marketplace (`VSCE_PAT`) & Open VSX (`OVSX_PAT`) release publishing workflow support.
+
 ## [0.12.0] - 2026-12-28
 
 ### Added

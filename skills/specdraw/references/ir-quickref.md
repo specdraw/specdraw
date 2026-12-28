@@ -158,7 +158,8 @@ All rendering/validation subcommands also accept `--font-dir <DIR>`, `--config <
 - `specdraw convert <in.yaml|-> --to arch [--format yaml|json] [--out PATH] [--strict]`
 - `specdraw fmt <file...> [--format yaml|json] [--prune-overrides] [--in-place]`
 - `specdraw validate <file...> [--strict] [--fix [--in-place | --dry-run]] [--font-dir DIR]` (reuses one engine across multiple files; emits `summary` + semantic & geometric diagnostics)
-- `specdraw diff <old> <new> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to ...] [--render-svg PATH] [--theme <preset>] [--json] [--fail-on-breaking] [--font-dir DIR]` (semantic topology diff ignoring overrides/whitespace + three-tone highlighted pure-SVG overlay)
+- `specdraw diff <old> <new> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to ...] [--render-svg PATH] [--theme <preset>] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--font-dir DIR]` (semantic topology diff ignoring overrides/whitespace + three-tone highlighted pure-SVG overlay)
+- `specdraw diff --git <range> [--repo DIR] [PATH...] [--render-svg-dir DIR] [--theme <preset>] [--markdown|--json] [--fail-on-breaking] [--fail-on-changes]` (Git-native multi-source architecture diff reading snapshots directly from Git objects across IR, SQL, Prisma, Compose, OpenAPI, Cargo & Mermaid)
 - `specdraw render <file...> [--out-dir DIR] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--font-dir DIR] [--stdout]`
 - `specdraw md <path|dir...> [--out-dir DIR] [--themes both|...] [--embed picture|dioxuspress] [--write | --check] [--strict] [--font-dir DIR]`
 - `specdraw watch <file...> [--out-dir DIR] [--formats svg,png,pdf,pptx] [--themes ...] [--scale 0.25..=8.0] [--debounce-ms 120] [--strict] [--font-dir DIR] [--json]`

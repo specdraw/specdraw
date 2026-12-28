@@ -32,8 +32,9 @@ command -v specdraw && specdraw --version
 If missing, install the single zero-dependency Rust binary (no Node.js / Chromium required):
 
 ```bash
-# Option A: Prebuilt binary via cargo-binstall or SHA-256 verified installers
-cargo binstall specdraw-cli
+# Option A: Prebuilt binary via Homebrew Tap, cargo-binstall, or SHA-256 verified installers
+brew install specdraw/tap/specdraw
+# Or cargo-binstall: cargo binstall specdraw-cli
 # macOS (arm64/x86_64) & Linux (x86_64/arm64):
 # curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
 # Windows (PowerShell):
@@ -79,7 +80,7 @@ cargo install specdraw-cli
 - Highlight **one primary storyline** with `kind: "main"` (vivid accent); use `normal`, `dashed`, and `error` for secondary, async, or failure paths. Individual edges across all 9 diagram kinds also accept optional inline `tone`, `color` (`#RRGGBB`), `animated: true | false`, `line_style` (`solid|dashed|dotted|thick`), `start_marker`, and `end_marker` (12 symmetric markers including arrows, UML diamonds/triangles, dot, cross, and Crow's-Foot). Omit inline visual fields when semantic `kind`/`from_card`/`to_card` already expresses the target connector.
 - To deterministically import existing **Mermaid**, **SQL DDL** (PostgreSQL / MySQL / SQLite → `er`), **Prisma Schema** (`schema.prisma` → `er`), **Docker Compose** (`docker-compose.yml` / `compose.yaml` → `arch` or `--to c4` with auto-assigned tech-stack icons), **`Cargo.toml` / `cargo metadata`** (→ `arch` or `--to c4`), or **OpenAPI 3.x** YAML/JSON (→ `arch` or `--to sequence`), run `specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--theme ...] [--enhance] [--as-arch] --strict` (or MCP `specdraw_import` with `from: "auto"`, `path`/`source`, `theme`, `enhance`, and `target_kind`). Prefer importing real SQL/Prisma/Compose/Cargo/OpenAPI specs directly over hand-transcribing them to guarantee zero-hallucination diagrams!
 - To canonicalize formatting, switch YAML ↔ JSON, or clean up stale `overrides`, run `specdraw fmt diagram.specdraw.yaml --prune-overrides --in-place` (or MCP `specdraw_format`).
-- To review architectural or schema changes across commits/PRs, run `specdraw diff old.specdraw.yaml new.specdraw.yaml [--from auto|...] [--render-svg diff.svg] [--fail-on-breaking]` (or MCP `specdraw_diff`) for semantic deltas, breaking-change detection, and a three-tone highlighted pure-SVG diff diagram.
+- To review architectural or schema changes across commits/PRs, run `specdraw diff old.specdraw.yaml new.specdraw.yaml [--from auto|...] [--render-svg diff.svg] [--fail-on-breaking]` or `specdraw diff --git main...HEAD [--markdown|--json] [--render-svg-dir ./diff-svgs] [--fail-on-breaking]` (or MCP `specdraw_diff`) for multi-source semantic deltas, breaking-change detection, and three-tone highlighted pure-SVG diff diagrams.
 
 ### Step 2 — Validate, Verify `summary` & Safe Auto-Fix (1–2 Turns to Zero Warnings)
 Run strict validation before rendering (supports multiple files in one pass reusing a single engine):
@@ -149,7 +150,7 @@ Exposed MCP tools (8 tools; all document-consuming tools accept `path` in additi
 ### Automatic Post-Write Enforcement Hooks & CI
 To prevent any AI agent or contributor from skipping validation, install the ready-to-use templates in [hooks/](hooks/):
 - **Agent `PostToolUse` Hook** (Claude Code / Antigravity / Cursor): copy [hooks/claude-code-settings.json](hooks/claude-code-settings.json) and [hooks/post-write-validate.sh](hooks/post-write-validate.sh) — automatically runs `specdraw validate --strict` on every written `.specdraw.yaml`/`.specdraw.json`/`.specdraw` file and feeds structured JSON diagnostics back to the agent on failure.
-- **GitHub Actions CI Gate**: reuse the built-in composite actions `specdraw/specdraw/.github/actions/setup-specdraw@main` and `specdraw/specdraw/.github/actions/md-check@main`, or copy [hooks/github-actions-validate.yml](hooks/github-actions-validate.yml) into `.github/workflows/`.
+- **GitHub Actions CI Gate**: reuse the built-in composite actions `specdraw/specdraw/.github/actions/setup-specdraw@main`, `specdraw/specdraw/.github/actions/md-check@main`, and `specdraw/specdraw/.github/actions/pr-diff@main`, or copy [hooks/github-actions-validate.yml](hooks/github-actions-validate.yml) into `.github/workflows/`.
 
 ## 4. Common Anti-Patterns to Avoid
 
