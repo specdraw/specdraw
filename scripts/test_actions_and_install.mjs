@@ -1,0 +1,244 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+
+function run(cmd, args, opts = {}) {
+  return execFileSync(cmd, args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    ...opts,
+  });
+}
+
+function testShellSyntax() {
+  run("bash", ["-n", "scripts/install-local.sh"]);
+  run("sh", ["-n", "scripts/install.sh"]);
+}
+
+function testActionManifests() {
+  const actions = [
+    {
+      rel: ".github/actions/setup-specdraw/action.yml",
+      requiredInputs: ["version", "install-dir", "verify-checksum", "repo"],
+      requiredOutputs: ["bin-path", "version"],
+    },
+    {
+      rel: ".github/actions/md-check/action.yml",
+      requiredInputs: [
+        "paths",
+        "version",
+        "skip-setup",
+        "strict",
+        "themes",
+        "embed",
+        "out-dir",
+      ],
+      requiredOutputs: ["report-path"],
+    },
+  ];
+
+  for (const action of actions) {
+    const abs = path.join(ROOT, action.rel);
+    const content = fs.readFileSync(abs, "utf8");
+
+    assert.match(content, /^name:\s+\S+/m, `${action.rel} missing name`);
+    assert.match(content, /^description:\s+\S+/m, `${action.rel} missing description`);
+    assert.match(content, /^\s+using:\s+composite\s*$/m, `${action.rel} must use composite`);
+
+    for (const input of action.requiredInputs) {
+      assert.match(
+        content,
+        new RegExp(`^  ${input}:\\s*$`, "m"),
+        `${action.rel} missing input '${input}'`,
+      );
+    }
+    for (const output of action.requiredOutputs) {
+      assert.match(
+        content,
+        new RegExp(`^  ${output}:\\s*$`, "m"),
+        `${action.rel} missing output '${output}'`,
+      );
+    }
+
+    // Security invariant: never interpolate ${{ inputs.* }} directly inside shell run blocks.
+    const runBlockMatches = content.matchAll(/run:\s*\|\n((?: {8,}.*\n|\n)*)/g);
+    let blockCount = 0;
+    for (const match of runBlockMatches) {
+      blockCount += 1;
+      const body = match[1];
+      assert.doesNotMatch(
+        body,
+        /\$\{\{\s*inputs\./,
+        `${action.rel} must pass inputs via env: instead of interpolating \${{ inputs.* }} directly in run:`,
+      );
+    }
+    assert.ok(blockCount >= 2, `${action.rel} should define Unix and Windows steps`);
+
+    // Verify referenced install scripts exist at the exact relative path from github.action_path.
+    const actionDir = path.dirname(abs);
+    assert.ok(
+      fs.existsSync(path.resolve(actionDir, "../../../scripts/install.sh")),
+      `${action.rel} relative install.sh target missing`,
+    );
+    assert.ok(
+      fs.existsSync(path.resolve(actionDir, "../../../scripts/install.ps1")),
+      `${action.rel} relative install.ps1 target missing`,
+    );
+
+    // Optional strict YAML parser check when ruby is present (standard on macOS & Ubuntu).
+    try {
+      run("ruby", ["--disable-gems", "-ryaml", "-e", "YAML.load_file(ARGV[0])", abs]);
+    } catch (err) {
+      if (err.code !== "ENOENT") {
+        throw new Error(`YAML parse failed for ${action.rel}: ${err.stderr || err.message}`);
+      }
+    }
+  }
+}
+
+function testInstallShDryRunMatrix() {
+  const cases = [
+    { os: "Darwin", arch: "arm64", expected: "aarch64-apple-darwin" },
+    { os: "Darwin", arch: "x86_64", expected: "x86_64-apple-darwin" },
+    { os: "Linux", arch: "x86_64", expected: "x86_64-unknown-linux-gnu" },
+    { os: "Linux", arch: "aarch64", expected: "aarch64-unknown-linux-gnu" },
+  ];
+
+  for (const tc of cases) {
+    const out = run("sh", ["scripts/install.sh", "--version", "v0.11.2", "--dry-run"], {
+      env: {
+        ...process.env,
+        SPECDRAW_TEST_OS: tc.os,
+        SPECDRAW_TEST_ARCH: tc.arch,
+      },
+    });
+    assert.match(out, new RegExp(`^target=${tc.expected}$`, "m"));
+    assert.match(
+      out,
+      new RegExp(
+        `^archive_url=https://github\\.com/specdraw/specdraw/releases/download/v0\\.11\\.2/specdraw-cli-${tc.expected}\\.tar\\.gz$`,
+        "m",
+      ),
+    );
+    assert.match(out, /^verify_checksum=1$/m);
+  }
+}
+
+function testInstallLocalMcpRegistration() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specdraw-mcp-test-"));
+  try {
+    const freshConfig = path.join(tmpDir, "nested", "mcp_config.json");
+
+    // 1. Dry-run prints plan and never touches disk.
+    const dryOut = run("bash", [
+      "scripts/install-local.sh",
+      "--mcp-only",
+      "--mcp-config",
+      freshConfig,
+      "--bin-dir",
+      "/opt/specdraw/bin",
+      "--dry-run",
+    ]);
+    assert.match(dryOut, /register_mcp=1 -> /);
+    assert.match(dryOut, /command=\/opt\/specdraw\/bin\/specdraw args=\["mcp"\]/);
+    assert.equal(fs.existsSync(freshConfig), false, "dry-run must not create config file");
+
+    // 2. Fresh registration creates parent dir and valid JSON config.
+    run("bash", [
+      "scripts/install-local.sh",
+      "--mcp-only",
+      "--mcp-config",
+      freshConfig,
+      "--bin-dir",
+      "/opt/specdraw/bin",
+    ]);
+    const parsedFresh = JSON.parse(fs.readFileSync(freshConfig, "utf8"));
+    assert.deepEqual(parsedFresh, {
+      mcpServers: {
+        specdraw: {
+          command: "/opt/specdraw/bin/specdraw",
+          args: ["mcp"],
+          disabled: false,
+        },
+      },
+    });
+
+    // 3. Merging into existing config preserves sibling servers and creates .bak backup.
+    const existingConfig = path.join(tmpDir, "existing_mcp.json");
+    const original = {
+      mcpServers: {
+        playwright: {
+          command: "npx",
+          args: ["-y", "@playwright/mcp@latest"],
+          disabled: false,
+        },
+      },
+      extraSetting: true,
+    };
+    fs.writeFileSync(existingConfig, JSON.stringify(original, null, 2) + "\n", "utf8");
+
+    const mergeOut = run("bash", [
+      "scripts/install-local.sh",
+      "--mcp-only",
+      "--mcp-config",
+      existingConfig,
+      "--bin-dir",
+      "/usr/local/bin",
+    ]);
+    assert.match(mergeOut, /Backed up existing MCP config/);
+    assert.ok(fs.existsSync(`${existingConfig}.bak`), "backup file must be created on update");
+    assert.deepEqual(JSON.parse(fs.readFileSync(`${existingConfig}.bak`, "utf8")), original);
+
+    const parsedMerged = JSON.parse(fs.readFileSync(existingConfig, "utf8"));
+    assert.equal(parsedMerged.extraSetting, true);
+    assert.deepEqual(parsedMerged.mcpServers.playwright, original.mcpServers.playwright);
+    assert.deepEqual(parsedMerged.mcpServers.specdraw, {
+      command: "/usr/local/bin/specdraw",
+      args: ["mcp"],
+      disabled: false,
+    });
+
+    // 4. Re-running with identical config is strictly idempotent (no overwrite).
+    const beforeMtime = fs.statSync(existingConfig).mtimeMs;
+    const idemOut = run("bash", [
+      "scripts/install-local.sh",
+      "--mcp-only",
+      "--mcp-config",
+      existingConfig,
+      "--bin-dir",
+      "/usr/local/bin",
+    ]);
+    assert.match(idemOut, /already up to date/);
+    assert.equal(fs.statSync(existingConfig).mtimeMs, beforeMtime);
+
+    // 5. Malformed JSON fails fast and never overwrites the broken file.
+    const brokenConfig = path.join(tmpDir, "broken.json");
+    fs.writeFileSync(brokenConfig, "{ not valid json", "utf8");
+    assert.throws(
+      () =>
+        run("bash", [
+          "scripts/install-local.sh",
+          "--mcp-only",
+          "--mcp-config",
+          brokenConfig,
+        ]),
+      /failed to parse existing MCP config/,
+    );
+    assert.equal(fs.readFileSync(brokenConfig, "utf8"), "{ not valid json");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+testShellSyntax();
+testActionManifests();
+testInstallShDryRunMatrix();
+testInstallLocalMcpRegistration();
+console.log("PASS: GitHub Composite Actions & install-local.sh MCP registration tests");

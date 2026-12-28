@@ -157,9 +157,11 @@ Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Ap
 # Run Studio directly from source
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 
-# Or build & install CLI (/usr/local/bin/specdraw), Desktop App (/Applications/SpecDraw.app), and agy Skill (~/.gemini/skills/specdraw)
-./scripts/install-local.sh
+# Or build & install CLI (/usr/local/bin/specdraw), Desktop App (/Applications/SpecDraw.app), agy Skill (~/.gemini/skills/specdraw), and register `specdraw mcp`
+./scripts/install-local.sh --register-mcp
 ```
+
+In GitHub Actions, install the SHA-256-verified CLI or enforce Markdown ```` ```specdraw ```` freshness in one step via the built-in reusable composite actions: `specdraw/specdraw/.github/actions/setup-specdraw@main` and `specdraw/specdraw/.github/actions/md-check@main`.
 
 ### 5. Try or Build the Zero-Backend Browser WASM Playground
 

@@ -112,12 +112,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Install specdraw
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Verify Markdown diagrams are valid and up-to-date
-        run: specdraw md README.md docs/ --check
+      - uses: specdraw/specdraw/.github/actions/md-check@main
+        with:
+          paths: "README.md docs/"
+          # embed: dioxuspress   # optional for DioxusPress sites
 ```
 
 `--check` never modifies files on disk; on failure it exits non-zero and prints a structured JSON report showing exact Markdown line numbers (`line`), `slug`, `stale_files`, or full `ValidationReport` diagnostics.

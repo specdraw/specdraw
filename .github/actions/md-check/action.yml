@@ -1,0 +1,170 @@
+name: SpecDraw Markdown Check
+description: Validate ```specdraw fenced blocks in Markdown and verify dual-theme SVG outputs and managed embeds are up-to-date.
+
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  paths:
+    description: Space- or newline-separated Markdown files or directories to scan.
+    required: false
+    default: "."
+  version:
+    description: SpecDraw CLI release tag to install when setup is enabled (default latest).
+    required: false
+    default: latest
+  skip-setup:
+    description: Set to true to reuse an existing specdraw binary already on PATH.
+    required: false
+    default: "false"
+  strict:
+    description: Fail on geometric lint warnings in addition to errors (true or false).
+    required: false
+    default: "true"
+  themes:
+    description: Theme set to verify (both, doc, light, dark, blueprint, academic, sketch, all).
+    required: false
+    default: both
+  embed:
+    description: Managed embed format to verify (picture or dioxuspress).
+    required: false
+    default: picture
+  out-dir:
+    description: Optional SVG output directory override (passed to --out-dir).
+    required: false
+    default: ""
+  verify-checksum:
+    description: Verify SHA-256 checksum when downloading SpecDraw CLI (true or false).
+    required: false
+    default: "true"
+  repo:
+    description: GitHub repository providing SpecDraw release archives.
+    required: false
+    default: specdraw/specdraw
+
+outputs:
+  report-path:
+    description: Path to the structured JSON report produced by `specdraw md --check`.
+    value: ${{ steps.md-check-unix.outputs.report-path || steps.md-check-windows.outputs.report-path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install SpecDraw CLI if needed (Linux / macOS)
+      if: runner.os != 'Windows' && inputs.skip-setup != 'true'
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_VERIFY_CHECKSUM: ${{ inputs.verify-checksum }}
+        INPUT_REPO: ${{ inputs.repo }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        INSTALL_DIR="${RUNNER_TEMP}/specdraw-bin"
+        ARGS=(--version "${INPUT_VERSION}" --install-dir "${INSTALL_DIR}")
+        if [[ "${INPUT_VERIFY_CHECKSUM}" == "false" || "${INPUT_VERIFY_CHECKSUM}" == "0" ]]; then
+          ARGS+=(--no-verify)
+        fi
+        SPECDRAW_REPO="${INPUT_REPO}" sh "${ACTION_PATH}/../../../scripts/install.sh" "${ARGS[@]}"
+        echo "${INSTALL_DIR}" >> "${GITHUB_PATH}"
+
+    - name: Install SpecDraw CLI if needed (Windows)
+      if: runner.os == 'Windows' && inputs.skip-setup != 'true'
+      shell: pwsh
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_VERIFY_CHECKSUM: ${{ inputs.verify-checksum }}
+        INPUT_REPO: ${{ inputs.repo }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $installDir = Join-Path $env:RUNNER_TEMP 'specdraw-bin'
+        $env:SPECDRAW_REPO = $env:INPUT_REPO
+        $scriptPath = Join-Path $env:ACTION_PATH '..\..\..\scripts\install.ps1'
+        $params = @{
+          Version    = $env:INPUT_VERSION
+          InstallDir = $installDir
+        }
+        if ($env:INPUT_VERIFY_CHECKSUM -eq 'false' -or $env:INPUT_VERIFY_CHECKSUM -eq '0') {
+          $params['NoVerify'] = $true
+        }
+        & $scriptPath @params
+        Add-Content -Path $env:GITHUB_PATH -Value $installDir
+
+    - name: Check Markdown specdraw diagrams (Linux / macOS)
+      id: md-check-unix
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_THEMES: ${{ inputs.themes }}
+        INPUT_EMBED: ${{ inputs.embed }}
+        INPUT_OUT_DIR: ${{ inputs.out-dir }}
+      run: |
+        set -euo pipefail
+        REPORT_PATH="${RUNNER_TEMP}/specdraw-md-report.json"
+        echo "report-path=${REPORT_PATH}" >> "${GITHUB_OUTPUT}"
+
+        PATHS=()
+        while IFS= read -r token; do
+          [[ -n "${token}" ]] && PATHS+=("${token}")
+        done < <(printf '%s\n' "${INPUT_PATHS}" | tr ' \t' '\n')
+
+        if [[ "${#PATHS[@]}" -eq 0 ]]; then
+          PATHS=(".")
+        fi
+
+        ARGS=(md "${PATHS[@]}" --check --themes "${INPUT_THEMES}" --embed "${INPUT_EMBED}")
+        if [[ "${INPUT_STRICT}" == "false" || "${INPUT_STRICT}" == "0" ]]; then
+          ARGS+=(--no-strict)
+        else
+          ARGS+=(--strict)
+        fi
+        if [[ -n "${INPUT_OUT_DIR}" ]]; then
+          ARGS+=(--out-dir "${INPUT_OUT_DIR}")
+        fi
+
+        set +e
+        specdraw "${ARGS[@]}" > "${REPORT_PATH}"
+        STATUS=$?
+        set -e
+        cat "${REPORT_PATH}"
+        exit "${STATUS}"
+
+    - name: Check Markdown specdraw diagrams (Windows)
+      id: md-check-windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_THEMES: ${{ inputs.themes }}
+        INPUT_EMBED: ${{ inputs.embed }}
+        INPUT_OUT_DIR: ${{ inputs.out-dir }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $reportPath = Join-Path $env:RUNNER_TEMP 'specdraw-md-report.json'
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "report-path=$reportPath"
+
+        $pathList = @($env:INPUT_PATHS -split '[\r\n\s]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        if ($pathList.Count -eq 0) {
+          $pathList = @('.')
+        }
+
+        $argsList = @('md') + $pathList + @('--check', '--themes', $env:INPUT_THEMES, '--embed', $env:INPUT_EMBED)
+        if ($env:INPUT_STRICT -eq 'false' -or $env:INPUT_STRICT -eq '0') {
+          $argsList += '--no-strict'
+        } else {
+          $argsList += '--strict'
+        }
+        if (-not [string]::IsNullOrWhiteSpace($env:INPUT_OUT_DIR)) {
+          $argsList += @('--out-dir', $env:INPUT_OUT_DIR)
+        }
+
+        $output = & specdraw @argsList
+        $status = $LASTEXITCODE
+        $output | Set-Content -Path $reportPath -Encoding UTF8
+        $output | ForEach-Object { Write-Output $_ }
+        exit $status

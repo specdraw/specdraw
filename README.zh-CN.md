@@ -157,9 +157,11 @@ specdraw convert order-flow.specdraw.yaml \
 # 直接从源码启动桌面工作台
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 
-# 或一键编译并安装 CLI（/usr/local/bin/specdraw）、桌面端（/Applications/SpecDraw.app）与 agy Skill（~/.gemini/skills/specdraw）
-./scripts/install-local.sh
+# 或一键编译并安装 CLI（/usr/local/bin/specdraw）、桌面端（/Applications/SpecDraw.app）、agy Skill（~/.gemini/skills/specdraw）并注册本机 `specdraw mcp`
+./scripts/install-local.sh --register-mcp
 ```
+
+在 GitHub Actions 中可直接复用仓库内置的复合 Action：`specdraw/specdraw/.github/actions/setup-specdraw@main`（SHA-256 校验安装 CLI）与 `specdraw/specdraw/.github/actions/md-check@main`（一键校验 Markdown ```` ```specdraw ```` 图表块零漂移）。
 
 ### 5. 在线体验或本地构建零后端浏览器 WASM Playground
 

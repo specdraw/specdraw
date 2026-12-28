@@ -54,11 +54,12 @@ jobs:
       - name: Run full workspace test suite
         run: cargo test --workspace
 
-      - name: Run viewport.js zero-IPC and Playground tests
+      - name: Run viewport.js zero-IPC, Playground, and installer/action tests
         run: |
           node crates/specdraw-studio/tests/viewport_js_test.mjs
           node playground/share_test.mjs
           node playground/highlight_test.mjs
+          node scripts/test_actions_and_install.mjs
 
       - name: Verify specdraw-core wasm32 compilation (default and wasm cdylib features)
         run: |
