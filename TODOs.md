@@ -442,7 +442,7 @@
   - 补齐 `crates/specdraw-core/`、`crates/specdraw-cli/`、`editors/vscode/`、`skills/specdraw/` 的 MIT `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，纳入 `Cargo.toml` `include` 清单与 `editors/vscode/scripts/sync-assets.mjs`、`skills/specdraw/SKILL.md` frontmatter（`license: MIT`）
   - 补齐 `.github/workflows/release.yml`（`playground`/`skill`/CLI/Desktop 归档）、`scripts/package-studio-macos.sh` 与 `scripts/package-studio-linux.sh` 中的 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，在 `.github/workflows/ci.yml` 增加 `cargo package --list` 打包合规检查
   - 同步更新 `docs/vision-and-roadmap.md` 与 `docs/open-core-and-dsl-assessment.md`，移除与全仓统一 MIT 冲突的旧 Open-Core 商业分割描述并更新 Stage 20 为已交付
-- [ ] **S21.2**: 同步文档、AI Skill、速查卡与 GitHub 仓库元数据漂移 — 修复 `README.md`/`README.zh-CN.md`、`skills/specdraw/` 与 GitHub 仓库 Description / Homepage / Topics 滞后项
+- [x] **S21.2** *(DONE)*: 同步文档、AI Skill、速查卡与 GitHub 仓库元数据漂移 — 修复 `README.md`/`README.zh-CN.md`、`skills/specdraw/` 与 GitHub 仓库 Description / Homepage / Topics 滞后项（提交 `25e9ae3`；已通过 `gh repo edit` 同步 GitHub 描述为 9 图种全栈能力、设置 Homepage 为 `https://specdraw.github.io/specdraw/` 并新增 5 枚 Topics）
   - 修正 `README.md` 与 `README.zh-CN.md` Workspace 表格（补齐 `Compose/Prisma`、`33 图标`、`PPTX`、`diff` 与 8 工具 MCP）、顶部补充 `crates.io`/`Release` 徽章、底部字体致谢补齐 `Maple Mono CN` 与 `THIRD_PARTY_NOTICES.md`
   - 修正 `skills/specdraw/SKILL.md` 第 3 节 MCP 列表（补 `specdraw_diff` 与 `Compose`/`Prisma`）及 `skills/specdraw/references/ir-quickref.md`（`render`/`watch` 补 `pptx`）
   - 更新 GitHub 仓库元数据（Description 反映 9 图种全栈能力、Homepage 指向 `https://specdraw.github.io/specdraw/`、补充 `c4`/`gantt`/`pptx`/`er-diagram`/`vscode-extension` Topics）

@@ -1,0 +1,48 @@
+name: Diagram Layout / Rendering / Lint Feedback
+description: Report overlapping nodes, awkward edge routing, text clipping, missing glyphs, or lint false positives
+title: "[Layout]: "
+labels: ["layout", "visual-quality"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Diagram Kind
+      options:
+        - arch
+        - c4
+        - gantt
+        - mindmap
+        - sequence
+        - flowchart
+        - class
+        - er
+        - state
+    validations:
+      required: true
+  - type: dropdown
+    id: theme
+    attributes:
+      label: Theme Preset
+      options:
+        - editorial-light
+        - editorial-dark
+        - blueprint
+        - academic
+        - sketch
+    validations:
+      required: true
+  - type: textarea
+    id: ir
+    attributes:
+      label: Minimal `.specdraw.yaml` or `.specdraw.json` Reproducer
+      description: Please provide the smallest self-contained IR that reproduces the visual or lint issue.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Observed vs. Expected Visual Outcome
+      description: You can also drag-and-drop an exported PNG screenshot here.
+    validations:
+      required: true

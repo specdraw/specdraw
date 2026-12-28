@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a crash, CLI/MCP error, Desktop Studio issue, or VS Code extension bug
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - specdraw-core (engine / importers / diff / export)
+        - specdraw-cli / MCP server
+        - specdraw-studio (Desktop App)
+        - editors/vscode (VS Code / Cursor Extension)
+        - playground (WASM Playground)
+        - skills/specdraw (AI Agent Skill)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SpecDraw Version & OS
+      placeholder: "e.g. v0.11.1 on macOS 15 arm64 / Ubuntu 24.04 / Windows 11"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the expected vs. actual behavior clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproducer
+      description: Paste exact CLI command, IR YAML/JSON, or external source snippet.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostics / Output
+      description: Paste `specdraw validate --strict` JSON output or console error logs.
+      render: text

@@ -1,0 +1,33 @@
+name: Feature Request
+description: Propose a new importer, icon, export option, Studio workflow, or diagram capability
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Core Engine / Diagram Kind / Icons
+        - Importer (Mermaid / SQL / Prisma / Compose / Cargo / OpenAPI / New)
+        - CLI / MCP / Markdown Pipeline
+        - Desktop Studio
+        - VS Code / Cursor Extension
+        - WASM Playground
+        - AI Agent Skill
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem & Real-World Use Case
+      description: What real engineering diagramming problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution or IR Sketch
+      description: Share an example CLI invocation, YAML IR snippet, or UI interaction if applicable.
+    validations:
+      required: false
