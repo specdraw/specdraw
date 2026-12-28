@@ -516,7 +516,7 @@
   - 新增 `.github/actions/pr-diff/action.yml`：在 Pull Request 中自动执行 `specdraw diff --git`，以幂等隐藏标记更新同一条 PR 评论（含变更摘要、破坏性告警与差异对比图，零变更静默跳过）
   - 在 `crates/specdraw-studio` 新增「对比磁盘 / Git HEAD」只读三色高亮 Diff 模式与变更条目定位聚焦（不破坏正常编辑态与零高频 IPC 约束）
   - 补齐 Studio Diff 状态机 / 双语 `dioxus-ssr` 回归测试与 Action 干跑校验
-- [ ] **S23.4**: 补齐外部软件市场与包管理自动化分发（Homebrew Tap + VS Code Marketplace / Open VSX）
+- [x] **S23.4** *(DONE)*: 补齐外部软件市场与包管理自动化分发（Homebrew Tap + VS Code Marketplace / Open VSX）（提交 `44473f2`；在 `release.yml` 接入缺 Secret 安全跳过的 `VSCE_PAT`/`OVSX_PAT` 上架与 `HOMEBREW_TAP_TOKEN` Tap 同步 Job，新增 `packaging/homebrew/{specdraw,specdraw-studio}.rb.tmpl` 与 `scripts/render-homebrew.mjs` 6 摘要强校验，同步中英文 README 与扩展文档并通过 Ruby 语法与 fail-fast 自动化测试）
   - 在 `.github/workflows/release.yml` 接入按仓库 Secret 条件触发的自动上架 Job：`VSCE_PAT` 发布至 VS Code Marketplace、`OVSX_PAT` 发布至 Open VSX（缺 Secret 时安全跳过不阻断主发版）
   - 新增 Homebrew Formula（`specdraw` CLI）与 Cask（macOS `SpecDraw.app`）渲染模板与校验脚本，支持 Release 自动同步 SHA-256 至独立 Tap 仓库（`specdraw/homebrew-tap`，按 `HOMEBREW_TAP_TOKEN` 条件触发）
   - 同步中英文 `README`、`crates/specdraw-cli/README.md` 与 `editors/vscode/README.md` 的一键安装指引
