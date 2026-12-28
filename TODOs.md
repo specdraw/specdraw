@@ -483,7 +483,7 @@
   - 在 `crates/specdraw-core/src/text.rs` 扩展 `FontBundle::load_dir(path)` 加载外部 `.ttf`/`.otf`/`.ttc` 并支持按需配置自定义 sans/mono/fallback 字体族
   - 接入 `specdraw-cli`（`render`/`validate`/`md`/`watch` 的 `--font-dir` 参数）与 `specdraw-studio`（可选本地字体目录设置与 `@font-face` 同步）
   - 补齐缺字场景从报 `MISSING_GLYPH` 到加载外部字体后转绿的红→绿回归测试与非法目录 fail-fast 测试
-- [ ] **S22.5**: 落地项目级配置文件 `specdraw.toml` — 统一管理仓库级默认主题、Token、`font_dir`、`out_dir`、`strict` 与 `md` 嵌入策略
+- [x] **S22.5** *(DONE)*: 落地项目级配置文件 `specdraw.toml` — 统一管理仓库级默认主题、Token、`font_dir`、`out_dir`、`strict` 与 `md` 嵌入策略（提交 `8c00f8c`；落地零依赖 `specdraw-core::config` 精准行号解析、`.git` 隔离边界向上发现、`CLI > IR > specdraw.toml > defaults` 优先级、CLI 全命令 `--config`/`--no-config`/`--no-strict` 与 Studio 非破坏预览，全仓 6 项门禁、双 `wasm32` 零告警与 286 项测试全绿）
   - 在 `crates/specdraw-core` 定义强类型 `ProjectConfig` 与向上目录发现机制（支持 `--config` 显式指定与 `--no-config` 禁用，严禁越界加载）
   - 严格落实优先级 `CLI flags > document IR > specdraw.toml > built-in defaults`，接入 `specdraw-cli` 全量子命令与 `specdraw-studio` 打开项目文件时的默认配置识别
   - 补齐向上发现、优先级覆盖、非法 TOML 精准行号诊断与跨目录隔离单元测试
