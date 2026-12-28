@@ -479,7 +479,7 @@
   - 在 `crates/specdraw-core/src/text.rs` 扩展内联 span 解析与 `FontRun`（新增 `ScriptStyle::Normal | Sup | Sub`），复用 `Buffer::set_rich_text` 缩放字号并精确计算宽度、行高与基线偏移；保留反引号代码段字面量与 `\` 转义，零 `<foreignObject>`、零新增依赖、不增 WASM 体积
   - 在 `crates/specdraw-core/src/render/svg.rs` 输出纯标准 `<tspan>` 绝对基线定位，在 `crates/specdraw-core/src/render/pptx.rs` 映射为 DrawingML `baseline="30000"` / `"-25000"`，并联动 `MISSING_GLYPH` 建议文案提示 `^{T}` / `_{i}` 替代缺字 Unicode 上下标
   - 补齐红→绿测宽/折行/溢出质检/SVG/PPTX 回归测试，并对论文架构与公式标签样例进行 2× PNG 视觉目检
-- [ ] **S22.4**: 支持自定义字体目录与多字体回退（`--font-dir` / `FontBundle::load_dir`）— 保持默认内置 SIL OFL 字体 CI 确定性，按需解锁繁体中文、日文、生僻学术字与团队品牌字体
+- [x] **S22.4** *(DONE)*: 支持自定义字体目录与多字体回退（`--font-dir` / `FontBundle::load_dir`）— 保持默认内置 SIL OFL 字体 CI 确定性，按需解锁繁体中文、日文、生僻学术字与团队品牌字体（提交 `ac51d79`；落地 `FontBundle::load_dir`/`with_dir`/`with_sans_family`/`with_mono_family`/`load_custom_font_faces`、CLI 全量 `--font-dir` 与 4 壳补全、Studio 设置项 + 动态 `@font-face` + 后台导出同步，全仓 6 项门禁与 282 项测试全绿）
   - 在 `crates/specdraw-core/src/text.rs` 扩展 `FontBundle::load_dir(path)` 加载外部 `.ttf`/`.otf`/`.ttc` 并支持按需配置自定义 sans/mono/fallback 字体族
   - 接入 `specdraw-cli`（`render`/`validate`/`md`/`watch` 的 `--font-dir` 参数）与 `specdraw-studio`（可选本地字体目录设置与 `@font-face` 同步）
   - 补齐缺字场景从报 `MISSING_GLYPH` 到加载外部字体后转绿的红→绿回归测试与非法目录 fail-fast 测试
