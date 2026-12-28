@@ -396,7 +396,7 @@
   - 新增 `crates/specdraw-core/src/import/compose.rs`（复用 `serde-saphyr` 解析 `docker-compose.yml`/`compose.yaml` 的 `services`/`image`/`depends_on`/`ports`/`networks`/`volumes`，按镜像名自动匹配内置 33 枚技术栈图标，支持导出 `arch` 泳道与 `--to c4` 容器模型）
   - 新增 `crates/specdraw-core/src/import/prisma.rs`（零外部依赖解析 `schema.prisma` 的 `datasource`/`enum`/`model`/`@id`/`@unique`/`@relation`/`@@id`/`@@unique` 与可选/数组修饰符，确定性推导乌鸦脚基数并生成出版级 `er` 图）
   - 接入 `--from auto` 确定性探测、CLI / MCP / WASM / Studio / Playground / 4 款 Shell 补全与 AI Skill，补齐 `fixtures/compose/`、`fixtures/prisma/` 黄金语料 `--strict` 零错零警回归与正反向单测
-- [ ] **S19.4**: 实现确定性语义架构 Diff 与可视化变更图（`specdraw diff` + MCP `specdraw_diff`） — 让 Git PR 与 AI 审阅可一键产出精准架构增删改报告与红/绿/琥珀高亮 SVG
+- [x] **S19.4** *(DONE)*: 实现确定性语义架构 Diff 与可视化变更图（`specdraw diff` + MCP `specdraw_diff`） — 让 Git PR 与 AI 审阅可一键产出精准架构增删改报告与红/绿/琥珀高亮 SVG（提交 `66cfaf7`；新增 `specdraw-core::diff` 跨全 9 图种忽略空白与 `overrides` 识别增删改分组/节点/ER 列/UML 成员/连线与破坏性变更，落地 `render_diff_svg` 零 `<foreignObject>` 三色高亮叠加与底部摘要/删除条，接入 `specdraw diff` CLI 含 `--from`/`--render-svg`/`--fail-on-breaking`、MCP 第 8 工具 `specdraw_diff`、4 款补全与 Skill/README，全仓 264 项 Rust 测试、WASM `3.14 MiB` / gzip `1.11 MiB`、VS Code 4/4 真机 WASM 测试、3 项 JS 单测、`cargo doc -D warnings` 与 6 项强制门禁全绿）
   - 新增 `crates/specdraw-core/src/diff.rs` 对全 9 类图种执行忽略格式空白与 `overrides` 的强类型拓扑 Diff（精确识别新增/删除/修改的分组、节点、属性与连线，区分破坏性变更）
   - 实现可视化高亮 Diff 渲染（复用现有 9 图种布局与 5 套主题引擎，生成绿=新增 / 红=删除 / 琥珀=修改 + 变更徽标图例的纯 SVG，零 `<foreignObject>`）
   - 新增 `specdraw diff <OLD> <NEW>`（终端人类可读摘要、`--json`、`--render-svg <PATH>`、`--theme`、`--fail-on-breaking`）与 MCP `specdraw_diff` 工具，同步 4 款 Shell 补全、AI Skill、文档与全仓 6 项强制门禁验收
