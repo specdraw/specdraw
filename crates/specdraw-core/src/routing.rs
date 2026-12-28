@@ -938,6 +938,7 @@ fn route_port_to_waypoint(
       scratch,
       (sgx, sgy),
       (egx, egy),
+      None,
       from_rect,
       wp_box,
       corridor,
@@ -1014,6 +1015,7 @@ fn route_waypoint_to_waypoint(
       scratch,
       (sgx, sgy),
       (egx, egy),
+      None,
       a_box,
       b_box,
       corridor,
@@ -1088,6 +1090,7 @@ fn route_single(
       scratch,
       (sgx, sgy),
       (egx, egy),
+      Some(to_side),
       from_rect,
       to_rect,
       corridor,
@@ -1345,12 +1348,23 @@ fn try_clean_direct_path(
   }
 }
 
+/// `DIRS` index (`0=R, 1=L, 2=D, 3=U`) pointing outward away from `side`.
+const fn side_outward_dir(side: Side) -> u8 {
+  match side {
+    Side::Right => 0,
+    Side::Left => 1,
+    Side::Bottom => 2,
+    Side::Top => 3,
+  }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn astar_search(
   grid: &Grid,
   scratch: &mut AStarScratch,
   start: (i32, i32),
   goal: (i32, i32),
+  to_side: Option<Side>,
   from_rect: Rect,
   to_rect: Rect,
   corridor: Option<Corridor>,
@@ -1433,6 +1447,12 @@ fn astar_search(
       let mut step_cost = 10;
       if cur.dir != 4 && cur.dir != ndir {
         step_cost += 12; // Bend penalty encourages minimal orthogonal turns.
+      }
+      // Discourage approaching `goal` moving outward away from the target node,
+      // which forms a U-turn micro-hook right above the arrowhead when
+      // `stitch_port_path` bridges off-grid ports.
+      if (nx, ny) == goal && to_side.is_some_and(|s| ndir == side_outward_dir(s)) {
+        step_cost += 48;
       }
       if cell == 1 && !relax_margin {
         step_cost += 16; // Clearance preference keeps wires centered in channels.
@@ -3148,6 +3168,75 @@ mod tests {
       "expected pill tightly below sibling cards (y in {}..={}), got {lr:?}",
       left.bottom() + 4.0,
       left.bottom() + 10.0
+    );
+  }
+
+  #[test]
+  fn astar_avoids_port_stub_uturn_micro_jog_when_approaching_off_grid_port() {
+    // Reproduces an edge routing around a wide top obstacle (e.g. a subgraph header)
+    // into a non-grid-aligned Top port `(244, 408)` whose `end_stub` sits at `(244, 392)`
+    // right on the obstacle's +10px soft-clearance edge (`382 + 10 = 392`).
+    // Without port-entry direction awareness, A* walks along `y = 400` and steps UP
+    // into `(248, 392)` before stitching LEFT to `(244, 392)` and DOWN to `(244, 408)`,
+    // forming an ugly 8px `∩` micro-hook right above the arrowhead.
+    let src = Rect::new(304.0, 96.0, 216.0, 48.0);
+    let hdr = Rect::new(70.8, 360.0, 380.4, 22.0);
+    let dst = Rect::new(168.0, 408.0, 152.0, 48.0);
+
+    let out = route_edges(&RouteInput {
+      canvas_width: 600.0,
+      canvas_height: 520.0,
+      obstacles: vec![
+        Obstacle {
+          id: "src".into(),
+          rect: src,
+          is_container: false,
+        },
+        Obstacle {
+          id: "hdr".into(),
+          rect: hdr,
+          is_container: false,
+        },
+        Obstacle {
+          id: "dst".into(),
+          rect: dst,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![RouteRequest {
+        key: "src->dst".into(),
+        from_id: "src".into(),
+        to_id: "dst".into(),
+        from_rect: src,
+        to_rect: dst,
+        kind: EdgeKind::Normal,
+        from_side: Some(Side::Bottom),
+        to_side: Some(Side::Top),
+        corridor: None,
+        via_rect: None,
+        waypoints: Vec::new(),
+        label_size: None,
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: None,
+      }],
+    });
+
+    let edge = &out.edges[0];
+    assert!(!edge.used_fallback);
+    // Final entry into Top port must not be preceded by an upward U-turn micro-jog
+    // (i.e. going UP at `goal` right before stepping horizontally 4px and DOWN into `dst`).
+    let has_top_uturn_hook = edge.points.windows(4).any(|w| {
+      let up_into_stub = (w[0].x - w[1].x).abs() < 0.5 && w[1].y < w[0].y - 1.0;
+      let tiny_horiz = (w[1].y - w[2].y).abs() < 0.5 && (w[1].x - w[2].x).abs() <= 8.0;
+      let down_into_port = (w[2].x - w[3].x).abs() < 0.5 && w[3].y > w[2].y + 1.0;
+      up_into_stub && tiny_horiz && down_into_port
+    });
+    assert!(
+      !has_top_uturn_hook,
+      "edge entering Top port must not form a U-turn micro-hook: {:?}",
+      edge.points
     );
   }
 }

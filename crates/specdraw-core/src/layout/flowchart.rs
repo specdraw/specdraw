@@ -37,6 +37,11 @@ const NODE_PAD_Y: f64 = 10.0;
 const DECISION_TIP_W: f64 = 20.0;
 const IO_SKEW_W: f64 = 14.0;
 const SUBGRAPH_HEADER_H: f64 = 28.0;
+/// Vertical gap below the 22px header pill (`r.y + 6..r.y + 28`) to top-row member nodes.
+/// `32px` keeps the `PORT_STUB_PX` (`16px`) entry channel symmetrically centered (`16px`
+/// below the header pill and `16px` above the node) strictly outside the header's `+10px`
+/// A* soft-clearance halo so edges never dip below the stub and backtrack upward.
+const SUBGRAPH_HEADER_GAP: f64 = 32.0;
 
 struct PlacedFlowNode<'a> {
   node: &'a FlowNode,
@@ -326,9 +331,7 @@ pub fn render_flowchart(
       .collect();
     let base_rect = if let Some(union) = Rect::union_all(&member_rects) {
       let pad_x = 20.0;
-      // Reserve `>= 26px` below the 22px header pill so `PORT_STUB_PX` (16px) for
-      // top-row nodes inside narrow single-column subgraphs stays clear of the header obstacle.
-      let pad_top = SUBGRAPH_HEADER_H + 26.0;
+      let pad_top = SUBGRAPH_HEADER_H + SUBGRAPH_HEADER_GAP;
       let pad_bot = 18.0;
       let base_min_x = union.x - pad_x;
       let base_max_x = union.right() + pad_x;
@@ -489,7 +492,7 @@ pub fn render_flowchart(
           .collect();
         if let Some(union) = Rect::union_all(&member_rects) {
           let pad_x = 20.0;
-          let pad_top = SUBGRAPH_HEADER_H + 26.0;
+          let pad_top = SUBGRAPH_HEADER_H + SUBGRAPH_HEADER_GAP;
           let pad_bot = 18.0;
           let min_x = union.x - pad_x;
           let min_y = union.y - pad_top;
@@ -1520,6 +1523,19 @@ diagram:
         rendered.scene.groups[0].rect,
         rendered.scene.groups[1].rect
       );
+      if dir == FlowDirection::Tb {
+        let edge = rendered
+          .scene
+          .edges
+          .iter()
+          .find(|e| e.from_id == "pano_in" && e.to_id == "tgt_view")
+          .expect("pano_in->tgt_view edge");
+        assert!(
+          edge.points.windows(2).all(|seg| seg[1].y >= seg[0].y - 0.5),
+          "downward pano_in->tgt_view edge must not backtrack upward below sg_teacher header: {:?}",
+          edge.points
+        );
+      }
     }
   }
 
