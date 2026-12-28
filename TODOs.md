@@ -446,7 +446,7 @@
   - 修正 `README.md` 与 `README.zh-CN.md` Workspace 表格（补齐 `Compose/Prisma`、`33 图标`、`PPTX`、`diff` 与 8 工具 MCP）、顶部补充 `crates.io`/`Release` 徽章、底部字体致谢补齐 `Maple Mono CN` 与 `THIRD_PARTY_NOTICES.md`
   - 修正 `skills/specdraw/SKILL.md` 第 3 节 MCP 列表（补 `specdraw_diff` 与 `Compose`/`Prisma`）及 `skills/specdraw/references/ir-quickref.md`（`render`/`watch` 补 `pptx`）
   - 更新 GitHub 仓库元数据（Description 反映 9 图种全栈能力、Homepage 指向 `https://specdraw.github.io/specdraw/`、补充 `c4`/`gantt`/`pptx`/`er-diagram`/`vscode-extension` Topics）
-- [ ] **S21.3**: 补齐开源社区健康文件与 GitHub Issue/PR 模板 — `CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md`、`editors/vscode/CHANGELOG.md`、`.github/ISSUE_TEMPLATE/` 与 `.github/PULL_REQUEST_TEMPLATE.md`
+- [x] **S21.3** *(DONE)*: 补齐开源社区健康文件与 GitHub Issue/PR 模板 — `CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md`、`editors/vscode/CHANGELOG.md`、`.github/ISSUE_TEMPLATE/` 与 `.github/PULL_REQUEST_TEMPLATE.md`（提交 `74e3446`；4 份 Issue Template YAML 语法校验全通过）
   - 新增根目录 `CHANGELOG.md`（Keep a Changelog 格式梳理 `v0.4.0`–`v0.11.1`）与 `editors/vscode/CHANGELOG.md`
   - 新增 `CONTRIBUTING.md`（开发环境、6 项门禁、红→绿质检规则、Commit 规范与 `dioxus-ui` 反哺边界）与 `SECURITY.md`
   - 新增 `.github/ISSUE_TEMPLATE/{bug_report,diagram_lint_feedback,feature_request,config}.yml` 与 `.github/PULL_REQUEST_TEMPLATE.md`

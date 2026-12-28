@@ -1,20 +1,39 @@
-# SpecDraw for VS Code & Cursor (`editors/vscode/`)
+# SpecDraw for VS Code & Cursor
 
-Zero-backend, Pure-Rust WebAssembly extension for authoring and previewing SpecDraw diagrams right inside VS Code and Cursor.
+Zero-backend, Pure-Rust WebAssembly extension for authoring, importing, validating, and previewing **[SpecDraw](https://github.com/specdraw/specdraw)** engineering diagrams directly inside VS Code and Cursor.
+
+- **Live WASM Playground**: <https://specdraw.github.io/specdraw/>
+- **Source & Issues**: <https://github.com/specdraw/specdraw>
 
 ## Features
 
-- **File & Fence Support**: Works on `*.specdraw.yaml`, `*.specdraw.yml`, `*.specdraw.json`, `*.specdraw`, and ```` ```specdraw ```` fenced code blocks inside Markdown (`*.md` / `*.mdx`).
-- **JSON Schema Completions**: Automatically binds the canonical IR v0.1 JSON Schema (`media/specdraw.schema.json`) to both JSON and YAML files (`redhat.vscode-yaml` compatible) plus injects YAML syntax highlighting into Markdown ```` ```specdraw ```` blocks.
-- **Live Line/Column Diagnostics**: Runs `specdraw_core.wasm` `wasm_validate` (`RenderTarget::LintOnly`) on every edit to surface exact line/column squiggles, `Did you mean` typo hints, AI semantic warnings (`DISCONNECTED_NODE`, `PLACEHOLDER_TEXT`, `INCOMPLETE_DECISION`, etc.), and all 8 geometric quality gates.
-- **Zero-Backend Side Preview**: Opens a strict-CSP side WebView (`Cmd/Ctrl+K V` or editor title icon) synced to VS Code's light/dark theme, with smooth pan/zoom, click-node-to-jump-source, and one-click SVG export.
+- **File & Markdown Fence Support**: Works on `*.specdraw.yaml`, `*.specdraw.yml`, `*.specdraw.json`, `*.specdraw`, and ```` ```specdraw ```` fenced code blocks inside Markdown (`*.md` / `*.mdx`).
+- **JSON Schema Completions & Highlighting**: Automatically binds the canonical IR v0.1 Draft 2020-12 JSON Schema (`media/specdraw.schema.json`) to both JSON and YAML files (`redhat.vscode-yaml` compatible) and injects YAML syntax highlighting into Markdown ```` ```specdraw ```` blocks.
+- **Live Line/Column Diagnostics**: Runs `specdraw_core.wasm` `wasm_validate` (`RenderTarget::LintOnly`) on every edit to surface exact line/column squiggles, `Did you mean` typo hints, AI semantic warnings (`DISCONNECTED_NODE`, `PLACEHOLDER_TEXT`, `INCOMPLETE_DECISION`, etc.), `MISSING_GLYPH` checks, and all 8 geometric quality gates.
+- **Zero-Backend Side Preview**: Opens a strict-CSP side WebView (`Cmd/Ctrl+K V` or editor title icon) synced to VS Code's light/dark theme, with 60fps pan/zoom, click-node-to-jump-source, and one-click SVG / 2× PNG export.
+- **Instant Format Conversion & 6-Source Deterministic Import**: Convert IR losslessly between canonical YAML and pretty JSON (`specdraw.convertFormat`), or import open **Mermaid (8 kinds)**, **SQL DDL**, **Prisma Schema**, **Docker Compose**, **`Cargo.toml` / `cargo metadata`**, or **OpenAPI 3.x** files straight into `.specdraw.yaml` (`specdraw.importSource`) — all in-process with zero external CLI daemon.
+
+## Commands
+
+| Command | ID | Description |
+| :--- | :--- | :--- |
+| **SpecDraw: Open Side Preview** | `specdraw.openPreview` | Open live dual-theme SVG preview beside the editor (`Cmd/Ctrl+K V`) |
+| **SpecDraw: Validate & Show Topology Summary** | `specdraw.validateDocument` | Run full IR + semantic + geometric lint and print topology summary |
+| **SpecDraw: Convert Format (YAML <-> JSON)** | `specdraw.convertFormat` | Losslessly convert active IR file (or Markdown fence) between YAML and JSON |
+| **SpecDraw: Import Source to SpecDraw IR** | `specdraw.importSource` | Auto-detect and import Mermaid / SQL / Prisma / Compose / Cargo / OpenAPI into a new `.specdraw.yaml` tab |
+| **SpecDraw: Export Active Diagram as SVG** | `specdraw.exportSvg` | Save rendered pure SVG to disk |
+| **SpecDraw: Export Active Diagram as PNG (2x)** | `specdraw.exportPng` | Rasterize font-consistent 2× PNG in the preview WebView and save to disk |
 
 ## Build, Test & Package Locally
 
 ```bash
 cd editors/vscode
 npm install
-npm run build   # syncs specdraw_core.wasm, bundled fonts & schema + compiles TypeScript
-npm test        # runs real WASM bridge, fence, locator, diagnostics & CSP tests
+npm run build   # syncs specdraw_core.wasm, bundled fonts, schema, LICENSE & notices + compiles TypeScript
+npm test        # runs real WASM bridge, format/import, fence, locator, diagnostics & CSP tests
 npm run package # builds a local .vsix package via @vscode/vsce
 ```
+
+## License
+
+Released under the [MIT License](LICENSE). Bundled preview/measurement fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC` subset) are distributed under the SIL Open Font License 1.1 — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

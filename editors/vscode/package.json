@@ -6,6 +6,15 @@
   "publisher": "specdraw",
   "icon": "media/icon.png",
   "license": "MIT",
+  "homepage": "https://specdraw.github.io/specdraw/",
+  "bugs": {
+    "url": "https://github.com/specdraw/specdraw/issues"
+  },
+  "qna": "https://github.com/specdraw/specdraw/issues",
+  "galleryBanner": {
+    "color": "#0f172a",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/specdraw/specdraw.git"

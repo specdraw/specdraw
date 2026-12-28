@@ -76,7 +76,10 @@
 ```bash
 # 免编译预构建安装：cargo-binstall 或带 SHA-256 校验的一键安装脚本
 cargo binstall specdraw-cli
+# macOS (arm64/x86_64) & Linux (x86_64/arm64)：
 # curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# Windows (PowerShell)：
+# irm https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.ps1 | iex
 # 或通过 crates.io 源码安装：cargo install specdraw-cli
 
 # 生成零告警起步模板（arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state）

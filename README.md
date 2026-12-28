@@ -74,9 +74,12 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
 ### 1. Install CLI & Render a Diagram
 
 ```bash
-# Prebuilt binary (no Rust compilation wait): cargo-binstall or curl installer (SHA-256 verified)
+# Prebuilt binary (no Rust compilation wait): cargo-binstall or SHA-256 verified installer
 cargo binstall specdraw-cli
+# macOS (arm64/x86_64) & Linux (x86_64/arm64):
 # curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# Windows (PowerShell):
+# irm https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.ps1 | iex
 # Or from crates.io / source: cargo install specdraw-cli
 
 # Generate a starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
