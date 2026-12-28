@@ -50,8 +50,9 @@ specdraw validate order.specdraw.yaml --fix --in-place --strict
 specdraw diff before.specdraw.yaml after.specdraw.yaml --render-svg diff.svg --fail-on-breaking
 
 # 7. Render SVG, 2x PNG (--scale 0.25..=8.0), vector PDF, and editable PPTX across themes, or pipe single SVG via --stdout
+#    (Optionally pass --font-dir DIR for custom TTF/OTF/TTC fonts, or rely on repo-level specdraw.toml defaults; --no-config / --no-strict disable project config or strictness)
 specdraw render order.specdraw.yaml --out-dir ./exports --formats svg,png,pdf,pptx --themes both
-specdraw render order.specdraw.yaml --stdout > order.svg
+specdraw render order.specdraw.yaml --font-dir ./fonts --stdout > order.svg
 
 # 8. Render & CI-check ```specdraw fenced blocks inside Markdown / DioxusPress docs
 specdraw md docs/ README.md --write --strict

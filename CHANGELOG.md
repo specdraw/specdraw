@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-28
+
+### Added
+- **Zero-Dependency Inline Superscript & Subscript Typography (`^{sup}` / `_{sub}`)**: Pure-SVG `<tspan>` absolute baseline offsets shaped via `cosmic-text` scaled metrics across all 9 diagram kinds, `resvg` PNG, `svg2pdf` vector PDF, and editable PowerPoint/Keynote DrawingML `.pptx` (`baseline="30000"` / `"-25000"`), with zero `<foreignObject>` and zero WASM bloat (preserving backtick code literals, `snake_case`, and `\^{`/`\_{` escapes).
+- **Custom Local Font Directory (`--font-dir` / `FontBundle::load_dir`)**: Deterministically load external `.ttf`/`.otf`/`.ttc` fonts (Traditional Chinese, Japanese, specialized academic glyphs, or brand typefaces) across CLI (`validate`/`render`/`md`/`watch`/`diff`/`import`/`mcp`), Desktop Studio (`Settings ⌘,` + live `@font-face` + background export sync), and `specdraw-core`, while keeping bundled SIL OFL fonts as the zero-setup CI default.
+- **Project Configuration (`specdraw.toml`)**: Repository-level defaults for `theme.preset`, `theme.tokens`, `font_dir`, `out_dir`, `strict`, and `md` embed policy with `.git`-bounded upward discovery, exact 1-based line-number diagnostics, non-destructive Studio preview support, and strict `CLI flags > document IR > specdraw.toml > built-in defaults` precedence (`--config`, `--no-config`, `--no-strict`).
+- **Congestion-Aware Orthogonal Bus / Trunk Routing & 27-Fixture Geometric Baseline Lock**: Merges high-fan-out (`>= 5`) or narrow-channel congested hubs onto a single centered trunk rail with symmetric rounded branches while preserving spacious 3–4 edge Z-paths, bidirectional separation, and obstacle avoidance; locks deterministic geometric baselines (`crossings`, `bends`, `total_edge_length`, `canvas_area`) across all 27 `fixtures/stress/` corpora.
+- **Reusable GitHub Composite Actions & One-Command Local MCP Setup**: Added `.github/actions/setup-specdraw` (cross-platform SHA-256 verified CLI installer) and `.github/actions/md-check` (Markdown ```` ```specdraw ```` freshness CI gate), plus `scripts/install-local.sh --register-mcp` idempotent stdio MCP registration.
+- **Desktop Studio One-Click Lint Auto-Fix & Modular Architecture**: Split `state/ops.rs` (184 KB) and `ui/inspector.rs` (275 KB) into cohesive submodules along real change boundaries, and wired `specdraw_core::ir::fix_document` directly into the bilingual Lint panel and `⌘K` Command Palette as a single atomic Undo step.
+
+### Fixed
+- **Port-Stub Micro-Jog & Flowchart Subgraph Header Clearance**: Added destination port-direction soft penalty in `astar_search` (`to_side`) eliminating `∩`/`∪` micro-jogs on off-grid ports, and aligned `flowchart` `SUBGRAPH_HEADER_GAP = 32.0` with `layered.rs` for symmetric 16px top-bar channel clearance.
+
 ## [0.11.2] - 2026-12-28
 
 ### Added
@@ -71,7 +84,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Initial public multi-platform release of Pure-Rust `specdraw-core`, `specdraw-cli` (with stdio MCP server), `specdraw-studio` (Dioxus 0.7 Desktop App with native macOS `NSPasteboardTypePNG` clipboard and `0.0%` idle CPU), zero-backend WASM Playground, and open-source AI Agent Skill across 7 diagram kinds and 5 WCAG-AA themes.
 
-[Unreleased]: https://github.com/specdraw/specdraw/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/specdraw/specdraw/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/specdraw/specdraw/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/specdraw/specdraw/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/specdraw/specdraw/compare/v0.10.0...v0.11.1
 [0.10.0]: https://github.com/specdraw/specdraw/compare/v0.8.0...v0.10.0

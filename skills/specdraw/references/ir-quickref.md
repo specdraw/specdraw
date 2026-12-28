@@ -125,7 +125,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 | `LABEL_COLLISION` | error | Shorten edge `label` (`<= 22` chars) or raise `height_weight`. |
 | `SUBGRAPH_BOUNDARY_VIOLATION` | error | Clear conflicting `overrides.nodes` or flip flowchart `direction`. |
 | `FORBIDDEN_TOKEN` | error | Remove or rephrase matched banned substring from `meta.forbidden`. |
-| `MISSING_GLYPH` | error | Replace unsupported Unicode character (e.g. `ᵀ` `U+1D40` → `^T`, `ℒ` `U+2112` → `L`) with ASCII or a bundled-font-verified symbol below. |
+| `MISSING_GLYPH` | error | Replace unsupported Unicode character (e.g. `ᵀ` `U+1D40` → `^{T}`, `ℒ` `U+2112` → `L`) with inline `^{sup}`/`_{sub}` syntax, a bundled-font-verified symbol below, or load external `.ttf`/`.otf`/`.ttc` fonts via `--font-dir <DIR>` / `specdraw.toml`. |
 | `ASPECT_RATIO_OUT_OF_RANGE` | warning | Run `specdraw validate --fix`, flip `direction` (`tb` ↔ `lr`), rebalance mindmap branches, or tighten `arch` `canvas.width`. |
 | `ROUTING_FALLBACK` | error | Add `corridor: "left"|"right"` or increase lane spacing (`height_weight`). |
 | `ORPHAN_OVERRIDE` | warning | Clean with `specdraw validate --fix --in-place` or `specdraw fmt <file> --prune-overrides --in-place`. |
@@ -144,21 +144,24 @@ overrides: {}               # optional desktop interactive tweaks (coords within
   - Greek: `α β γ δ ε θ λ μ π ρ σ τ φ ψ ω Δ Θ Λ Π Σ Φ Ψ Ω`
   - Verified scripts / blackboard: `⁰ ¹ ² ³ ⁴ ⁿ ⁱ ₀ ₁ ₂ ℓ ℝ 𝔼`
 - **Avoid (triggers `MISSING_GLYPH` error)**: phonetic modifier superscripts (`ᵀ` `U+1D40`, use `^T`) and unsupported calligraphic letters (`ℒ` `U+2112`, use `L`).
-- **Inline Monospace & Academic Formulas**: Wrap code tokens or model/formula identifiers in backticks (`` `360°-JEPA` ``, `` `L_cos` ``) to render them in bundled `JetBrains Mono` (Regular weight across both `arch` and `flowchart`). Prefer ASCII subscripts/superscripts (`f_θ`, `u_i^T`, `R_T⁻¹`) over unsupported Unicode modifier letters.
+- **Inline Monospace & Academic Formulas (`^{sup}` / `_{sub}`)**: Wrap code tokens or identifiers in backticks (`` `360°-JEPA` ``, `` `L_cos` ``) to render them in bundled `JetBrains Mono`. Use inline `^{sup}` and `_{sub}` (e.g. `u_{i}^{T}`, `R_{T}^{-1}`, `L_{cos}`, `O(N^{2})`) for true pure-SVG `<tspan>` & PPTX DrawingML superscripts/subscripts across all 9 diagram kinds (backtick spans, `snake_case`, and `\^{`/`\_{` stay literal).
+- **Project Config (`specdraw.toml`) & Custom Fonts (`--font-dir`)**: Place `specdraw.toml` at your repo root (`theme.preset`, `theme.tokens`, `font_dir`, `out_dir`, `strict`, `md.{out_dir,themes,embed,strict}`) to share defaults across CLI, MCP, and Studio (`CLI > IR > specdraw.toml > built-in defaults`; pass `--config <PATH>`, `--no-config`, or `--no-strict` to override).
 
 ---
 
 ## 4. CLI Quick Reference
 
+All rendering/validation subcommands also accept `--font-dir <DIR>`, `--config <PATH>`, `--no-config`, and `--no-strict`.
+
 - `specdraw init --kind <kind> [--format yaml|json] [--slug NAME] [--out PATH]`
-- `specdraw import <in|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--theme <preset>] [--enhance] [--as-arch] [--out PATH] [--strict]`
+- `specdraw import <in|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--theme <preset>] [--enhance] [--as-arch] [--out PATH] [--strict] [--font-dir DIR]`
 - `specdraw convert <in.yaml|-> --to arch [--format yaml|json] [--out PATH] [--strict]`
 - `specdraw fmt <file...> [--format yaml|json] [--prune-overrides] [--in-place]`
-- `specdraw validate <file...> [--strict] [--fix [--in-place | --dry-run]]` (reuses one engine across multiple files; emits `summary` + semantic & geometric diagnostics)
-- `specdraw diff <old> <new> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to ...] [--render-svg PATH] [--theme <preset>] [--json] [--fail-on-breaking]` (semantic topology diff ignoring overrides/whitespace + three-tone highlighted pure-SVG overlay)
-- `specdraw render <file...> [--out-dir DIR] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--stdout]`
-- `specdraw md <path|dir...> [--out-dir DIR] [--themes both|...] [--embed picture|dioxuspress] [--write | --check] [--strict]`
-- `specdraw watch <file...> [--out-dir DIR] [--formats svg,png,pdf,pptx] [--themes ...] [--scale 0.25..=8.0] [--debounce-ms 120] [--strict] [--json]`
+- `specdraw validate <file...> [--strict] [--fix [--in-place | --dry-run]] [--font-dir DIR]` (reuses one engine across multiple files; emits `summary` + semantic & geometric diagnostics)
+- `specdraw diff <old> <new> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to ...] [--render-svg PATH] [--theme <preset>] [--json] [--fail-on-breaking] [--font-dir DIR]` (semantic topology diff ignoring overrides/whitespace + three-tone highlighted pure-SVG overlay)
+- `specdraw render <file...> [--out-dir DIR] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--font-dir DIR] [--stdout]`
+- `specdraw md <path|dir...> [--out-dir DIR] [--themes both|...] [--embed picture|dioxuspress] [--write | --check] [--strict] [--font-dir DIR]`
+- `specdraw watch <file...> [--out-dir DIR] [--formats svg,png,pdf,pptx] [--themes ...] [--scale 0.25..=8.0] [--debounce-ms 120] [--strict] [--font-dir DIR] [--json]`
 - `specdraw schema [--kind <kind>] [--out PATH]`
 - `specdraw completions <bash|zsh|fish|powershell>`
-- `specdraw mcp` (stdio JSON-RPC 2.0 MCP server)
+- `specdraw mcp [--font-dir DIR] [--config PATH] [--no-config]` (stdio JSON-RPC 2.0 MCP server)
