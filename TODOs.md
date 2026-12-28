@@ -495,7 +495,7 @@
   - 按真实变化边界将 `crates/specdraw-studio/src/ui/inspector.rs`（275 KB）拆分为 `inspector/{mod,node,edge,group,theme,document}.rs`，将 `crates/specdraw-studio/src/state/ops.rs`（184 KB）拆分为 `ops/{mod,node,edge,group,rename,diagram}.rs`（纯模块整理，严禁增加转发壳层）
   - 在 `specdraw-studio` Lint 诊断面板接入 `specdraw_core::fix::fix_document`，提供一键「Auto-Fix」安全自修按钮与修复摘要提示，整次修复封装为单步原子 Undo 历史记录（`⌘Z` 一键回退）
   - 补齐拆分零行为回归全套测试与 Auto-Fix 单步 Undo / 中英双语 `dioxus-ssr` 回归测试
-- [ ] **S22.8**: 完成 Stage 22 全仓 6 项门禁、WASM 重编、文档/Skill 同步与 `v0.12.0` 发布准备
+- [x] **S22.8** *(DONE)*: 完成 Stage 22 全仓 6 项门禁、WASM 重编、文档/Skill 同步与 `v0.12.0` 发布准备（提交 `8ff60c9`；版本升级至 `0.12.0`，重编 `specdraw_core.wasm` 实测 `3.18 MiB` / gzip `1.13 MiB` 零 `<foreignObject>`，全仓 289/289 Rust 测试、`fmt`/`clippy -D warnings`/`rustdoc -D warnings`、双 `wasm32`、4 项 JS/脚本测试、VS Code 真机 5/5 测试、9 样例 `--strict`、MIT `LICENSE`/`THIRD_PARTY_NOTICES.md` 打包校验与 `cargo publish --dry-run --locked -p specdraw-core` 全绿，待用户确认推送 PR 合入 `main`、打标发布 `v0.12.0` 与重装本机环境）
   - 升级工作区与 `editors/vscode/package.json` 版本至 `0.12.0`，重编 `playground/` 与 `editors/vscode/` WASM（核验 gzip `< 1.3 MiB`、零 `<foreignObject>`）
   - 同步更新 `CHANGELOG.md`、`docs/vision-and-roadmap.md`、`README.md`/`README.zh-CN.md`、`skills/specdraw/`（补充上下标语法、`--font-dir`、`specdraw.toml` 与 GitHub Actions 用法）
   - 全绿通过全仓 6 项强制门禁、`cargo doc -D warnings`、3 项 JS 测试、VS Code 真机 WASM 测试、`cargo package --list` MIT 合规检查与 `cargo publish --dry-run --locked`，经用户确认后合入发布 `v0.12.0` 并重装本机环境
