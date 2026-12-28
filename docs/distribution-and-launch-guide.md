@@ -98,68 +98,23 @@
 
 > 拥有 Apple Developer ID 后，我们会在 `release.yml` 与 `scripts/package-studio-macos.sh` 接入 **Hardened Runtime 签名 + `xcrun notarytool` 公证 + `xcrun stapler` 装订**（覆盖 `SpecDraw.app`、`SpecDraw-*.dmg` 与 macOS `specdraw` CLI），让所有 macOS 用户双击 `.dmg` 或 `brew install --cask` 零 Gatekeeper 警告。
 
-### 步骤 1：确认并导出 `Developer ID Application` 证书（`.p12`）
+### 步骤 1–3（一键复用本地现成脚本，自动写入 GitHub Secrets，无需手动复制粘贴）
 
-> **关键检查**：必须使用 **`Developer ID Application`** 证书（用于 App Store 以外分发 `.app`/`.dmg`），**不要**使用 `Apple Development` 或 `Apple Distribution`。
-
-1. 先在本机终端确认钥匙串中已有该证书与私钥：
+由于本地 `/Users/hal/.private_keys/` 已存在有效期至 `2027-12-18` 的 `Developer ID Application: Jili yang (PGX36YNATP)` 证书（`Certificates.p12`）、App Store Connect API Key（`AuthKey_FHAHVS6F5V.p8`）及 `setup-apple-signing-secrets.sh`，**直接显式指定 `GH_REPO="specdraw/specdraw"` 运行即可自动调用 `gh secret set` 写入全部 7 个 Secrets**（严禁不传 `GH_REPO` 直接运行，否则会默认写入 `dataomni-rs/DataOmni`）：
 
 ```bash
-security find-identity -v -p codesigning
+# 1. 先干跑确认目标仓库是 specdraw/specdraw
+GH_REPO="specdraw/specdraw" /Users/hal/.private_keys/setup-apple-signing-secrets.sh --dry-run
+
+# 2. 确认无误后正式写入（按提示输入一次 .p12 密码，脚本自动完成全部 7 个 Secret 录入）
+GH_REPO="specdraw/specdraw" /Users/hal/.private_keys/setup-apple-signing-secrets.sh
 ```
 
-   预期看到类似输出（复制双引号里的**完整字符串**留用，即为 `APPLE_SIGNING_IDENTITY`）：
-   ```text
-   1) ABCDEF1234567890... "Developer ID Application: Your Name (XXXXXXXXXX)"
-   ```
-   - 若尚未创建：登录 [Apple Developer Certificates](https://developer.apple.com/account/resources/certificates/add) → 选 **Developer ID Application** → 上传 CSR → 下载 `.cer` 并双击导入「钥匙串访问（Keychain Access）」。
+脚本自动写入的 7 个 Secret 名称（与 DataOmni 完全对齐，`S24.2` `release.yml` 直接按此命名消费）：
+- 签名证书：`APPLE_CERTIFICATE`（`.p12` Base64）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`KEYCHAIN_PASSWORD`（自动随机生成）
+- App Store Connect 公证：`APPLE_API_KEY`（Key ID）、`APPLE_API_KEY_P8`（`.p8` Base64）、`APPLE_API_ISSUER`（Issuer ID）
 
-2. 打开 macOS **钥匙串访问（Keychain Access）** → 左侧 **登录（login）** → **我的证书（My Certificates）**：
-   - 找到 `Developer ID Application: ...`，确认左侧能展开小三角看到对应**专用密钥**。
-   - 右键该证书 → **导出 "Developer ID Application: ..."** → 格式选 **个人信息交换 (.p12)** → 保存为 `/tmp/specdraw-devid.p12`，设置一个强密码（记为 **`APPLE_CERTIFICATE_PASSWORD`**）。
-3. 在终端将 `.p12` 转为单行 Base64（直接复制到剪贴板，勿提交到仓库）：
-
-```bash
-base64 -i /tmp/specdraw-devid.p12 | tr -d '\n' | pbcopy
-```
-
-   用完后立刻清理临时文件：`rm -f /tmp/specdraw-devid.p12`。
-
-### 步骤 2：准备 Apple 公证凭据（两种方式任选其一，推荐方式 A）
-
-#### 方式 A（推荐 · App Store Connect API Key `.p8` — 无 2FA 干扰、CI 最稳定）
-
-1. 登录 [App Store Connect → Integrations → App Store Connect API](https://appstoreconnect.apple.com/access/integrations/api) → 选 **Team Keys** → 点击 **`+`** 生成新密钥：
-   - **Name**：`SpecDraw Notary CI`
-   - **Access**：**Developer**（或 **Admin**）
-2. 页面顶部复制 **Issuer ID**（UUID 格式）→ 记为 **`APPLE_API_ISSUER_ID`**。
-3. 列表行复制 **Key ID**（10 位字符）→ 记为 **`APPLE_API_KEY_ID`**。
-4. 点击 **Download** 下载一次性 `AuthKey_<KEY_ID>.p8` 文件，转成单行 Base64：
-
-```bash
-base64 -i ~/Downloads/AuthKey_<KEY_ID>.p8 | tr -d '\n' | pbcopy
-```
-
-   记为 **`APPLE_API_KEY_P8`**（保存后删除或妥善放进密码管理器）。
-
-#### 方式 B（备选 · Apple ID + App 专用密码 — 若 DataOmni 已在用可直接复用）
-
-- **`APPLE_ID`**：你的 Apple Developer 登录邮箱
-- **`APPLE_TEAM_ID`**：10 位 Team ID（在 [Apple Developer Membership](https://developer.apple.com/account#MembershipDetailsCard) 查看，即证书括号里的 10 位编码）
-- **`APPLE_APP_SPECIFIC_PASSWORD`**：登录 [account.apple.com](https://account.apple.com/) → 登录与安全 → **App 专用密码** → 生成一个 `SpecDraw Notary CI` 密码（格式 `xxxx-xxxx-xxxx-xxxx`）
-
-### 步骤 3：写入 GitHub Secrets
-
-在 `specdraw/specdraw` Actions Secrets 录入：
-- 必选 3 项（证书签名）：
-  - **`APPLE_CERTIFICATE_P12`**（Base64 单行文本）
-  - **`APPLE_CERTIFICATE_PASSWORD`**（导出 `.p12` 时设置的密码）
-  - **`APPLE_SIGNING_IDENTITY`**（完整证书名，如 `Developer ID Application: Your Name (XXXXXXXXXX)`）
-- 公证凭据（二选一）：
-  - 方式 A：**`APPLE_API_KEY_P8`**、**`APPLE_API_KEY_ID`**、**`APPLE_API_ISSUER_ID`**
-  - 方式 B：**`APPLE_ID`**、**`APPLE_TEAM_ID`**、**`APPLE_APP_SPECIFIC_PASSWORD`**
-
-> 说明：后续我们在 `S24.2` 会将 CI 做成**同时兼容方式 A 与方式 B** 且缺 Secret 时优雅降级为 ad-hoc 签名，既不破坏 Fork 构建，也能在主仓发版时全自动签名 + 公证 + 装订。
+> **说明**：若需在全新机器从零手动导出 `.p12` / `.p8`，仅需确保证书类型为 **`Developer ID Application`**（非 `Apple Development` / `Apple Distribution`），分别将 `.p12` 与 `.p8` 做 Base64 编码后写入上述同名 Secret 即可；`release.yml` 亦可在缺 Secret 时优雅降级为 ad-hoc 签名不阻断 Fork。
 
 ---
 
@@ -180,12 +135,13 @@ gh repo create specdraw/homebrew-tap \
 
 ### 步骤 2：生成 Token 并写入 `HOMEBREW_TAP_TOKEN`
 
+- **注意（切勿直接跑旧脚本）**：`/Users/hal/.private_keys/setup-homebrew-tap-token.sh` 硬编码了 `dataomni-rs/DataOmni` 与 `dataomni-rs/homebrew-tap` 且不接收仓库参数，**切勿直接执行**。请为 `specdraw/homebrew-tap` 单独生成 Fine-grained PAT 并写入 `specdraw/specdraw`：
 - **推荐（Fine-grained PAT）**：GitHub → `Settings → Developer settings → Personal access tokens → Fine-grained tokens`：
   - Resource owner：`specdraw`（如组织尚未开启，先在组织 `Settings → Personal access tokens` 开启）
   - Repository access：仅选 **`specdraw/homebrew-tap`**
   - Permissions → `Contents`：**`Read and write`**
 - **备选（Classic PAT）**：勾选 `public_repo`（或 `repo`）。
-- 写入 `specdraw/specdraw` Secret：**`HOMEBREW_TAP_TOKEN`**。
+- 写入 `specdraw/specdraw` Secret：**`HOMEBREW_TAP_TOKEN`**（推荐命令行无痕录入：`gh secret set HOMEBREW_TAP_TOKEN -R specdraw/specdraw`）。
 
 ### 步骤 3：补推与验收
 
@@ -299,8 +255,8 @@ gh secret list -R specdraw/specdraw
 # 预期包含：
 #   CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
 #   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
-#   APPLE_CERTIFICATE_P12, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY
-#   以及 APPLE_API_KEY_P8 / APPLE_API_KEY_ID / APPLE_API_ISSUER_ID（或 APPLE_ID / APPLE_TEAM_ID / APPLE_APP_SPECIFIC_PASSWORD）
+#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, KEYCHAIN_PASSWORD
+#   APPLE_API_KEY, APPLE_API_KEY_P8, APPLE_API_ISSUER
 #   HOMEBREW_TAP_TOKEN, VSCE_PAT, OVSX_PAT
 
 # 2. 核验自定义域名 HTTPS 与 DNS

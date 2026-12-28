@@ -532,10 +532,10 @@
 
 - [ ] **S24.1**: `[人工准备]` 完成外部发布与签名凭据通电（Cloudflare Pages `specdraw.dev` + R2 `dl.specdraw.dev` + Apple Developer ID + Homebrew Tap + VS Code / Open VSX + GitHub 门面）
   - 按 `docs/distribution-and-launch-guide.md` 创建 Cloudflare Pages 项目 `specdraw-site`（绑 `specdraw.dev`）与 R2 桶 `specdraw-releases`（绑 `dl.specdraw.dev`），录入 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`
-  - 导出 `Developer ID Application` `.p12` 证书与公证凭据（推荐 App Store Connect API Key `.p8`，亦兼容 Apple ID 专用密码），录入 Apple 签名与公证 Secrets
-  - 创建 `specdraw/homebrew-tap` 并录入 `HOMEBREW_TAP_TOKEN`，注册 VS Code Marketplace 发布者 `specdraw`（可顺手用 `specdraw.dev` 验证蓝标）与 Open VSX 命名空间 `specdraw`，录入 `VSCE_PAT` / `OVSX_PAT`，并补齐 `specdraw/specdraw` Discussions / Topics / Social Preview
+  - 使用 `GH_REPO="specdraw/specdraw" /Users/hal/.private_keys/setup-apple-signing-secrets.sh` 一键写入 7 项 Apple 签名与公证 Secrets（`APPLE_CERTIFICATE`/`APPLE_CERTIFICATE_PASSWORD`/`APPLE_SIGNING_IDENTITY`/`KEYCHAIN_PASSWORD`/`APPLE_API_KEY`/`APPLE_API_KEY_P8`/`APPLE_API_ISSUER`）
+  - 创建 `specdraw/homebrew-tap` 并单独生成其 PAT 录入 `HOMEBREW_TAP_TOKEN`（切勿运行硬编码 DataOmni 仓库的 `setup-homebrew-tap-token.sh`），注册 VS Code Marketplace 发布者 `specdraw`（可顺手用 `specdraw.dev` 验证蓝标）与 Open VSX 命名空间 `specdraw`，录入 `VSCE_PAT` / `OVSX_PAT`，并补齐 `specdraw/specdraw` Discussions / Topics / Social Preview
 - [ ] **S24.2**: 打通 Release 自动化高速分发与 macOS Apple 签名公证流水线（R2 镜像同步 + `codesign`/`notarytool`/`stapler` + `specdraw.dev` 全站链接升级）
-  - 在 `scripts/package-studio-macos.sh` 与 `.github/workflows/release.yml` 接入 Secret 门控的 `Developer ID Application` Hardened Runtime 签名、`xcrun notarytool` 公证（同时兼容 API Key `.p8` 与 Apple ID 专用密码）及 `xcrun stapler` 装订（覆盖 `.app`、`.dmg` 与 macOS CLI，统一 `CFBundleIdentifier` 为 `dev.specdraw.app`，缺 Secret 时优雅降级不阻断 Fork）
+  - 在 `scripts/package-studio-macos.sh` 与 `.github/workflows/release.yml` 接入 Secret 门控的 `Developer ID Application` Hardened Runtime 签名、`xcrun notarytool` 公证（对齐 DataOmni 7 项 `APPLE_*` + `KEYCHAIN_PASSWORD` Secret 命名）及 `xcrun stapler` 装订（覆盖 `.app`、`.dmg` 与 macOS CLI，统一 `CFBundleIdentifier` 为 `dev.specdraw.app`，缺 Secret 时优雅降级不阻断 Fork）
   - 在 `.github/workflows/release.yml` 新增 `sync-r2-releases` Job，发版时自动将全部 Release 产物、`SHA256SUMS.txt` 与安装脚本同步至 R2 `releases/v<ver>/`、`releases/latest/` 及根路径 `install.{sh,ps1}`
   - 升级 `scripts/install.sh`、`scripts/install.ps1` 与 `packaging/homebrew/*.tmpl` 默认走 `https://dl.specdraw.dev` 高速下载（保留 `SPECDRAW_MIRROR=github` / GitHub Releases 自动回退兜底），同步更新 `README` / `editors/vscode/package.json` / `docs` 主站链接至 `https://specdraw.dev` 并通过全套脚本测试
 - [ ] **S24.3**: 拆分 `playground/index.html` 单文件并升级 `https://specdraw.dev` 为「产品落地页 + 9 图种交互 Gallery + `/playground/`」双入口（部署至 Cloudflare Pages）
