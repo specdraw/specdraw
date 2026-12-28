@@ -5,6 +5,7 @@
 
 pub mod convert;
 pub mod diagnostics;
+pub mod diff;
 pub mod geometry;
 pub mod import;
 pub mod ir;
@@ -19,6 +20,7 @@ pub mod theme;
 pub mod wasm;
 
 pub use convert::convert_flowchart_to_arch;
+pub use diff::{DiagramDiff, DiffSvgOutput, diff_documents, render_diff_svg};
 
 /// Canonical IR specification version supported by this crate.
 pub const IR_VERSION: &str = "0.1";

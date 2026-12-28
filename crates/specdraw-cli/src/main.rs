@@ -28,6 +28,7 @@ use std::time::Instant;
 
 use serde_json::json;
 use specdraw_core::convert_flowchart_to_arch;
+use specdraw_core::diff::{diff_documents, render_diff_svg};
 use specdraw_core::import::{ImportFormat, ImportOptions, ImportTargetKind, import_source};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
@@ -85,6 +86,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     "convert" => cmd_convert(&args[1..]),
     "fmt" => cmd_fmt(&args[1..]),
     "validate" => cmd_validate(&args[1..]),
+    "diff" => cmd_diff(&args[1..]),
     "render" => cmd_render(&args[1..]),
     "md" => md::cmd_md(&args[1..]),
     "watch" => watch::cmd_watch(&args[1..]),
@@ -115,6 +117,7 @@ SUBCOMMANDS:
   convert      Upgrade canonical IR diagrams (e.g. --to arch for flowcharts) + auto-lint
   fmt          Canonicalize YAML/JSON formatting and optionally --prune-overrides
   validate     Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
+  diff         Compute semantic architecture diff and optional highlighted SVG (--render-svg, --fail-on-breaking)
   render       Render SVG / PNG / PDF / PPTX artifacts (--formats, --themes, --scale, --stdout, batch files)
   md           Render & CI-check ```specdraw fenced blocks in Markdown (--write, --check, --embed)
   watch        Watch one or more diagram files and re-render on save (reuses single engine)
@@ -1300,6 +1303,145 @@ fn read_input(path_arg: &str) -> Result<String, String> {
   } else {
     fs::read_to_string(path_arg).map_err(|e| format!("failed reading '{path_arg}': {e}"))
   }
+}
+
+fn load_document_for_diff(
+  path_arg: &str,
+  from_fmt: Option<ImportFormat>,
+  target_kind: ImportTargetKind,
+) -> Result<Document, String> {
+  let raw = read_input(path_arg)?;
+  if let Some(from) = from_fmt {
+    let opts = ImportOptions {
+      from,
+      source_name: (path_arg != "-").then(|| path_arg.to_owned()),
+      target_kind,
+      ..ImportOptions::default()
+    };
+    let imported =
+      import_source(&raw, &opts).map_err(|e| format!("import '{path_arg}' failed: {e}"))?;
+    return Ok(imported.document);
+  }
+  Document::parse(&raw).map_err(|e| format!("failed parsing IR '{path_arg}': {e}"))
+}
+
+fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
+  let mut positionals: Vec<String> = Vec::new();
+  let mut from_fmt: Option<ImportFormat> = None;
+  let mut target_kind = ImportTargetKind::Auto;
+  let mut render_svg_path: Option<PathBuf> = None;
+  let mut theme_override: Option<ThemePreset> = None;
+  let mut json_out = false;
+  let mut fail_on_breaking = false;
+  let mut fail_on_changes = false;
+
+  let mut i = 0;
+  while i < args.len() {
+    match args[i].as_str() {
+      "-h" | "--help" => {
+        println!(
+          "Usage: specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--json] [--fail-on-breaking] [--fail-on-changes]"
+        );
+        return Ok(ExitCode::SUCCESS);
+      }
+      "--from" => {
+        i += 1;
+        let val = args.get(i).ok_or(
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma)",
+        )?;
+        let parsed = ImportFormat::parse(val).ok_or_else(|| {
+          format!(
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, or prisma"
+          )
+        })?;
+        from_fmt = Some(parsed);
+      }
+      "--to" => {
+        i += 1;
+        let val = args
+          .get(i)
+          .ok_or("--to requires a target kind (auto, arch, c4, sequence, er)")?;
+        target_kind = ImportTargetKind::parse(val).ok_or_else(|| {
+          format!("unsupported --to target '{val}'; expected auto, arch, c4, sequence, or er")
+        })?;
+      }
+      "--render-svg" => {
+        i += 1;
+        let val = args.get(i).ok_or("--render-svg requires an output path")?;
+        render_svg_path = Some(PathBuf::from(val));
+      }
+      "--theme" | "-t" => {
+        i += 1;
+        let val = args.get(i).ok_or("--theme requires a theme preset")?;
+        let parsed = ThemePreset::parse(val).ok_or_else(|| {
+          format!(
+            "unsupported --theme '{val}'; expected light, dark, blueprint, academic, or sketch"
+          )
+        })?;
+        theme_override = Some(parsed);
+      }
+      "--json" => json_out = true,
+      "--fail-on-breaking" => fail_on_breaking = true,
+      "--fail-on-changes" => fail_on_changes = true,
+      other if other.starts_with('-') && other != "-" => {
+        return Err(format!("unexpected argument '{other}' in `diff`"));
+      }
+      other => positionals.push(other.to_owned()),
+    }
+    i += 1;
+  }
+
+  if positionals.len() != 2 {
+    return Err(
+      "diff requires exactly two inputs: `specdraw diff <OLD> <NEW>` (run `specdraw diff --help`)"
+        .to_owned(),
+    );
+  }
+  if positionals[0] == "-" && positionals[1] == "-" {
+    return Err("diff cannot read both <OLD> and <NEW> from stdin (`-`)".to_owned());
+  }
+
+  let old_doc = load_document_for_diff(&positionals[0], from_fmt, target_kind)?;
+  let new_doc = load_document_for_diff(&positionals[1], from_fmt, target_kind)?;
+  let diff = diff_documents(&old_doc, &new_doc);
+
+  let mut svg_meta: Option<serde_json::Value> = None;
+  if let Some(svg_path) = &render_svg_path {
+    let mut engine = Engine::bundled();
+    let rendered = render_diff_svg(&mut engine, &new_doc, &diff, theme_override)
+      .map_err(|e| format!("failed rendering diff SVG: {e}"))?;
+    if let Some(parent) = svg_path.parent()
+      && !parent.as_os_str().is_empty()
+    {
+      fs::create_dir_all(parent).map_err(|e| format!("failed creating output dir: {e}"))?;
+    }
+    fs::write(svg_path, rendered.svg.as_bytes())
+      .map_err(|e| format!("failed writing '{}': {e}", svg_path.display()))?;
+    svg_meta = Some(json!({
+      "path": svg_path.display().to_string(),
+      "width": rendered.width,
+      "height": rendered.height,
+    }));
+  }
+
+  if json_out {
+    let mut payload = serde_json::to_value(&diff).map_err(|e| e.to_string())?;
+    if let (Some(obj), Some(svg_info)) = (payload.as_object_mut(), svg_meta) {
+      obj.insert("rendered_svg".to_owned(), svg_info);
+    }
+    let pretty = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+    println!("{pretty}");
+  } else {
+    print!("{}", diff.format_text());
+    if let Some(svg_path) = &render_svg_path {
+      println!("Wrote highlighted diff SVG: {}", svg_path.display());
+    }
+  }
+
+  if (fail_on_breaking && diff.has_breaking) || (fail_on_changes && diff.has_changes) {
+    return Ok(ExitCode::FAILURE);
+  }
+  Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]
