@@ -1,36 +1,173 @@
 # SpecDraw 发布平台配置与开源首发操作指南 (`distribution-and-launch-guide`)
 
-> 本文档面向仓库维护者，整理所有**需要账号、令牌或人工审批**的外部发布平台配置步骤，与自动化流水线 [.github/workflows/release.yml](../.github/workflows/release.yml)、[.github/workflows/pages.yml](../.github/workflows/pages.yml) 及 [TODOs.md](../TODOs.md) 中的 `S24.1` / `S24.5` 一一对应。
+> 本文档面向仓库维护者，整理所有**需要账号、令牌、证书或人工审批**的外部发布平台配置步骤，与自动化流水线 [.github/workflows/release.yml](../.github/workflows/release.yml)、[.github/workflows/pages.yml](../.github/workflows/pages.yml) 及 [TODOs.md](../TODOs.md) 中的 `S24.1`–`S24.5` 一一对应。
 >
-> **设计原则**：`SpecDraw` 的 `release.yml` 已在 Stage 23 完整打通 Homebrew Tap、VS Code Marketplace 与 Open VSX 的自动发布代码，并在缺少 Secret 时安全跳过。只要按本文完成一次平台建仓与 Secret 录入，**当前 `v0.13.0` 可立即补推生效，后续每次推送 `v*` 标签将全自动同步所有渠道**。
+> **总体分发架构（兼顾全球与中国大陆高速可达，零 VPS 运维、全自动 SSL）**：
+> - **官网 & WASM Playground**：`https://specdraw.dev` → **Cloudflare Pages**（GitHub Actions 负责编译 `wasm32` 与测试，产物直推 Cloudflare Pages，自动免费 HTTPS）
+> - **全平台安装包高速镜像**：`https://dl.specdraw.dev` → **Cloudflare R2**（免费 10 GB 存储 + **$0 出口流量费**，自定义域名自动 HTTPS；GitHub Releases 同步保留为开源不可变归档源）
+> - **macOS 官方信任分发**：**Apple Developer ID Application** 签名 + `notarytool` 公证 + `stapler` 装订，消除 Gatekeeper 拦截告警
+> - **包管理器与插件商店**：Homebrew Tap（`specdraw/homebrew-tap`，下载走 `dl.specdraw.dev`）+ VS Code Marketplace + Open VSX（Cursor / Windsurf / VSCodium）+ `crates.io`
 
 ---
 
-## 0. 人工准备总览表
+## 0. 明天人工准备总览表
 
-| 优先级 | 平台 / 项目 | 需配置的 GitHub Secret / 资源 | 预计耗时 | 解锁能力 |
+| 优先级 | 平台 / 项目 | 需准备的资源与 GitHub Secrets | 预计耗时 | 解锁能力 |
 | :---: | :--- | :--- | :---: | :--- |
-| **P0** | **Homebrew Tap** | 新建公开仓 `specdraw/homebrew-tap` + Secret `HOMEBREW_TAP_TOKEN` | 5 分钟 | 让 README 第一行 `brew install specdraw/tap/specdraw` 与 `--cask` 真实可用 |
-| **P0** | **VS Code Marketplace** | 注册发布者 `specdraw` + Secret `VSCE_PAT` | 10 分钟 | VS Code 官方扩展商店搜到 `specdraw.specdraw` 并随发版自动更新 |
-| **P0** | **Open VSX Registry** | 签署协议 + 创建命名空间 `specdraw` + Secret `OVSX_PAT` | 5 分钟 | Cursor / Windsurf / VSCodium / Trae 直接搜索安装 `SpecDraw` |
+| **P0** | **Cloudflare Pages（官网）** | 建 Pages 项目 + 绑 `specdraw.dev` + `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` | 5 分钟 | `https://specdraw.dev` 全球及中国区高速访问、零服务器、自动 SSL |
+| **P0** | **Cloudflare R2（下载镜像）** | 建 R2 桶 + 绑 `dl.specdraw.dev` + `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | 5 分钟 | `install.sh` / `install.ps1` / `.dmg` / Homebrew 中国区高速免梯下载（$0 流量费） |
+| **P0** | **Apple Developer ID 公证** | `.p12` 证书 + 密码 + 签名标识 + 公证凭据（API Key `.p8` 或 Apple ID 专用密码） | 10 分钟 | macOS `.dmg` / `.app` / CLI 通过 Apple 公证，0 Gatekeeper 弹窗 |
+| **P0** | **Homebrew Tap** | 新建公开仓 `specdraw/homebrew-tap` + `HOMEBREW_TAP_TOKEN` | 5 分钟 | `brew install specdraw/tap/specdraw` 与 `--cask` 真机可用且走 R2 加速 |
+| **P0** | **VS Code Marketplace** | 注册发布者 `specdraw`（可用 `specdraw.dev` 验蓝标）+ `VSCE_PAT` | 10 分钟 | VS Code 官方扩展商店搜到 `specdraw.specdraw` 并随发版自动更新 |
+| **P0** | **Open VSX Registry** | 签署协议 + 创建命名空间 `specdraw` + `OVSX_PAT` | 5 分钟 | Cursor / Windsurf / VSCodium / Trae 直接搜索安装 `SpecDraw` |
 | **P0** | **GitHub 仓库门面** | 开启 Discussions、添加 Topics、上传 Social Preview OG 图 | 5 分钟 | 完善开源首页展示、SEO 检索与社区反馈入口 |
-| **P1** | **MCP & 社区目录提交** | 提交 MCP 目录（Smithery / Glama / PulseMCP / 官方清单）与首发帖 | 20 分钟 | 获取最精准的 AI Agent 与 Rust 工程师首批真实用户与反馈 |
-| **可选** | **自定义域名（如 `specdraw.dev`）** | 域名 DNS + GitHub Pages Custom Domain + `CNAME` | 15 分钟 | 品牌短域名（零成本阶段可先继续用 `specdraw.github.io/specdraw/`） |
-| **可选** | **crates.io CI 自动发布** | crates.io Trusted Publishing (OIDC) 或 `CARGO_REGISTRY_TOKEN` | 5 分钟 | 目前手动 `cargo publish` 已发 `0.13.0`，按需开启自动发布 |
-| **可选（暂缓）** | **macOS Apple 公证** | Apple Developer Program（$99/年）+ 签名证书与 App 专用密码 | 30 分钟 | 消除 `.dmg` 首次打开 Gatekeeper 隔离提示（建议有外部下载量后再投入） |
+| **P1** | **MCP & 社区目录提交** | 提交 Smithery / Glama / PulseMCP / 官方 MCP 清单与首发帖 | 20 分钟 | 获取最精准的 AI Agent 与 Rust 工程师首批真实用户与反馈 |
+| **可选** | **Cloudflare Email Routing** | 转发 `hello@specdraw.dev` / `security@specdraw.dev` 到个人邮箱 | 2 分钟 | 免费官方域名邮箱（安全通告与外部联系） |
+| **可选** | **`crates.io` Trusted Publishing** | 在 crates.io 绑定 GitHub Actions OIDC | 5 分钟 | 可替代本机手动 `cargo publish` |
 
 ---
 
-## 1. P0-1：开通 Homebrew Tap（`specdraw/homebrew-tap`）
+## 1. P0-1：配置 Cloudflare Pages（`https://specdraw.dev` 官网 & Playground）
 
-> 对应流水线 Job：`release.yml` 中的 `update-homebrew-tap`；渲染模板：[packaging/homebrew/specdraw.rb.tmpl](../packaging/homebrew/specdraw.rb.tmpl) 与 [packaging/homebrew/specdraw-studio.rb.tmpl](../packaging/homebrew/specdraw-studio.rb.tmpl)。
+> **完全不需要 VPS / SSH 服务器，也不需要手动申请 SSL 证书。** GitHub Actions 编译好静态站点后通过 Wrangler 直接上传，Cloudflare 自动签发并续期 HTTPS 证书。
 
-### 步骤 1：创建公开 Tap 仓库（必须先初始化默认分支）
+### 步骤 1：创建 Cloudflare Pages 项目并绑定域名
 
-1. 在 GitHub 组织 `specdraw` 下创建公开仓库 **`homebrew-tap`**（完整路径：`https://github.com/specdraw/homebrew-tap`）。
-2. 创建时勾选 **Add a README file**（或手动推一个初始提交到 `main` 分支）。
-   - **注意**：仓库**不能完全为空**，否则 CI 执行 `git push origin HEAD` 时会因无初始分支失败。
-3. 也可直接用 `gh` 一条命令完成初始化：
+1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → 左侧 **Workers & Pages** → **Create** → 切换到 **Pages** → 选择 **Direct Upload（直接上传）**（不要连 Git 自动构建，因为 Cloudflare 构建机装 Rust + `wasm-opt` 偏慢，交由 GitHub Actions 编译最快）。
+2. 项目名填 **`specdraw-site`**，随便传一个空目录或占位 `index.html` 完成初始化。
+3. 进入项目 `specdraw-site` → **Custom domains** → **Set up a custom domain**：
+   - 添加 **`specdraw.dev`**（Cloudflare 会自动在你的 DNS 里生成指向该 Pages 的 CNAME 并自动签发 SSL 证书）。
+   - 可选添加 **`www.specdraw.dev`**（后续可在 Cloudflare Rules 里设 301 重定向到 `https://specdraw.dev`）。
+
+### 步骤 2：获取 Account ID 与 Pages API Token
+
+1. **Account ID**：在 Cloudflare Dashboard 首页 URL（`https://dash.cloudflare.com/<ACCOUNT_ID>/...`）或右侧栏复制。
+2. **API Token**：右上角头像 → **My Profile → API Tokens → Create Token → Create Custom Token**：
+   - **Token name**：`specdraw-pages-deploy`
+   - **Permissions**：`Account` → `Cloudflare Pages` → **`Edit`**
+   - **Account Resources**：Include → 你的账户
+   - 点击 **Continue to summary → Create Token**，立即复制。
+
+### 步骤 3：写入 GitHub Secrets
+
+打开 `https://github.com/specdraw/specdraw/settings/secrets/actions`（或用 `gh secret set`）录入：
+- **`CLOUDFLARE_ACCOUNT_ID`**：你的 Cloudflare Account ID
+- **`CLOUDFLARE_API_TOKEN`**：上面生成的 Pages 部署 Token
+
+---
+
+## 2. P0-2：配置 Cloudflare R2（`https://dl.specdraw.dev` 中国区高速下载镜像）
+
+> Cloudflare R2 免费档包含 **10 GB/月存储 + 零出口流量费（$0 egress）**；SpecDraw 单版本全平台产物约 120 MB，可容纳数十个版本且中国大陆下载远快于 GitHub Releases。
+
+### 步骤 1：创建 R2 存储桶并绑定自定义域名
+
+1. Cloudflare Dashboard → **R2 Object Storage → Create bucket**：
+   - **Bucket name**：`specdraw-releases`
+   - **Location**：选 `Automatic` 或 `Asia-Pacific (APAC)`（对中国区更友好）。
+2. 进入 `specdraw-releases` 桶 → **Settings → Public Access → Custom Domains → Connect Domain**：
+   - 输入 **`dl.specdraw.dev`** → 确认添加。
+   - Cloudflare 会**自动添加 DNS 记录并自动签发免费 SSL 证书**，几分钟内即可通过 `https://dl.specdraw.dev/...` 访问（无需开启 `r2.dev` 测试域）。
+
+### 步骤 2：生成最小权限 R2 API Token
+
+1. 返回 **R2 Object Storage** 概览页 → 右侧 **Manage R2 API Tokens → Create API token**：
+   - **Token name**：`specdraw-release-uploader`
+   - **Permissions**：**`Object Read & Write`**
+   - **Specify bucket(s)**：选择 `Apply to specific buckets only` → 勾选 **`specdraw-releases`**
+2. 创建后立即复制以下两项（只显示一次）：
+   - **Access Key ID**
+   - **Secret Access Key**
+
+### 步骤 3：写入 GitHub Secrets
+
+在 `specdraw/specdraw` Actions Secrets 录入：
+- **`R2_ACCESS_KEY_ID`**：上面生成的 Access Key ID
+- **`R2_SECRET_ACCESS_KEY`**：上面生成的 Secret Access Key
+- （可选 Repository Variable）`R2_BUCKET`：默认 `specdraw-releases`，如改了桶名再配；S3 Endpoint 自动由 `https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com` 拼接。
+
+### 规划中的 R2 对象路径约定（供后续 `S24.2` 自动化同步落地）
+
+- 版本归档：`https://dl.specdraw.dev/releases/v0.13.0/SpecDraw-aarch64-apple-darwin.dmg`（全量 13 产物 + `SHA256SUMS.txt`）
+- 最新版本指针：`https://dl.specdraw.dev/releases/latest/...`（每次发版同步覆盖）
+- 免 GitHub 直装脚本：`https://dl.specdraw.dev/install.sh` 与 `https://dl.specdraw.dev/install.ps1`
+
+---
+
+## 3. P0-3：准备 Apple Developer ID 签名与公证凭据（macOS 0 弹窗）
+
+> 拥有 Apple Developer ID 后，我们会在 `release.yml` 与 `scripts/package-studio-macos.sh` 接入 **Hardened Runtime 签名 + `xcrun notarytool` 公证 + `xcrun stapler` 装订**（覆盖 `SpecDraw.app`、`SpecDraw-*.dmg` 与 macOS `specdraw` CLI），让所有 macOS 用户双击 `.dmg` 或 `brew install --cask` 零 Gatekeeper 警告。
+
+### 步骤 1：确认并导出 `Developer ID Application` 证书（`.p12`）
+
+> **关键检查**：必须使用 **`Developer ID Application`** 证书（用于 App Store 以外分发 `.app`/`.dmg`），**不要**使用 `Apple Development` 或 `Apple Distribution`。
+
+1. 先在本机终端确认钥匙串中已有该证书与私钥：
+
+```bash
+security find-identity -v -p codesigning
+```
+
+   预期看到类似输出（复制双引号里的**完整字符串**留用，即为 `APPLE_SIGNING_IDENTITY`）：
+   ```text
+   1) ABCDEF1234567890... "Developer ID Application: Your Name (XXXXXXXXXX)"
+   ```
+   - 若尚未创建：登录 [Apple Developer Certificates](https://developer.apple.com/account/resources/certificates/add) → 选 **Developer ID Application** → 上传 CSR → 下载 `.cer` 并双击导入「钥匙串访问（Keychain Access）」。
+
+2. 打开 macOS **钥匙串访问（Keychain Access）** → 左侧 **登录（login）** → **我的证书（My Certificates）**：
+   - 找到 `Developer ID Application: ...`，确认左侧能展开小三角看到对应**专用密钥**。
+   - 右键该证书 → **导出 "Developer ID Application: ..."** → 格式选 **个人信息交换 (.p12)** → 保存为 `/tmp/specdraw-devid.p12`，设置一个强密码（记为 **`APPLE_CERTIFICATE_PASSWORD`**）。
+3. 在终端将 `.p12` 转为单行 Base64（直接复制到剪贴板，勿提交到仓库）：
+
+```bash
+base64 -i /tmp/specdraw-devid.p12 | tr -d '\n' | pbcopy
+```
+
+   用完后立刻清理临时文件：`rm -f /tmp/specdraw-devid.p12`。
+
+### 步骤 2：准备 Apple 公证凭据（两种方式任选其一，推荐方式 A）
+
+#### 方式 A（推荐 · App Store Connect API Key `.p8` — 无 2FA 干扰、CI 最稳定）
+
+1. 登录 [App Store Connect → Integrations → App Store Connect API](https://appstoreconnect.apple.com/access/integrations/api) → 选 **Team Keys** → 点击 **`+`** 生成新密钥：
+   - **Name**：`SpecDraw Notary CI`
+   - **Access**：**Developer**（或 **Admin**）
+2. 页面顶部复制 **Issuer ID**（UUID 格式）→ 记为 **`APPLE_API_ISSUER_ID`**。
+3. 列表行复制 **Key ID**（10 位字符）→ 记为 **`APPLE_API_KEY_ID`**。
+4. 点击 **Download** 下载一次性 `AuthKey_<KEY_ID>.p8` 文件，转成单行 Base64：
+
+```bash
+base64 -i ~/Downloads/AuthKey_<KEY_ID>.p8 | tr -d '\n' | pbcopy
+```
+
+   记为 **`APPLE_API_KEY_P8`**（保存后删除或妥善放进密码管理器）。
+
+#### 方式 B（备选 · Apple ID + App 专用密码 — 若 DataOmni 已在用可直接复用）
+
+- **`APPLE_ID`**：你的 Apple Developer 登录邮箱
+- **`APPLE_TEAM_ID`**：10 位 Team ID（在 [Apple Developer Membership](https://developer.apple.com/account#MembershipDetailsCard) 查看，即证书括号里的 10 位编码）
+- **`APPLE_APP_SPECIFIC_PASSWORD`**：登录 [account.apple.com](https://account.apple.com/) → 登录与安全 → **App 专用密码** → 生成一个 `SpecDraw Notary CI` 密码（格式 `xxxx-xxxx-xxxx-xxxx`）
+
+### 步骤 3：写入 GitHub Secrets
+
+在 `specdraw/specdraw` Actions Secrets 录入：
+- 必选 3 项（证书签名）：
+  - **`APPLE_CERTIFICATE_P12`**（Base64 单行文本）
+  - **`APPLE_CERTIFICATE_PASSWORD`**（导出 `.p12` 时设置的密码）
+  - **`APPLE_SIGNING_IDENTITY`**（完整证书名，如 `Developer ID Application: Your Name (XXXXXXXXXX)`）
+- 公证凭据（二选一）：
+  - 方式 A：**`APPLE_API_KEY_P8`**、**`APPLE_API_KEY_ID`**、**`APPLE_API_ISSUER_ID`**
+  - 方式 B：**`APPLE_ID`**、**`APPLE_TEAM_ID`**、**`APPLE_APP_SPECIFIC_PASSWORD`**
+
+> 说明：后续我们在 `S24.2` 会将 CI 做成**同时兼容方式 A 与方式 B** 且缺 Secret 时优雅降级为 ad-hoc 签名，既不破坏 Fork 构建，也能在主仓发版时全自动签名 + 公证 + 装订。
+
+---
+
+## 4. P0-4：开通 Homebrew Tap（`specdraw/homebrew-tap`）
+
+> 对应流水线 Job：`release.yml` 中的 `update-homebrew-tap`；模板：[packaging/homebrew/specdraw.rb.tmpl](../packaging/homebrew/specdraw.rb.tmpl) 与 [packaging/homebrew/specdraw-studio.rb.tmpl](../packaging/homebrew/specdraw-studio.rb.tmpl)。
+
+### 步骤 1：创建公开 Tap 仓库（必须初始化默认分支）
 
 ```bash
 gh repo create specdraw/homebrew-tap \
@@ -39,30 +176,23 @@ gh repo create specdraw/homebrew-tap \
   --add-readme
 ```
 
-### 步骤 2：生成写入 Token 并配置 Secret `HOMEBREW_TAP_TOKEN`
+> **注意**：仓库**不能完全为空**，否则 CI 执行 `git push origin HEAD` 时会因无初始分支失败。
 
-二选一（推荐 Fine-grained PAT，最小权限）：
+### 步骤 2：生成 Token 并写入 `HOMEBREW_TAP_TOKEN`
 
-- **方案 A（推荐 · Fine-grained PAT）**：
-  1. 打开 GitHub → `Settings` → `Developer settings` → `Personal access tokens` → `Fine-grained tokens` → `Generate new token`。
-  2. **Resource owner**：选择组织 **`specdraw`**（若组织未开放 Fine-grained PAT，先在 `specdraw` 组织设置 `Settings → Personal access tokens → Settings` 中允许）。
-  3. **Repository access**：选择 `Only select repositories` → 勾选 **`specdraw/homebrew-tap`**。
-  4. **Permissions → Repository permissions**：将 **`Contents`** 设为 **`Read and write`**（其余保持 `No access`）。
-  5. 生成后立即复制 Token。
-- **方案 B（备选 · Classic PAT）**：
-  - 勾选 `repo`（或仅公开仓库所需的 `public_repo`）权限即可。
+- **推荐（Fine-grained PAT）**：GitHub → `Settings → Developer settings → Personal access tokens → Fine-grained tokens`：
+  - Resource owner：`specdraw`（如组织尚未开启，先在组织 `Settings → Personal access tokens` 开启）
+  - Repository access：仅选 **`specdraw/homebrew-tap`**
+  - Permissions → `Contents`：**`Read and write`**
+- **备选（Classic PAT）**：勾选 `public_repo`（或 `repo`）。
+- 写入 `specdraw/specdraw` Secret：**`HOMEBREW_TAP_TOKEN`**。
 
-将 Token 写入主仓 `specdraw/specdraw` 的 Actions Secret：
-1. 打开 `https://github.com/specdraw/specdraw/settings/secrets/actions` → `New repository secret`。
-2. Name 填 **`HOMEBREW_TAP_TOKEN`**，Value 粘贴刚才的 Token（或运行 `gh secret set HOMEBREW_TAP_TOKEN -R specdraw/specdraw`）。
-3. `HOMEBREW_TAP_REPO` 变量默认就是 `specdraw/homebrew-tap`，无需额外配置。
+### 步骤 3：补推与验收
 
-### 步骤 3：立即补推 `v0.13.0`（无需等下个版本）
-
-`v0.13.0` 的 Release Run `#52313797088` 已经完成全部 6 份 SHA-256 校验并渲染出通过 `ruby -c` 的 Formula 与 Cask，直接下载或本地重渲染推送即可：
+- 完成 `S24.2`（R2 镜像 + Apple 公证接通并发布 `v0.13.1`）后，`release.yml` 会全自动生成指向 `dl.specdraw.dev` 且经 Apple 公证的 Formula 与 Cask 并推送到 `specdraw/homebrew-tap`。
+- 若想明天就先验证 `v0.13.0`（GitHub Releases 源），可直接运行：
 
 ```bash
-# 方式 A：直接从 v0.13.0 Release 产物渲染（不依赖 Artifact 过期时间）
 mkdir -p /tmp/specdraw-hb
 gh release download v0.13.0 -R specdraw/specdraw -p SHA256SUMS.txt -D /tmp/specdraw-hb
 node scripts/render-homebrew.mjs \
@@ -71,127 +201,63 @@ node scripts/render-homebrew.mjs \
   --out-dir /tmp/specdraw-hb/rendered
 ruby -c /tmp/specdraw-hb/rendered/Formula/specdraw.rb
 ruby -c /tmp/specdraw-hb/rendered/Casks/specdraw.rb
-
-# 推送到 specdraw/homebrew-tap
-git clone git@github.com:specdraw/homebrew-tap.git /tmp/homebrew-tap-repo
-mkdir -p /tmp/homebrew-tap-repo/Formula /tmp/homebrew-tap-repo/Casks
-cp /tmp/specdraw-hb/rendered/Formula/specdraw.rb /tmp/homebrew-tap-repo/Formula/specdraw.rb
-cp /tmp/specdraw-hb/rendered/Casks/specdraw.rb /tmp/homebrew-tap-repo/Casks/specdraw.rb
-cd /tmp/homebrew-tap-repo
-git add Formula/specdraw.rb Casks/specdraw.rb
-git commit -m "chore: publish specdraw v0.13.0 formula and cask"
-git push origin HEAD
 ```
 
-### 步骤 4：本机验收与 Gatekeeper 说明
-
-```bash
-brew tap specdraw/tap
-brew install specdraw/tap/specdraw
-specdraw --version
-brew test specdraw/tap/specdraw
-
-# macOS Desktop App（当前 .dmg 为 ad-hoc 签名，尚未接入 Apple Notarization）
-brew install --cask --no-quarantine specdraw/tap/specdraw
-```
-
-> **提示**：在尚未开启 Apple Developer ID 公证前，macOS 用户若不加 `--no-quarantine` 安装 `.dmg`，首次启动可能遇到系统隔离拦截，可执行 `xattr -dr com.apple.quarantine /Applications/SpecDraw.app` 放行。
+然后把 `Formula/specdraw.rb` 与 `Casks/specdraw.rb` 提交推入 `specdraw/homebrew-tap`，再执行 `brew tap specdraw/tap && brew install specdraw/tap/specdraw && brew test specdraw/tap/specdraw`。
 
 ---
 
-## 2. P0-2：上架 Visual Studio Marketplace（VS Code 官方商店）
+## 5. P0-5：上架 Visual Studio Marketplace（VS Code 官方商店）
 
-> 对应流水线 Job：`release.yml` 中的 `publish-vscode-extensions`；扩展清单：[editors/vscode/package.json](../editors/vscode/package.json)（`"publisher": "specdraw"`, `"name": "specdraw"`）。
+> 扩展清单：[editors/vscode/package.json](../editors/vscode/package.json)（`"publisher": "specdraw"`, `"name": "specdraw"`）。
 
-### 步骤 1：创建 Azure DevOps 组织与 PAT（最易踩坑处已标红）
-
-1. 用微软账号登录 [Azure DevOps](https://dev.azure.com/)，按引导新建一个组织（例如 `specdraw-org`）。
-2. 点击右上角 **User settings（人形齿轮图标）→ Personal access tokens → + New Token**。
-3. 严格按以下参数填写：
-   - **Name**：`specdraw-vsce-release`
-   - **Organization**：**必须选择 `All accessible organizations`**（千万不要只选单个组织，否则 `vsce publish` 必报 `401 Unauthorized`）
-   - **Expiration**：建议 90 或 180 天（并在日历设置到期前 14 天续期提醒）
-   - **Scopes**：点击底部 `Show all scopes`，展开 **Marketplace**，勾选 **`Manage`**（`vso.gallery_manage`）
-4. 点击 `Create` 并**立即复制** PAT。
-
-### 步骤 2：注册发布者 ID `specdraw`
-
-1. 打开 [Visual Studio Marketplace Publisher 管理页](https://marketplace.visualstudio.com/manage/createpublisher)。
-2. 填写：
-   - **Name**：`SpecDraw`
-   - **ID**：`specdraw`（必须与 `editors/vscode/package.json` 的 `"publisher"` 字段完全一致）
-   - 若 `specdraw` ID 已被全球其他开发者占用，请选一个可用 ID（如 `specdraw-dev`），并先修改 [editors/vscode/package.json](../editors/vscode/package.json) 的 `"publisher"` 后再打包发布。
-3. 如希望展示已验证蓝色徽标，可在发布者设置中验证关联域名（可选）。
-
-### 步骤 3：配置 GitHub Secret `VSCE_PAT` 并首次发布 `v0.13.0`
-
-1. 将 PAT 保存至 `https://github.com/specdraw/specdraw/settings/secrets/actions` → Name 填 **`VSCE_PAT`**（或 `gh secret set VSCE_PAT -R specdraw/specdraw`）。
-2. 直接下载 `v0.13.0` 的 `.vsix` 完成首次上架（之后每次打 `v*` 标签由 CI 自动更新）：
+1. **创建 Azure DevOps PAT（最易踩坑处已加粗）**：
+   - 用微软账号登录 [Azure DevOps](https://dev.azure.com/)（首次需新建一个组织）。
+   - 右上角 **User settings → Personal access tokens → + New Token**：
+     - **Organization**：**必须选择 `All accessible organizations`**（只选单组织必报 `401 Unauthorized`）
+     - **Scopes**：点击 `Show all scopes` → **Marketplace → `Manage`**（`vso.gallery_manage`）
+     - **Expiration**：90–180 天（建议在日历设到期前 14 天提醒）
+   - 复制 PAT，写入 `specdraw/specdraw` Secret：**`VSCE_PAT`**。
+2. **注册发布者 ID `specdraw` 并验证域名蓝标**：
+   - 打开 [Marketplace Create Publisher](https://marketplace.visualstudio.com/manage/createpublisher)，**ID 填 `specdraw`**（若被占用请告知我们同步修改 `editors/vscode/package.json`）。
+   - **顺手验证 `specdraw.dev`**：在发布者详情页绑定 `https://specdraw.dev`，按提示在 Cloudflare DNS 添加一条 TXT 记录，即可获得官方 **Verified Publisher 蓝标**。
+3. **立即首次发布 `v0.13.0`**（之后每次 `v*` 标签由 CI 自动更新）：
 
 ```bash
 mkdir -p /tmp/specdraw-vsix
 gh release download v0.13.0 -R specdraw/specdraw -p 'specdraw-0.13.0.vsix' -D /tmp/specdraw-vsix
-
-# 首次推送到 VS Code Marketplace（也可直接在网页端 Upload extension 上传该 .vsix）
 npx --yes @vscode/vsce publish \
   --packagePath /tmp/specdraw-vsix/specdraw-0.13.0.vsix \
   --pat "<你的_VSCE_PAT>"
 ```
 
-### 步骤 4：验收
-
-- 等待 2–5 分钟审核索引后，访问 `https://marketplace.visualstudio.com/items?itemName=specdraw.specdraw`。
-- 在 VS Code 扩展面板搜索 `SpecDraw` 确认可安装并能预览 `.specdraw.yaml`。
-
 ---
 
-## 3. P0-3：上架 Open VSX Registry（Cursor / Windsurf / VSCodium / Trae）
+## 6. P0-6：上架 Open VSX Registry（Cursor / Windsurf / VSCodium / Trae）
 
-> Cursor 等非微软系 IDE 均从 **Open VSX** 拉取扩展，这是 AI 编程用户最集中的渠道。
-
-### 步骤 1：登录并签署发布协议
-
-1. 访问 [https://open-vsx.org/](https://open-vsx.org/)，点击右上角 **Log in with GitHub** 登录。
-2. 点击右上角头像 → **Profile** → 找到并签署 **Eclipse Foundation Open VSX Publisher Agreement**（未签署协议时所有发布接口都会返回 `403`）。
-
-### 步骤 2：生成 Access Token 并配置 Secret `OVSX_PAT`
-
-1. 在 Open VSX 的 **Profile → Access Tokens** 中点击 **Generate New Token**（描述填 `specdraw-github-release`）。
-2. 复制 Token，写入 `specdraw/specdraw` 的 GitHub Secret：**`OVSX_PAT`**（或 `gh secret set OVSX_PAT -R specdraw/specdraw`）。
-
-### 步骤 3：创建命名空间 `specdraw` 并首次发布 `v0.13.0`（关键前置步）
-
-> **注意**：Open VSX 首次发布前**必须先显式创建 namespace**，否则 `ovsx publish` 会报错 `Namespace 'specdraw' does not exist`。
+1. 访问 [https://open-vsx.org/](https://open-vsx.org/) 用 GitHub 登录。
+2. 在 **Profile** 中**签署 Eclipse Foundation Open VSX Publisher Agreement**（未签署必报 `403`）。
+3. 在 **Profile → Access Tokens** 生成 Token，写入 `specdraw/specdraw` Secret：**`OVSX_PAT`**。
+4. **首次发布前必须先建命名空间 `specdraw`**，再推送 `v0.13.0`：
 
 ```bash
-# 1. 创建命名空间（全局只需执行一次）
 npx --yes ovsx create-namespace specdraw -p "<你的_OVSX_PAT>"
-
-# 2. 发布 v0.13.0 的 .vsix
 npx --yes ovsx publish \
   /tmp/specdraw-vsix/specdraw-0.13.0.vsix \
   --pat "<你的_OVSX_PAT>"
 ```
 
-- **可选（认领官方认证命名空间徽标）**：在 [EclipseFdn/open-vsx.org Issues](https://github.com/EclipseFdn/open-vsx.org/issues/new/choose) 选择 **Claim Namespace Ownership**，关联 `specdraw/specdraw` 仓库完成认领。
-
-### 步骤 4：验收
-
-- 访问 `https://open-vsx.org/extension/specdraw/specdraw` 确认元数据、图标、MIT 协议与 README 显示正常。
-- 在 Cursor 扩展面板搜索 `SpecDraw` 确认一键安装可用。
+- 可选：在 [EclipseFdn/open-vsx.org](https://github.com/EclipseFdn/open-vsx.org/issues/new/choose) 提交 `Claim Namespace Ownership` 关联 `specdraw/specdraw` 获取已验证徽标。
 
 ---
 
-## 4. P0-4：补齐 GitHub 仓库门面与社区设置
+## 7. P0-7：补齐 GitHub 仓库门面与可选免费邮箱
 
-在 `https://github.com/specdraw/specdraw` 完成以下 4 项配置（约 5 分钟）：
-
-1. **开启 Discussions**：`Settings → General → Features` → 勾选 **Discussions**（建议取消勾选未使用的 **Wiki**，保持 `docs/` 为唯一真相源）。
-2. **上传 Social Preview 分享图**：`Settings → General → Social preview → Edit → Upload an image...` → 上传仓库内的 [assets/brand/specdraw-og.png](../assets/brand/specdraw-og.png)。
-3. **补充 Repository Topics**：点击仓库主页右侧 `About` 齿轮图标 → 添加以下 Topics（或用 `gh` 一次写入）：
+1. 开启 Discussions、关闭无用 Wiki、设置 `homepageUrl` 为 `https://specdraw.dev` 并添加 Topics：
 
 ```bash
 gh repo edit specdraw/specdraw \
+  --homepage "https://specdraw.dev" \
   --enable-discussions \
   --enable-wiki=false \
   --add-topic rust \
@@ -208,81 +274,43 @@ gh repo edit specdraw/specdraw \
   --add-topic uml
 ```
 
-4. **核验 GitHub Pages**：确认 `Settings → Pages` 显示 `Your site is live at https://specdraw.github.io/specdraw/` 且勾选 **Enforce HTTPS**。
+2. 在 `https://github.com/specdraw/specdraw/settings` → **Social preview** 上传 [assets/brand/specdraw-og.png](../assets/brand/specdraw-og.png)。
+3. **可选（2 分钟免费官方邮箱）**：在 Cloudflare → `specdraw.dev` → **Email → Email Routing** 开启转发，将 `security@specdraw.dev` 与 `hello@specdraw.dev` 转发到你的常用邮箱。
 
 ---
 
-## 5. P1：MCP 目录与开源社区首发渠道清单
+## 8. P1：MCP 目录与开源社区首发渠道清单
 
-建议在 **P0 全部通电 + `S24.2`（产品落地页）+ `S24.3`（AI 对比 Benchmark）完成** 后集中提交，转化率最高：
+建议在 **P0 全部通电 + `S24.2`（R2 + Apple 公证）+ `S24.3`（`specdraw.dev` 落地页）+ `S24.4`（AI Benchmark）完成** 后集中提交：
 
-### 5.1 AI Agent / MCP 目录（最契合 SpecDraw 差异化定位）
-
-| 平台 | 提交入口 | 推荐填写的核心卖点 |
-| :--- | :--- | :--- |
-| **MCP Official Community Servers** | `github.com/modelcontextprotocol/servers` (PR) | Pure-Rust zero-dependency stdio MCP (`specdraw mcp`), 8 tools, deterministic 8-gate geometric self-healing lint, 9 diagram kinds, semantic Git diff, SVG/PNG/PDF/PPTX |
-| **Smithery** | `https://smithery.ai/` | 本地零 Node 依赖二进制 MCP；支持 `brew install specdraw/tap/specdraw` 一键装 |
-| **Glama MCP Directory** | `https://glama.ai/mcp/servers` | 关联 GitHub 仓库与 MIT 协议、标注 8 个 MCP Tool 清单 |
-| **PulseMCP** | `https://www.pulsemcp.com/` | 强调 AI Agent 1–2 轮自愈零重叠工程图闭环 + Git PR Diff |
-
-### 5.2 Rust / 开发者社区目录与首发帖
-
-- **目录收录 PR**：`rust-unofficial/awesome-rust`（Graphics / CLI / Visualization）、`awesome-mcp-servers`、Dioxus 官方 Showcase / Discord `#showcase`（天然呼应 Dioxus 0.7 Desktop + `dioxus-ui` 双向反哺故事）。
-- **公开首发渠道**（带上 30 秒对比动图 + Benchmark 数据 + 在线 Playground 链接）：
-  - 英文圈：Hacker News (`Show HN: SpecDraw – Pure-Rust AI-native diagram engine with deterministic layout linting & Git diff`)、Reddit `r/rust`、`r/LocalLLaMA` / `r/ClaudeAI`
-  - 中文圈：V2EX（分享创造）、掘金、X / 即刻
+- **MCP / AI Agent 目录**：`github.com/modelcontextprotocol/servers` (PR)、[Smithery](https://smithery.ai/)、[Glama](https://glama.ai/mcp/servers)、[PulseMCP](https://www.pulsemcp.com/)
+- **Rust / 开源目录**：`rust-unofficial/awesome-rust`、`awesome-mcp-servers`、Dioxus Discord `#showcase`
+- **首发帖渠道**：Hacker News (`Show HN`)、Reddit `r/rust` / `r/ClaudeAI`、V2EX、掘金、X
 
 ---
 
-## 6. 可选扩展配置（不阻塞当前首发）
+## 9. 通电验收总检脚本
 
-### 6.1 自定义域名（如 `specdraw.dev`）
-
-**决策建议**：在 0 Star 起步阶段可先免费使用 `https://specdraw.github.io/specdraw/`；当准备长期对外品牌推广时再注册域名并按以下步骤绑定：
-
-1. 在域名注册商（如 Cloudflare / Porkbun / Namecheap）添加 DNS 记录：
-   - 4 条 Apex `A` 记录指向 GitHub Pages：
-     - `185.199.108.153`
-     - `185.199.109.153`
-     - `185.199.110.153`
-     - `185.199.111.153`
-   - 1 条 `www` 的 `CNAME` 记录指向 `specdraw.github.io`。
-2. 在 `specdraw/specdraw` → `Settings → Pages → Custom domain` 填入 `specdraw.dev`，等待 DNS 校验通过后勾选 **Enforce HTTPS**。
-3. 在 [.github/workflows/pages.yml](../.github/workflows/pages.yml) 打包阶段写入 `echo "specdraw.dev" > _site/CNAME`，并同步更新仓库 `homepageUrl`、`README`、[packaging/homebrew/](../packaging/homebrew/) 与 [editors/vscode/package.json](../editors/vscode/package.json)。
-
-### 6.2 `crates.io` 自动发布（可选）
-
-当前 `specdraw-core 0.13.0` 与 `specdraw-cli 0.13.0` 已通过本机 `cargo publish` 发布。如希望后续 `release.yml` 自动发版，可在 [crates.io](https://crates.io/) 对应 Crate 的 `Settings → Trusted Publishing` 绑定 `specdraw/specdraw` 的 `release.yml`（推荐免长期 Token 的 OIDC Trusted Publishing）。
-
-### 6.3 macOS Apple Developer ID 签名与公证（建议暂缓）
-
-- 前置成本：Apple Developer Program（$99/年）。
-- 所需 Secret：`APPLE_CERTIFICATE_P12`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`。
-- **重估条件**：当 GitHub Releases 中 macOS `.dmg` 单版本下载量达到 `>= 200` 或收到社区多次 Gatekeeper 拦截反馈后再投入配置。
-
----
-
-## 7. 通电验收总检脚本
-
-明天完成 P0-1 ~ P0-4 后，在本机执行以下命令一次性核验全部外部渠道是否已真正就绪：
+明天配齐 P0 后，在本机执行以下命令一次性核验全部 Secrets 与外部渠道（不会泄露任何明文凭据）：
 
 ```bash
-# 1. 核验 GitHub Secrets 已录入（不会泄露明文）
+# 1. 核验 GitHub Secrets 清单
 gh secret list -R specdraw/specdraw
-# 预期看到：HOMEBREW_TAP_TOKEN、VSCE_PAT、OVSX_PAT
+# 预期包含：
+#   CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
+#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+#   APPLE_CERTIFICATE_P12, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY
+#   以及 APPLE_API_KEY_P8 / APPLE_API_KEY_ID / APPLE_API_ISSUER_ID（或 APPLE_ID / APPLE_TEAM_ID / APPLE_APP_SPECIFIC_PASSWORD）
+#   HOMEBREW_TAP_TOKEN, VSCE_PAT, OVSX_PAT
 
-# 2. 核验 Homebrew Tap 仓库与 Formula/Cask 文件存在
+# 2. 核验自定义域名 HTTPS 与 DNS
+curl -fsI https://specdraw.dev | head -n 5
+curl -fsI https://dl.specdraw.dev 2>&1 | head -n 5   # 桶非空前返回 404 但 TLS 握手应已绿灯
+
+# 3. 核验 Homebrew Tap、VS Code Marketplace 与 Open VSX
 gh repo view specdraw/homebrew-tap --json name,url,defaultBranchRef
-curl -fsI https://raw.githubusercontent.com/specdraw/homebrew-tap/main/Formula/specdraw.rb | head -n 5
-curl -fsI https://raw.githubusercontent.com/specdraw/homebrew-tap/main/Casks/specdraw.rb | head -n 5
-
-# 3. 核验 VS Code Marketplace 与 Open VSX 页面可达
 curl -fsI "https://marketplace.visualstudio.com/items?itemName=specdraw.specdraw" | head -n 5
 curl -fsI "https://open-vsx.org/api/specdraw/specdraw" | head -n 5
-
-# 4. 核验 GitHub Pages 与仓库 Discussions/Topics
-curl -fsI "https://specdraw.github.io/specdraw/" | head -n 5
-gh repo view specdraw/specdraw --json hasDiscussionsEnabled,repositoryTopics,homepageUrl
 ```
 
-> **安全与维护纪律**：切勿将任何 PAT 明文提交到 Git 仓库、日志或对话记录中；所有有过期时间的 Token（`HOMEBREW_TAP_TOKEN`、`VSCE_PAT`）请在日历设置到期前 14 天轮换提醒。
+> **安全纪律**：切勿将任何 `.p12`、`.p8`、PAT 或 R2 Secret Key 明文提交到 Git、日志或对话记录中；所有有过期时间的 Token 请在日历设置到期前 14 天续期提醒。
