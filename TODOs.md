@@ -512,7 +512,7 @@
   - 在 `crates/specdraw-cli` 扩展 `specdraw diff` 支持 `--git <range>`，自动识别区间内变更的 `.specdraw.{yaml,json}` 与外部源码（`.sql` / `schema.prisma` / `docker-compose.yml` / `openapi.yaml` / `Cargo.toml`）
   - 直接从 Git 对象库读取新旧快照并确定性导入 IR 后运行 `diff_documents`，输出结构化 JSON / Markdown 变更报告（含删表/删服务/改接口等破坏性告警）与三色高亮变更 SVG
   - 补齐临时 Git 仓库端到端集成测试（覆盖 `.specdraw.yaml` 与多源外部代码变更及无变更退出码约定）
-- [ ] **S23.3**: 落地 PR 架构变更自动评论 Action（`.github/actions/pr-diff`）与 Studio 可视化 Diff 视图
+- [x] **S23.3** *(DONE)*: 落地 PR 架构变更自动评论 Action（`.github/actions/pr-diff`）与 Studio 可视化 Diff 视图（提交 `0c240f0`；新增 `.github/actions/pr-diff/action.yml` 幂等评论/零变更静默跳过复合 Action，在 `specdraw-studio` 落地只读「对比磁盘 / Git HEAD」三色高亮视图、变更条目聚焦定位及零高频 IPC 只读平移缩放；临时 Git 仓库单测、中英双语 `dioxus-ssr`、CSS 契约、`viewport_js_test.mjs` 与 `test_actions_and_install.mjs` 全绿）
   - 新增 `.github/actions/pr-diff/action.yml`：在 Pull Request 中自动执行 `specdraw diff --git`，以幂等隐藏标记更新同一条 PR 评论（含变更摘要、破坏性告警与差异对比图，零变更静默跳过）
   - 在 `crates/specdraw-studio` 新增「对比磁盘 / Git HEAD」只读三色高亮 Diff 模式与变更条目定位聚焦（不破坏正常编辑态与零高频 IPC 约束）
   - 补齐 Studio Diff 状态机 / 双语 `dioxus-ssr` 回归测试与 Action 干跑校验
