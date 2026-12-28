@@ -398,12 +398,25 @@ pub fn render_flowchart(
   // 4a. Normalize pure semantic coordinates onto the base canvas.
   let has_corridor = flow.edges.iter().any(|e| e.corridor.is_some());
   let corridor_margin = if has_corridor { 44.0 } else { 20.0 };
+  let legend_reserve = if flow.legend.is_empty() { 0.0 } else { 44.0 };
+  let legend_min_w = if flow.legend.is_empty() {
+    0.0
+  } else {
+    let mut total_w = 16.0;
+    for item in &flow.legend {
+      let (tw, _) = text_engine.measure_natural(&item.label, edge_label_style);
+      total_w += 24.0 + 6.0 + f64::from(tw) + 18.0;
+    }
+    total_w + padding * 2.0
+  };
 
   let mut all_rects: Vec<Rect> = raw_nodes.iter().map(|n| n.rect).collect();
   all_rects.extend(raw_groups.iter().map(|g| g.rect));
   let bounds = Rect::union_all(&all_rects).unwrap_or(Rect::new(0.0, 0.0, 600.0, 400.0));
 
-  let min_canvas_w = (bounds.w + padding * 2.0 + corridor_margin * 2.0).max(680.0);
+  let min_canvas_w = (bounds.w + padding * 2.0 + corridor_margin * 2.0)
+    .max(legend_min_w)
+    .max(680.0);
   let base_canvas_w_u32 = doc
     .canvas
     .width
@@ -413,7 +426,7 @@ pub fn render_flowchart(
 
   let header_bottom =
     measure_header_height(&doc.meta, base_canvas_w_u32, padding, theme, text_engine);
-  let min_canvas_h = header_bottom + bounds.h + padding + 24.0;
+  let min_canvas_h = header_bottom + bounds.h + legend_reserve + padding + 24.0;
   let base_canvas_h_u32 = doc
     .canvas
     .height
@@ -549,16 +562,16 @@ pub fn render_flowchart(
   }
 
   let mut canvas_h_u32 = if any_pinned {
-    let min_pinned_h =
-      (post_bounds.bottom() + expand_top + padding + 24.0).max(effective_header_bottom + 120.0);
+    let min_pinned_h = (post_bounds.bottom() + expand_top + legend_reserve + padding + 24.0)
+      .max(effective_header_bottom + 120.0);
     doc
       .canvas
       .height
       .map(|ch| ch.max(snap_to_grid(min_pinned_h) as u32))
       .unwrap_or_else(|| snap_to_grid(min_pinned_h) as u32)
   } else {
-    let needed_h =
-      (post_bounds.bottom() + expand_top + padding + 24.0).max(base_canvas_h + expand_top);
+    let needed_h = (post_bounds.bottom() + expand_top + legend_reserve + padding + 24.0)
+      .max(base_canvas_h + expand_top);
     base_canvas_h_u32.max(needed_h.ceil() as u32)
   };
   let canvas_w = f64::from(canvas_w_u32);
@@ -660,7 +673,7 @@ pub fn render_flowchart(
 
   // Expand right/bottom if any routed edge or pill label extends past the canvas edge.
   let mut routed_max_x = f64::from(canvas_w_u32) - padding;
-  let mut routed_max_y = f64::from(canvas_h_u32) - padding;
+  let mut routed_max_y = f64::from(canvas_h_u32) - padding - legend_reserve;
   for edge in &routing.edges {
     for pt in &edge.points {
       routed_max_x = routed_max_x.max(pt.x);
@@ -672,7 +685,7 @@ pub fn render_flowchart(
     }
   }
   canvas_w_u32 = canvas_w_u32.max((routed_max_x + padding).ceil() as u32);
-  canvas_h_u32 = canvas_h_u32.max((routed_max_y + padding).ceil() as u32);
+  canvas_h_u32 = canvas_h_u32.max((routed_max_y + legend_reserve + padding).ceil() as u32);
 
   // 6. Build LintScene (including full Gate 5 subgraph boundary & foreign intrusion verification!).
   let lint_scene = build_lint_scene(
@@ -689,6 +702,7 @@ pub fn render_flowchart(
   let svg_browser = if target.wants_browser() {
     emit_flowchart_svg(
       doc,
+      flow,
       canvas_w_u32,
       canvas_h_u32,
       padding,
@@ -706,6 +720,7 @@ pub fn render_flowchart(
   let svg_usvg = if target.wants_usvg() {
     emit_flowchart_svg(
       doc,
+      flow,
       canvas_w_u32,
       canvas_h_u32,
       padding,
@@ -889,6 +904,7 @@ fn build_lint_scene(
 #[allow(clippy::too_many_arguments)]
 fn emit_flowchart_svg(
   doc: &Document,
+  flow: &FlowchartDiagram,
   width: u32,
   height: u32,
   padding: f64,
@@ -962,6 +978,12 @@ fn emit_flowchart_svg(
 
   // 3. 8px A* orthogonal routed edges, jump bridges, and collision-free pill labels.
   canvas.render_routed_edges(routed_edges, edge_visuals, theme, text_engine, mode);
+
+  // 4. Optional bottom-right legend bar.
+  if !flow.legend.is_empty() {
+    let legend_y = f64::from(height) - padding - 28.0;
+    canvas.render_legend(&flow.legend, padding, legend_y, theme, text_engine, mode);
+  }
 
   canvas.finish()
 }
@@ -1637,6 +1659,60 @@ diagram:
       fixed.report.ok,
       "widened end pill must pass TEXT_OVERFLOW: {:?}",
       fixed.report.diagnostics
+    );
+  }
+
+  #[test]
+  fn flowchart_optional_legend_renders_round_trips_and_audits_glyphs() {
+    use crate::diagnostics::DiagnosticCode;
+
+    let yaml = r#"version: "0.1"
+meta:
+  slug: "flowchart-legend"
+  title: "Flowchart With Optional Legend"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  nodes:
+    - { id: "a", label: "Input", shape: "start" }
+    - { id: "b", label: "Train", shape: "process" }
+    - { id: "c", label: "Deploy", shape: "end" }
+  edges:
+    - { from: "a", to: "b", kind: "main" }
+    - { from: "b", to: "c", kind: "main" }
+    - { from: "b", to: "a", kind: "dashed", label: "EMA" }
+  legend:
+    - { kind: "main", label: "Gradient Path" }
+    - { kind: "dashed", label: "EMA Stop-Grad" }
+"#;
+    let doc = Document::from_yaml(yaml).expect("parse flowchart legend");
+    // YAML round-trip preserves legend cleanly.
+    let re_yaml = doc.to_yaml().expect("serialize");
+    assert_eq!(Document::from_yaml(&re_yaml).expect("reparse"), doc);
+
+    let mut engine = Engine::bundled();
+    let rendered = engine.render(&doc).expect("render flowchart legend");
+    assert!(
+      rendered.report.ok,
+      "flowchart with legend failed lint: {:?}",
+      rendered.report.diagnostics
+    );
+    assert!(rendered.svg.contains(r#"<g class="legend">"#));
+    assert!(rendered.svg.contains("Gradient Path"));
+    assert!(rendered.svg.contains("EMA Stop-Grad"));
+
+    // Legend labels are also audited by MISSING_GLYPH.
+    let mut bad_doc = doc;
+    if let Diagram::Flowchart(ref mut fc) = bad_doc.diagram {
+      fc.legend[0].label = "Transpose uᵀ".into();
+    }
+    let bad_report = engine.validate(&bad_doc);
+    assert!(!bad_report.ok);
+    assert!(
+      bad_report
+        .diagnostics
+        .iter()
+        .any(|d| d.code == DiagnosticCode::MissingGlyph)
     );
   }
 }

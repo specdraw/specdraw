@@ -74,6 +74,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 - `groups[]`: `{ id, title, parent?, tone? }` (must form an acyclic forest; IDs must not collide with node IDs)
 - `nodes[]`: `{ id, label, subtitle?, shape?: start|end|process|decision|io|database|queue|subroutine|cloud|gateway|cache|user, icon?, group?, tone? }`
 - `edges[]`: `{ id?, from, to, label?, kind?, bidirectional?: false, from_side?, to_side?, corridor?, tone?, color?, animated?, line_style?, start_marker?, end_marker? }`
+- `legend[]?`: `{ kind, label }` (optional bottom-right legend bar matching `arch`)
 
 ### `kind: "class"` (UML Class & Package Diagram)
 - `direction`: `tb` (default) | `lr` | `bt` | `rl`
@@ -133,7 +134,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 | `INCOMPLETE_DECISION` | warning | Add at least 2 labeled outgoing branches from the `decision`/`choice` node, or change its shape/kind. |
 | `UNUSED_PARTICIPANT` | warning | Add sequence message(s) referencing the participant or remove it from `participants`. |
 | `PLACEHOLDER_TEXT` | warning | Replace `TODO` / `TBD` / `FIXME` / `...` / `待补充` with concrete domain labels. |
-| `HIGH_EDGE_CROSSINGS` | warning | Reorder nodes/groups, flip `direction` (`tb` ↔ `lr`), or route long jump edges via outer `corridor`. |
+| `HIGH_EDGE_CROSSINGS` | warning | Reorder nodes/groups, flip `direction` (`tb` ↔ `lr`), route long cross-layer jump edges via a destination-side outer `corridor` (`left`/`right`), or anchor shared fan-out links to `"layer:<id>"`. |
 
 ### Verified Bundled-Font Academic / Math Glyph Coverage (Inter + Noto Sans SC + JetBrains Mono)
 
@@ -142,7 +143,8 @@ overrides: {}               # optional desktop interactive tweaks (coords within
   - Arrows & punctuation: `→ ← ↔ ⇒ ⇔ ↑ ↓ — … • ✓ ✗`
   - Greek: `α β γ δ ε θ λ μ π ρ σ τ φ ψ ω Δ Θ Λ Π Σ Φ Ψ Ω`
   - Verified scripts / blackboard: `⁰ ¹ ² ³ ⁴ ⁿ ⁱ ₀ ₁ ₂ ℓ ℝ 𝔼`
-- **Avoid (triggers `MISSING_GLYPH` error)**: phonetic modifier superscripts (`ᵀ` `U+1D40`, use `^T`) and unsupported calligraphic letters (`ℒ` `U+2112`, use `L`). Use inline backticks (`` `360°-JEPA` ``, `` `L_cos` ``) for JetBrains Mono code/formula tokens.
+- **Avoid (triggers `MISSING_GLYPH` error)**: phonetic modifier superscripts (`ᵀ` `U+1D40`, use `^T`) and unsupported calligraphic letters (`ℒ` `U+2112`, use `L`).
+- **Inline Monospace & Academic Formulas**: Wrap code tokens or model/formula identifiers in backticks (`` `360°-JEPA` ``, `` `L_cos` ``) to render them in bundled `JetBrains Mono` (Regular weight across both `arch` and `flowchart`). Prefer ASCII subscripts/superscripts (`f_θ`, `u_i^T`, `R_T⁻¹`) over unsupported Unicode modifier letters.
 
 ---
 

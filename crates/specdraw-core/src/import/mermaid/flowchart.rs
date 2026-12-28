@@ -602,6 +602,7 @@ pub(super) fn parse_flowchart(
       groups: final_groups,
       nodes,
       edges,
+      legend: Vec::new(),
     }),
     overrides: Overrides::default(),
   };

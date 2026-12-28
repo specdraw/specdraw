@@ -1124,7 +1124,7 @@ pub fn localize_diagnostic(locale: UiLocale, diag: &Diagnostic) -> LocalizedDiag
     DiagnosticCode::HighEdgeCrossings => (
       "连线交叉过多",
       format!("当前图交叉边数偏高，影响可读性：{}", diag.message),
-      "建议调整节点/分组顺序、切换布局方向（`tb` ↔ `lr`），或为长跨度回边指定外走廊 `corridor`。"
+      "建议调整节点/分组顺序、切换布局方向（`tb` ↔ `lr`）、为长跨度跳线指定目的端外侧走廊 `corridor`（`left`/`right`），或改用 `layer:<id>` 泳道锚点。"
         .to_owned(),
     ),
   };

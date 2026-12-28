@@ -1942,6 +1942,8 @@ pub struct FlowchartDiagram {
   pub nodes: Vec<FlowNode>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub edges: Vec<FlowEdge>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub legend: Vec<LegendItem>,
 }
 
 /// Nestable subgraph container inside a flowchart.

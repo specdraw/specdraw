@@ -1648,6 +1648,9 @@ fn collect_diagram_texts(diagram: &Diagram, texts: &mut Vec<(Option<String>, Str
           texts.push((tid, label.clone()));
         }
       }
+      for item in &flow.legend {
+        texts.push((None, item.label.clone()));
+      }
     }
     Diagram::Class(class) => {
       for pkg in &class.packages {

@@ -535,7 +535,7 @@ fn check_high_edge_crossings(scene: &LintScene, crossings: usize, out: &mut Vec<
         "Diagram has {crossings} edge crossings (recommended <= {threshold} for {} edges)",
         scene.edges.len()
       ),
-      "Reorder nodes or groups, switch layout `direction` (`tb` <-> `lr`), or route long jump edges via outer `corridor` (`left`/`right`).",
+      "Reorder nodes or groups, switch layout `direction` (`tb` <-> `lr`), route long cross-layer jump edges via a destination-side outer `corridor` (`left`/`right`), or anchor shared fan-out links to `layer:<id>`.",
     ));
   }
 }
