@@ -458,7 +458,7 @@
   - 扩展 `editors/vscode/src/wasmEngine.ts` 封装已编译的 `wasm_convert_format` 与 `wasm_import_source`（零 Rust 变更、零 WASM 体积增长）
   - 在 `editors/vscode/src/{extension.ts,previewHtml.ts}` 与 `package.json` 新增 `specdraw.convertFormat`、`specdraw.importSource`（自动探测 Mermaid/SQL/Prisma/Compose/Cargo/OpenAPI）与 `specdraw.exportPng`（WebView 内嵌 SIL OFL `@font-face` + Canvas 2× 光栅化经原生保存弹窗落盘）
   - 在 `editors/vscode/test/extension.test.mjs` 补齐真实 WASM 格式转换、6 源导入、PNG 导出协议与 MIT `LICENSE` 校验测试
-- [ ] **S21.6**: 为 SpecDraw Desktop Studio 新增双语「关于 SpecDraw / MIT 协议」弹窗并完成 Stage 21 全仓门禁验收
+- [x] **S21.6** *(DONE)*: 为 SpecDraw Desktop Studio 新增双语「关于 SpecDraw / MIT 协议」弹窗并完成 Stage 21 全仓门禁验收（提交 `b4b9778`；新增 `Help` 菜单项、`cmd:about` 与挂载于 Transform 外的双语 `AboutDialog`，全仓 273 项 Rust 测试、`cargo fmt`/`clippy -D warnings`/`rustdoc -D warnings`、双 `wasm32`、3 项 JS、5 项 VS Code 真机 WASM 测试及 MIT `LICENSE` + `THIRD_PARTY_NOTICES.md` 打包一致性校验全绿）
   - 在 `crates/specdraw-studio` 新增双语 `AboutDialog`（从 `Help` 菜单与 `⌘K` 命令面板打开），展示品牌图标、版本（`CARGO_PKG_VERSION`）、IR 版本、MIT License、SIL OFL 1.1 字体致谢及一键拷贝仓库 / Playground URL，并补齐中英双语 `dioxus-ssr` 与模糊搜索回归测试
   - 全绿通过全仓 6 项强制门禁、`cargo doc -D warnings`、3 项 JS 测试、VS Code 扩展全量测试与 `cargo package --list` MIT `LICENSE` 合规检查，汇总交付待确认合并与发版
 
