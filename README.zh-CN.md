@@ -151,10 +151,14 @@ specdraw convert order-flow.specdraw.yaml \
 
 ### 4. 启动 SpecDraw 原生桌面端（Dioxus 0.7）
 
-可直接从 [GitHub Releases](https://github.com/specdraw/specdraw/releases) 下载原生 **SpecDraw** 桌面安装包（macOS Apple Silicon & Intel `SpecDraw-*.dmg`、Linux `SpecDraw-*.tar.gz` + `.desktop`、Windows `SpecDraw-*.zip`）、独立命令行/MCP 二进制（`specdraw-cli-*`）或 VS Code / Cursor 扩展离线包（`specdraw-*.vsix`），或从源码运行：
+可直接从 [GitHub Releases](https://github.com/specdraw/specdraw/releases) 下载原生 **SpecDraw** 桌面安装包（macOS Apple Silicon & Intel `SpecDraw-*.dmg`、Linux `SpecDraw-*.tar.gz` + `.desktop`、Windows `SpecDraw-*.zip`）、独立命令行/MCP 二进制（`specdraw-cli-*`）或 VS Code / Cursor 扩展离线包（`specdraw-*.vsix`），从源码运行，或一键编译并安装 CLI、桌面端与 Antigravity（`agy`）Skill 至本机系统目录：
 
 ```bash
+# 直接从源码启动桌面工作台
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
+
+# 或一键编译并安装 CLI（/usr/local/bin/specdraw）、桌面端（/Applications/SpecDraw.app）与 agy Skill（~/.gemini/skills/specdraw）
+./scripts/install-local.sh
 ```
 
 ### 5. 在线体验或本地构建零后端浏览器 WASM Playground

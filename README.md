@@ -151,10 +151,14 @@ Pair with the included Agent Skill in [skills/specdraw/SKILL.md](skills/specdraw
 
 ### 4. Launch SpecDraw Desktop App (Dioxus 0.7)
 
-Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Apple Silicon & Intel, `SpecDraw-*.tar.gz` + `.desktop` for Linux, `SpecDraw-*.zip` for Windows), standalone CLI/MCP binaries (`specdraw-cli-*`), or the VS Code / Cursor extension package (`specdraw-*.vsix`) from [GitHub Releases](https://github.com/specdraw/specdraw/releases), or run from source:
+Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Apple Silicon & Intel, `SpecDraw-*.tar.gz` + `.desktop` for Linux, `SpecDraw-*.zip` for Windows), standalone CLI/MCP binaries (`specdraw-cli-*`), or the VS Code / Cursor extension package (`specdraw-*.vsix`) from [GitHub Releases](https://github.com/specdraw/specdraw/releases), run from source, or build and install CLI + Desktop App + Antigravity (`agy`) Skill locally in one command:
 
 ```bash
+# Run Studio directly from source
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
+
+# Or build & install CLI (/usr/local/bin/specdraw), Desktop App (/Applications/SpecDraw.app), and agy Skill (~/.gemini/skills/specdraw)
+./scripts/install-local.sh
 ```
 
 ### 5. Try or Build the Zero-Backend Browser WASM Playground
