@@ -2,7 +2,7 @@
 //! line-jump bridges, and collision-free pill label placement.
 
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use crate::geometry::{
   GRID_STEP, Point, Rect, proper_orthogonal_crossing, segment_intersects_rect_interior,
@@ -355,10 +355,43 @@ impl Grid {
   }
 }
 
-/// Routes all edges in `input` with port spreading, 8px A* obstacle avoidance,
-/// rounded corners, line-jump bridges, and collision-free pill labels.
+/// Minimum number of same-kind fan-out / fan-in edges required to trigger bus bundling
+/// when the inter-layer channel lacks parallel track room (`(k - 1) * 16px > channel_span`).
+const MIN_BUS_DEGREE: usize = 3;
+/// Fan-out / fan-in degree at which hubs always bundle onto a clean shared bus trunk
+/// regardless of channel width (eliminating 5+ parallel tracks & port crowding).
+const ALWAYS_BUS_DEGREE: usize = 5;
+/// Minimum horizontal/vertical spacing between distinct bus peer centers.
+const MIN_BUS_PEER_SPREAD_PX: f64 = 24.0;
+/// Minimum clear forward gap between hub port and nearest peer port (`2 * PORT_STUB_PX`).
+const MIN_BUS_CHANNEL_GAP_PX: f64 = PORT_STUB_PX * 2.0;
+/// Parallel Z-track pitch used to detect channel track congestion.
+const PARALLEL_TRACK_PITCH_PX: f64 = 16.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum BusDirection {
+  FanOut,
+  FanIn,
+}
+
+#[derive(Debug, Clone)]
+struct BusGroup {
+  hub_id: String,
+  hub_side: Side,
+  direction: BusDirection,
+  kind: EdgeKind,
+  edge_indices: Vec<usize>,
+}
+
+/// Routes all edges in `input` with port spreading, orthogonal bus/trunk bundling for
+/// high-fan-out/fan-in hubs, 8px A* obstacle avoidance, rounded corners, line-jump
+/// bridges, and collision-free pill labels.
 #[must_use]
 pub fn route_edges(input: &RouteInput) -> RoutingOutput {
+  route_edges_impl(input, true)
+}
+
+fn route_edges_impl(input: &RouteInput, enable_bus: bool) -> RoutingOutput {
   if input.edges.is_empty() {
     return RoutingOutput {
       edges: Vec::new(),
@@ -369,8 +402,14 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
   // 1. Resolve attachment sides for every edge.
   let sides: Vec<(Side, Side)> = input.edges.iter().map(choose_sides).collect();
 
-  // 2. Spread ports cleanly across each (node_id, side) slot sorted by opposite coordinate.
-  let (from_ports, to_ports) = allocate_ports(&input.edges, &sides);
+  // 2. Identify obstacle-free orthogonal bus groups (fan-out / fan-in >= 3 same-kind edges)
+  //    and allocate ports treating each validated bus as a single hub trunk slot.
+  let buses = if enable_bus {
+    discover_valid_buses(&input.edges, &sides, &input.obstacles)
+  } else {
+    Vec::new()
+  };
+  let (from_ports, to_ports) = allocate_ports_with_buses(&input.edges, &sides, &buses);
 
   // 3. Determine deterministic routing order: main hot-path edges first, then shorter edges.
   let mut order: Vec<usize> = (0..input.edges.len()).collect();
@@ -387,7 +426,8 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
       .then_with(|| a.cmp(&b))
   });
 
-  // 4. Route each edge on the 8px obstacle grid (reusing A* scratch across all edges).
+  // 4. Route validated orthogonal buses first so their shared trunks anchor clean channels,
+  //    then route all remaining edges on the 8px obstacle grid.
   let mut grid = Grid::new(
     input.canvas_width,
     input.canvas_height,
@@ -399,8 +439,33 @@ pub fn route_edges(input: &RouteInput) -> RoutingOutput {
   let mut poly_bboxes: Vec<Rect> = vec![Rect::default(); input.edges.len()];
   let mut routed_bboxes: Vec<(usize, Rect)> = Vec::with_capacity(input.edges.len());
   let mut fallbacks: Vec<bool> = vec![false; input.edges.len()];
+  let mut bus_routed: Vec<bool> = vec![false; input.edges.len()];
+
+  for bus in &buses {
+    if let Some(member_paths) = route_bus_group(
+      bus,
+      &input.edges,
+      &from_ports,
+      &to_ports,
+      &input.obstacles,
+      &routed_points,
+      &routed_bboxes,
+    ) {
+      for (edge_idx, pts) in member_paths {
+        grid.record_path(&pts);
+        let bb = polyline_bbox(&pts);
+        routed_points[edge_idx] = pts;
+        poly_bboxes[edge_idx] = bb;
+        routed_bboxes.push((edge_idx, bb));
+        bus_routed[edge_idx] = true;
+      }
+    }
+  }
 
   for &idx in &order {
+    if bus_routed[idx] {
+      continue;
+    }
     let req = &input.edges[idx];
     let (fs, ts) = sides[idx];
     let p_start = from_ports[idx];
@@ -638,13 +703,6 @@ fn choose_sides(req: &RouteRequest) -> (Side, Side) {
   )
 }
 
-#[derive(Debug, Clone, Copy)]
-struct PortAttach {
-  edge_idx: usize,
-  is_from: bool,
-  sort_coord: f64,
-}
-
 fn port_sort_key(anchor: Point, side: Side, peer: Point) -> f64 {
   let dx = peer.x - anchor.x;
   let dy = peer.y - anchor.y;
@@ -668,8 +726,355 @@ fn port_sort_key(anchor: Point, side: Side, peer: Point) -> f64 {
   }
 }
 
-fn allocate_ports(edges: &[RouteRequest], sides: &[(Side, Side)]) -> (Vec<Point>, Vec<Point>) {
-  let mut slots: HashMap<(&str, Side), Vec<PortAttach>> = HashMap::new();
+fn discover_valid_buses(
+  edges: &[RouteRequest],
+  sides: &[(Side, Side)],
+  obstacles: &[Obstacle],
+) -> Vec<BusGroup> {
+  // Count directed pairs so parallel multi-edges and bidirectional pairs stay individually separated.
+  let mut pair_counts: HashMap<(&str, &str), usize> = HashMap::new();
+  for req in edges {
+    *pair_counts
+      .entry((req.from_id.as_str(), req.to_id.as_str()))
+      .or_insert(0) += 1;
+  }
+
+  let is_eligible = |idx: usize| -> bool {
+    let req = &edges[idx];
+    if req.from_id == req.to_id
+      || !req.waypoints.is_empty()
+      || req.via_rect.is_some()
+      || req.corridor.is_some()
+    {
+      return false;
+    }
+    let (fs, ts) = sides[idx];
+    if ts != opposite_side(fs) {
+      return false;
+    }
+    let fwd = pair_counts
+      .get(&(req.from_id.as_str(), req.to_id.as_str()))
+      .copied()
+      .unwrap_or(0);
+    let rev = pair_counts
+      .get(&(req.to_id.as_str(), req.from_id.as_str()))
+      .copied()
+      .unwrap_or(0);
+    fwd == 1 && rev == 0
+  };
+
+  let mut fan_out_groups: HashMap<(&str, Side, EdgeKind), Vec<usize>> = HashMap::new();
+  let mut fan_in_groups: HashMap<(&str, Side, EdgeKind), Vec<usize>> = HashMap::new();
+
+  for (idx, req) in edges.iter().enumerate() {
+    if !is_eligible(idx) {
+      continue;
+    }
+    let (fs, ts) = sides[idx];
+    fan_out_groups
+      .entry((req.from_id.as_str(), fs, req.kind))
+      .or_default()
+      .push(idx);
+    fan_in_groups
+      .entry((req.to_id.as_str(), ts, req.kind))
+      .or_default()
+      .push(idx);
+  }
+
+  let mut candidates: Vec<BusGroup> = Vec::new();
+  for ((hub, hub_side, kind), indices) in fan_out_groups {
+    if indices.len() >= MIN_BUS_DEGREE {
+      candidates.push(BusGroup {
+        hub_id: hub.to_owned(),
+        hub_side,
+        direction: BusDirection::FanOut,
+        kind,
+        edge_indices: indices,
+      });
+    }
+  }
+  for ((hub, hub_side, kind), indices) in fan_in_groups {
+    if indices.len() >= MIN_BUS_DEGREE {
+      candidates.push(BusGroup {
+        hub_id: hub.to_owned(),
+        hub_side,
+        direction: BusDirection::FanIn,
+        kind,
+        edge_indices: indices,
+      });
+    }
+  }
+
+  // Deterministic greedy claim: larger hubs first, fan-out before fan-in, then hub id & side.
+  candidates.sort_by(|a, b| {
+    b.edge_indices
+      .len()
+      .cmp(&a.edge_indices.len())
+      .then_with(|| (a.direction as u8).cmp(&(b.direction as u8)))
+      .then_with(|| a.hub_id.cmp(&b.hub_id))
+      .then_with(|| (a.hub_side as u8).cmp(&(b.hub_side as u8)))
+      .then_with(|| edge_priority(a.kind).cmp(&edge_priority(b.kind)))
+  });
+
+  // Pre-compute baseline ports for static obstacle feasibility screening.
+  let (base_from, base_to) = allocate_ports_with_buses(edges, sides, &[]);
+
+  let mut claimed: HashSet<usize> = HashSet::new();
+  let mut accepted: Vec<BusGroup> = Vec::new();
+
+  for mut cand in candidates {
+    cand.edge_indices.retain(|idx| !claimed.contains(idx));
+    if cand.edge_indices.len() < MIN_BUS_DEGREE {
+      continue;
+    }
+
+    // Require distinct peer nodes and meaningful lateral spread across peers.
+    let mut peers: HashSet<&str> = HashSet::new();
+    let mut min_lat = f64::INFINITY;
+    let mut max_lat = f64::NEG_INFINITY;
+    for &idx in &cand.edge_indices {
+      let req = &edges[idx];
+      let (peer_id, peer_rect) = match cand.direction {
+        BusDirection::FanOut => (req.to_id.as_str(), req.to_rect),
+        BusDirection::FanIn => (req.from_id.as_str(), req.from_rect),
+      };
+      peers.insert(peer_id);
+      let lat = match cand.hub_side {
+        Side::Top | Side::Bottom => peer_rect.center_x(),
+        Side::Left | Side::Right => peer_rect.center_y(),
+      };
+      min_lat = min_lat.min(lat);
+      max_lat = max_lat.max(lat);
+    }
+    if peers.len() != cand.edge_indices.len() || max_lat - min_lat < MIN_BUS_PEER_SPREAD_PX {
+      continue;
+    }
+
+    // Screen using a temporary single-bus port layout so we only commit buses that have a
+    // clean obstacle-free orthogonal trunk + rail channel.
+    let mut probe_from = base_from.clone();
+    let mut probe_to = base_to.clone();
+    let first_req = &edges[cand.edge_indices[0]];
+    let hub_rect = match cand.direction {
+      BusDirection::FanOut => first_req.from_rect,
+      BusDirection::FanIn => first_req.to_rect,
+    };
+    let hub_center_port = hub_rect.side_point(cand.hub_side, 0.5);
+    for &idx in &cand.edge_indices {
+      match cand.direction {
+        BusDirection::FanOut => probe_from[idx] = hub_center_port,
+        BusDirection::FanIn => probe_to[idx] = hub_center_port,
+      }
+    }
+
+    if route_bus_group(&cand, edges, &probe_from, &probe_to, obstacles, &[], &[]).is_some() {
+      for &idx in &cand.edge_indices {
+        claimed.insert(idx);
+      }
+      accepted.push(cand);
+    }
+  }
+
+  accepted
+}
+
+type BusMemberPath = (usize, Vec<Point>);
+
+fn route_bus_group(
+  bus: &BusGroup,
+  edges: &[RouteRequest],
+  from_ports: &[Point],
+  to_ports: &[Point],
+  obstacles: &[Obstacle],
+  routed_points: &[Vec<Point>],
+  routed_bboxes: &[(usize, Rect)],
+) -> Option<Vec<BusMemberPath>> {
+  let &first_idx = bus.edge_indices.first()?;
+  let hub_port = match bus.direction {
+    BusDirection::FanOut => from_ports[first_idx],
+    BusDirection::FanIn => to_ports[first_idx],
+  };
+
+  let peer_ports: Vec<(usize, Point)> = bus
+    .edge_indices
+    .iter()
+    .map(|&idx| {
+      let pt = match bus.direction {
+        BusDirection::FanOut => to_ports[idx],
+        BusDirection::FanIn => from_ports[idx],
+      };
+      (idx, pt)
+    })
+    .collect();
+
+  // Compute safe channel range `[lo, hi]` strictly forward of `hub_port` and strictly
+  // ahead of the nearest peer port (preserving `PORT_STUB_PX` on both ends).
+  let (lo, hi) = match bus.hub_side {
+    Side::Bottom => {
+      let min_peer_y = peer_ports
+        .iter()
+        .map(|(_, p)| p.y)
+        .fold(f64::INFINITY, f64::min);
+      if min_peer_y - hub_port.y < MIN_BUS_CHANNEL_GAP_PX {
+        return None;
+      }
+      (hub_port.y + PORT_STUB_PX, min_peer_y - PORT_STUB_PX)
+    }
+    Side::Top => {
+      let max_peer_y = peer_ports
+        .iter()
+        .map(|(_, p)| p.y)
+        .fold(f64::NEG_INFINITY, f64::max);
+      if hub_port.y - max_peer_y < MIN_BUS_CHANNEL_GAP_PX {
+        return None;
+      }
+      (max_peer_y + PORT_STUB_PX, hub_port.y - PORT_STUB_PX)
+    }
+    Side::Right => {
+      let min_peer_x = peer_ports
+        .iter()
+        .map(|(_, p)| p.x)
+        .fold(f64::INFINITY, f64::min);
+      if min_peer_x - hub_port.x < MIN_BUS_CHANNEL_GAP_PX {
+        return None;
+      }
+      (hub_port.x + PORT_STUB_PX, min_peer_x - PORT_STUB_PX)
+    }
+    Side::Left => {
+      let max_peer_x = peer_ports
+        .iter()
+        .map(|(_, p)| p.x)
+        .fold(f64::NEG_INFINITY, f64::max);
+      if hub_port.x - max_peer_x < MIN_BUS_CHANNEL_GAP_PX {
+        return None;
+      }
+      (max_peer_x + PORT_STUB_PX, hub_port.x - PORT_STUB_PX)
+    }
+  };
+  if lo > hi + 0.5 {
+    return None;
+  }
+
+  // Only bundle when the hub is high-degree (`>= 5`) OR the inter-layer channel is too
+  // narrow to host `k` cleanly separated parallel Z-tracks (`(k - 1) * 16px > hi - lo`).
+  // Spacious 3–4 edge hubs keep distinct separated ports and concentric Z-paths.
+  let degree = peer_ports.len();
+  let channel_span = (hi - lo).max(0.0);
+  let needed_parallel_span = ((degree.saturating_sub(1)) as f64) * PARALLEL_TRACK_PITCH_PX;
+  if degree < ALWAYS_BUS_DEGREE && needed_parallel_span <= channel_span + 0.5 {
+    return None;
+  }
+
+  let mid = (lo + hi) * 0.5;
+  let snapped_mid = ((mid / GRID_STEP).round() * GRID_STEP).clamp(lo, hi);
+  let mut candidates: Vec<f64> = Vec::with_capacity(11);
+  candidates.push(snapped_mid);
+  for step in [8.0, -8.0, 16.0, -16.0, 24.0, -24.0, 32.0, -32.0] {
+    let c = snapped_mid + step;
+    if c >= lo - 0.5 && c <= hi + 0.5 {
+      candidates.push(c.clamp(lo, hi));
+    }
+  }
+  if (mid - snapped_mid).abs() >= 0.5 {
+    candidates.push(mid);
+  }
+
+  let mut best: Option<(usize, f64, Vec<BusMemberPath>)> = None;
+
+  for rail in candidates {
+    let mut paths: Vec<BusMemberPath> = Vec::with_capacity(peer_ports.len());
+    let mut valid = true;
+    let mut total_crossings = 0usize;
+
+    for &(idx, peer_port) in &peer_ports {
+      let raw = match bus.hub_side {
+        Side::Top | Side::Bottom => {
+          if (hub_port.x - peer_port.x).abs() < 1.0 {
+            vec![hub_port, peer_port]
+          } else {
+            vec![
+              hub_port,
+              Point::new(hub_port.x, rail),
+              Point::new(peer_port.x, rail),
+              peer_port,
+            ]
+          }
+        }
+        Side::Left | Side::Right => {
+          if (hub_port.y - peer_port.y).abs() < 1.0 {
+            vec![hub_port, peer_port]
+          } else {
+            vec![
+              hub_port,
+              Point::new(rail, hub_port.y),
+              Point::new(rail, peer_port.y),
+              peer_port,
+            ]
+          }
+        }
+      };
+      let mut pts = simplify_polyline(&raw);
+      if bus.direction == BusDirection::FanIn {
+        pts.reverse();
+      }
+      let req = &edges[idx];
+      if !is_polyline_obstacle_free(&pts, obstacles, &req.from_id, &req.to_id)
+        || has_collinear_overlap(&pts, routed_points, routed_bboxes, 6.0, 12.0)
+      {
+        valid = false;
+        break;
+      }
+      total_crossings += count_polyline_crossings(&pts, routed_points, routed_bboxes);
+      paths.push((idx, pts));
+    }
+
+    if !valid {
+      continue;
+    }
+
+    let dist_from_mid = (rail - mid).abs();
+    let is_better = match &best {
+      None => true,
+      Some((best_c, best_d, _)) => {
+        total_crossings < *best_c || (total_crossings == *best_c && dist_from_mid + 0.01 < *best_d)
+      }
+    };
+    if is_better {
+      best = Some((total_crossings, dist_from_mid, paths));
+      if total_crossings == 0 && dist_from_mid < 4.5 {
+        break;
+      }
+    }
+  }
+
+  best.map(|(_, _, paths)| paths)
+}
+
+#[derive(Debug, Clone)]
+struct PortSlotItem {
+  /// Edge indices sharing this single logical port slot (`len == 1` for regular edges,
+  /// `len >= 3` for a merged orthogonal bus hub trunk).
+  edge_indices: Vec<usize>,
+  is_from: bool,
+  sort_coord: f64,
+}
+
+fn allocate_ports_with_buses(
+  edges: &[RouteRequest],
+  sides: &[(Side, Side)],
+  buses: &[BusGroup],
+) -> (Vec<Point>, Vec<Point>) {
+  // Map `(edge_idx, is_from)` -> bus index for edges whose hub-side attachment merges into one trunk slot.
+  let mut hub_bus_of: HashMap<(usize, bool), usize> = HashMap::new();
+  for (bus_idx, bus) in buses.iter().enumerate() {
+    let hub_is_from = bus.direction == BusDirection::FanOut;
+    for &edge_idx in &bus.edge_indices {
+      hub_bus_of.insert((edge_idx, hub_is_from), bus_idx);
+    }
+  }
+
+  let mut slots: HashMap<(&str, Side), Vec<PortSlotItem>> = HashMap::new();
+  let mut bus_sort_keys: HashMap<usize, Vec<f64>> = HashMap::new();
 
   for (idx, req) in edges.iter().enumerate() {
     let (fs, ts) = sides[idx];
@@ -689,50 +1094,95 @@ fn allocate_ports(edges: &[RouteRequest], sides: &[(Side, Side)]) -> (Vec<Point>
     let from_sort = port_sort_key(from_anchor, fs, from_target);
     let to_sort = port_sort_key(to_anchor, ts, to_target);
 
+    if let Some(&bus_idx) = hub_bus_of.get(&(idx, true)) {
+      bus_sort_keys.entry(bus_idx).or_default().push(from_sort);
+    } else {
+      slots
+        .entry((&req.from_id, fs))
+        .or_default()
+        .push(PortSlotItem {
+          edge_indices: vec![idx],
+          is_from: true,
+          sort_coord: from_sort,
+        });
+    }
+
+    if let Some(&bus_idx) = hub_bus_of.get(&(idx, false)) {
+      bus_sort_keys.entry(bus_idx).or_default().push(to_sort);
+    } else {
+      slots
+        .entry((&req.to_id, ts))
+        .or_default()
+        .push(PortSlotItem {
+          edge_indices: vec![idx],
+          is_from: false,
+          sort_coord: to_sort,
+        });
+    }
+  }
+
+  // Insert one consolidated trunk slot per validated bus using the median peer sort coordinate.
+  for (bus_idx, bus) in buses.iter().enumerate() {
+    let Some(&first_idx) = bus.edge_indices.first() else {
+      continue;
+    };
+    let mut keys = bus_sort_keys.remove(&bus_idx).unwrap_or_default();
+    keys.sort_by(f64::total_cmp);
+    let median_key = if keys.is_empty() {
+      0.0
+    } else {
+      keys[keys.len() / 2]
+    };
+    let hub_is_from = bus.direction == BusDirection::FanOut;
+    let hub_id_ref = if hub_is_from {
+      edges[first_idx].from_id.as_str()
+    } else {
+      edges[first_idx].to_id.as_str()
+    };
     slots
-      .entry((&req.from_id, fs))
+      .entry((hub_id_ref, bus.hub_side))
       .or_default()
-      .push(PortAttach {
-        edge_idx: idx,
-        is_from: true,
-        sort_coord: from_sort,
+      .push(PortSlotItem {
+        edge_indices: bus.edge_indices.clone(),
+        is_from: hub_is_from,
+        sort_coord: median_key,
       });
-    slots.entry((&req.to_id, ts)).or_default().push(PortAttach {
-      edge_idx: idx,
-      is_from: false,
-      sort_coord: to_sort,
-    });
   }
 
   let mut from_ports = vec![Point::default(); edges.len()];
   let mut to_ports = vec![Point::default(); edges.len()];
 
-  for ((_, side), mut attaches) in slots {
-    attaches.sort_by(|a, b| {
+  for ((_, side), mut items) in slots {
+    items.sort_by(|a, b| {
       a.sort_coord
         .total_cmp(&b.sort_coord)
-        .then_with(|| a.edge_idx.cmp(&b.edge_idx))
+        .then_with(|| a.edge_indices.first().cmp(&b.edge_indices.first()))
         .then_with(|| a.is_from.cmp(&b.is_from))
     });
 
-    let count = attaches.len();
-    for (rank, attach) in attaches.iter().enumerate() {
+    let count = items.len();
+    for (rank, item) in items.iter().enumerate() {
       let t = if count == 1 {
         0.5
       } else {
         0.18 + (rank as f64) * 0.64 / ((count - 1) as f64)
       };
-      let req = &edges[attach.edge_idx];
-      let rect = if attach.is_from {
+      let Some(&first_idx) = item.edge_indices.first() else {
+        continue;
+      };
+      let req = &edges[first_idx];
+      let rect = if item.is_from {
         req.from_rect
       } else {
         req.to_rect
       };
       let pt = rect.side_point(side, t);
-      if attach.is_from {
-        from_ports[attach.edge_idx] = pt;
-      } else {
-        to_ports[attach.edge_idx] = pt;
+      for &edge_idx in &item.edge_indices {
+        if item.is_from {
+          from_ports[edge_idx] = pt;
+        } else {
+          to_ports[edge_idx] = pt;
+        }
       }
     }
   }
@@ -3238,5 +3688,261 @@ mod tests {
       "edge entering Top port must not form a U-turn micro-hook: {:?}",
       edge.points
     );
+  }
+
+  #[test]
+  fn orthogonal_bus_bundles_congested_fanout_and_fanin_with_fewer_tracks_and_bends() {
+    let total_bends = |out: &RoutingOutput| -> usize {
+      out
+        .edges
+        .iter()
+        .map(|e| e.points.len().saturating_sub(2))
+        .sum()
+    };
+    let distinct_horiz_rails = |out: &RoutingOutput| -> usize {
+      let mut ys: Vec<i64> = Vec::new();
+      for e in &out.edges {
+        for seg in e.points.windows(2) {
+          if (seg[0].y - seg[1].y).abs() < 0.5 && (seg[0].x - seg[1].x).abs() > 4.0 {
+            let yq = (seg[0].y * 10.0).round() as i64;
+            if !ys.contains(&yq) {
+              ys.push(yq);
+            }
+          }
+        }
+      }
+      ys.len()
+    };
+
+    // 1. High-fan-out hub (1 -> 5) in an inter-layer channel (gap = 72px):
+    //    Without bus: 5 distinct staggered rails / A* detours; with bus: 1 shared trunk & 1 rail.
+    let hub = Rect::new(360.0, 40.0, 160.0, 56.0);
+    let peers = [
+      ("s0", Rect::new(40.0, 168.0, 120.0, 56.0)),
+      ("s1", Rect::new(200.0, 168.0, 120.0, 56.0)),
+      ("s2", Rect::new(380.0, 168.0, 120.0, 56.0)),
+      ("s3", Rect::new(560.0, 168.0, 120.0, 56.0)),
+      ("s4", Rect::new(720.0, 168.0, 120.0, 56.0)),
+    ];
+    let mut obstacles = vec![Obstacle {
+      id: "hub".into(),
+      rect: hub,
+      is_container: false,
+    }];
+    let mut fanout_edges = Vec::new();
+    for (id, rect) in peers {
+      obstacles.push(Obstacle {
+        id: id.into(),
+        rect,
+        is_container: false,
+      });
+      fanout_edges.push(RouteRequest {
+        key: format!("hub->{id}"),
+        from_id: "hub".into(),
+        to_id: id.into(),
+        from_rect: hub,
+        to_rect: rect,
+        kind: EdgeKind::Normal,
+        from_side: Some(Side::Bottom),
+        to_side: Some(Side::Top),
+        corridor: None,
+        via_rect: None,
+        waypoints: Vec::new(),
+        label_size: None,
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: None,
+      });
+    }
+    let fanout_input = RouteInput {
+      canvas_width: 900.0,
+      canvas_height: 280.0,
+      obstacles: obstacles.clone(),
+      label_avoid_rects: Vec::new(),
+      edges: fanout_edges,
+    };
+
+    let without_bus = route_edges_impl(&fanout_input, false);
+    let with_bus = route_edges(&fanout_input);
+    assert_eq!(with_bus.crossings, 0);
+    assert!(with_bus.edges.iter().all(|e| !e.used_fallback));
+    assert_eq!(
+      distinct_horiz_rails(&with_bus),
+      1,
+      "all 5 fan-out edges must merge onto a single shared horizontal bus rail"
+    );
+    assert!(
+      distinct_horiz_rails(&without_bus) >= 2,
+      "baseline without bus should stagger onto >= 2 rails, got {}",
+      distinct_horiz_rails(&without_bus)
+    );
+    assert!(
+      total_bends(&with_bus) <= total_bends(&without_bus),
+      "bus bends ({}) must not exceed non-bus bends ({})",
+      total_bends(&with_bus),
+      total_bends(&without_bus)
+    );
+    // All 5 edges share the exact same hub exit port at hub center (vs 5 spread ports without bus).
+    let first_start = with_bus.edges[0].points[0];
+    assert!((first_start.x - hub.center_x()).abs() < 0.5);
+    assert!(
+      with_bus
+        .edges
+        .iter()
+        .all(|e| (e.points[0].x - first_start.x).abs() < 0.1)
+    );
+
+    // 1b. Asymmetric narrow-channel fan-out (48px vertical gap, hub on left fanning to 5 peers):
+    //     Without bus: channel cannot hold 5 staggered rails so outer edges spill to multi-bend A* detours;
+    //     With bus: collapses onto 1 clean shared rail with strictly fewer bends and 0 crossings.
+    let tight_hub = Rect::new(40.0, 40.0, 140.0, 56.0);
+    let tight_peers = [
+      ("p0", Rect::new(40.0, 144.0, 140.0, 56.0)),
+      ("p1", Rect::new(220.0, 144.0, 120.0, 56.0)),
+      ("p2", Rect::new(380.0, 144.0, 120.0, 56.0)),
+      ("p3", Rect::new(540.0, 144.0, 120.0, 56.0)),
+      ("p4", Rect::new(700.0, 144.0, 120.0, 56.0)),
+    ];
+    let mut tight_obs = vec![Obstacle {
+      id: "th".into(),
+      rect: tight_hub,
+      is_container: false,
+    }];
+    let mut tight_edges = Vec::new();
+    for (id, rect) in tight_peers {
+      tight_obs.push(Obstacle {
+        id: id.into(),
+        rect,
+        is_container: false,
+      });
+      tight_edges.push(RouteRequest {
+        key: format!("th->{id}"),
+        from_id: "th".into(),
+        to_id: id.into(),
+        from_rect: tight_hub,
+        to_rect: rect,
+        kind: EdgeKind::Normal,
+        from_side: Some(Side::Bottom),
+        to_side: Some(Side::Top),
+        corridor: None,
+        via_rect: None,
+        waypoints: Vec::new(),
+        label_size: None,
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: None,
+      });
+    }
+    let tight_input = RouteInput {
+      canvas_width: 860.0,
+      canvas_height: 260.0,
+      obstacles: tight_obs,
+      label_avoid_rects: Vec::new(),
+      edges: tight_edges,
+    };
+    let tight_no_bus = route_edges_impl(&tight_input, false);
+    let tight_with_bus = route_edges(&tight_input);
+    assert_eq!(tight_with_bus.crossings, 0);
+    assert_eq!(distinct_horiz_rails(&tight_with_bus), 1);
+    assert!(
+      distinct_horiz_rails(&tight_no_bus) >= 3,
+      "tight asymmetric fan-out without bus uses >= 3 staggered tracks, got {}",
+      distinct_horiz_rails(&tight_no_bus)
+    );
+    assert!(
+      total_bends(&tight_with_bus) < total_bends(&tight_no_bus),
+      "tight bus bends ({}) must strictly beat non-bus A* detours ({})",
+      total_bends(&tight_with_bus),
+      total_bends(&tight_no_bus)
+    );
+
+    // 2. High-fan-in hub (5 -> 1) merges onto a single shared incoming rail & single center port.
+    let sink = Rect::new(360.0, 296.0, 160.0, 56.0);
+    let mut fanin_obs = obstacles.clone();
+    fanin_obs.push(Obstacle {
+      id: "sink".into(),
+      rect: sink,
+      is_container: false,
+    });
+    let fanin_edges: Vec<RouteRequest> = peers
+      .iter()
+      .map(|(id, rect)| RouteRequest {
+        key: format!("{id}->sink"),
+        from_id: (*id).into(),
+        to_id: "sink".into(),
+        from_rect: *rect,
+        to_rect: sink,
+        kind: EdgeKind::Normal,
+        from_side: Some(Side::Bottom),
+        to_side: Some(Side::Top),
+        corridor: None,
+        via_rect: None,
+        waypoints: Vec::new(),
+        label_size: None,
+        label_dx: 0.0,
+        label_dy: 0.0,
+        step: None,
+      })
+      .collect();
+    let fanin_out = route_edges(&RouteInput {
+      canvas_width: 900.0,
+      canvas_height: 400.0,
+      obstacles: fanin_obs,
+      label_avoid_rects: Vec::new(),
+      edges: fanin_edges,
+    });
+    assert_eq!(fanin_out.crossings, 0);
+    assert!(fanin_out.edges.iter().all(|e| !e.used_fallback));
+    assert_eq!(distinct_horiz_rails(&fanin_out), 1);
+    let sink_port = *fanin_out.edges[0].points.last().expect("sink port");
+    assert!((sink_port.x - sink.center_x()).abs() < 0.5);
+    assert!(
+      fanin_out
+        .edges
+        .iter()
+        .all(|e| (e.points.last().expect("end").x - sink_port.x).abs() < 0.1)
+    );
+
+    // 3. Guard: mixed EdgeKinds (Main + Dashed + Error) must NOT merge onto a single rail.
+    let mut mixed_input = fanout_input.clone();
+    mixed_input.edges[0].kind = EdgeKind::Main;
+    mixed_input.edges[1].kind = EdgeKind::Main;
+    mixed_input.edges[2].kind = EdgeKind::Dashed;
+    mixed_input.edges[3].kind = EdgeKind::Error;
+    mixed_input.edges[4].kind = EdgeKind::Error;
+    let mixed_out = route_edges(&mixed_input);
+    assert!(
+      distinct_horiz_rails(&mixed_out) >= 2,
+      "mixed edge kinds must stay visually separated"
+    );
+
+    // 4. Guard: obstacle blocking the bus rail atomically rejects bus and falls back to obstacle-free A*.
+    let mut blocked_input = fanout_input;
+    for obs in &mut blocked_input.obstacles {
+      if obs.id != "hub" {
+        obs.rect.y += 40.0;
+      }
+    }
+    for e in &mut blocked_input.edges {
+      e.to_rect.y += 40.0;
+    }
+    blocked_input.canvas_height = 340.0;
+    let blocker_rect = Rect::new(280.0, 132.0, 320.0, 40.0);
+    blocked_input.obstacles.push(Obstacle {
+      id: "blocker".into(),
+      rect: blocker_rect,
+      is_container: false,
+    });
+    let blocked_out = route_edges(&blocked_input);
+    for e in &blocked_out.edges {
+      assert!(!e.used_fallback);
+      for seg in e.points.windows(2) {
+        assert!(
+          !segment_intersects_rect_interior(seg[0], seg[1], blocker_rect, 0.5),
+          "blocked bus must fall back cleanly without penetrating blocker: {:?}",
+          e.points
+        );
+      }
+    }
   }
 }
