@@ -27,6 +27,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use serde_json::json;
+use specdraw_core::config::{LoadedProjectConfig, ProjectConfig};
 use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::diff::{diff_documents, render_diff_svg};
 use specdraw_core::import::{ImportFormat, ImportOptions, ImportTargetKind, import_source};
@@ -52,6 +53,41 @@ pub(crate) fn build_engine(font_dir: Option<&Path>) -> Result<Engine, String> {
         .map_err(|e| format!("failed loading --font-dir: {e}"))?;
       Ok(Engine::from_bundle(bundle))
     }
+  }
+}
+
+pub(crate) fn load_project_config(
+  explicit: Option<&Path>,
+  no_config: bool,
+  hint_input: Option<&str>,
+) -> Result<Option<LoadedProjectConfig>, String> {
+  if no_config && explicit.is_some() {
+    return Err("cannot combine `--config` and `--no-config`".to_owned());
+  }
+  if no_config {
+    return Ok(None);
+  }
+  if let Some(path) = explicit {
+    return ProjectConfig::from_file(path)
+      .map(Some)
+      .map_err(|e| e.to_string());
+  }
+  let start = match hint_input {
+    Some(p) if p != "-" => PathBuf::from(p),
+    _ => env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+  };
+  ProjectConfig::discover(&start).map_err(|e| e.to_string())
+}
+
+pub(crate) fn build_engine_with_config(
+  cli_font_dir: Option<&Path>,
+  loaded: Option<&LoadedProjectConfig>,
+) -> Result<Engine, String> {
+  if let Some(cfg) = loaded {
+    let bundle = cfg.build_font_bundle(cli_font_dir)?;
+    Ok(Engine::from_bundle(bundle))
+  } else {
+    build_engine(cli_font_dir)
   }
 }
 
@@ -215,19 +251,21 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   let mut out_path: Option<PathBuf> = None;
   let mut title: Option<String> = None;
   let mut slug: Option<String> = None;
-  let mut theme = ThemePreset::EditorialLight;
-  let mut strict = false;
+  let mut theme: Option<ThemePreset> = None;
+  let mut strict: Option<bool> = None;
   let mut json_report = false;
   let mut enhance = false;
   let mut as_arch = false;
   let mut font_dir: Option<PathBuf> = None;
+  let mut config_path: Option<PathBuf> = None;
+  let mut no_config = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--enhance] [--as-arch] [--json] [--strict]"
+          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -277,9 +315,9 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
         let val = args
           .get(i)
           .ok_or("--theme requires light|dark|blueprint|academic|sketch")?;
-        theme = ThemePreset::parse(val).ok_or_else(|| {
+        theme = Some(ThemePreset::parse(val).ok_or_else(|| {
           format!("invalid --theme '{val}'; expected light, dark, blueprint, academic, or sketch")
-        })?;
+        })?);
       }
       "--font-dir" => {
         i += 1;
@@ -287,7 +325,15 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
           args.get(i).ok_or("--font-dir requires a directory path")?,
         ));
       }
-      "--strict" => strict = true,
+      "--config" => {
+        i += 1;
+        config_path = Some(PathBuf::from(
+          args.get(i).ok_or("--config requires a file path")?,
+        ));
+      }
+      "--no-config" => no_config = true,
+      "--strict" => strict = Some(true),
+      "--no-strict" => strict = Some(false),
       "--json" => json_report = true,
       "--enhance" => enhance = true,
       "--as-arch" => as_arch = true,
@@ -312,19 +358,27 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   };
 
   let input_arg = input.ok_or("missing input path (use `-` to read from stdin)")?;
+  let project_cfg = load_project_config(config_path.as_deref(), no_config, Some(&input_arg))?;
+  let effective_theme = theme
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.config.theme))
+    .unwrap_or(ThemePreset::EditorialLight);
+  let effective_strict = strict
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.config.strict))
+    .unwrap_or(false);
+
   let raw = read_input(&input_arg)?;
   let opts = ImportOptions {
     from: from_fmt,
     source_name: (input_arg != "-").then(|| input_arg.clone()),
     title,
     slug,
-    theme,
+    theme: effective_theme,
     enhance,
     target_kind: resolved_target,
   };
   let imported = import_source(&raw, &opts).map_err(|e| e.to_string())?;
 
-  let mut engine = build_engine(font_dir.as_deref())?;
+  let mut engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
   let report = engine.validate(&imported.document);
 
   let serialized = if as_json {
@@ -365,7 +419,7 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   }
 
   let passed =
-    report.ok && (!strict || (report.warning_count == 0 && imported.warnings.is_empty()));
+    report.ok && (!effective_strict || (report.warning_count == 0 && imported.warnings.is_empty()));
   Ok(if passed {
     ExitCode::SUCCESS
   } else {
@@ -598,18 +652,20 @@ fn cmd_fmt(args: &[String]) -> Result<ExitCode, String> {
 
 fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   let mut inputs: Vec<String> = Vec::new();
-  let mut strict = false;
+  let mut strict: Option<bool> = None;
   let mut auto_fix = false;
   let mut in_place = false;
   let mut dry_run = false;
   let mut font_dir: Option<PathBuf> = None;
+  let mut config_path: Option<PathBuf> = None;
+  let mut no_config = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw validate <INPUT.specdraw.yaml|->... [--font-dir DIR] [--json] [--strict] [--fix [--in-place|-i | --dry-run]]"
+          "Usage: specdraw validate <INPUT.specdraw.yaml|->... [--font-dir DIR] [--config PATH|--no-config] [--json] [--strict|--no-strict] [--fix [--in-place|-i | --dry-run]]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -619,8 +675,16 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
           args.get(i).ok_or("--font-dir requires a directory path")?,
         ));
       }
+      "--config" => {
+        i += 1;
+        config_path = Some(PathBuf::from(
+          args.get(i).ok_or("--config requires a file path")?,
+        ));
+      }
+      "--no-config" => no_config = true,
       "--json" => {}
-      "--strict" => strict = true,
+      "--strict" => strict = Some(true),
+      "--no-strict" => strict = Some(false),
       "--fix" => auto_fix = true,
       "--in-place" | "-i" => in_place = true,
       "--dry-run" => dry_run = true,
@@ -648,14 +712,27 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
     return Err("cannot use `--in-place` with stdin (`-`) in `validate`".into());
   }
 
-  let mut engine = build_engine(font_dir.as_deref())?;
+  let project_cfg = load_project_config(
+    config_path.as_deref(),
+    no_config,
+    inputs.first().map(String::as_str),
+  )?;
+  let strict = strict
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.config.strict))
+    .unwrap_or(false);
+  let mut engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
 
   if inputs.len() == 1 {
     let input_arg = &inputs[0];
     let raw = read_input(input_arg)?;
     if !auto_fix {
       let report = match Document::parse(&raw) {
-        Ok(doc) => engine.validate(&doc),
+        Ok(mut doc) => {
+          if let Some(cfg) = project_cfg.as_ref() {
+            cfg.config.apply_to_document(&mut doc, Some(&raw));
+          }
+          engine.validate(&doc)
+        }
         Err(err) => syntax_error_report(&raw, &err),
       };
       println!(
@@ -714,7 +791,12 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
 
     let report = match read_input(input_arg) {
       Ok(raw) => match Document::parse(&raw) {
-        Ok(doc) => engine.validate(&doc),
+        Ok(mut doc) => {
+          if let Some(cfg) = project_cfg.as_ref() {
+            cfg.config.apply_to_document(&mut doc, Some(&raw));
+          }
+          engine.validate(&doc)
+        }
         Err(err) => syntax_error_report(&raw, &err),
       },
       Err(err) => syntax_error_report_from_message(None, err),
@@ -813,20 +895,22 @@ fn validate_and_fix_one(
 
 fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   let mut inputs: Vec<String> = Vec::new();
-  let mut out_dir = PathBuf::from(".");
+  let mut out_dir: Option<PathBuf> = None;
   let mut stem_override: Option<String> = None;
   let mut formats_arg: Option<String> = None;
-  let mut themes_arg = String::from("doc");
-  let mut scale = 2.0_f32;
+  let mut themes_arg: Option<String> = None;
+  let mut scale: Option<f32> = None;
   let mut to_stdout = false;
   let mut font_dir: Option<PathBuf> = None;
+  let mut config_path: Option<PathBuf> = None;
+  let mut no_config = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--font-dir DIR] [--stdout]"
+          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--font-dir DIR] [--config PATH|--no-config] [--stdout]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -836,9 +920,18 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
           args.get(i).ok_or("--font-dir requires a directory path")?,
         ));
       }
+      "--config" => {
+        i += 1;
+        config_path = Some(PathBuf::from(
+          args.get(i).ok_or("--config requires a file path")?,
+        ));
+      }
+      "--no-config" => no_config = true,
       "--out-dir" | "-o" => {
         i += 1;
-        out_dir = PathBuf::from(args.get(i).ok_or("--out-dir requires a path")?);
+        out_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--out-dir requires a path")?,
+        ));
       }
       "--stem" => {
         i += 1;
@@ -850,10 +943,12 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
       }
       "--themes" | "-t" => {
         i += 1;
-        themes_arg = args
-          .get(i)
-          .ok_or("--themes requires doc|light|dark|both|blueprint|academic|sketch|all")?
-          .clone();
+        themes_arg = Some(
+          args
+            .get(i)
+            .ok_or("--themes requires doc|light|dark|both|blueprint|academic|sketch|all")?
+            .clone(),
+        );
       }
       "--scale" => {
         i += 1;
@@ -861,7 +956,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         let parsed = raw_s
           .parse::<f32>()
           .map_err(|_| format!("invalid --scale '{raw_s}'"))?;
-        scale = validate_export_scale(parsed)?;
+        scale = Some(validate_export_scale(parsed)?);
       }
       "--stdout" => to_stdout = true,
       "--json" => {}
@@ -886,11 +981,37 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     return Err("--stem cannot be used with multiple inputs in `render`".into());
   }
 
+  let project_cfg = load_project_config(
+    config_path.as_deref(),
+    no_config,
+    inputs.first().map(String::as_str),
+  )?;
+  let out_dir = out_dir
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.resolved_out_dir()))
+    .unwrap_or_else(|| PathBuf::from("."));
+  let scale = scale
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.config.render.scale))
+    .unwrap_or(2.0);
+  let themes_arg = themes_arg
+    .or_else(|| {
+      if to_stdout {
+        None
+      } else {
+        project_cfg
+          .as_ref()
+          .and_then(|c| c.config.render.themes.clone())
+      }
+    })
+    .unwrap_or_else(|| String::from("doc"));
+
   let effective_formats = formats_arg.unwrap_or_else(|| {
     if to_stdout {
       "svg".to_owned()
     } else {
-      "svg,png".to_owned()
+      project_cfg
+        .as_ref()
+        .and_then(|c| c.config.render_formats_csv())
+        .unwrap_or_else(|| "svg,png".to_owned())
     }
   });
   let (want_svg, want_png, want_pdf, want_pptx) = parse_formats_arg(&effective_formats)?;
@@ -909,12 +1030,12 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
   }
 
-  let mut engine = build_engine(font_dir.as_deref())?;
+  let mut engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
   let target = RenderTarget::from_outputs(want_svg || want_pptx, want_png || want_pdf);
 
   if inputs.len() == 1 {
     let raw = read_input(&inputs[0])?;
-    let doc = match Document::parse(&raw) {
+    let mut doc = match Document::parse(&raw) {
       Ok(d) => d,
       Err(err) => {
         let rep = syntax_error_report(&raw, &err);
@@ -927,6 +1048,9 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::FAILURE);
       }
     };
+    if let Some(cfg) = project_cfg.as_ref() {
+      cfg.config.apply_to_document(&mut doc, Some(&raw));
+    }
 
     let ir_report = doc.validate();
     if !ir_report.ok {
@@ -1005,7 +1129,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         continue;
       }
     };
-    let doc = match Document::parse(&raw) {
+    let mut doc = match Document::parse(&raw) {
       Ok(d) => d,
       Err(err) => {
         all_ok = false;
@@ -1018,6 +1142,9 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         continue;
       }
     };
+    if let Some(cfg) = project_cfg.as_ref() {
+      cfg.config.apply_to_document(&mut doc, Some(&raw));
+    }
     let ir_report = doc.validate();
     if !ir_report.ok {
       all_ok = false;
@@ -1336,11 +1463,13 @@ fn read_input(path_arg: &str) -> Result<String, String> {
 
 fn cmd_mcp(args: &[String]) -> Result<ExitCode, String> {
   let mut font_dir: Option<PathBuf> = None;
+  let mut config_path: Option<PathBuf> = None;
+  let mut no_config = false;
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
-        println!("Usage: specdraw mcp [--font-dir DIR]");
+        println!("Usage: specdraw mcp [--font-dir DIR] [--config PATH|--no-config]");
         return Ok(ExitCode::SUCCESS);
       }
       "--font-dir" => {
@@ -1349,12 +1478,20 @@ fn cmd_mcp(args: &[String]) -> Result<ExitCode, String> {
           args.get(i).ok_or("--font-dir requires a directory path")?,
         ));
       }
+      "--config" => {
+        i += 1;
+        config_path = Some(PathBuf::from(
+          args.get(i).ok_or("--config requires a file path")?,
+        ));
+      }
+      "--no-config" => no_config = true,
       other => return Err(format!("unknown option '{other}' in `mcp`")),
     }
     i += 1;
   }
 
-  let engine = build_engine(font_dir.as_deref())?;
+  let project_cfg = load_project_config(config_path.as_deref(), no_config, None)?;
+  let engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
   let stdin = io::stdin();
   let stdout = io::stdout();
   mcp::serve_stdio_with_engine(stdin.lock(), stdout.lock(), engine)?;
@@ -1388,6 +1525,8 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
   let mut render_svg_path: Option<PathBuf> = None;
   let mut theme_override: Option<ThemePreset> = None;
   let mut font_dir: Option<PathBuf> = None;
+  let mut config_path: Option<PathBuf> = None;
+  let mut no_config = false;
   let mut json_out = false;
   let mut fail_on_breaking = false;
   let mut fail_on_changes = false;
@@ -1397,7 +1536,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--json] [--fail-on-breaking] [--fail-on-changes]"
+          "Usage: specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--json] [--fail-on-breaking] [--fail-on-changes]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1407,6 +1546,13 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
           args.get(i).ok_or("--font-dir requires a directory path")?,
         ));
       }
+      "--config" => {
+        i += 1;
+        config_path = Some(PathBuf::from(
+          args.get(i).ok_or("--config requires a file path")?,
+        ));
+      }
+      "--no-config" => no_config = true,
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
@@ -1468,10 +1614,18 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
   let new_doc = load_document_for_diff(&positionals[1], from_fmt, target_kind)?;
   let diff = diff_documents(&old_doc, &new_doc);
 
+  let project_cfg = load_project_config(
+    config_path.as_deref(),
+    no_config,
+    positionals.get(1).map(String::as_str),
+  )?;
+  let effective_theme =
+    theme_override.or_else(|| project_cfg.as_ref().and_then(|c| c.config.theme));
+
   let mut svg_meta: Option<serde_json::Value> = None;
   if let Some(svg_path) = &render_svg_path {
-    let mut engine = build_engine(font_dir.as_deref())?;
-    let rendered = render_diff_svg(&mut engine, &new_doc, &diff, theme_override)
+    let mut engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
+    let rendered = render_diff_svg(&mut engine, &new_doc, &diff, effective_theme)
       .map_err(|e| format!("failed rendering diff SVG: {e}"))?;
     if let Some(parent) = svg_path.parent()
       && !parent.as_os_str().is_empty()

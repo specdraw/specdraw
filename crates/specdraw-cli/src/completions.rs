@@ -108,7 +108,7 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "picture dioxuspress markdown" -- "${cur}") )
       return 0
       ;;
-    --out|-o|--out-dir|--render-svg|--font-dir)
+    --out|-o|--out-dir|--render-svg|--font-dir|--config)
       COMPREPLY=( $(compgen -f -- "${cur}") )
       return 0
       ;;
@@ -387,6 +387,8 @@ complete -c specdraw -n "__fish_seen_subcommand_from validate" -l dry-run -d "Pr
 complete -c specdraw -n "__fish_seen_subcommand_from import convert validate md watch" -l strict -d "Fail on warnings"
 complete -c specdraw -n "__fish_seen_subcommand_from render md watch" -s o -l out-dir -r
 complete -c specdraw -n "__fish_seen_subcommand_from import validate diff render md watch mcp" -l font-dir -r -d "Custom .ttf/.otf/.ttc font directory"
+complete -c specdraw -n "__fish_seen_subcommand_from import validate diff render md watch mcp" -l config -r -d "Explicit specdraw.toml config file"
+complete -c specdraw -n "__fish_seen_subcommand_from import validate diff render md watch mcp" -l no-config -d "Disable automatic specdraw.toml discovery"
 complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s f -l formats -x -a "svg png pdf pptx svg,png svg,png,pdf svg,png,pdf,pptx"
 complete -c specdraw -n "__fish_seen_subcommand_from render md watch" -s t -l themes -x -a "$specdraw_themes"
 complete -c specdraw -n "__fish_seen_subcommand_from md" -l embed -x -a "picture dioxuspress markdown"

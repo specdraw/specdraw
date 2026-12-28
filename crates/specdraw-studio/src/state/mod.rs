@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use specdraw_core::config::{LoadedProjectConfig, ProjectConfig};
 use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationReport};
 use specdraw_core::geometry::{Point, Rect, snap_to_grid};
 use specdraw_core::import::{
@@ -823,6 +824,20 @@ pub struct StudioWorkspace {
   pending_history_before: Option<(Document, String)>,
   pub reload_count: usize,
   pub custom_font_dir: Option<PathBuf>,
+  /// Optional repository-level `specdraw.toml` discovered when opening a file from disk.
+  pub project_config: Option<LoadedProjectConfig>,
+}
+
+fn apply_project_config_clone(
+  doc: &Document,
+  raw_source: &str,
+  project_config: Option<&LoadedProjectConfig>,
+) -> Document {
+  let mut out = doc.clone();
+  if let Some(pcfg) = project_config {
+    pcfg.config.apply_to_document(&mut out, Some(raw_source));
+  }
+  out
 }
 
 impl StudioWorkspace {
@@ -846,9 +861,19 @@ impl StudioWorkspace {
   /// Parses and renders an in-memory YAML/JSON IR string.
   pub fn from_source_str(raw: &str, file_path: Option<PathBuf>) -> Result<Self, String> {
     let doc = Document::parse(raw).map_err(|e| e.to_string())?;
-    let mut engine = Engine::bundled();
+    let project_config = file_path
+      .as_deref()
+      .and_then(|p| ProjectConfig::discover(p).ok().flatten());
+    let mut engine = match project_config.as_ref() {
+      Some(pcfg) => pcfg
+        .build_font_bundle(None)
+        .map(Engine::from_bundle)
+        .unwrap_or_else(|_| Engine::bundled()),
+      None => Engine::bundled(),
+    };
+    let effective_doc = apply_project_config_clone(&doc, raw, project_config.as_ref());
     let rendered = engine
-      .render_with_target(&doc, RenderTarget::BrowserOnly)
+      .render_with_target(&effective_doc, RenderTarget::BrowserOnly)
       .map_err(|e| e.to_string())?;
     let format = SourceFormat::detect(file_path.as_deref(), raw);
     let outline = build_outline(&doc);
@@ -874,6 +899,25 @@ impl StudioWorkspace {
       pending_history_before: None,
       reload_count: 0,
       custom_font_dir: None,
+      project_config,
+    })
+  }
+
+  /// Returns a cloned document with discovered `specdraw.toml` defaults applied
+  /// non-destructively (preserving `self.doc` and `self.raw_source` cleanly on save).
+  #[must_use]
+  pub fn effective_render_doc(&self) -> Document {
+    apply_project_config_clone(&self.doc, &self.raw_source, self.project_config.as_ref())
+  }
+
+  /// Returns the effective custom font directory (`Studio manual setting > specdraw.toml`).
+  #[must_use]
+  pub fn effective_font_dir(&self) -> Option<PathBuf> {
+    self.custom_font_dir.clone().or_else(|| {
+      self
+        .project_config
+        .as_ref()
+        .and_then(|c| c.resolved_font_dir())
     })
   }
 
@@ -888,11 +932,20 @@ impl StudioWorkspace {
         let n = b.load_dir(path).map_err(|e| e.to_string())?;
         (b, n, Some(path.to_path_buf()))
       }
-      None => (specdraw_core::text::FontBundle::bundled(), 0, None),
+      None => match self.project_config.as_ref() {
+        Some(pcfg) => {
+          let b = pcfg
+            .build_font_bundle(None)
+            .unwrap_or_else(|_| specdraw_core::text::FontBundle::bundled());
+          (b, 0, None)
+        }
+        None => (specdraw_core::text::FontBundle::bundled(), 0, None),
+      },
     };
     let mut next_engine = Engine::from_bundle(bundle);
+    let effective_doc = self.effective_render_doc();
     let rendered = next_engine
-      .render_with_target(&self.doc, RenderTarget::BrowserOnly)
+      .render_with_target(&effective_doc, RenderTarget::BrowserOnly)
       .map_err(|e| e.to_string())?;
     self.engine = next_engine;
     self.rendered = rendered;
@@ -922,9 +975,22 @@ impl StudioWorkspace {
     sample: Option<BuiltInSample>,
   ) -> Result<(), String> {
     let doc = Document::parse(raw).map_err(|e| e.to_string())?;
+    let project_config = file_path
+      .as_deref()
+      .and_then(|p| ProjectConfig::discover(p).ok().flatten());
+    if self.custom_font_dir.is_none() && project_config != self.project_config {
+      self.engine = match project_config.as_ref() {
+        Some(pcfg) => pcfg
+          .build_font_bundle(None)
+          .map(Engine::from_bundle)
+          .unwrap_or_else(|_| Engine::bundled()),
+        None => Engine::bundled(),
+      };
+    }
+    let effective_doc = apply_project_config_clone(&doc, raw, project_config.as_ref());
     let rendered = self
       .engine
-      .render_with_target(&doc, RenderTarget::BrowserOnly)
+      .render_with_target(&effective_doc, RenderTarget::BrowserOnly)
       .map_err(|e| e.to_string())?;
     self.format = SourceFormat::detect(file_path.as_deref(), raw);
     self.outline = build_outline(&doc);
@@ -936,6 +1002,7 @@ impl StudioWorkspace {
     self.raw_source = raw.to_owned();
     self.file_path = file_path;
     self.active_sample = sample;
+    self.project_config = project_config;
     self.dirty = false;
     self.parse_error = None;
     self.parse_error_diag = None;
@@ -950,9 +1017,12 @@ impl StudioWorkspace {
   pub fn rerender_from_doc(&mut self, mark_dirty: bool) -> Result<(), String> {
     let prev_origin_x = self.rendered.scene.origin_shift_x;
     let prev_origin_y = self.rendered.scene.origin_shift_y;
+    let serialized = serialize_doc(&self.doc, self.format)?;
+    let effective_doc =
+      apply_project_config_clone(&self.doc, &serialized, self.project_config.as_ref());
     let rendered = self
       .engine
-      .render_with_target(&self.doc, RenderTarget::BrowserOnly)
+      .render_with_target(&effective_doc, RenderTarget::BrowserOnly)
       .map_err(|e| e.to_string())?;
     let delta_origin_x = rendered.scene.origin_shift_x - prev_origin_x;
     let delta_origin_y = rendered.scene.origin_shift_y - prev_origin_y;

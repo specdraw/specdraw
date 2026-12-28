@@ -2037,7 +2037,7 @@ impl StudioCtx {
     let scale = *export_scale.peek();
     let (doc, font_dir) = {
       let ws = workspace.peek();
-      (ws.doc.clone(), ws.custom_font_dir.clone())
+      (ws.effective_render_doc(), ws.effective_font_dir())
     };
     let label = if loc.is_zh() {
       format!("正在拷贝 {scale:.0}× PNG…")
@@ -2253,7 +2253,7 @@ impl StudioCtx {
         let (doc, cached_svg, font_dir) = {
           let ws = workspace.peek();
           let svg = (format == SingleExportFormat::Svg).then(|| ws.rendered.svg.clone());
-          (ws.doc.clone(), svg, ws.custom_font_dir.clone())
+          (ws.effective_render_doc(), svg, ws.effective_font_dir())
         };
         let res = run_in_export_thread_with_font_dir(font_dir, move |engine| {
           export_single_file_with_engine(
@@ -2331,7 +2331,7 @@ impl StudioCtx {
     };
     let (doc, font_dir) = {
       let ws = workspace.peek();
-      (ws.doc.clone(), ws.custom_font_dir.clone())
+      (ws.effective_render_doc(), ws.effective_font_dir())
     };
     let label = loc.t("Exporting bundle…", "正在后台批量导出…").to_owned();
     export_in_progress.set(Some(label));

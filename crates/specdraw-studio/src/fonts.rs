@@ -167,6 +167,30 @@ mod tests {
     assert_eq!(ws.set_custom_font_dir(None).expect("reset font dir"), 0);
     assert!(ws.custom_font_dir.is_none());
 
+    // StudioWorkspace::from_file auto-discovers specdraw.toml and applies project defaults
+    // non-destructively (raw_source untouched while rendered SVG inherits accent token).
+    let repo = tmp.join("repo");
+    let sub = repo.join("docs");
+    std::fs::create_dir_all(&sub).expect("mkdir repo/docs");
+    std::fs::create_dir_all(repo.join(".git")).expect("mkdir .git");
+    std::fs::write(
+      repo.join("specdraw.toml"),
+      "theme = \"blueprint\"\n[theme.tokens]\naccent = \"#F59E0B\"\n",
+    )
+    .expect("write specdraw.toml");
+    let diag_path = sub.join("proj.specdraw.yaml");
+    std::fs::write(
+      &diag_path,
+      "version: \"0.1\"\nmeta:\n  title: \"Proj\"\ndiagram:\n  kind: \"flowchart\"\n  nodes:\n    - { id: \"a\", label: \"A\" }\n  edges: []\n",
+    )
+    .expect("write diagram");
+
+    let ws_proj = crate::state::StudioWorkspace::from_file(&diag_path).expect("open with toml");
+    assert!(ws_proj.project_config.is_some());
+    assert!(!ws_proj.dirty);
+    assert!(ws_proj.rendered.svg.contains("#F59E0B"));
+    assert!(!ws_proj.raw_source.contains("#F59E0B"));
+
     let _ = std::fs::remove_dir_all(&tmp);
   }
 }

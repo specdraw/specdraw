@@ -15,12 +15,13 @@ use std::time::{Duration, Instant};
 
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use serde_json::json;
+use specdraw_core::config::LoadedProjectConfig;
 use specdraw_core::ir::{Document, syntax_error_report, syntax_error_report_from_message};
 use specdraw_core::render::{Engine, RenderTarget};
 
 use crate::{
-  batch_output_stem, build_engine, parse_formats_arg, render_document_variants,
-  resolve_theme_variants, validate_export_scale, validate_themes_arg,
+  batch_output_stem, build_engine_with_config, load_project_config, parse_formats_arg,
+  render_document_variants, resolve_theme_variants, validate_export_scale, validate_themes_arg,
 };
 
 const MIN_DEBOUNCE_MS: u64 = 10;
@@ -38,8 +39,22 @@ struct WatchedTarget {
 #[derive(Debug)]
 struct WatchConfig {
   inputs: Vec<String>,
-  out_dir: PathBuf,
+  out_dir: Option<PathBuf>,
   font_dir: Option<PathBuf>,
+  config_path: Option<PathBuf>,
+  no_config: bool,
+  stem_override: Option<String>,
+  formats_arg: Option<String>,
+  themes_arg: Option<String>,
+  scale: Option<f32>,
+  debounce: Duration,
+  strict: Option<bool>,
+  json_output: bool,
+}
+
+struct ResolvedWatchConfig {
+  input_count: usize,
+  out_dir: PathBuf,
   stem_override: Option<String>,
   want_svg: bool,
   want_png: bool,
@@ -50,25 +65,81 @@ struct WatchConfig {
   debounce: Duration,
   strict: bool,
   json_output: bool,
+  project_cfg: Option<LoadedProjectConfig>,
 }
 
 pub(crate) fn cmd_watch(args: &[String]) -> Result<ExitCode, String> {
-  let Some(cfg) = parse_watch_args(args)? else {
+  let Some(raw_cfg) = parse_watch_args(args)? else {
     return Ok(ExitCode::SUCCESS);
+  };
+
+  let project_cfg = load_project_config(
+    raw_cfg.config_path.as_deref(),
+    raw_cfg.no_config,
+    raw_cfg.inputs.first().map(String::as_str),
+  )?;
+  let out_dir = raw_cfg
+    .out_dir
+    .clone()
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.resolved_out_dir()))
+    .unwrap_or_else(|| PathBuf::from("."));
+  let formats_str = raw_cfg
+    .formats_arg
+    .clone()
+    .or_else(|| {
+      project_cfg
+        .as_ref()
+        .and_then(|c| c.config.render_formats_csv())
+    })
+    .unwrap_or_else(|| String::from("svg"));
+  let (want_svg, want_png, want_pdf, want_pptx) = parse_formats_arg(&formats_str)?;
+  let themes_arg = raw_cfg
+    .themes_arg
+    .clone()
+    .or_else(|| {
+      project_cfg
+        .as_ref()
+        .and_then(|c| c.config.render.themes.clone())
+    })
+    .unwrap_or_else(|| String::from("doc"));
+  validate_themes_arg(&themes_arg)?;
+  let scale = raw_cfg
+    .scale
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.config.render.scale))
+    .unwrap_or(2.0);
+  let strict = raw_cfg
+    .strict
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.config.strict))
+    .unwrap_or(false);
+
+  let mut engine = build_engine_with_config(raw_cfg.font_dir.as_deref(), project_cfg.as_ref())?;
+  let cfg = ResolvedWatchConfig {
+    input_count: raw_cfg.inputs.len(),
+    out_dir,
+    stem_override: raw_cfg.stem_override,
+    want_svg,
+    want_png,
+    want_pdf,
+    want_pptx,
+    themes_arg,
+    scale,
+    debounce: raw_cfg.debounce,
+    strict,
+    json_output: raw_cfg.json_output,
+    project_cfg,
   };
 
   fs::create_dir_all(&cfg.out_dir).map_err(|e| e.to_string())?;
 
-  let mut targets = Vec::with_capacity(cfg.inputs.len());
+  let mut targets = Vec::with_capacity(raw_cfg.inputs.len());
   let mut seen_paths = HashSet::new();
-  for input in &cfg.inputs {
+  for input in &raw_cfg.inputs {
     let target = resolve_watched_target(input)?;
     if seen_paths.insert(target.canonical_path.clone()) {
       targets.push(target);
     }
   }
 
-  let mut engine = build_engine(cfg.font_dir.as_deref())?;
   let render_target =
     RenderTarget::from_outputs(cfg.want_svg || cfg.want_pptx, cfg.want_png || cfg.want_pdf);
 
@@ -169,14 +240,16 @@ pub(crate) fn cmd_watch(args: &[String]) -> Result<ExitCode, String> {
 
 fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
   let mut inputs: Vec<String> = Vec::new();
-  let mut out_dir = PathBuf::from(".");
+  let mut out_dir: Option<PathBuf> = None;
   let mut font_dir: Option<PathBuf> = None;
+  let mut config_path: Option<PathBuf> = None;
+  let mut no_config = false;
   let mut stem_override: Option<String> = None;
-  let mut formats_arg = String::from("svg");
-  let mut themes_arg = String::from("doc");
-  let mut scale = 2.0_f32;
+  let mut formats_arg: Option<String> = None;
+  let mut themes_arg: Option<String> = None;
+  let mut scale: Option<f32> = None;
   let mut debounce_ms = DEFAULT_DEBOUNCE_MS;
-  let mut strict = false;
+  let mut strict: Option<bool> = None;
   let mut json_output = false;
 
   let mut i = 0;
@@ -184,13 +257,15 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw watch <INPUT>... [--out-dir DIR] [--font-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--debounce-ms 10..=10000] [--strict] [--json]"
+          "Usage: specdraw watch <INPUT>... [--out-dir DIR] [--font-dir DIR] [--config PATH|--no-config] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--debounce-ms 10..=10000] [--strict|--no-strict] [--json]"
         );
         return Ok(None);
       }
       "--out-dir" | "-o" => {
         i += 1;
-        out_dir = PathBuf::from(args.get(i).ok_or("--out-dir requires a path")?);
+        out_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--out-dir requires a path")?,
+        ));
       }
       "--font-dir" => {
         i += 1;
@@ -198,20 +273,31 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
           args.get(i).ok_or("--font-dir requires a directory path")?,
         ));
       }
+      "--config" => {
+        i += 1;
+        config_path = Some(PathBuf::from(
+          args.get(i).ok_or("--config requires a file path")?,
+        ));
+      }
+      "--no-config" => no_config = true,
       "--stem" => {
         i += 1;
         stem_override = Some(args.get(i).ok_or("--stem requires a name")?.clone());
       }
       "--formats" | "-f" => {
         i += 1;
-        formats_arg = args.get(i).ok_or("--formats requires a list")?.clone();
+        let val = args.get(i).ok_or("--formats requires a list")?.clone();
+        parse_formats_arg(&val)?;
+        formats_arg = Some(val);
       }
       "--themes" | "-t" => {
         i += 1;
-        themes_arg = args
+        let val = args
           .get(i)
           .ok_or("--themes requires doc|light|dark|both|blueprint|academic|sketch|all")?
           .clone();
+        validate_themes_arg(&val)?;
+        themes_arg = Some(val);
       }
       "--scale" => {
         i += 1;
@@ -219,7 +305,7 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
         let parsed = raw_s
           .parse::<f32>()
           .map_err(|_| format!("invalid --scale '{raw_s}'"))?;
-        scale = validate_export_scale(parsed)?;
+        scale = Some(validate_export_scale(parsed)?);
       }
       "--debounce-ms" => {
         i += 1;
@@ -234,7 +320,8 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
         }
         debounce_ms = parsed;
       }
-      "--strict" => strict = true,
+      "--strict" => strict = Some(true),
+      "--no-strict" => strict = Some(false),
       "--json" => json_output = true,
       "-" => {
         return Err("stdin (`-`) cannot be watched; pass one or more file paths".into());
@@ -254,18 +341,14 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
     return Err("--stem cannot be used with multiple inputs in `watch`".into());
   }
 
-  let (want_svg, want_png, want_pdf, want_pptx) = parse_formats_arg(&formats_arg)?;
-  validate_themes_arg(&themes_arg)?;
-
   Ok(Some(WatchConfig {
     inputs,
     out_dir,
     font_dir,
+    config_path,
+    no_config,
     stem_override,
-    want_svg,
-    want_png,
-    want_pdf,
-    want_pptx,
+    formats_arg,
     themes_arg,
     scale,
     debounce: Duration::from_millis(debounce_ms),
@@ -338,7 +421,7 @@ fn take_due_paths(pending: &mut HashMap<PathBuf, Instant>, now: Instant) -> Vec<
 fn render_watched_target(
   engine: &mut Engine,
   target: &WatchedTarget,
-  cfg: &WatchConfig,
+  cfg: &ResolvedWatchConfig,
   render_target: RenderTarget,
   trigger: &'static str,
 ) -> serde_json::Value {
@@ -370,7 +453,7 @@ fn render_watched_target(
     }
   };
 
-  let doc = match Document::parse(&raw) {
+  let mut doc = match Document::parse(&raw) {
     Ok(d) => d,
     Err(err) => {
       return json!({
@@ -383,6 +466,9 @@ fn render_watched_target(
       });
     }
   };
+  if let Some(pcfg) = cfg.project_cfg.as_ref() {
+    pcfg.config.apply_to_document(&mut doc, Some(&raw));
+  }
 
   let ir_report = doc.validate();
   if !ir_report.ok || (cfg.strict && ir_report.warning_count > 0) {
@@ -412,7 +498,7 @@ fn render_watched_target(
 
   let stem = if let Some(explicit) = &cfg.stem_override {
     explicit.clone()
-  } else if cfg.inputs.len() > 1 {
+  } else if cfg.input_count > 1 {
     batch_output_stem(&doc, &target.display)
   } else {
     doc.meta.slug.clone()
@@ -543,9 +629,10 @@ mod tests {
     .expect("valid watch args")
     .expect("not help");
     assert_eq!(cfg.inputs, vec!["a.yaml"]);
-    assert!(cfg.want_svg && cfg.want_png && !cfg.want_pdf);
+    assert_eq!(cfg.formats_arg.as_deref(), Some("svg,png"));
     assert_eq!(cfg.debounce, Duration::from_millis(80));
-    assert!(cfg.strict && cfg.json_output);
+    assert_eq!(cfg.strict, Some(true));
+    assert!(cfg.json_output);
   }
 
   #[test]

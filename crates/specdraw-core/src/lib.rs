@@ -3,6 +3,7 @@
 //! Designed with zero GUI/Dioxus dependencies so the exact same layout, routing,
 //! linting, and SVG rendering pipeline runs in CLI, Desktop Studio, and `wasm32`.
 
+pub mod config;
 pub mod convert;
 pub mod diagnostics;
 pub mod diff;
