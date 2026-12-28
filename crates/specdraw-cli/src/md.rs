@@ -13,9 +13,11 @@ use std::process::ExitCode;
 use serde_json::{Value, json};
 use specdraw_core::diagnostics::ValidationReport;
 use specdraw_core::ir::{Document, syntax_error_report};
-use specdraw_core::render::{Engine, RenderTarget};
+use specdraw_core::render::RenderTarget;
 
-use crate::{resolve_theme_variants, validate_themes_arg};
+use crate::{
+  build_engine_with_config, load_project_config, resolve_theme_variants, validate_themes_arg,
+};
 
 const MANAGED_BEGIN_PREFIX: &str = "<!-- specdraw:begin ";
 const MANAGED_END_MARKER: &str = "<!-- specdraw:end -->";
@@ -44,11 +46,14 @@ impl EmbedMode {
 struct MdConfig {
   inputs: Vec<String>,
   out_dir: Option<PathBuf>,
-  themes_arg: String,
-  embed_mode: EmbedMode,
+  font_dir: Option<PathBuf>,
+  config_path: Option<PathBuf>,
+  no_config: bool,
+  themes_arg: Option<String>,
+  embed_mode: Option<EmbedMode>,
   write_md: bool,
   check_only: bool,
-  strict: bool,
+  explicit_strict: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -101,7 +106,41 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
     return Ok(ExitCode::SUCCESS);
   }
 
-  let mut engine = Engine::bundled();
+  let project_cfg = load_project_config(
+    cfg.config_path.as_deref(),
+    cfg.no_config,
+    cfg.inputs.first().map(String::as_str),
+  )?;
+  let effective_out_dir = cfg
+    .out_dir
+    .clone()
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.resolved_md_out_dir()));
+  let effective_themes_default = cfg
+    .themes_arg
+    .clone()
+    .or_else(|| {
+      project_cfg
+        .as_ref()
+        .and_then(|c| c.config.md.themes.clone())
+    })
+    .unwrap_or_else(|| String::from("both"));
+  validate_themes_arg(&effective_themes_default)?;
+  let effective_embed_default = match cfg.embed_mode {
+    Some(m) => m,
+    None => match project_cfg
+      .as_ref()
+      .and_then(|c| c.config.md.embed.as_deref())
+    {
+      Some(raw) => EmbedMode::parse(raw)?,
+      None => EmbedMode::Picture,
+    },
+  };
+  let effective_strict = cfg
+    .explicit_strict
+    .or_else(|| project_cfg.as_ref().and_then(|c| c.config.strict))
+    .unwrap_or(cfg.check_only);
+
+  let mut engine = build_engine_with_config(cfg.font_dir.as_deref(), project_cfg.as_ref())?;
   let mut file_reports: Vec<Value> = Vec::with_capacity(md_files.len());
   let mut blocks_total = 0usize;
   let mut rendered_count = 0usize;
@@ -138,7 +177,7 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
       let effective_themes = fence
         .meta_theme
         .as_deref()
-        .unwrap_or(cfg.themes_arg.as_str());
+        .unwrap_or(effective_themes_default.as_str());
       if let Err(err) = validate_themes_arg(effective_themes) {
         file_ok = false;
         all_ok = false;
@@ -152,7 +191,7 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
         continue;
       }
 
-      let doc = match Document::parse(&fence.body) {
+      let mut doc = match Document::parse(&fence.body) {
         Ok(d) => d,
         Err(err) => {
           let mut rep = syntax_error_report(&fence.body, &err);
@@ -169,9 +208,12 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
           continue;
         }
       };
+      if let Some(pcfg) = project_cfg.as_ref() {
+        pcfg.config.apply_to_document(&mut doc, Some(&fence.body));
+      }
 
       let slug = resolve_block_slug(fence, &doc, md_stem, block_idx + 1);
-      let block_out_dir = resolve_block_out_dir(md_parent, cfg.out_dir.as_deref(), fence);
+      let block_out_dir = resolve_block_out_dir(md_parent, effective_out_dir.as_deref(), fence);
       let canonical_out_dir = canonicalize_best_effort(&block_out_dir);
       let target_key = (canonical_out_dir, slug.clone());
       if let Some(prev_source) = used_targets.insert(
@@ -195,7 +237,7 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
       }
 
       let variants = resolve_theme_variants(effective_themes, doc.theme.preset)?;
-      let embed_mode = fence.meta_embed.unwrap_or(cfg.embed_mode);
+      let embed_mode = fence.meta_embed.unwrap_or(effective_embed_default);
       let content_hash = compute_block_hash(&fence.body, effective_themes);
 
       let expected_files: Vec<(
@@ -230,7 +272,7 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
 
       if cfg.check_only {
         let report = engine.validate(&doc);
-        let lint_ok = report.ok && (!cfg.strict || report.warning_count == 0);
+        let lint_ok = report.ok && (!effective_strict || report.warning_count == 0);
         let embed_stale = existing_managed
           .as_ref()
           .is_some_and(|span| span.existing_text != expected_embed);
@@ -285,9 +327,9 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
       let mut block_status = "up_to_date";
       let mut last_report: Option<ValidationReport> = None;
 
-      if !svgs_fresh || cfg.strict {
+      if !svgs_fresh || effective_strict {
         let ir_report = doc.validate();
-        if !ir_report.ok || (cfg.strict && ir_report.warning_count > 0) {
+        if !ir_report.ok || (effective_strict && ir_report.warning_count > 0) {
           file_ok = false;
           all_ok = false;
           failed_count += 1;
@@ -304,7 +346,7 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
       }
 
       if svgs_fresh {
-        if cfg.strict {
+        if effective_strict {
           let rep = engine.validate(&doc);
           if !rep.ok || rep.warning_count > 0 {
             file_ok = false;
@@ -333,7 +375,8 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
           let rendered = engine
             .render_with_target(&themed, RenderTarget::BrowserOnly)
             .map_err(|e| e.to_string())?;
-          let passed = rendered.report.ok && (!cfg.strict || rendered.report.warning_count == 0);
+          let passed =
+            rendered.report.ok && (!effective_strict || rendered.report.warning_count == 0);
           last_report = Some(rendered.report);
           if !passed {
             variant_ok = false;
@@ -456,8 +499,11 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
 fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
   let mut inputs: Vec<String> = Vec::new();
   let mut out_dir: Option<PathBuf> = None;
-  let mut themes_arg = String::from("both");
-  let mut embed_mode = EmbedMode::Picture;
+  let mut font_dir: Option<PathBuf> = None;
+  let mut config_path: Option<PathBuf> = None;
+  let mut no_config = false;
+  let mut themes_arg: Option<String> = None;
+  let mut embed_mode: Option<EmbedMode> = None;
   let mut write_md = false;
   let mut check_only = false;
   let mut explicit_strict: Option<bool> = None;
@@ -467,7 +513,7 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw md <PATH|DIR>... [--out-dir DIR] [--themes both|doc|light|dark|blueprint|academic|sketch|all] [--embed picture|dioxuspress|markdown] [--write] [--check] [--strict] [--json]"
+          "Usage: specdraw md <PATH|DIR>... [--out-dir DIR] [--font-dir DIR] [--config PATH|--no-config] [--themes both|doc|light|dark|blueprint|academic|sketch|all] [--embed picture|dioxuspress|markdown] [--write] [--check] [--strict|--no-strict] [--json]"
         );
         return Ok(None);
       }
@@ -477,19 +523,34 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
           args.get(i).ok_or("--out-dir requires a directory path")?,
         ));
       }
+      "--font-dir" => {
+        i += 1;
+        font_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
+      }
+      "--config" => {
+        i += 1;
+        config_path = Some(PathBuf::from(
+          args.get(i).ok_or("--config requires a file path")?,
+        ));
+      }
+      "--no-config" => no_config = true,
       "--themes" | "-t" => {
         i += 1;
-        themes_arg = args
+        let val = args
           .get(i)
           .ok_or("--themes requires both|doc|light|dark|blueprint|academic|sketch|all")?
           .clone();
+        validate_themes_arg(&val)?;
+        themes_arg = Some(val);
       }
       "--embed" => {
         i += 1;
         let val = args
           .get(i)
           .ok_or("--embed requires picture, dioxuspress, or markdown")?;
-        embed_mode = EmbedMode::parse(val)?;
+        embed_mode = Some(EmbedMode::parse(val)?);
       }
       "--write" | "-w" => write_md = true,
       "--check" => check_only = true,
@@ -510,18 +571,18 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
   if write_md && check_only {
     return Err("cannot combine `--write` and `--check` in `md`".into());
   }
-  validate_themes_arg(&themes_arg)?;
-
-  let strict = explicit_strict.unwrap_or(check_only);
 
   Ok(Some(MdConfig {
     inputs,
     out_dir,
+    font_dir,
+    config_path,
+    no_config,
     themes_arg,
     embed_mode,
     write_md,
     check_only,
-    strict,
+    explicit_strict,
   }))
 }
 

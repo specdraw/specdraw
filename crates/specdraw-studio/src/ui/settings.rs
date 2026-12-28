@@ -61,6 +61,8 @@ pub(crate) fn SettingsDialog() -> Element {
   let mut export_scale = ctx.export_scale;
   let mut export_themes = ctx.export_themes;
   let cur_editor_prefs = (ctx.editor_prefs)();
+  let initial_font_dir = cur_editor_prefs.custom_font_dir.clone();
+  let mut font_dir_draft = use_signal(move || initial_font_dir);
   let locale = cur_editor_prefs.effective_locale_with_system(ctx.system_locale);
   let recent_snapshot = (ctx.recent_files)();
   let prefs_path_display = ctx
@@ -425,6 +427,52 @@ pub(crate) fn SettingsDialog() -> Element {
                   on_checked_change: move |v| ctx.set_mermaid_enhance_pref(v),
                 }
               }
+              div {
+                class: "flex flex-col gap-1.5 pt-1",
+                label {
+                  class: "studio-settings-row-title",
+                  r#for: "settings-custom-font-dir-input",
+                  {locale.t("Custom Diagram Font Directory", "图表自定义字体目录")}
+                }
+                span {
+                  class: "studio-settings-row-desc",
+                  {locale.t("Optional folder containing .ttf/.otf/.ttc fonts (Traditional Chinese, Japanese, math, or brand fonts). Leave empty for deterministic bundled fonts.", "可选填写包含 .ttf/.otf/.ttc 字体的本地目录（按需扩展繁体中文、日文、生僻字或品牌字体）；留空则仅使用内置 SIL OFL 确定性字体。")}
+                }
+                div {
+                  class: "flex items-center gap-1.5",
+                  Input {
+                    id: "settings-custom-font-dir-input",
+                    value: font_dir_draft(),
+                    placeholder: locale.t("/path/to/fonts", "/path/to/fonts").to_owned(),
+                    size: InputSize::Sm,
+                    "data-testid": "input-settings-font-dir",
+                    "aria-label": locale.t("Custom Diagram Font Directory", "图表自定义字体目录"),
+                    on_value_change: move |v: String| font_dir_draft.set(v),
+                  }
+                  Button {
+                    variant: ButtonVariant::Outline,
+                    size: ButtonSize::Xs,
+                    "data-testid": "btn-settings-apply-font-dir",
+                    onclick: move |_| {
+                      let next_dir = font_dir_draft.peek().clone();
+                      ctx.apply_custom_font_dir(next_dir);
+                    },
+                    {locale.t("Apply", "应用")}
+                  }
+                  if !cur_editor_prefs.custom_font_dir.is_empty() {
+                    Button {
+                      variant: ButtonVariant::Ghost,
+                      size: ButtonSize::Xs,
+                      "data-testid": "btn-settings-clear-font-dir",
+                      onclick: move |_| {
+                        font_dir_draft.set(String::new());
+                        ctx.apply_custom_font_dir(String::new());
+                      },
+                      {locale.t("Clear", "清空")}
+                    }
+                  }
+                }
+              }
             }
 
             // Group 4: Export & Data
@@ -555,6 +603,10 @@ pub(crate) fn SettingsDialog() -> Element {
                   "data-testid": "btn-settings-reset-all",
                   onclick: move |_| {
                     let defaults = StudioPreferences::default();
+                    if !cur_editor_prefs.custom_font_dir.is_empty() {
+                      font_dir_draft.set(String::new());
+                      ctx.apply_custom_font_dir(String::new());
+                    }
                     ctx.apply_editor_prefs(defaults.clone());
                     show_grid.set(defaults.show_grid);
                     flow_mode.set(defaults.default_flow_mode);

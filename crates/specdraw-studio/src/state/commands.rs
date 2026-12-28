@@ -318,6 +318,13 @@ impl StudioWorkspace {
         Some("⌫"),
       ),
       mk(
+        "cmd:auto-fix",
+        "Actions",
+        "Auto-Fix Safe Lint Issues",
+        "一键自动修复质检告警",
+        None,
+      ),
+      mk(
         "cmd:prune-orphans",
         "Actions",
         "Prune Orphan Overrides",

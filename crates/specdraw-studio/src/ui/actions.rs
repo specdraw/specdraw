@@ -13,6 +13,7 @@ use specdraw_core::ir::{
 };
 
 use crate::clipboard;
+use crate::fonts::build_custom_font_face_css;
 use crate::highlight;
 use crate::i18n::{self, UiLocale};
 use crate::preferences::{StudioPreferences, save_studio_preferences_to};
@@ -28,7 +29,7 @@ use crate::state::{
   BuiltInSample, EntityKind, EntitySelection, ExportOptions, ExportThemeMode, FlowPreviewMode,
   NewEdgeStyle, NodeAlignKind, NodeDistributeAxis, NoticeLevel, ReloadOutcome, SingleExportFormat,
   SourceFormat, StudioNotice, StudioWorkspace, default_expanded_outline_ids,
-  export_bundle_with_engine, export_single_file_with_engine, run_in_export_thread,
+  export_bundle_with_engine, export_single_file_with_engine, run_in_export_thread_with_font_dir,
 };
 use crate::ui::widgets::{focus_connect_select, focus_entity_label_input, toggle_zen_panels};
 use crate::ui::{CanvasContextMenuState, PendingReplaceAction, StudioCtx};
@@ -44,6 +45,75 @@ impl StudioCtx {
     editor_prefs.set(clean.clone());
     if let Some(store) = prefs_store_sig.peek().as_deref() {
       let _ = save_studio_preferences_to(store, &clean);
+    }
+  }
+
+  pub fn apply_custom_font_dir(mut self, raw_dir: String) {
+    let mut ctx = self;
+    let mut workspace = ctx.workspace;
+    let mut editor_prefs = ctx.editor_prefs;
+    let mut custom_font_css = ctx.custom_font_css;
+    let loc = ctx.cur_locale();
+    let trimmed = raw_dir.trim();
+
+    if trimmed.is_empty() {
+      let res = workspace.write().set_custom_font_dir(None);
+      match res {
+        Ok(_) => {
+          custom_font_css.set(String::new());
+          let mut updated = editor_prefs.peek().clone();
+          updated.custom_font_dir.clear();
+          ctx.apply_editor_prefs(updated);
+          ctx.push_notice(
+            loc.t("Bundled Fonts Restored", "已恢复内置字体"),
+            loc
+              .t(
+                "Diagram text rendering reverted to deterministic bundled SIL OFL fonts.",
+                "图表排版已恢复为默认确定性内置 SIL OFL 字体。",
+              )
+              .to_owned(),
+            NoticeLevel::Info,
+          );
+        }
+        Err(err) => ctx.push_notice(
+          loc.t("Font Reset Error", "恢复字体失败"),
+          err,
+          NoticeLevel::Error,
+        ),
+      }
+      return;
+    }
+
+    let path = PathBuf::from(trimmed);
+    let css_res = build_custom_font_face_css(&path);
+    let ws_res = workspace.write().set_custom_font_dir(Some(&path));
+    match (ws_res, css_res) {
+      (Ok(loaded_count), Ok((css, _))) => {
+        custom_font_css.set(css);
+        let mut updated = editor_prefs.peek().clone();
+        updated.custom_font_dir = trimmed.to_owned();
+        ctx.apply_editor_prefs(updated);
+        ctx.push_notice(
+          loc.t("Custom Fonts Loaded", "已加载自定义字体"),
+          if loc.is_zh() {
+            format!(
+              "已从 {} 加载 {loaded_count} 个字体文件并刷新画布。",
+              path.display()
+            )
+          } else {
+            format!(
+              "Loaded {loaded_count} font file(s) from {} and refreshed preview.",
+              path.display()
+            )
+          },
+          NoticeLevel::Success,
+        );
+      }
+      (Err(err), _) | (_, Err(err)) => ctx.push_notice(
+        loc.t("Custom Font Directory Error", "自定义字体目录无效"),
+        err,
+        NoticeLevel::Error,
+      ),
     }
   }
 
@@ -1039,6 +1109,77 @@ impl StudioCtx {
     }
   }
 
+  pub fn do_auto_fix(mut self) {
+    let mut ctx = self;
+    let mut workspace = ctx.workspace;
+    let mut stage_size = ctx.stage_size;
+    let mut editor_draft = ctx.editor_draft;
+    let mut last_synced_source = ctx.last_synced_source;
+    let mut expanded_outline = ctx.expanded_outline;
+
+    let loc = ctx.cur_locale();
+    let res = workspace.write().auto_fix_document();
+    match res {
+      Ok(fixes) if !fixes.is_empty() => {
+        let (vw, vh) = *stage_size.peek();
+        let (next_cam, next_raw, next_outline) = {
+          let ws = workspace.read();
+          let cam = ViewportCamera::fit_stage(
+            f64::from(ws.rendered.width),
+            f64::from(ws.rendered.height),
+            vw,
+            vh,
+          );
+          (
+            cam,
+            ws.raw_source.clone(),
+            default_expanded_outline_ids(&ws.outline),
+          )
+        };
+        workspace.write().camera = next_cam;
+        editor_draft.set(next_raw.clone());
+        last_synced_source.set(next_raw);
+        expanded_outline.set(next_outline);
+        ctx.sync_camera_to_js(next_cam);
+        ctx.sync_peers_to_js(&workspace.read());
+        let first_desc = fixes
+          .first()
+          .map(|f| f.description.as_str())
+          .unwrap_or_default();
+        ctx.push_notice(
+          loc.t("Auto-Fix Applied", "自动修复已应用"),
+          if loc.is_zh() {
+            format!(
+              "已应用 {} 项安全修复（{first_desc}）；按 ⌘Z 可一键撤销。",
+              fixes.len()
+            )
+          } else {
+            format!(
+              "Applied {} safe fix(es) ({first_desc}). Press ⌘Z to undo.",
+              fixes.len()
+            )
+          },
+          NoticeLevel::Success,
+        );
+      }
+      Ok(_) => ctx.push_notice(
+        loc.t("No Auto-Fixes Needed", "无需自动修复"),
+        loc
+          .t(
+            "No safe automatic fixes apply to the current diagnostics.",
+            "当前告警暂无可自动应用的安全修复项。",
+          )
+          .to_owned(),
+        NoticeLevel::Info,
+      ),
+      Err(err) => ctx.push_notice(
+        loc.t("Auto-Fix Failed", "自动修复失败"),
+        err,
+        NoticeLevel::Error,
+      ),
+    }
+  }
+
   pub fn do_convert_flowchart_to_arch(mut self) {
     let mut ctx = self;
     let mut workspace = ctx.workspace;
@@ -1965,7 +2106,10 @@ impl StudioCtx {
       return;
     }
     let scale = *export_scale.peek();
-    let doc = workspace.peek().doc.clone();
+    let (doc, font_dir) = {
+      let ws = workspace.peek();
+      (ws.effective_render_doc(), ws.effective_font_dir())
+    };
     let label = if loc.is_zh() {
       format!("正在拷贝 {scale:.0}× PNG…")
     } else {
@@ -1975,13 +2119,15 @@ impl StudioCtx {
 
     spawn(async move {
       #[cfg(target_os = "macos")]
-      let res =
-        run_in_export_thread(move |engine| render_clipboard_png_with_engine(engine, &doc, scale))
-          .await;
+      let res = run_in_export_thread_with_font_dir(font_dir, move |engine| {
+        render_clipboard_png_with_engine(engine, &doc, scale)
+      })
+      .await;
       #[cfg(not(target_os = "macos"))]
-      let res =
-        run_in_export_thread(move |engine| render_clipboard_rgba_with_engine(engine, &doc, scale))
-          .await;
+      let res = run_in_export_thread_with_font_dir(font_dir, move |engine| {
+        render_clipboard_rgba_with_engine(engine, &doc, scale)
+      })
+      .await;
 
       export_in_progress.set(None);
       let loc = ctx.cur_locale();
@@ -2175,12 +2321,12 @@ impl StudioCtx {
           format!("Exporting {}…", format.label())
         };
         export_in_progress.set(Some(label));
-        let (doc, cached_svg) = {
+        let (doc, cached_svg, font_dir) = {
           let ws = workspace.peek();
           let svg = (format == SingleExportFormat::Svg).then(|| ws.rendered.svg.clone());
-          (ws.doc.clone(), svg)
+          (ws.effective_render_doc(), svg, ws.effective_font_dir())
         };
-        let res = run_in_export_thread(move |engine| {
+        let res = run_in_export_thread_with_font_dir(font_dir, move |engine| {
           export_single_file_with_engine(
             engine,
             &doc,
@@ -2254,14 +2400,19 @@ impl StudioCtx {
       png_scale: *export_scale.peek(),
       themes: *export_themes.peek(),
     };
-    let doc = workspace.peek().doc.clone();
+    let (doc, font_dir) = {
+      let ws = workspace.peek();
+      (ws.effective_render_doc(), ws.effective_font_dir())
+    };
     let label = loc.t("Exporting bundle…", "正在后台批量导出…").to_owned();
     export_in_progress.set(Some(label));
 
     spawn(async move {
       let out_dir = opts.output_dir.clone();
-      let res =
-        run_in_export_thread(move |engine| export_bundle_with_engine(engine, &doc, &opts)).await;
+      let res = run_in_export_thread_with_font_dir(font_dir, move |engine| {
+        export_bundle_with_engine(engine, &doc, &opts)
+      })
+      .await;
       export_in_progress.set(None);
       let loc = ctx.cur_locale();
       match res {
@@ -2410,6 +2561,7 @@ impl StudioCtx {
           ctx.do_delete_entity(sel);
         }
       }
+      "cmd:auto-fix" => ctx.do_auto_fix(),
       "cmd:prune-orphans" => ctx.do_prune_orphans(),
       "cmd:reset-overrides" => ctx.do_reset_overrides(),
       _ => {}

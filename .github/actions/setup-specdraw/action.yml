@@ -1,0 +1,94 @@
+name: Setup SpecDraw CLI
+description: Install prebuilt single-binary SpecDraw CLI from GitHub Releases with SHA-256 verification and add it to PATH.
+
+branding:
+  icon: layers
+  color: blue
+
+inputs:
+  version:
+    description: Release tag to install (e.g. v0.11.2, 0.11.2, or latest).
+    required: false
+    default: latest
+  install-dir:
+    description: Target directory for the specdraw binary (defaults to RUNNER_TEMP/specdraw-bin).
+    required: false
+    default: ""
+  verify-checksum:
+    description: Verify SHA-256 checksum against release SHA256SUMS.txt (true or false).
+    required: false
+    default: "true"
+  repo:
+    description: GitHub repository providing SpecDraw release archives.
+    required: false
+    default: specdraw/specdraw
+
+outputs:
+  bin-path:
+    description: Absolute path to the installed specdraw binary.
+    value: ${{ steps.install-unix.outputs.bin-path || steps.install-windows.outputs.bin-path }}
+  version:
+    description: Reported `specdraw --version` output.
+    value: ${{ steps.install-unix.outputs.version || steps.install-windows.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install SpecDraw CLI (Linux / macOS)
+      id: install-unix
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_INSTALL_DIR: ${{ inputs.install-dir }}
+        INPUT_VERIFY_CHECKSUM: ${{ inputs.verify-checksum }}
+        INPUT_REPO: ${{ inputs.repo }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        INSTALL_DIR="${INPUT_INSTALL_DIR:-${RUNNER_TEMP}/specdraw-bin}"
+        ARGS=(--version "${INPUT_VERSION}" --install-dir "${INSTALL_DIR}")
+        if [[ "${INPUT_VERIFY_CHECKSUM}" == "false" || "${INPUT_VERIFY_CHECKSUM}" == "0" ]]; then
+          ARGS+=(--no-verify)
+        fi
+        SPECDRAW_REPO="${INPUT_REPO}" sh "${ACTION_PATH}/../../../scripts/install.sh" "${ARGS[@]}"
+        echo "${INSTALL_DIR}" >> "${GITHUB_PATH}"
+        BIN_PATH="${INSTALL_DIR}/specdraw"
+        BIN_VER="$("${BIN_PATH}" --version)"
+        {
+          echo "bin-path=${BIN_PATH}"
+          echo "version=${BIN_VER}"
+        } >> "${GITHUB_OUTPUT}"
+
+    - name: Install SpecDraw CLI (Windows)
+      id: install-windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_INSTALL_DIR: ${{ inputs.install-dir }}
+        INPUT_VERIFY_CHECKSUM: ${{ inputs.verify-checksum }}
+        INPUT_REPO: ${{ inputs.repo }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $installDir = if ([string]::IsNullOrWhiteSpace($env:INPUT_INSTALL_DIR)) {
+          Join-Path $env:RUNNER_TEMP 'specdraw-bin'
+        } else {
+          $env:INPUT_INSTALL_DIR
+        }
+        $env:SPECDRAW_REPO = $env:INPUT_REPO
+        $scriptPath = Join-Path $env:ACTION_PATH '..\..\..\scripts\install.ps1'
+        $params = @{
+          Version    = $env:INPUT_VERSION
+          InstallDir = $installDir
+        }
+        if ($env:INPUT_VERIFY_CHECKSUM -eq 'false' -or $env:INPUT_VERIFY_CHECKSUM -eq '0') {
+          $params['NoVerify'] = $true
+        }
+        & $scriptPath @params
+        Add-Content -Path $env:GITHUB_PATH -Value $installDir
+        $binPath = Join-Path $installDir 'specdraw.exe'
+        $binVer = (& $binPath --version) | Out-String
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "bin-path=$binPath"
+        Add-Content -Path $env:GITHUB_OUTPUT -Value ("version=" + $binVer.Trim())

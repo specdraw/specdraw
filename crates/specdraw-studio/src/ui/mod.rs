@@ -176,6 +176,7 @@ pub(crate) struct StudioCtx {
   pub system_locale: UiLocale,
   pub editor_prefs: Signal<StudioPreferences>,
   pub prefs_store_sig: Signal<Option<PathBuf>>,
+  pub custom_font_css: Signal<String>,
   pub left_collapsed: Signal<bool>,
   pub right_collapsed: Signal<bool>,
   pub zen_restore: Signal<Option<(bool, bool)>>,

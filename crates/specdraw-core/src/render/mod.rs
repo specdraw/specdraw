@@ -1919,6 +1919,304 @@ diagram:
 
   #[cfg(feature = "bundled-fonts")]
   #[test]
+  fn s22_6_stress_corpus_geometric_baseline_lock() {
+    use std::collections::HashMap;
+    use std::path::Path;
+
+    // Deterministic geometric quality ceilings across all 27 stress fixtures:
+    // `(filename, max_crossings, max_bends, max_edge_length_px, max_canvas_area_px2)`.
+    // Any future layout/routing change that worsens crossings, bends, edge length (>2%),
+    // or canvas area (>2%) fails CI immediately.
+    const STRESS_BASELINES: &[(&str, usize, usize, u64, u64)] = &[
+      (
+        "01-arch-cjk-dense-microservices.specdraw.yaml",
+        1,
+        30,
+        5_544,
+        1_322_048,
+      ),
+      (
+        "02-arch-multi-corridor-mesh.specdraw.yaml",
+        4,
+        20,
+        3_232,
+        734_400,
+      ),
+      (
+        "03-arch-hybrid-cloud-ai-stack.specdraw.yaml",
+        1,
+        14,
+        2_160,
+        1_071_840,
+      ),
+      (
+        "04-c4-nested-enterprise-banking.specdraw.yaml",
+        0,
+        12,
+        3_558,
+        2_668_500,
+      ),
+      (
+        "05-c4-lr-platform-topology.specdraw.yaml",
+        0,
+        10,
+        2_504,
+        1_590_096,
+      ),
+      (
+        "06-c4-component-deep-pipeline.specdraw.yaml",
+        0,
+        18,
+        2_052,
+        1_693_440,
+      ),
+      (
+        "07-flow-nested-subgraphs-3level.specdraw.yaml",
+        1,
+        18,
+        2_616,
+        1_783_340,
+      ),
+      (
+        "08-flow-lr-ci-cd-multi-retry.specdraw.yaml",
+        3,
+        40,
+        6_078,
+        1_940_992,
+      ),
+      (
+        "09-flow-dense-order-saga.specdraw.yaml",
+        0,
+        20,
+        2_582,
+        1_005_280,
+      ),
+      (
+        "10-seq-nested-fragments-oauth.specdraw.yaml",
+        0,
+        0,
+        0,
+        2_705_184,
+      ),
+      (
+        "11-seq-long-cjk-payment-clearing.specdraw.yaml",
+        0,
+        0,
+        0,
+        2_884_752,
+      ),
+      (
+        "12-seq-distributed-2pc-recovery.specdraw.yaml",
+        0,
+        0,
+        0,
+        1_862_208,
+      ),
+      (
+        "13-mindmap-deep-4level-balanced.specdraw.yaml",
+        3,
+        13,
+        4_297,
+        1_147_999,
+      ),
+      (
+        "14-mindmap-right-collapsed-rfc.specdraw.yaml",
+        0,
+        12,
+        1_709,
+        711_392,
+      ),
+      (
+        "15-mindmap-left-knowledge-graph.specdraw.yaml",
+        1,
+        8,
+        1_862,
+        662_640,
+      ),
+      ("16-class-nested-ddd.specdraw.yaml", 0, 12, 2_472, 1_938_200),
+      (
+        "17-class-lr-plugin-architecture.specdraw.yaml",
+        0,
+        10,
+        2_372,
+        1_526_517,
+      ),
+      (
+        "18-class-dense-inheritance-diamond.specdraw.yaml",
+        3,
+        16,
+        2_479,
+        744_192,
+      ),
+      (
+        "19-er-multi-domain-ecommerce.specdraw.yaml",
+        1,
+        14,
+        3_067,
+        2_056_080,
+      ),
+      (
+        "20-er-lr-analytics-star-schema.specdraw.yaml",
+        0,
+        10,
+        1_595,
+        1_066_400,
+      ),
+      (
+        "21-er-self-ref-and-polymorphic.specdraw.yaml",
+        0,
+        8,
+        844,
+        816_352,
+      ),
+      (
+        "22-state-nested-composite-regions.specdraw.yaml",
+        0,
+        20,
+        2_896,
+        1_541_772,
+      ),
+      (
+        "23-state-lr-tcp-connection-fsm.specdraw.yaml",
+        0,
+        34,
+        8_495,
+        1_402_632,
+      ),
+      (
+        "24-state-cjk-workflow-approval.specdraw.yaml",
+        0,
+        20,
+        2_364,
+        1_056_528,
+      ),
+      (
+        "25-gantt-multi-quarter-platform.specdraw.yaml",
+        4,
+        61,
+        3_810,
+        1_516_032,
+      ),
+      (
+        "26-gantt-weekly-sprint-critical.specdraw.yaml",
+        4,
+        43,
+        1_392,
+        920_192,
+      ),
+      (
+        "27-gantt-daily-incident-migration.specdraw.yaml",
+        1,
+        33,
+        1_266,
+        799_680,
+      ),
+    ];
+
+    let check_budget = |name: &str,
+                        crossings: usize,
+                        bends: usize,
+                        edge_len: u64,
+                        area: u64,
+                        (max_c, max_b, max_len, max_area): (usize, usize, u64, u64)|
+     -> Result<(), String> {
+      if crossings > max_c {
+        return Err(format!("{name}: crossings regressed {crossings} > {max_c}"));
+      }
+      if bends > max_b {
+        return Err(format!("{name}: bends regressed {bends} > {max_b}"));
+      }
+      let len_cap = max_len.saturating_add(max_len / 50).saturating_add(8);
+      if edge_len > len_cap {
+        return Err(format!(
+          "{name}: total edge length regressed {edge_len}px > {len_cap}px (baseline {max_len}px)"
+        ));
+      }
+      let area_cap = max_area.saturating_add(max_area / 50);
+      if area > area_cap {
+        return Err(format!(
+          "{name}: canvas area regressed {area}px² > {area_cap}px² (baseline {max_area}px²)"
+        ));
+      }
+      Ok(())
+    };
+
+    // Reverse-verify the regression gate itself turns RED on any metric regression.
+    assert!(check_budget("synthetic", 2, 10, 1000, 100_000, (1, 10, 1000, 100_000)).is_err());
+    assert!(check_budget("synthetic", 1, 11, 1000, 100_000, (1, 10, 1000, 100_000)).is_err());
+    assert!(check_budget("synthetic", 1, 10, 1100, 100_000, (1, 10, 1000, 100_000)).is_err());
+    assert!(check_budget("synthetic", 1, 10, 1000, 110_000, (1, 10, 1000, 100_000)).is_err());
+    assert!(check_budget("synthetic", 1, 10, 1000, 100_000, (1, 10, 1000, 100_000)).is_ok());
+
+    let baseline_map: HashMap<&str, (usize, usize, u64, u64)> = STRESS_BASELINES
+      .iter()
+      .map(|&(name, c, b, l, a)| (name, (c, b, l, a)))
+      .collect();
+
+    let stress_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/stress");
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&stress_dir)
+      .expect("read fixtures/stress directory")
+      .filter_map(|e| e.ok().map(|entry| entry.path()))
+      .filter(|p| {
+        p.file_name()
+          .and_then(|s| s.to_str())
+          .is_some_and(|n| n.ends_with(".specdraw.yaml") || n.ends_with(".specdraw.json"))
+      })
+      .collect();
+    files.sort();
+    assert_eq!(
+      files.len(),
+      STRESS_BASELINES.len(),
+      "every stress fixture must be tracked in STRESS_BASELINES"
+    );
+
+    let mut engine = Engine::bundled();
+    for path in &files {
+      let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .expect("utf8 filename");
+      let budget = *baseline_map
+        .get(name)
+        .unwrap_or_else(|| panic!("missing stress baseline entry for {name}"));
+      let raw = std::fs::read_to_string(path).expect("read stress fixture");
+      let doc = Document::parse(&raw).expect("parse stress fixture");
+      let rendered = engine
+        .render_with_target(&doc, RenderTarget::LintOnly)
+        .expect("render stress fixture");
+      assert!(
+        rendered.report.ok
+          && rendered.report.error_count == 0
+          && rendered.report.warning_count == 0,
+        "{name} failed strict lint: {:?}",
+        rendered.report.diagnostics
+      );
+      let crossings = rendered.report.metrics.crossings.unwrap_or(0);
+      let bends: usize = rendered
+        .scene
+        .edges
+        .iter()
+        .map(|e| e.points.len().saturating_sub(2))
+        .sum();
+      let edge_len = rendered
+        .scene
+        .edges
+        .iter()
+        .flat_map(|e| e.points.windows(2))
+        .map(|w| w[0].distance(w[1]))
+        .sum::<f64>()
+        .max(0.0)
+        .ceil() as u64;
+      let area = u64::from(rendered.width) * u64::from(rendered.height);
+
+      if let Err(msg) = check_budget(name, crossings, bends, edge_len, area, budget) {
+        panic!("stress geometric baseline regression: {msg}");
+      }
+    }
+  }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
   fn s18_2_large_200_node_arch_performance_regression_lock() {
     use crate::ir::{
       ArchDiagram, ArchEdge, ArchLayer, ArchNode, ArchShape, CanvasConfig, Diagram, EdgeKind, Meta,
@@ -2069,5 +2367,73 @@ diagram:
       elapsed_ms < budget_ms,
       "200N/216E arch render exceeded budget: {elapsed_ms:.1}ms >= {budget_ms:.1}ms"
     );
+  }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn inline_sup_sub_renders_cleanly_across_all_nine_diagram_kinds() {
+    let fixtures = [
+      (
+        "arch",
+        include_str!("../../../../fixtures/arch-engine.specdraw.yaml"),
+      ),
+      (
+        "c4",
+        include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml"),
+      ),
+      (
+        "gantt",
+        include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
+      ),
+      (
+        "mindmap",
+        include_str!("../../../../fixtures/mindmap-roadmap.specdraw.yaml"),
+      ),
+      (
+        "sequence",
+        include_str!("../../../../fixtures/sequence-self-heal.specdraw.yaml"),
+      ),
+      (
+        "flowchart",
+        include_str!("../../../../fixtures/flowchart-ecommerce.specdraw.yaml"),
+      ),
+      (
+        "class",
+        include_str!("../../../../fixtures/class-order-domain.specdraw.yaml"),
+      ),
+      (
+        "er",
+        include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
+      ),
+      (
+        "state",
+        include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml"),
+      ),
+    ];
+
+    let mut engine = Engine::bundled();
+    for (name, yaml) in fixtures {
+      let mut doc = Document::from_yaml(yaml).expect("parse golden fixture");
+      doc.meta.title = format!("{} (QK^{{T}} / √d_{{k}})", doc.meta.title);
+      doc.meta.subtitle = Some("L_{total} = O(N^{2})".to_owned());
+
+      let rendered = engine.render(&doc).expect("render diagram with sup/sub");
+      assert!(
+        rendered.report.ok && rendered.report.error_count == 0,
+        "{name}: inline sup/sub failed lint: {:?}",
+        rendered.report.diagnostics
+      );
+      assert!(!rendered.svg.contains("<foreignObject"));
+      assert!(
+        rendered.svg.contains(r#"data-script="sup""#)
+          && rendered.svg.contains(r#"data-script="sub""#),
+        "{name}: browser SVG must emit sup & sub tspans"
+      );
+      assert!(
+        rendered.svg_usvg.contains(r#"data-script="sup""#)
+          && rendered.svg_usvg.contains(r#"data-script="sub""#),
+        "{name}: usvg SVG must emit sup & sub tspans"
+      );
+    }
   }
 }

@@ -2336,3 +2336,101 @@ fn ssr_renders_about_dialog_with_version_and_mit_license_in_en_and_zh() {
     "ZH command palette query '协议' must match cmd:about"
   );
 }
+
+#[test]
+fn s22_7_lint_auto_fix_heals_diagnostics_with_single_atomic_undo_and_bilingual_ssr() {
+  use crate::preferences::{LocalePreference, StudioPreferences};
+  use crate::state::{StudioWorkspace, rank_command_actions};
+
+  // Document containing all 3 safe auto-fixable issues: orphan override, exact duplicate edge,
+  // and wide horizontal aspect ratio (`lr` with 5 chained nodes).
+  let broken_yaml = r#"
+version: "0.1"
+meta:
+  slug: "autofix-demo"
+  title: "Auto-Fix Demo"
+diagram:
+  kind: "flowchart"
+  direction: "lr"
+  nodes:
+    - { id: "a", label: "Step A" }
+    - { id: "b", label: "Step B" }
+    - { id: "c", label: "Step C" }
+    - { id: "d", label: "Step D" }
+    - { id: "e", label: "Step E" }
+  edges:
+    - { from: "a", to: "b", label: "go" }
+    - { from: "a", to: "b", label: "go" }
+    - { from: "b", to: "c" }
+    - { from: "c", to: "d" }
+    - { from: "d", to: "e" }
+overrides:
+  nodes:
+    ghost_node:
+      dx: 16
+"#;
+
+  // 1. State-level single-step atomic Undo verification.
+  let mut ws = StudioWorkspace::from_source_str(broken_yaml, None).expect("parse broken yaml");
+  let before_doc = ws.doc.clone();
+  let before_warnings = ws.effective_report().warning_count;
+  assert!(before_warnings >= 2, "expected multiple fixable warnings");
+
+  let applied = ws.auto_fix_document().expect("auto_fix_document");
+  assert!(
+    applied.len() >= 2,
+    "expected >= 2 applied fixes, got {applied:?}"
+  );
+  assert!(ws.dirty);
+  assert_eq!(ws.history.undo_len(), 1);
+  assert!(
+    ws.effective_report().warning_count < before_warnings,
+    "auto-fix must strictly reduce warnings"
+  );
+  assert!(
+    !ws.doc.overrides.nodes.contains_key("ghost_node"),
+    "orphan override must be pruned"
+  );
+
+  // Re-running Auto-Fix on the healed document is a clean no-op (no duplicate undo entry).
+  let second = ws.auto_fix_document().expect("idempotent second auto_fix");
+  assert!(second.is_empty());
+  assert_eq!(ws.history.undo_len(), 1);
+
+  // Single ⌘Z Undo restores the exact pre-fix document atomically.
+  assert!(ws.undo().expect("undo auto-fix").is_some());
+  assert_eq!(ws.doc, before_doc);
+
+  // 2. Bilingual SSR verification of Lint panel Auto-Fix button + Command Palette entry.
+  let en_html = render_with_config(StudioLaunchConfig {
+    initial_source: Some(broken_yaml.to_owned()),
+    initial_right_tab: Some("lint".to_owned()),
+    ..StudioLaunchConfig::default()
+  });
+  assert!(
+    en_html.contains(r#"data-testid="btn-lint-auto-fix""#)
+      && en_html.contains("Auto-Fix Safe Issues"),
+    "English Lint panel SSR must show Auto-Fix button"
+  );
+
+  let zh_html = render_with_config(StudioLaunchConfig {
+    initial_source: Some(broken_yaml.to_owned()),
+    initial_right_tab: Some("lint".to_owned()),
+    initial_editor_prefs: Some(StudioPreferences {
+      locale: LocalePreference::ZhCn,
+      ..StudioPreferences::default()
+    }),
+    ..StudioLaunchConfig::default()
+  });
+  assert!(
+    zh_html.contains(r#"data-testid="btn-lint-auto-fix""#) && zh_html.contains("一键自动修复"),
+    "zh-CN Lint panel SSR must localize Auto-Fix button"
+  );
+
+  let hits = rank_command_actions(
+    ws.build_command_actions_for_locale(crate::i18n::UiLocale::En),
+    "auto-fix",
+    10,
+  );
+  assert!(hits.iter().any(|a| a.id == "cmd:auto-fix"));
+}

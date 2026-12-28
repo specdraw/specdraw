@@ -47,8 +47,8 @@
   - `state` — 有限状态机，支持初始实心点（`●`）、终态牛眼（`◉`）、条件菱形（`◇`）、复合状态区域与右侧自环
 - **33 枚内置纯 SVG 技术栈图标（`icon`）与 5 套 WCAG-AA 校验主题**：在 `arch`、`flowchart` 与 `c4` 节点支持通过 `icon` 挂载 33 枚 24×24 纯 `<path>` 技术栈图标（涵盖语言、数据库、消息/RPC、云原生、网关/安全、终端与 AI/算力，含 `Did you mean` 纠偏与 Studio 实时矢量选择器），自适应 `editorial-light`、`editorial-dark`、`blueprint`、`academic` 与 `sketch` 全 5 套主题配色。
 - **原生可编辑矢量 `.pptx` 导出（`--formats pptx`）**：纯 Rust ECMA-376 PresentationML + DrawingML 导出器将语义节点、泳道、正交折线、原生 PowerPoint 箭头 / UML 与乌鸦脚矢量端头、技术栈图标及分组多行文本框直接映射至 16:9 幻灯片（零位图光栅化，可在 PowerPoint / Keynote / WPS 中直接选中编辑文字与图形，并放于可选 feature gate 保持 WASM 零增量）。
-- **零 `<foreignObject>` 跨端像素一致**：内置 5 款 SIL OFL 1.1 字体（`Inter`、`JetBrains Mono`、GB2312 子集 `Noto Sans SC`），由 `cosmic-text` 统一测量换行，CLI `resvg` PNG、`svg2pdf` 矢量 PDF、浏览器与 macOS `WKWebView` 实测误差 `<= 1.06px`。
-- **IR 校验器 2.0、8px 网格 A* 正交路由与 27 份高压回归语料库**：极坐标径向端口排序、直通 Z 通道最小交叉搜索、LR/RL 垂直自环与跨列水平默认端口、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 以及 8 项几何质检门禁，全 9 图种 27 份高压复杂大图回归库（`fixtures/stress/`）100% 以 0 错 0 警锁定并通过 200 节点 Release `~20ms` 性能基准。
+- **零 `<foreignObject>` 跨端像素一致、内联上下标（`^{sup}`/`_{sub}`）与自定义字体目录（`--font-dir`）**：内置 5 款 SIL OFL 1.1 字体（`Inter`、`JetBrains Mono`、GB2312 子集 `Noto Sans SC`）由 `cosmic-text` 统一测量换行，CLI `resvg` PNG、`svg2pdf` 矢量 PDF、浏览器与 macOS `WKWebView` 实测误差 `<= 1.06px`；内置零依赖轻量内联上下标（`^{sup}`/`_{sub}`）输出纯 SVG `<tspan>` 基线与 PowerPoint DrawingML 上下标，支持 `--font-dir <DIR>` 扩展本地 `.ttf`/`.otf`/`.ttc` 字体与项目级 `specdraw.toml` 统一配置（`CLI > IR > specdraw.toml > 默认值`）。
+- **IR 校验器 2.0、8px 网格 A* 正交总线路由与 27 份高压几何基线锁**：拥塞感知正交总线捆绑路由、极坐标径向端口排序、目标端口朝向避让、直通 Z 通道最小交叉搜索、LR/RL 垂直自环、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 与桌面端一键 Auto-Fix，以及 8 项几何质检门禁，全 9 图种 27 份高压复杂大图回归库（`fixtures/stress/`）100% 0 错 0 警并锁定确定性几何指标基线，通过 200 节点 Release `~20ms` 性能基准。
 - **Markdown 围栏管线（`specdraw md`）与文档站集成**：直接在 Markdown / README / DioxusPress / mdBook 文档内编写 ```` ```specdraw ```` 代码块；`specdraw md --write` 按内容哈希增量生成 `.light.svg`/`.dark.svg` 并自动回写 `<picture>` 或 DioxusPress `ZoomableDiagram` 原生图片语法，`specdraw md --check` 作为只读 CI 门禁拦截过期或违规图表（详见 [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)）。
 - **零后端 VS Code / Cursor 扩展（`editors/vscode/`）**：直接复用 `specdraw_core.wasm`（`wasm_validate` + `wasm_render`）与 `specdraw.schema.json`，开箱支持 YAML/JSON 字段补全、Markdown ```` ```specdraw ```` 语法高亮注入、实时行列波浪线诊断及跟随 VS Code 明暗主题的严格 CSP 侧边实时预览与点击节点跳转源码。
 - **确定性多源导入管线（`import --from auto|mermaid|sql|cargo|openapi|compose|prisma`）**：
@@ -64,8 +64,8 @@
   - 内置 SVG 依赖流向脉冲动画（桌面端默认 `悬停`，Playground 默认 `Auto`，支持 `悬停 / 自动 / 全部 / 仅标记 / 关闭` 切换，遵循 `prefers-reduced-motion`，且导出 PNG/PDF 保持 100% 静态清晰）。
   - 增删连线与节点前自动以向后兼容的 `overrides.nodes.<id>.{x, y}` 冻结节点坐标实现 `0px` 零漂移，搭配一键 `Auto-Layout` 与 60fps 交互连线拐点拖拽（`overrides.edges[*].waypoints`）。
 - **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
-  - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号）、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器与技术栈图标选择器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为（SVG / PNG / PDF / 可编辑 PPTX）及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
-  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `3.16 MiB` / gzip `1.12 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.github.io/specdraw/)**（源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
+  - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号、本地图表字体目录）、非破坏性 `specdraw.toml` 项目配置预览、Lint 面板单步可撤销一键 **Auto-Fix**、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器与技术栈图标选择器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为（SVG / PNG / PDF / 可编辑 PPTX）及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
+  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `3.18 MiB` / gzip `1.13 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.github.io/specdraw/)**（源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
 
 ---
 
@@ -157,9 +157,11 @@ specdraw convert order-flow.specdraw.yaml \
 # 直接从源码启动桌面工作台
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 
-# 或一键编译并安装 CLI（/usr/local/bin/specdraw）、桌面端（/Applications/SpecDraw.app）与 agy Skill（~/.gemini/skills/specdraw）
-./scripts/install-local.sh
+# 或一键编译并安装 CLI（/usr/local/bin/specdraw）、桌面端（/Applications/SpecDraw.app）、agy Skill（~/.gemini/skills/specdraw）并注册本机 `specdraw mcp`
+./scripts/install-local.sh --register-mcp
 ```
+
+在 GitHub Actions 中可直接复用仓库内置的复合 Action：`specdraw/specdraw/.github/actions/setup-specdraw@main`（SHA-256 校验安装 CLI）与 `specdraw/specdraw/.github/actions/md-check@main`（一键校验 Markdown ```` ```specdraw ```` 图表块零漂移）。
 
 ### 5. 在线体验或本地构建零后端浏览器 WASM Playground
 

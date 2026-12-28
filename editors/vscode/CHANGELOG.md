@@ -4,6 +4,14 @@ All notable changes to the `specdraw` VS Code / Cursor extension are documented 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-28
+
+### Added
+- Updated bundled `specdraw_core.wasm` and `specdraw.schema.json` to `0.12.0`:
+  - Zero-dependency inline superscript & subscript typography (`^{sup}` / `_{sub}`) across all 9 diagram kinds with pure SVG `<tspan>` baselines (zero `<foreignObject>`).
+  - Congestion-aware orthogonal bus / trunk routing for high-fan-out and narrow-channel hubs.
+  - Eliminated off-grid port-stub micro-jogs (`to_side` routing penalty) and widened `flowchart` subgraph header channel clearance.
+
 ## [0.11.2] - 2026-12-28
 
 ### Added

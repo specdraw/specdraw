@@ -466,9 +466,60 @@
   - 升级全仓与 VS Code 扩展版本至 `0.11.2`，更新 `CHANGELOG.md` / `editors/vscode/CHANGELOG.md` / `docs/vision-and-roadmap.md`，通过全仓门禁与 `cargo publish --dry-run --locked`
   - 推送 PR 通过双端 CI 合入 `main`，打附注标签 `v0.11.2` 验收全平台 Release（含 Linux ARM64 CLI 与零告警 MIT `.vsix`），发布 `crates.io` 并执行本机 `./scripts/install-local.sh` 完成系统级安装验证
 
+---
 
+## Stage 22 — 高 ROI 收尾与路线 A：出版级引擎护城河深水区 (v0.12.0)
 
+- [x] **S22.1** *(DONE)*: 评估并合入端口微折弯与 `flowchart` 子图顶栏通道修复（`fix/flowchart-port-stub-clearance` / `549c677` / PR #17）— 同步 `main` 主干并通过全仓 6 项门禁与双端 CI（已核验 `astar_search` 传入 `to_side` 施加 `+48` 端口朝向软罚分消除非 8px 对齐 `∩/∪` 微折弯、`flowchart.rs` 抽出 `SUBGRAPH_HEADER_GAP = 32.0` 与 `layered.rs` 对齐；274/274 本地测试及 Linux 5m07s + macOS 10m19s 双端 CI 全绿，PR #17 合入 `main` @ `17bc3bf` 并清理分支）
+- [x] **S22.2** *(DONE)*: 落地零凭证高 ROI 自动化集成 — 新增官方可复用 GitHub Composite Actions（`.github/actions/setup-specdraw` 与 `.github/actions/md-check`），并在 `scripts/install-local.sh` 新增 `--register-mcp` 选项（提交 `767d649`；新增支持 Linux/macOS/Windows 与 SHA-256 校验的两套 Composite Actions、全量 `env:` 防注入、幂等 JSON 合并+`.bak` 备份与 `scripts/test_actions_and_install.mjs` 自动化测试并接入 CI，4 套 JS/脚本测试与严格 YAML 解析全绿）
+  - `.github/actions/setup-specdraw/action.yml`：支持 `version` / SHA-256 校验 / 自动匹配 Linux x64/arm64、macOS arm64/x64、Windows x64 预编译 CLI 并注入 `PATH`
+  - `.github/actions/md-check/action.yml`：在 CI 一键运行 `specdraw md check`（支持 `--strict`）守护仓库 Markdown 图表零漂移
+  - `scripts/install-local.sh --register-mcp`：幂等写入或更新 `specdraw` stdio MCP 入口至 `~/.gemini/config/mcp_config.json`（含 `--dry-run` 与备份保护），补齐脚本验证测试与文档示例
+- [x] **S22.3** *(DONE)*: 实现零依赖轻量内联上下标排版（`^{sup}` / `_{sub}`）与全端渲染透传 — 覆盖纯 SVG `<tspan>`、`resvg`/`svg2pdf`、`PPTX` DrawingML 与全 9 图种（提交 `a33c551`；零新增依赖、零 `<foreignObject>`，通过 `resvg` 像素质心实测、PPTX DrawingML `baseline="30000"`/`"-25000"`、全 9 图种与 2× PNG 视觉目检，全仓 279 项测试与双 `wasm32` 全绿）
+  - 在 `crates/specdraw-core/src/text.rs` 扩展内联 span 解析与 `FontRun`（新增 `ScriptStyle::Normal | Sup | Sub`），复用 `Buffer::set_rich_text` 缩放字号并精确计算宽度、行高与基线偏移；保留反引号代码段字面量与 `\` 转义，零 `<foreignObject>`、零新增依赖、不增 WASM 体积
+  - 在 `crates/specdraw-core/src/render/svg.rs` 输出纯标准 `<tspan>` 绝对基线定位，在 `crates/specdraw-core/src/render/pptx.rs` 映射为 DrawingML `baseline="30000"` / `"-25000"`，并联动 `MISSING_GLYPH` 建议文案提示 `^{T}` / `_{i}` 替代缺字 Unicode 上下标
+  - 补齐红→绿测宽/折行/溢出质检/SVG/PPTX 回归测试，并对论文架构与公式标签样例进行 2× PNG 视觉目检
+- [x] **S22.4** *(DONE)*: 支持自定义字体目录与多字体回退（`--font-dir` / `FontBundle::load_dir`）— 保持默认内置 SIL OFL 字体 CI 确定性，按需解锁繁体中文、日文、生僻学术字与团队品牌字体（提交 `ac51d79`；落地 `FontBundle::load_dir`/`with_dir`/`with_sans_family`/`with_mono_family`/`load_custom_font_faces`、CLI 全量 `--font-dir` 与 4 壳补全、Studio 设置项 + 动态 `@font-face` + 后台导出同步，全仓 6 项门禁与 282 项测试全绿）
+  - 在 `crates/specdraw-core/src/text.rs` 扩展 `FontBundle::load_dir(path)` 加载外部 `.ttf`/`.otf`/`.ttc` 并支持按需配置自定义 sans/mono/fallback 字体族
+  - 接入 `specdraw-cli`（`render`/`validate`/`md`/`watch` 的 `--font-dir` 参数）与 `specdraw-studio`（可选本地字体目录设置与 `@font-face` 同步）
+  - 补齐缺字场景从报 `MISSING_GLYPH` 到加载外部字体后转绿的红→绿回归测试与非法目录 fail-fast 测试
+- [x] **S22.5** *(DONE)*: 落地项目级配置文件 `specdraw.toml` — 统一管理仓库级默认主题、Token、`font_dir`、`out_dir`、`strict` 与 `md` 嵌入策略（提交 `8c00f8c`；落地零依赖 `specdraw-core::config` 精准行号解析、`.git` 隔离边界向上发现、`CLI > IR > specdraw.toml > defaults` 优先级、CLI 全命令 `--config`/`--no-config`/`--no-strict` 与 Studio 非破坏预览，全仓 6 项门禁、双 `wasm32` 零告警与 286 项测试全绿）
+  - 在 `crates/specdraw-core` 定义强类型 `ProjectConfig` 与向上目录发现机制（支持 `--config` 显式指定与 `--no-config` 禁用，严禁越界加载）
+  - 严格落实优先级 `CLI flags > document IR > specdraw.toml > built-in defaults`，接入 `specdraw-cli` 全量子命令与 `specdraw-studio` 打开项目文件时的默认配置识别
+  - 补齐向上发现、优先级覆盖、非法 TOML 精准行号诊断与跨目录隔离单元测试
+- [x] **S22.6** *(DONE)*: 强化正交总线捆绑路由（Orthogonal Bus / Trunk Routing）与 27 份高压语料确定性几何指标基线回归锁（提交 `baa240d`；实现拥塞感知共享干线轨道路由，宽裕 3–4 边保留独立 Z 路径、高扇出 `>=5` 或窄通道拥挤合并单干线对称圆角分支，1→5/5→1 2× PNG 目检通过；建立全量 27 份高压语料交叉数/折点数/边长/画布面积上限基线回归锁含反向退化自证，全仓 288 项测试与双 `wasm32` 全绿）
+  - 在 `crates/specdraw-core/src/routing.rs` 识别高扇出（`>= 3`）同源/同汇边，沿共享干线段合并通道并分配对称分支点与圆角转折，降低高密度架构图与流程图的平行线拥挤度（保持双向边分离、胶囊标签避让与端口朝向惩罚不退化）
+  - 为 `fixtures/stress/` 全部 27 份高压语料建立确定性几何指标基线回归锁（校验 `errors == 0`、`crossings`、`total_bends`、`total_edge_length` 与画布面积上限，防后续布局/路由改动静默退化）
+  - 补齐总线捆绑红→绿对比测试与典型高扇出图 2× PNG 视觉目检
+- [x] **S22.7** *(DONE)*: 增量拆解 Studio 巨型模块并补齐 Lint 面板一键「Auto-Fix」闭环（提交 `a06398c`；将 `state/ops.rs`（184 KB）拆分为 `state/ops/{mod,selection,rename,node,edge,diagram}.rs`、将 `ui/inspector.rs`（275 KB）拆分为 `ui/inspector/{mod,document,multi_select,node,edge}.rs` 零多余转发壳层，接入 `specdraw_core::ir::fix_document` 实现单步原子 Undo 的一键 Auto-Fix 及双语 Lint/命令面板入口，全仓 289/289 测试、6 项门禁与脚本测试全绿）
+  - 按真实变化边界将 `crates/specdraw-studio/src/ui/inspector.rs`（275 KB）拆分为 `inspector/{mod,node,edge,group,theme,document}.rs`，将 `crates/specdraw-studio/src/state/ops.rs`（184 KB）拆分为 `ops/{mod,node,edge,group,rename,diagram}.rs`（纯模块整理，严禁增加转发壳层）
+  - 在 `specdraw-studio` Lint 诊断面板接入 `specdraw_core::fix::fix_document`，提供一键「Auto-Fix」安全自修按钮与修复摘要提示，整次修复封装为单步原子 Undo 历史记录（`⌘Z` 一键回退）
+  - 补齐拆分零行为回归全套测试与 Auto-Fix 单步 Undo / 中英双语 `dioxus-ssr` 回归测试
+- [x] **S22.8** *(DONE)*: 完成 Stage 22 全仓 6 项门禁、WASM 重编、文档/Skill 同步与 `v0.12.0` 发布准备（提交 `8ff60c9`；版本升级至 `0.12.0`，重编 `specdraw_core.wasm` 实测 `3.18 MiB` / gzip `1.13 MiB` 零 `<foreignObject>`，全仓 289/289 Rust 测试、`fmt`/`clippy -D warnings`/`rustdoc -D warnings`、双 `wasm32`、4 项 JS/脚本测试、VS Code 真机 5/5 测试、9 样例 `--strict`、MIT `LICENSE`/`THIRD_PARTY_NOTICES.md` 打包校验与 `cargo publish --dry-run --locked -p specdraw-core` 全绿，待用户确认推送 PR 合入 `main`、打标发布 `v0.12.0` 与重装本机环境）
+  - 升级工作区与 `editors/vscode/package.json` 版本至 `0.12.0`，重编 `playground/` 与 `editors/vscode/` WASM（核验 gzip `< 1.3 MiB`、零 `<foreignObject>`）
+  - 同步更新 `CHANGELOG.md`、`docs/vision-and-roadmap.md`、`README.md`/`README.zh-CN.md`、`skills/specdraw/`（补充上下标语法、`--font-dir`、`specdraw.toml` 与 GitHub Actions 用法）
+  - 全绿通过全仓 6 项强制门禁、`cargo doc -D warnings`、3 项 JS 测试、VS Code 真机 WASM 测试、`cargo package --list` MIT 合规检查与 `cargo publish --dry-run --locked`，经用户确认后合入发布 `v0.12.0` 并重装本机环境
 
+---
 
+## Stage 23 — 路线 B：Git-Native 视觉架构 Diff、全端 Diff 闭环与分发破圈 (v0.13.0)
 
-
+- [ ] **S23.1**: 暴露 `wasm_diff` 桥接并在 Live Playground 与 VS Code 扩展落地零后端视觉架构 Diff
+  - 在 `crates/specdraw-core/src/wasm.rs` 新增 `wasm_diff(old_src, new_src, theme_json)`，单次返回结构化语义变更 JSON（新增/修改/删除与破坏性变更告警）及三色高亮变更 SVG
+  - 在 `playground/` 新增「Diff 对比模式」（左右双栏 IR 输入 + 实时三色视觉 Diff 画布 + 变更摘要角标与 SVG/PNG 导出）
+  - 在 `editors/vscode/` 新增 `specdraw.diffWithGitHead` 与 `specdraw.diffWithFile` 命令，零 CLI 依赖在 WebView 实时渲染 Git HEAD 视觉架构差异，并补齐真机 WASM 测试
+- [ ] **S23.2**: 实现 `specdraw diff --git <base>..<head>` 多源架构变更分析引擎
+  - 在 `crates/specdraw-cli` 扩展 `specdraw diff` 支持 `--git <range>`，自动识别区间内变更的 `.specdraw.{yaml,json}` 与外部源码（`.sql` / `schema.prisma` / `docker-compose.yml` / `openapi.yaml` / `Cargo.toml`）
+  - 直接从 Git 对象库读取新旧快照并确定性导入 IR 后运行 `diff_documents`，输出结构化 JSON / Markdown 变更报告（含删表/删服务/改接口等破坏性告警）与三色高亮变更 SVG
+  - 补齐临时 Git 仓库端到端集成测试（覆盖 `.specdraw.yaml` 与多源外部代码变更及无变更退出码约定）
+- [ ] **S23.3**: 落地 PR 架构变更自动评论 Action（`.github/actions/pr-diff`）与 Studio 可视化 Diff 视图
+  - 新增 `.github/actions/pr-diff/action.yml`：在 Pull Request 中自动执行 `specdraw diff --git`，以幂等隐藏标记更新同一条 PR 评论（含变更摘要、破坏性告警与差异对比图，零变更静默跳过）
+  - 在 `crates/specdraw-studio` 新增「对比磁盘 / Git HEAD」只读三色高亮 Diff 模式与变更条目定位聚焦（不破坏正常编辑态与零高频 IPC 约束）
+  - 补齐 Studio Diff 状态机 / 双语 `dioxus-ssr` 回归测试与 Action 干跑校验
+- [ ] **S23.4**: 补齐外部软件市场与包管理自动化分发（Homebrew Tap + VS Code Marketplace / Open VSX）
+  - 在 `.github/workflows/release.yml` 接入按仓库 Secret 条件触发的自动上架 Job：`VSCE_PAT` 发布至 VS Code Marketplace、`OVSX_PAT` 发布至 Open VSX（缺 Secret 时安全跳过不阻断主发版）
+  - 新增 Homebrew Formula（`specdraw` CLI）与 Cask（macOS `SpecDraw.app`）渲染模板与校验脚本，支持 Release 自动同步 SHA-256 至独立 Tap 仓库（`specdraw/homebrew-tap`，按 `HOMEBREW_TAP_TOKEN` 条件触发）
+  - 同步中英文 `README`、`crates/specdraw-cli/README.md` 与 `editors/vscode/README.md` 的一键安装指引
+- [ ] **S23.5**: 完成 Stage 23 全仓门禁、文档/Skill 同步与 `v0.13.0` 发布准备
+  - 升级工作区与 `editors/vscode/package.json` 版本至 `0.13.0`，重编 WASM，同步更新 `CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/`
+  - 全绿通过全仓 6 项强制门禁、JS / VS Code / Git Diff 集成测试、`cargo package --list` MIT 合规检查与 `cargo publish --dry-run --locked`，经用户确认后合入并发布 `v0.13.0`

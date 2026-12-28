@@ -1031,3 +1031,235 @@ diagram:
 
   let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cli_font_dir_loads_external_fonts_and_fails_fast_on_invalid_or_empty_dir() {
+  let tmp = std::env::temp_dir().join(format!("specdraw-cli-fontdir-{}", std::process::id()));
+  let _ = fs::remove_dir_all(&tmp);
+  let empty_dir = tmp.join("empty");
+  let valid_dir = tmp.join("fonts");
+  let out_dir = tmp.join("out");
+  fs::create_dir_all(&empty_dir).expect("create empty dir");
+  fs::create_dir_all(&valid_dir).expect("create valid font dir");
+
+  let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+  let sample = manifest_dir.join("../../fixtures/arch-engine.specdraw.yaml");
+  let bundled_ttf = manifest_dir.join("../specdraw-core/assets/fonts/Inter-Regular.ttf");
+  fs::copy(&bundled_ttf, valid_dir.join("CustomInter.ttf")).expect("copy font");
+
+  // 1. Non-existent --font-dir fails fast with descriptive stderr.
+  let missing = Command::new(BIN)
+    .args([
+      "validate",
+      &sample.display().to_string(),
+      "--font-dir",
+      &tmp.join("missing").display().to_string(),
+    ])
+    .output()
+    .expect("run validate missing font-dir");
+  assert!(!missing.status.success());
+  assert!(String::from_utf8_lossy(&missing.stderr).contains("--font-dir"));
+
+  // 2. Empty --font-dir fails fast (no .ttf/.otf/.ttc files).
+  let empty = Command::new(BIN)
+    .args([
+      "validate",
+      &sample.display().to_string(),
+      "--font-dir",
+      &empty_dir.display().to_string(),
+    ])
+    .output()
+    .expect("run validate empty font-dir");
+  assert!(!empty.status.success());
+  assert!(String::from_utf8_lossy(&empty.stderr).contains("no .ttf, .otf, or .ttc"));
+
+  // 3. Valid --font-dir passes strict validate AND renders SVG+PNG cleanly.
+  let ok_val = Command::new(BIN)
+    .args([
+      "validate",
+      &sample.display().to_string(),
+      "--font-dir",
+      &valid_dir.display().to_string(),
+      "--strict",
+    ])
+    .output()
+    .expect("run validate valid font-dir");
+  assert!(
+    ok_val.status.success(),
+    "validate --font-dir failed: {}",
+    String::from_utf8_lossy(&ok_val.stderr)
+  );
+
+  let ok_render = Command::new(BIN)
+    .args([
+      "render",
+      &sample.display().to_string(),
+      "--font-dir",
+      &valid_dir.display().to_string(),
+      "--out-dir",
+      &out_dir.display().to_string(),
+      "--stem",
+      "arch-engine",
+      "--formats",
+      "svg,png",
+      "--themes",
+      "light",
+    ])
+    .output()
+    .expect("run render valid font-dir");
+  assert!(
+    ok_render.status.success(),
+    "render --font-dir failed: {}",
+    String::from_utf8_lossy(&ok_render.stderr)
+  );
+  assert!(out_dir.join("arch-engine.light.svg").exists());
+  assert!(out_dir.join("arch-engine.light.png").exists());
+
+  let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn cli_specdraw_toml_discovery_precedence_and_no_config_isolation() {
+  let tmp = std::env::temp_dir().join(format!("specdraw-cli-toml-{}", std::process::id()));
+  let _ = fs::remove_dir_all(&tmp);
+  let repo = tmp.join("repo");
+  let docs_dir = repo.join("docs/diagrams");
+  let fonts_dir = repo.join("fonts");
+  fs::create_dir_all(&docs_dir).expect("mkdir docs");
+  fs::create_dir_all(&fonts_dir).expect("mkdir fonts");
+  fs::create_dir_all(repo.join(".git")).expect("mkdir .git");
+
+  let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+  let bundled_ttf = manifest_dir.join("../specdraw-core/assets/fonts/Inter-Regular.ttf");
+  fs::copy(&bundled_ttf, fonts_dir.join("BrandInter.ttf")).expect("copy font");
+
+  // Repository-level specdraw.toml setting theme, accent token, out_dir, font_dir, and strict=true.
+  fs::write(
+    repo.join("specdraw.toml"),
+    r##"
+theme = "blueprint"
+out_dir = "dist/svg-out"
+font_dir = "fonts"
+strict = true
+
+[theme.tokens]
+accent = "#F59E0B"
+
+[render]
+formats = ["svg"]
+themes = "doc"
+"##,
+  )
+  .expect("write specdraw.toml");
+
+  // Minimal diagram omitting `theme:` -> inherits blueprint + accent from specdraw.toml.
+  let min_doc = docs_dir.join("minimal.specdraw.yaml");
+  fs::write(
+    &min_doc,
+    r#"
+version: "0.1"
+meta:
+  slug: "minimal-toml"
+  title: "Minimal Diagram"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  nodes:
+    - { id: "a", label: "Service A" }
+    - { id: "b", label: "Service B" }
+  edges:
+    - { from: "a", to: "b", label: "HTTP", kind: "main" }
+"#,
+  )
+  .expect("write minimal doc");
+
+  // 1. Auto-discovered specdraw.toml applies out_dir, theme=blueprint, formats=["svg"], and accent token.
+  let render_out = Command::new(BIN)
+    .args(["render", &min_doc.display().to_string()])
+    .output()
+    .expect("run render with auto-discovered specdraw.toml");
+  assert!(
+    render_out.status.success(),
+    "render with specdraw.toml failed: {}",
+    String::from_utf8_lossy(&render_out.stderr)
+  );
+  let expected_svg = repo.join("dist/svg-out/minimal-toml.svg");
+  assert!(
+    expected_svg.exists(),
+    "expected output at {} from specdraw.toml out_dir",
+    expected_svg.display()
+  );
+  let svg_text = fs::read_to_string(&expected_svg).expect("read rendered svg");
+  assert!(
+    svg_text.contains("bp-major"),
+    "expected specdraw.toml blueprint theme pattern in SVG"
+  );
+  assert!(
+    svg_text.contains("#F59E0B"),
+    "expected specdraw.toml accent token in SVG"
+  );
+  assert!(
+    !repo.join("dist/svg-out/minimal-toml.png").exists(),
+    "formats=['svg'] in specdraw.toml should skip PNG"
+  );
+
+  // 2. CLI flags (`--themes light --out-dir ...`) beat specdraw.toml defaults.
+  let cli_out_dir = tmp.join("cli-override-out");
+  let override_out = Command::new(BIN)
+    .args([
+      "render",
+      &min_doc.display().to_string(),
+      "--themes",
+      "light",
+      "--out-dir",
+      &cli_out_dir.display().to_string(),
+    ])
+    .output()
+    .expect("run render with CLI overrides");
+  assert!(override_out.status.success());
+  assert!(cli_out_dir.join("minimal-toml.light.svg").exists());
+
+  // 3. `--no-config` ignores specdraw.toml completely (uses built-in editorial-light).
+  let no_cfg_dir = tmp.join("no-cfg-out");
+  let no_cfg_out = Command::new(BIN)
+    .args([
+      "render",
+      &min_doc.display().to_string(),
+      "--no-config",
+      "--formats",
+      "svg",
+      "--out-dir",
+      &no_cfg_dir.display().to_string(),
+    ])
+    .output()
+    .expect("run render with --no-config");
+  assert!(no_cfg_out.status.success());
+  assert!(no_cfg_dir.join("minimal-toml.svg").exists());
+  let no_cfg_svg =
+    fs::read_to_string(no_cfg_dir.join("minimal-toml.svg")).expect("read no-cfg svg");
+  assert!(
+    !no_cfg_svg.contains("bp-major") && !no_cfg_svg.contains("#F59E0B"),
+    "--no-config must not inject specdraw.toml theme or accent token"
+  );
+
+  // 4. Invalid explicit `--config` fails fast with exact line number.
+  let bad_toml = tmp.join("bad.toml");
+  fs::write(&bad_toml, "theme = \"light\"\nnot_a_real_key = 42\n").expect("write bad toml");
+  let bad_out = Command::new(BIN)
+    .args([
+      "validate",
+      &min_doc.display().to_string(),
+      "--config",
+      &bad_toml.display().to_string(),
+    ])
+    .output()
+    .expect("run validate with bad --config");
+  assert!(!bad_out.status.success());
+  let stderr = String::from_utf8_lossy(&bad_out.stderr);
+  assert!(
+    stderr.contains(":2:") && stderr.contains("not_a_real_key"),
+    "expected exact line diagnostic in stderr, got: {stderr}"
+  );
+
+  let _ = fs::remove_dir_all(&tmp);
+}

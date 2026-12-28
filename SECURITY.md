@@ -6,8 +6,8 @@ Security fixes are released for the latest minor/patch version on `main`:
 
 | Version | Supported |
 | :--- | :---: |
-| `0.11.x` (latest) | Yes |
-| `< 0.11` | Please upgrade to latest |
+| `0.12.x` (latest) | Yes |
+| `< 0.12` | Please upgrade to latest |
 
 ## Security Design Guarantees
 

@@ -6,9 +6,10 @@
 //! preview text metrics within `<= 1.06 px` of `resvg`/`svg2pdf` CLI exports
 //! with zero system-font fallback drift and zero external network requests.
 
+use std::path::Path;
 use std::sync::OnceLock;
 
-use specdraw_core::text::FontBundle;
+use specdraw_core::text::{FontBundle, load_custom_font_faces};
 
 /// Studio-only bundled CJK+Latin 2:1 monospace font (SIL OFL 1.1, WOFF 1.0).
 pub const FONT_CODE_CJK_MONO: &str = "Maple Mono CN";
@@ -75,6 +76,25 @@ pub fn bundled_font_face_css() -> &'static str {
   CACHE.get_or_init(build_font_face_css).as_str()
 }
 
+/// Builds `@font-face` rules for custom `.ttf` / `.otf` fonts loaded from `dir`
+/// so `WKWebView` previews match `cosmic-text` and `resvg` metrics identically.
+pub fn build_custom_font_face_css(dir: &Path) -> Result<(String, usize), String> {
+  let faces = load_custom_font_faces(dir).map_err(|e| e.to_string())?;
+  let mut css = String::with_capacity(faces.len() * 16 * 1024);
+  for face in &faces {
+    let safe_family = face.family.replace(['\'', '\\', '\n', '\r'], "");
+    if safe_family.is_empty() {
+      continue;
+    }
+    let encoded = encode_base64(&face.bytes);
+    css.push_str(&format!(
+      "@font-face {{\n  font-family: '{}';\n  font-style: normal;\n  font-weight: {};\n  font-display: block;\n  src: url('data:{};base64,{}') format('{}');\n}}\n",
+      safe_family, face.weight, face.mime, encoded, face.format
+    ));
+  }
+  Ok((css, faces.len()))
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -107,5 +127,70 @@ mod tests {
     assert!(css.contains("font-display: block;"));
     // Cached pointer stability check.
     assert!(std::ptr::eq(css, bundled_font_face_css()));
+  }
+
+  #[test]
+  fn custom_font_face_css_loads_external_dir_and_rejects_invalid_paths() {
+    let unique = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_nanos())
+      .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("specdraw-studio-fonts-{unique}"));
+    std::fs::create_dir_all(&tmp).expect("create temp dir");
+
+    // Empty dir fails fast.
+    assert!(build_custom_font_face_css(&tmp).is_err());
+
+    // Copy one bundled OTF into temp dir and verify valid @font-face output.
+    let asset = FontBundle::bundled_assets()
+      .iter()
+      .find(|a| a.family == "Inter" && a.weight == 400)
+      .expect("bundled Inter asset");
+    std::fs::write(tmp.join("Inter-Regular.ttf"), asset.bytes).expect("write font");
+
+    let (css, count) = build_custom_font_face_css(&tmp).expect("build custom font css");
+    assert_eq!(count, 1);
+    assert!(css.contains("font-family: 'Inter';"));
+    assert!(css.contains("data:font/ttf;base64,"));
+
+    // StudioWorkspace::set_custom_font_dir applies valid dir, fails fast without corrupting state
+    // on invalid dir, and restores bundled defaults cleanly on None.
+    let mut ws = crate::state::StudioWorkspace::from_sample(crate::state::BuiltInSample::Arch)
+      .expect("init workspace");
+    assert_eq!(
+      ws.set_custom_font_dir(Some(&tmp)).expect("apply font dir"),
+      1
+    );
+    assert_eq!(ws.custom_font_dir.as_deref(), Some(tmp.as_path()));
+    assert!(ws.set_custom_font_dir(Some(&tmp.join("missing"))).is_err());
+    assert_eq!(ws.custom_font_dir.as_deref(), Some(tmp.as_path()));
+    assert_eq!(ws.set_custom_font_dir(None).expect("reset font dir"), 0);
+    assert!(ws.custom_font_dir.is_none());
+
+    // StudioWorkspace::from_file auto-discovers specdraw.toml and applies project defaults
+    // non-destructively (raw_source untouched while rendered SVG inherits accent token).
+    let repo = tmp.join("repo");
+    let sub = repo.join("docs");
+    std::fs::create_dir_all(&sub).expect("mkdir repo/docs");
+    std::fs::create_dir_all(repo.join(".git")).expect("mkdir .git");
+    std::fs::write(
+      repo.join("specdraw.toml"),
+      "theme = \"blueprint\"\n[theme.tokens]\naccent = \"#F59E0B\"\n",
+    )
+    .expect("write specdraw.toml");
+    let diag_path = sub.join("proj.specdraw.yaml");
+    std::fs::write(
+      &diag_path,
+      "version: \"0.1\"\nmeta:\n  title: \"Proj\"\ndiagram:\n  kind: \"flowchart\"\n  nodes:\n    - { id: \"a\", label: \"A\" }\n  edges: []\n",
+    )
+    .expect("write diagram");
+
+    let ws_proj = crate::state::StudioWorkspace::from_file(&diag_path).expect("open with toml");
+    assert!(ws_proj.project_config.is_some());
+    assert!(!ws_proj.dirty);
+    assert!(ws_proj.rendered.svg.contains("#F59E0B"));
+    assert!(!ws_proj.raw_source.contains("#F59E0B"));
+
+    let _ = std::fs::remove_dir_all(&tmp);
   }
 }

@@ -15,10 +15,12 @@ BIN_DIR="${SPECDRAW_BIN_DIR:-/usr/local/bin}"
 APP_DIR="${SPECDRAW_APP_DIR:-/Applications}"
 SKILL_DIR="${SPECDRAW_SKILL_DIR:-${HOME}/.gemini/skills/specdraw}"
 AGENTS_SKILLS_DIR="${HOME}/.agents/skills"
+MCP_CONFIG="${SPECDRAW_MCP_CONFIG:-${HOME}/.gemini/config/mcp_config.json}"
 
 INSTALL_CLI=1
 INSTALL_STUDIO=1
 INSTALL_SKILL=1
+REGISTER_MCP=0
 SKIP_BUILD=0
 SKIP_DMG=0
 SYMLINK_SKILL=0
@@ -36,6 +38,8 @@ OPTIONS:
   --bin-dir <DIR>       System directory for `specdraw` CLI (default: /usr/local/bin)
   --app-dir <DIR>       macOS Applications directory (default: /Applications)
   --skill-dir <DIR>     Antigravity (agy) skill directory (default: ~/.gemini/skills/specdraw)
+  --mcp-config <FILE>   Target MCP JSON config file (default: ~/.gemini/config/mcp_config.json)
+  --register-mcp        Idempotently register `specdraw mcp` in the target MCP JSON config
   --symlink-skill       Symlink skills/specdraw instead of copying files
   --no-agents-link      Do not mirror symlink into ~/.agents/skills/specdraw
   --skip-build          Skip `cargo build --release` and reuse existing release binaries
@@ -43,6 +47,7 @@ OPTIONS:
   --cli-only            Install only the `specdraw` CLI binary
   --studio-only         Install only the SpecDraw Desktop App
   --skill-only          Install only the `specdraw` AI Agent Skill into agy
+  --mcp-only            Only register `specdraw mcp` in the MCP JSON config (implies --register-mcp)
   --dry-run             Print resolved paths and actions without modifying the system
   -h, --help            Print this help message
 EOF
@@ -78,6 +83,18 @@ while [[ $# -gt 0 ]]; do
       SKILL_DIR="$2"
       shift 2
       ;;
+    --mcp-config)
+      if [[ $# -lt 2 ]]; then
+        echo "error: --mcp-config requires a file path" >&2
+        exit 2
+      fi
+      MCP_CONFIG="$2"
+      shift 2
+      ;;
+    --register-mcp)
+      REGISTER_MCP=1
+      shift
+      ;;
     --symlink-skill)
       SYMLINK_SKILL=1
       shift
@@ -110,6 +127,13 @@ while [[ $# -gt 0 ]]; do
       INSTALL_CLI=0
       INSTALL_STUDIO=0
       INSTALL_SKILL=1
+      shift
+      ;;
+    --mcp-only)
+      INSTALL_CLI=0
+      INSTALL_STUDIO=0
+      INSTALL_SKILL=0
+      REGISTER_MCP=1
       shift
       ;;
     --dry-run)
@@ -186,11 +210,144 @@ SpecDraw local install plan (dry-run):
   install_studio=${INSTALL_STUDIO} -> $(if [[ "${OS_NAME}" == "Darwin" ]]; then echo "${APP_DIR}/SpecDraw.app"; else echo "${BIN_DIR}/specdraw-studio"; fi)
   install_skill=${INSTALL_SKILL} -> ${SKILL_DIR} (symlink=${SYMLINK_SKILL})
   agents_link=${LINK_AGENTS_SKILL} -> ${AGENTS_SKILLS_DIR}/specdraw
+  register_mcp=${REGISTER_MCP} -> ${MCP_CONFIG} (command=${BIN_DIR}/specdraw args=["mcp"])
   skip_build=${SKIP_BUILD}
   skip_dmg=${SKIP_DMG}
 EOF
   exit 0
 fi
+
+register_mcp_config() {
+  local config_path="$1"
+  local bin_path="$2"
+
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "${config_path}" "${bin_path}" <<'PY'
+import json
+import os
+import shutil
+import sys
+import tempfile
+
+config_path = sys.argv[1]
+bin_path = sys.argv[2]
+desired = {
+    "command": bin_path,
+    "args": ["mcp"],
+    "disabled": False,
+}
+
+parent = os.path.dirname(os.path.abspath(config_path))
+os.makedirs(parent, exist_ok=True)
+
+existed = os.path.exists(config_path)
+if existed:
+    try:
+        with open(config_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception as exc:
+        sys.stderr.write(f"error: failed to parse existing MCP config '{config_path}': {exc}\n")
+        sys.exit(1)
+    if not isinstance(data, dict):
+        sys.stderr.write(f"error: MCP config '{config_path}' top-level JSON must be an object\n")
+        sys.exit(1)
+else:
+    data = {}
+
+servers = data.get("mcpServers")
+if servers is None:
+    servers = {}
+    data["mcpServers"] = servers
+elif not isinstance(servers, dict):
+    sys.stderr.write(f"error: MCP config '{config_path}' field 'mcpServers' must be an object\n")
+    sys.exit(1)
+
+if servers.get("specdraw") == desired:
+    print(f"MCP server 'specdraw' already up to date in {config_path}")
+    sys.exit(0)
+
+if existed:
+    backup_path = f"{config_path}.bak"
+    shutil.copy2(config_path, backup_path)
+    print(f"Backed up existing MCP config to {backup_path}")
+
+servers["specdraw"] = desired
+fd, tmp_path = tempfile.mkstemp(prefix=".mcp_config.", suffix=".tmp", dir=parent)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    os.replace(tmp_path, config_path)
+except Exception:
+    if os.path.exists(tmp_path):
+        os.unlink(tmp_path)
+    raise
+
+print(f"Registered MCP server 'specdraw' ({bin_path} mcp) in {config_path}")
+PY
+  elif command -v node >/dev/null 2>&1; then
+    node - "${config_path}" "${bin_path}" <<'JS'
+const fs = require("node:fs");
+const path = require("node:path");
+
+const [configPath, binPath] = process.argv.slice(2);
+const desired = { command: binPath, args: ["mcp"], disabled: false };
+const parent = path.dirname(path.resolve(configPath));
+fs.mkdirSync(parent, { recursive: true });
+
+let data = {};
+const existed = fs.existsSync(configPath);
+if (existed) {
+  try {
+    data = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  } catch (err) {
+    console.error(`error: failed to parse existing MCP config '${configPath}': ${err.message}`);
+    process.exit(1);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    console.error(`error: MCP config '${configPath}' top-level JSON must be an object`);
+    process.exit(1);
+  }
+}
+
+if (data.mcpServers === undefined) {
+  data.mcpServers = {};
+} else if (!data.mcpServers || typeof data.mcpServers !== "object" || Array.isArray(data.mcpServers)) {
+  console.error(`error: MCP config '${configPath}' field 'mcpServers' must be an object`);
+  process.exit(1);
+}
+
+const current = data.mcpServers.specdraw;
+if (
+  current &&
+  current.command === desired.command &&
+  current.disabled === desired.disabled &&
+  Array.isArray(current.args) &&
+  current.args.length === 1 &&
+  current.args[0] === "mcp" &&
+  Object.keys(current).length === 3
+) {
+  console.log(`MCP server 'specdraw' already up to date in ${configPath}`);
+  process.exit(0);
+}
+
+if (existed) {
+  const backupPath = `${configPath}.bak`;
+  fs.copyFileSync(configPath, backupPath);
+  console.log(`Backed up existing MCP config to ${backupPath}`);
+}
+
+data.mcpServers.specdraw = desired;
+const tmpPath = path.join(parent, `.mcp_config.${process.pid}.tmp`);
+fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n", "utf8");
+fs.renameSync(tmpPath, configPath);
+console.log(`Registered MCP server 'specdraw' (${binPath} mcp) in ${configPath}`);
+JS
+  else
+    echo "error: --register-mcp requires python3 or node to safely edit JSON" >&2
+    exit 1
+  fi
+}
 
 # 1. Build requested Rust release artifacts in one Cargo pass when possible
 if [[ "${SKIP_BUILD}" -eq 0 && ( "${INSTALL_CLI}" -eq 1 || "${INSTALL_STUDIO}" -eq 1 ) ]]; then
@@ -335,6 +492,12 @@ if [[ "${INSTALL_SKILL}" -eq 1 ]]; then
   echo "Installed agy skill 'specdraw' (license: ${SKILL_LICENSE:-MIT}) to ${SKILL_DIR}"
 fi
 
+# 5. Optionally register `specdraw mcp` in Antigravity (`agy`) MCP config
+if [[ "${REGISTER_MCP}" -eq 1 ]]; then
+  echo "==> Registering specdraw MCP server in ${MCP_CONFIG}..."
+  register_mcp_config "${MCP_CONFIG}" "${BIN_DIR}/specdraw"
+fi
+
 echo ""
 echo "SpecDraw ${VERSION} local installation complete!"
 if [[ "${INSTALL_CLI}" -eq 1 ]]; then
@@ -355,4 +518,7 @@ if [[ "${INSTALL_STUDIO}" -eq 1 ]]; then
 fi
 if [[ "${INSTALL_SKILL}" -eq 1 ]]; then
   echo "  Skill:  ${SKILL_DIR} (start a new agy session to load the updated skill)"
+fi
+if [[ "${REGISTER_MCP}" -eq 1 ]]; then
+  echo "  MCP:    ${MCP_CONFIG} (specdraw -> ${BIN_DIR}/specdraw mcp)"
 fi

@@ -20,8 +20,8 @@ pub fn build_usvg_fontdb(bundle: &FontBundle) -> Arc<usvg::fontdb::Database> {
   for face in bundle.faces() {
     fontdb.load_font_data(face.as_ref().to_vec());
   }
-  fontdb.set_sans_serif_family(FONT_SANS_LATIN);
-  fontdb.set_monospace_family(FONT_MONO);
+  fontdb.set_sans_serif_family(bundle.primary_sans().unwrap_or(FONT_SANS_LATIN));
+  fontdb.set_monospace_family(bundle.primary_mono().unwrap_or(FONT_MONO));
   Arc::new(fontdb)
 }
 
