@@ -508,7 +508,7 @@
   - 在 `crates/specdraw-core/src/wasm.rs` 新增 `wasm_diff(old_src, new_src, theme_json)`，单次返回结构化语义变更 JSON（新增/修改/删除与破坏性变更告警）及三色高亮变更 SVG
   - 在 `playground/` 新增「Diff 对比模式」（左右双栏 IR 输入 + 实时三色视觉 Diff 画布 + 变更摘要角标与 SVG/PNG 导出）
   - 在 `editors/vscode/` 新增 `specdraw.diffWithGitHead` 与 `specdraw.diffWithFile` 命令，零 CLI 依赖在 WebView 实时渲染 Git HEAD 视觉架构差异，并补齐真机 WASM 测试
-- [ ] **S23.2**: 实现 `specdraw diff --git <base>..<head>` 多源架构变更分析引擎
+- [x] **S23.2** *(DONE)*: 实现 `specdraw diff --git <base>..<head>` 多源架构变更分析引擎（提交 `adc9d24`；在 `specdraw-core::diff` 新增增删文件语义对比，在 `specdraw-cli/src/git_diff.rs` 实现 `base..head`/`base...head`/单 ref 工作区 Git 对象快照读取、全 7 类架构源自动识别、JSON/Markdown 变更报告、`--render-svg-dir` 批量三色高亮 SVG 与 4 壳补全；19 项单测 + 14 项含临时 Git 仓库多源集成测试与双 `wasm32` 全绿）
   - 在 `crates/specdraw-cli` 扩展 `specdraw diff` 支持 `--git <range>`，自动识别区间内变更的 `.specdraw.{yaml,json}` 与外部源码（`.sql` / `schema.prisma` / `docker-compose.yml` / `openapi.yaml` / `Cargo.toml`）
   - 直接从 Git 对象库读取新旧快照并确定性导入 IR 后运行 `diff_documents`，输出结构化 JSON / Markdown 变更报告（含删表/删服务/改接口等破坏性告警）与三色高亮变更 SVG
   - 补齐临时 Git 仓库端到端集成测试（覆盖 `.specdraw.yaml` 与多源外部代码变更及无变更退出码约定）
