@@ -75,6 +75,9 @@ jobs:
           "$BIN" validate fixtures/arch-engine.specdraw.yaml --strict > /dev/null
           "$BIN" import fixtures/mermaid/specdraw-mindmap.mmd --from mermaid --out /tmp/release-smoke.specdraw.yaml > /dev/null
           "$BIN" validate /tmp/release-smoke.specdraw.yaml --strict > /dev/null
+          "$BIN" import fixtures/compose/cloud-ai-stack.compose.yaml --out /tmp/release-compose.specdraw.yaml --strict > /dev/null
+          "$BIN" import fixtures/prisma/saas-billing.prisma --out /tmp/release-prisma.specdraw.yaml --strict > /dev/null
+          "$BIN" diff fixtures/arch-engine.specdraw.yaml fixtures/arch-engine.specdraw.yaml --json > /dev/null
           "$BIN" render /tmp/release-smoke.specdraw.yaml --out-dir /tmp/release-smoke-out --formats svg,png,pdf,pptx --themes light > /dev/null
           ls -lh "$BIN" /tmp/release-smoke-out
 
@@ -87,6 +90,9 @@ jobs:
           & $bin validate fixtures/arch-engine.specdraw.yaml --strict | Out-Null
           & $bin import fixtures/mermaid/specdraw-mindmap.mmd --from mermaid --out "$env:TEMP\release-smoke.specdraw.yaml" | Out-Null
           & $bin validate "$env:TEMP\release-smoke.specdraw.yaml" --strict | Out-Null
+          & $bin import fixtures/compose/cloud-ai-stack.compose.yaml --out "$env:TEMP\release-compose.specdraw.yaml" --strict | Out-Null
+          & $bin import fixtures/prisma/saas-billing.prisma --out "$env:TEMP\release-prisma.specdraw.yaml" --strict | Out-Null
+          & $bin diff fixtures/arch-engine.specdraw.yaml fixtures/arch-engine.specdraw.yaml --json | Out-Null
           & $bin render "$env:TEMP\release-smoke.specdraw.yaml" --out-dir "$env:TEMP\release-smoke-out" --formats svg,png,pdf,pptx --themes light | Out-Null
           Get-Item $bin | Select-Object Name, Length
 
@@ -145,6 +151,9 @@ jobs:
           "$BIN_X64" validate fixtures/arch-engine.specdraw.yaml --strict > /dev/null
           "$BIN_X64" import fixtures/mermaid/specdraw-mindmap.mmd --from mermaid --out /tmp/release-smoke.specdraw.yaml > /dev/null
           "$BIN_X64" validate /tmp/release-smoke.specdraw.yaml --strict > /dev/null
+          "$BIN_X64" import fixtures/compose/cloud-ai-stack.compose.yaml --out /tmp/release-compose.specdraw.yaml --strict > /dev/null
+          "$BIN_X64" import fixtures/prisma/saas-billing.prisma --out /tmp/release-prisma.specdraw.yaml --strict > /dev/null
+          "$BIN_X64" diff fixtures/arch-engine.specdraw.yaml fixtures/arch-engine.specdraw.yaml --json > /dev/null
           "$BIN_X64" render /tmp/release-smoke.specdraw.yaml --out-dir /tmp/release-smoke-out --formats svg,png,pdf,pptx --themes light > /dev/null
           BIN_ARM64="./target/aarch64-apple-darwin/release/specdraw"
           file "$BIN_ARM64"

@@ -25,8 +25,10 @@ Prebuilt single-binary archives for macOS, Linux, and Windows are also published
 # 1. Generate a zero-lint starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
 specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
-# 2. Import Mermaid, SQL DDL, Cargo metadata/Cargo.toml, or OpenAPI 3.x (`--from auto` by default)
+# 2. Import Mermaid, Docker Compose, Prisma Schema, SQL DDL, Cargo metadata/Cargo.toml, or OpenAPI 3.x (`--from auto` by default)
 specdraw import flow.mmd --enhance --out flow.specdraw.yaml --strict
+specdraw import compose.yaml --out stack.specdraw.yaml --strict
+specdraw import schema.prisma --out prisma-er.specdraw.yaml --strict
 specdraw import schema.sql --out er.specdraw.yaml --strict
 cargo metadata --format-version 1 | specdraw import - --to c4 --out workspace.specdraw.yaml --strict
 specdraw import openapi.yaml --to sequence --out api-seq.specdraw.yaml --strict
@@ -41,22 +43,25 @@ specdraw fmt order.specdraw.yaml --prune-overrides --in-place
 specdraw validate order.specdraw.yaml flow.specdraw.yaml --strict
 specdraw validate order.specdraw.yaml --fix --in-place --strict
 
-# 6. Render SVG, 2x PNG (--scale 0.25..=8.0), vector PDF, and editable PPTX across themes, or pipe single SVG via --stdout
+# 6. Compute semantic architecture diff & optional three-tone highlighted SVG (supports --from for Compose/Prisma/SQL/OpenAPI/Mermaid)
+specdraw diff before.specdraw.yaml after.specdraw.yaml --render-svg diff.svg --fail-on-breaking
+
+# 7. Render SVG, 2x PNG (--scale 0.25..=8.0), vector PDF, and editable PPTX across themes, or pipe single SVG via --stdout
 specdraw render order.specdraw.yaml --out-dir ./exports --formats svg,png,pdf,pptx --themes both
 specdraw render order.specdraw.yaml --stdout > order.svg
 
-# 7. Render & CI-check ```specdraw fenced blocks inside Markdown / DioxusPress docs
+# 8. Render & CI-check ```specdraw fenced blocks inside Markdown / DioxusPress docs
 specdraw md docs/ README.md --write --strict
 specdraw md docs/ README.md --embed dioxuspress --write --strict
 specdraw md docs/ README.md --check
 
-# 8. Watch files for instant debounced re-renders on save (reuses one bundled engine)
+# 9. Watch files for instant debounced re-renders on save (reuses one bundled engine)
 specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes both
 
-# 9. Export Draft 2020-12 JSON Schema for the canonical IR v0.1 contract
+# 10. Export Draft 2020-12 JSON Schema for the canonical IR v0.1 contract
 specdraw schema --kind flowchart
 
-# 10. Generate shell completions (bash | zsh | fish | powershell)
+# 11. Generate shell completions (bash | zsh | fish | powershell)
 specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
@@ -75,14 +80,15 @@ Register `specdraw` as a zero-dependency stdio MCP server (compatible with Claud
 }
 ```
 
-Exposed MCP tools (7 tools, supporting token-saving local `path` inputs in addition to inline `source`):
+Exposed MCP tools (8 tools, supporting token-saving local `path` inputs in addition to inline `source`):
 - `specdraw_schema` — export canonical IR v0.1 JSON Schema (full document or per diagram kind)
 - `specdraw_init` — generate a valid zero-lint starter `.specdraw.yaml` / `.specdraw.json`
-- `specdraw_import` — auto-detect and convert Mermaid, SQL DDL (→ `er`), `Cargo.toml`/`cargo metadata` (→ `arch`/`c4`), or OpenAPI 3.x YAML/JSON (→ `arch`/`sequence`) from `source` or `path` with optional `enhance`, `theme`, `target_kind`, and automatic 8-gate lint
+- `specdraw_import` — auto-detect and convert Mermaid, Docker Compose (→ `arch`/`c4` with auto icons), Prisma Schema (→ `er`), SQL DDL (→ `er`), `Cargo.toml`/`cargo metadata` (→ `arch`/`c4`), or OpenAPI 3.x YAML/JSON (→ `arch`/`sequence`) from `source` or `path` with optional `enhance`, `theme`, `target_kind`, and automatic 8-gate lint
 - `specdraw_validate` — validate IR (inline `source`, `path`, or `document`) through syntax `line`/`column`/`Did you mean` checks, 6 AI semantic rules, layout, A\* routing, and 8 geometric lint gates with `strict`, `include_summary`, and deterministic `fix` options
 - `specdraw_render` — render SVG / 2× PNG / vector PDF / editable PPTX artifacts across themes, with optional `include_png_preview: true` returning a Base64 PNG `image` block for multimodal visual self-inspection
 - `specdraw_convert` — deterministically upgrade an existing `flowchart` IR into a 12-column layered `arch` diagram
 - `specdraw_format` — canonicalize YAML/JSON IR formatting and optionally `prune_overrides`
+- `specdraw_diff` — compare two IR documents or external specs (`--from`), detect breaking structural changes, and optionally return a three-tone highlighted pure-SVG diff diagram
 
 Pair with the open-source Agent Skill at [github.com/specdraw/specdraw/tree/main/skills/specdraw](https://github.com/specdraw/specdraw/tree/main/skills/specdraw).
 
