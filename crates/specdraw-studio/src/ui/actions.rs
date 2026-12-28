@@ -741,16 +741,19 @@ impl StudioCtx {
     let mut mermaid_open = ctx.mermaid_open;
     let mut mermaid_draft = ctx.mermaid_draft;
     let mut mermaid_enhance = ctx.mermaid_enhance;
+    let mut import_target = ctx.import_target;
     let mut mermaid_error = ctx.mermaid_error;
 
     let loc = ctx.cur_locale();
     let src = mermaid_draft();
     let enhance = mermaid_enhance();
-    let res = workspace
-      .write()
-      .import_mermaid_source_with_options(&src, enhance);
+    let target = import_target();
+    let res =
+      workspace
+        .write()
+        .import_external_source(&src, ImportFormat::Auto, None, enhance, target);
     match res {
-      Ok(warn_count) => {
+      Ok((source_format, warn_count)) => {
         mermaid_error.set(None);
         mermaid_open.set(false);
         let next_expanded = default_expanded_outline_ids(&workspace.read().outline);
@@ -768,6 +771,7 @@ impl StudioCtx {
         workspace.write().camera = next_cam;
         ctx.sync_camera_to_js(next_cam);
         ctx.sync_peers_to_js(&workspace.read());
+        let src_label = source_format.label();
         let desc = if loc.is_zh() {
           let mode_note = if enhance {
             "（已启用美学强化）"
@@ -779,7 +783,7 @@ impl StudioCtx {
           } else {
             String::new()
           };
-          format!("已将 Mermaid 源码转译为规范 IR{mode_note}{suffix}。")
+          format!("已将 {src_label} 源码转译为规范 IR{mode_note}{suffix}。")
         } else {
           let mode_note = if enhance {
             " with SpecDraw enhance"
@@ -791,13 +795,14 @@ impl StudioCtx {
           } else {
             String::new()
           };
-          format!("Converted Mermaid diagram into canonical IR{mode_note}{suffix}.")
+          format!("Converted {src_label} source into canonical IR{mode_note}{suffix}.")
         };
-        ctx.push_notice(
-          loc.t("Mermaid Imported", "已导入 Mermaid"),
-          desc,
-          NoticeLevel::Success,
-        );
+        let title = if loc.is_zh() {
+          format!("已导入 {src_label}")
+        } else {
+          format!("{src_label} Imported")
+        };
+        ctx.push_notice(&title, desc, NoticeLevel::Success);
       }
       Err(err) => mermaid_error.set(Some(err)),
     }
@@ -2806,7 +2811,9 @@ impl StudioCtx {
       DroppedFileKind::Mermaid
       | DroppedFileKind::Sql
       | DroppedFileKind::Cargo
-      | DroppedFileKind::OpenApi => {
+      | DroppedFileKind::OpenApi
+      | DroppedFileKind::Compose
+      | DroppedFileKind::Prisma => {
         ctx.request_replace_action(PendingReplaceAction::ImportExternalPath(path));
       }
       DroppedFileKind::Unsupported => {
@@ -2815,12 +2822,12 @@ impl StudioCtx {
           loc.t("Unsupported File", "不支持的文件类型"),
           if loc.is_zh() {
             format!(
-              "请拖入 .specdraw.yaml / .json / .specdraw、.mmd / .mermaid、.sql、Cargo.toml 或 OpenAPI YAML/JSON 文件（当前为 {}）。",
+              "请拖入 .specdraw.yaml / .json / .specdraw、.mmd、.sql、.prisma、compose.yaml、Cargo.toml 或 OpenAPI 文件（当前为 {}）。",
               format_recent_label(&path)
             )
           } else {
             format!(
-              "Drop a .specdraw.yaml/.json/.specdraw diagram or a .mmd, .sql, Cargo.toml, or OpenAPI YAML/JSON file (got {}).",
+              "Drop a .specdraw.yaml/.json/.specdraw diagram or a .mmd, .sql, .prisma, compose.yaml, Cargo.toml, or OpenAPI file (got {}).",
               format_recent_label(&path)
             )
           },

@@ -24,9 +24,9 @@
 | :---: | :---: | :---: |
 | ![Flowchart](docs/showcase/svg/mermaid-imported-flow.light.svg) | ![Class](docs/showcase/svg/class-order-domain.academic.svg) | ![Mindmap](docs/showcase/svg/mindmap-roadmap.sketch.svg) |
 
-| C4 容器架构模型（浅色主题） | 甘特演进路线图（浅色主题） |
-| :---: | :---: |
-| ![C4 Container](docs/showcase/svg/c4-ecommerce-containers.light.svg) | ![Gantt Roadmap](docs/showcase/svg/gantt-release-roadmap.light.svg) |
+| 云原生与 AI 技术栈图标（浅色主题） | C4 容器架构模型（浅色主题） | 甘特演进路线图（浅色主题） |
+| :---: | :---: | :---: |
+| ![Cloud AI Icons](docs/showcase/svg/arch-cloud-ai-icons.light.svg) | ![C4 Container](docs/showcase/svg/c4-ecommerce-containers.light.svg) | ![Gantt Roadmap](docs/showcase/svg/gantt-release-roadmap.light.svg) |
 
 ---
 
@@ -49,18 +49,21 @@
 - **IR 校验器 2.0、8px 网格 A* 正交路由与 27 份高压回归语料库**：极坐标径向端口排序、直通 Z 通道最小交叉搜索、LR/RL 垂直自环与跨列水平默认端口、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 以及 8 项几何质检门禁，全 9 图种 27 份高压复杂大图回归库（`fixtures/stress/`）100% 以 0 错 0 警锁定并通过 200 节点 Release `~20ms` 性能基准。
 - **Markdown 围栏管线（`specdraw md`）与文档站集成**：直接在 Markdown / README / DioxusPress / mdBook 文档内编写 ```` ```specdraw ```` 代码块；`specdraw md --write` 按内容哈希增量生成 `.light.svg`/`.dark.svg` 并自动回写 `<picture>` 或 DioxusPress `ZoomableDiagram` 原生图片语法，`specdraw md --check` 作为只读 CI 门禁拦截过期或违规图表（详见 [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)）。
 - **零后端 VS Code / Cursor 扩展（`editors/vscode/`）**：直接复用 `specdraw_core.wasm`（`wasm_validate` + `wasm_render`）与 `specdraw.schema.json`，开箱支持 YAML/JSON 字段补全、Markdown ```` ```specdraw ```` 语法高亮注入、实时行列波浪线诊断及跟随 VS Code 明暗主题的严格 CSP 侧边实时预览与点击节点跳转源码。
-- **确定性多源导入管线（`import --from auto|mermaid|sql|cargo|openapi`）**：
+- **确定性多源导入管线（`import --from auto|mermaid|sql|cargo|openapi|compose|prisma`）**：
   - **Mermaid 导入与升格（`mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`（支持 `classDef`/`class`/`style`/`linkStyle`、无损端头与 v11 `@{ shape: ... }` 云原生形态）、`sequenceDiagram`、`mindmap`、`classDiagram`、`erDiagram`、`stateDiagram-v2`、`C4*` 与 `gantt` 转为规范 `.specdraw.yaml`，支持 `--enhance` 与 `--as-arch` / `specdraw convert --to arch`。
   - **SQL DDL → ER 图（`sql`）**：零依赖纯 Rust 解析 PostgreSQL、MySQL/MariaDB 与 SQLite 建表脚本（`CREATE TABLE`、`ALTER TABLE`、`CREATE UNIQUE INDEX`、表列 `COMMENT` 与多 Schema 分组），自动推导乌鸦脚基数（`1:1`、`1:0..1`、`0..1:0..1`、`1:0..*`、`0..1:0..*`）并识别 M:N 中间关联表。
+  - **Prisma Schema → ER 图（`prisma`）**：零依赖解析 `schema.prisma`（`datasource`、`enum`、`model`、`view`、`@id`、`@unique`、`@relation`、`@@id`、`@@unique`、`@@schema`），确定性推导乌鸦脚基数与隐式 M:N 关系。
+  - **Docker Compose → 架构图 / C4 模型（`compose`）**：解析 `docker-compose.yml` / `compose.yaml`（`services`、`image`、`build`、`ports`、`depends_on`、`networks`、`volumes`），直出 `arch` 分层图或 `c4` 容器图，并按镜像名自动挂载 33 枚内置技术栈矢量图标（`envoy`/`nginx`/`rust`/`python`/`llm`/`kafka`/`redis`/`postgres`/`vector` 等）。
   - **Cargo → 架构图 / C4 模型（`cargo`）**：解析 `cargo metadata --format-version 1` JSON（完整或 `--no-deps`）与 Workspace/单包 `Cargo.toml`，生成无环拓扑分层 `arch` 图或虚线边界 `c4` 容器图（`--to c4`），内置跨层传递外部依赖剪枝与长尾折叠卡片。
   - **OpenAPI 3.x → 架构图 / 时序图（`openapi`）**：解析 OpenAPI 3.0/3.1 YAML/JSON 的 `servers`、`tags`、`securitySchemes`、`paths` 与 `components.schemas`，支持按 Tag 直出 `arch` 总览图或按端点直出带编号 `sequence` 调用时序图（`--to sequence`）。
+- **确定性语义架构 Diff 与三色可视化变更图（`specdraw diff` + MCP `specdraw_diff`）**：跨全 9 类图种对比两份 IR 文档（或经 `--from` 直接对比两份 Prisma/SQL/Compose 源码），自动忽略空白排版与视觉 `overrides`，精准识别增删改分组、节点、ER 字段、UML 成员与连线并标记破坏性变更（`--fail-on-breaking`），支持 `--render-svg` 一键生成绿（`+ NEW`）/琥珀（`~ MOD`）/红（`- Removed`）三色高亮纯 SVG 架构变更图用于 Git PR 审阅。
 - **统一连线视觉样式、空间锁定、流向动效与 60fps 交互拐点**：
   - 任意连线支持内联配置 `line_style`（`solid`/`dashed`/`dotted`/`thick`）、对称 `start_marker` / `end_marker`（含 UML 与乌鸦脚共 12 种端头）、语义 `tone` 或 `#RRGGBB` `color`（按 `override > inline > semantic default` 解析）。
   - 内置 SVG 依赖流向脉冲动画（桌面端默认 `悬停`，Playground 默认 `Auto`，支持 `悬停 / 自动 / 全部 / 仅标记 / 关闭` 切换，遵循 `prefers-reduced-motion`，且导出 PNG/PDF 保持 100% 静态清晰）。
   - 增删连线与节点前自动以向后兼容的 `overrides.nodes.<id>.{x, y}` 冻结节点坐标实现 `0px` 零漂移，搭配一键 `Auto-Layout` 与 60fps 交互连线拐点拖拽（`overrides.edges[*].waypoints`）。
 - **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
   - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号）、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器与技术栈图标选择器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为（SVG / PNG / PDF / 可编辑 PPTX）及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
-  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `2.87 MiB` / gzip `1.01 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.github.io/specdraw/)**（源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
+  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `3.14 MiB` / gzip `1.11 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.github.io/specdraw/)**（源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
 
 ---
 
@@ -101,16 +104,20 @@ specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes bo
 specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
-### 2. 确定性导入 Mermaid、SQL DDL、Cargo 与 OpenAPI（`--from auto`）
+### 2. 确定性多源导入与语义架构 Diff（`--from auto` & `specdraw diff`）
 
 ```bash
-# 按内容签名与后缀自动探测格式（mermaid | sql | cargo | openapi）
+# 按内容签名与后缀自动探测格式（mermaid | sql | prisma | compose | cargo | openapi）
 specdraw import fixtures/mermaid/order-flow.mmd --enhance --out order-flow.specdraw.yaml --strict
 specdraw import fixtures/sql/postgres-saas.sql --out saas-er.specdraw.yaml --strict
-cargo metadata --format-version 1 | specdraw import - --to arch --out workspace-arch.specdraw.yaml --strict
+specdraw import fixtures/prisma/saas-billing.prisma --out prisma-er.specdraw.yaml --strict
+specdraw import fixtures/compose/cloud-ai-stack.compose.yaml --enhance --out stack-arch.specdraw.yaml --strict
 cargo metadata --format-version 1 | specdraw import - --to c4 --out workspace-c4.specdraw.yaml --strict
-specdraw import fixtures/openapi/commerce-api.yaml --to arch --out api-arch.specdraw.yaml --strict
 specdraw import fixtures/openapi/commerce-api.yaml --to sequence --out api-seq.specdraw.yaml --strict
+
+# 计算语义架构/Schema 变更并输出三色高亮 PR 变更图（绿=新增 / 琥珀=修改 / 红=删除）
+specdraw diff v1.specdraw.yaml v2.specdraw.yaml --render-svg arch-diff.svg --fail-on-breaking
+specdraw diff old.prisma new.prisma --from prisma --render-svg er-diff.svg --json
 
 # 将既有流程图 IR 确定性升格为 12 列泳道分层架构图
 specdraw convert order-flow.specdraw.yaml \
@@ -134,12 +141,12 @@ specdraw convert order-flow.specdraw.yaml \
 }
 ```
 
-内置 **7 个 MCP 工具**（全面支持省 Token 的本地 `path` 直读与 `specdraw_render.include_png_preview` 多模态 Base64 PNG 视觉自检）：`specdraw_schema`、`specdraw_init`、`specdraw_import`、`specdraw_validate`、`specdraw_render`、`specdraw_convert`、`specdraw_format`。  
+内置 **8 个 MCP 工具**（全面支持省 Token 的本地 `path` 直读、语义架构 Diff 高亮 SVG 输出与 `specdraw_render.include_png_preview` 多模态 Base64 PNG 视觉自检）：`specdraw_schema`、`specdraw_init`、`specdraw_import`、`specdraw_validate`、`specdraw_diff`、`specdraw_render`、`specdraw_convert`、`specdraw_format`。  
 搭配仓库自带的开源 Agent Skill（[skills/specdraw/SKILL.md](skills/specdraw/SKILL.md)），即可实现 1–2 轮自愈出图闭环。
 
 ### 4. 启动 SpecDraw 原生桌面端（Dioxus 0.7）
 
-可直接从 [GitHub Releases](https://github.com/specdraw/specdraw/releases) 下载原生 **SpecDraw** 桌面安装包（macOS Apple Silicon & Intel `SpecDraw-*.dmg`、Linux `SpecDraw-*.tar.gz` + `.desktop`、Windows `SpecDraw-*.zip`）或独立命令行/MCP 二进制（`specdraw-cli-*`），或从源码运行：
+可直接从 [GitHub Releases](https://github.com/specdraw/specdraw/releases) 下载原生 **SpecDraw** 桌面安装包（macOS Apple Silicon & Intel `SpecDraw-*.dmg`、Linux `SpecDraw-*.tar.gz` + `.desktop`、Windows `SpecDraw-*.zip`）、独立命令行/MCP 二进制（`specdraw-cli-*`）或 VS Code / Cursor 扩展离线包（`specdraw-*.vsix`），或从源码运行：
 
 ```bash
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml

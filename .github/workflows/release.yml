@@ -41,28 +41,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Cross-compile aarch64-apple-darwin on macos-15-intel (universal Apple SDK,
-          # 100% pure-Rust CLI) to avoid GitHub's congested macOS arm64 runner pool timeouts.
-          - os: macos-15-intel
-            target: aarch64-apple-darwin
-            ext: tar.gz
-            bin: specdraw
-            native_smoke: false
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-            ext: tar.gz
-            bin: specdraw
-            native_smoke: true
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             ext: tar.gz
             bin: specdraw
-            native_smoke: true
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             ext: zip
             bin: specdraw.exe
-            native_smoke: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -81,16 +67,8 @@ jobs:
       - name: Build single-binary specdraw CLI
         run: cargo build --release --locked -p specdraw-cli --target ${{ matrix.target }}
 
-      - name: Verify cross-compiled macOS arm64 binary architecture
-        if: matrix.target == 'aarch64-apple-darwin' && !matrix.native_smoke
-        run: |
-          BIN="target/${{ matrix.target }}/release/${{ matrix.bin }}"
-          file "$BIN"
-          lipo -archs "$BIN" | grep -qx "arm64"
-          ls -lh "$BIN"
-
       - name: Smoke-test native Unix CLI binary
-        if: runner.os != 'Windows' && matrix.native_smoke
+        if: runner.os != 'Windows'
         run: |
           BIN="./target/${{ matrix.target }}/release/${{ matrix.bin }}"
           "$BIN" --version
@@ -101,7 +79,7 @@ jobs:
           ls -lh "$BIN" /tmp/release-smoke-out
 
       - name: Smoke-test native Windows CLI binary
-        if: runner.os == 'Windows' && matrix.native_smoke
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $bin = ".\target\${{ matrix.target }}\release\${{ matrix.bin }}"
@@ -135,6 +113,61 @@ jobs:
         with:
           name: cli-${{ matrix.target }}
           path: dist/specdraw-cli-${{ matrix.target }}.${{ matrix.ext }}
+
+  build-cli-macos:
+    name: Build specdraw CLI (macOS x86_64 & arm64)
+    # Build both macOS CLI targets sequentially on one macos-15-intel runner to share
+    # Cargo build cache and cap concurrent macOS hosted runner demand at 1.
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-cli-macos-dual
+
+      - name: Build single-binary specdraw CLI (x86_64 & aarch64)
+        run: |
+          cargo build --release --locked -p specdraw-cli --target x86_64-apple-darwin
+          cargo build --release --locked -p specdraw-cli --target aarch64-apple-darwin
+
+      - name: Smoke-test native x86_64 CLI and verify cross-compiled arm64 architecture
+        run: |
+          BIN_X64="./target/x86_64-apple-darwin/release/specdraw"
+          "$BIN_X64" --version
+          "$BIN_X64" validate fixtures/arch-engine.specdraw.yaml --strict > /dev/null
+          "$BIN_X64" import fixtures/mermaid/specdraw-mindmap.mmd --from mermaid --out /tmp/release-smoke.specdraw.yaml > /dev/null
+          "$BIN_X64" validate /tmp/release-smoke.specdraw.yaml --strict > /dev/null
+          "$BIN_X64" render /tmp/release-smoke.specdraw.yaml --out-dir /tmp/release-smoke-out --formats svg,png,pdf,pptx --themes light > /dev/null
+          BIN_ARM64="./target/aarch64-apple-darwin/release/specdraw"
+          file "$BIN_ARM64"
+          lipo -archs "$BIN_ARM64" | grep -qx "arm64"
+          ls -lh "$BIN_X64" "$BIN_ARM64" /tmp/release-smoke-out
+
+      - name: Package macOS CLI archives
+        run: |
+          for target in x86_64-apple-darwin aarch64-apple-darwin; do
+            rm -rf "dist/pkg-${target}"
+            mkdir -p "dist/pkg-${target}"
+            cp "target/${target}/release/specdraw" "dist/pkg-${target}/"
+            cp LICENSE README.md "dist/pkg-${target}/"
+            tar -czf "dist/specdraw-cli-${target}.tar.gz" -C "dist/pkg-${target}" .
+          done
+
+      - name: Upload macOS CLI artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-macos-dual
+          path: |
+            dist/specdraw-cli-x86_64-apple-darwin.tar.gz
+            dist/specdraw-cli-aarch64-apple-darwin.tar.gz
 
   build-wasm-playground:
     name: Build Zero-Backend WASM Playground & AI Skill Bundles
@@ -188,34 +221,70 @@ jobs:
             dist/specdraw-playground.tar.gz
             dist/specdraw-skill.tar.gz
 
+  build-vscode-vsix:
+    name: Package VS Code / Cursor Extension (.vsix)
+    needs: [build-wasm-playground, build-cli]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Download prebuilt WASM Playground archive
+        uses: actions/download-artifact@v8
+        with:
+          name: wasm-playground-and-skill
+          path: prebuilt
+
+      - name: Download prebuilt Linux CLI archive
+        uses: actions/download-artifact@v8
+        with:
+          name: cli-x86_64-unknown-linux-gnu
+          path: prebuilt
+
+      - name: Extract specdraw_core.wasm and prebuilt specdraw CLI
+        run: |
+          mkdir -p playground/dist prebuilt/cli
+          tar -xzf prebuilt/specdraw-playground.tar.gz -C playground dist/specdraw_core.wasm
+          tar -xzf prebuilt/specdraw-cli-x86_64-unknown-linux-gnu.tar.gz -C prebuilt/cli specdraw
+          chmod +x prebuilt/cli/specdraw
+
+      - name: Build, test, and package .vsix
+        env:
+          SPECDRAW_CLI_BIN: ${{ github.workspace }}/prebuilt/cli/specdraw
+        run: |
+          npm ci --prefix editors/vscode
+          npm run build --prefix editors/vscode
+          npm test --prefix editors/vscode
+          mkdir -p dist
+          VERSION=$(node -p "require('./editors/vscode/package.json').version")
+          (cd editors/vscode && npx --yes @vscode/vsce package --no-dependencies --out "${{ github.workspace }}/dist/specdraw-${VERSION}.vsix")
+          ls -lh dist/specdraw-*.vsix
+
+      - name: Upload VS Code extension artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: vscode-extension
+          path: dist/specdraw-*.vsix
+
   build-studio:
     name: Build SpecDraw Desktop App (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Cross-compile macOS arm64 on macos-15-intel (universal Apple SDK, zero Homebrew C deps)
-          # to avoid congested macOS arm64 runner pool timeouts.
-          - os: macos-15-intel
-            target: aarch64-apple-darwin
-            ext: dmg
-            bin: specdraw-studio
-            cross_arm64: true
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-            ext: dmg
-            bin: specdraw-studio
-            cross_arm64: false
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             ext: tar.gz
             bin: specdraw-studio
-            cross_arm64: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             ext: zip
             bin: specdraw-studio.exe
-            cross_arm64: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     steps:
@@ -248,21 +317,6 @@ jobs:
       - name: Build release SpecDraw desktop binary
         run: cargo build --release --locked -p specdraw-studio --target ${{ matrix.target }}
 
-      - name: Verify cross-compiled macOS arm64 binary architecture
-        if: matrix.cross_arm64
-        run: |
-          BIN="target/${{ matrix.target }}/release/${{ matrix.bin }}"
-          file "$BIN"
-          lipo -archs "$BIN" | grep -qx "arm64"
-
-      - name: Package macOS .app and .dmg
-        if: runner.os == 'macOS'
-        run: |
-          bash scripts/package-studio-macos.sh \
-            --binary "target/${{ matrix.target }}/release/${{ matrix.bin }}" \
-            --target "${{ matrix.target }}" \
-            --out-dir dist
-
       - name: Package Linux desktop archive
         if: runner.os == 'Linux'
         run: |
@@ -287,9 +341,62 @@ jobs:
           name: desktop-${{ matrix.target }}
           path: dist/SpecDraw-${{ matrix.target }}.${{ matrix.ext }}
 
+  build-studio-macos:
+    name: Build SpecDraw Desktop App (macOS x86_64 & arm64)
+    # Run after build-cli-macos on one macos-15-intel runner so peak concurrent
+    # macOS runner acquisition stays at 1 across the entire Release workflow.
+    needs: [build-cli-macos]
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-studio-macos-dual
+
+      - name: Build and package macOS x86_64 & arm64 .dmg bundles
+        run: |
+          cargo build --release --locked -p specdraw-studio --target x86_64-apple-darwin
+          bash scripts/package-studio-macos.sh \
+            --binary "target/x86_64-apple-darwin/release/specdraw-studio" \
+            --target x86_64-apple-darwin \
+            --out-dir dist
+
+          cargo build --release --locked -p specdraw-studio --target aarch64-apple-darwin
+          BIN_ARM64="target/aarch64-apple-darwin/release/specdraw-studio"
+          file "$BIN_ARM64"
+          lipo -archs "$BIN_ARM64" | grep -qx "arm64"
+          bash scripts/package-studio-macos.sh \
+            --binary "$BIN_ARM64" \
+            --target aarch64-apple-darwin \
+            --out-dir dist
+          ls -lh dist/SpecDraw-*-apple-darwin.dmg
+
+      - name: Upload macOS Desktop artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos-dual
+          path: |
+            dist/SpecDraw-x86_64-apple-darwin.dmg
+            dist/SpecDraw-aarch64-apple-darwin.dmg
+
   publish-release:
     name: Publish GitHub Release
-    needs: [verify-crates-publish, build-cli, build-wasm-playground, build-studio]
+    needs:
+      - verify-crates-publish
+      - build-cli
+      - build-cli-macos
+      - build-wasm-playground
+      - build-vscode-vsix
+      - build-studio
+      - build-studio-macos
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -912,3 +912,122 @@ fn cli_render_exports_editable_pptx_and_rejects_pptx_to_stdout() {
 
   let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cli_diff_detects_semantic_and_breaking_changes_and_renders_highlight_svg() {
+  let tmp = temp_dir("cli-diff");
+  let old_path = tmp.join("v1.specdraw.yaml");
+  let new_path = tmp.join("v2.specdraw.yaml");
+  let diff_svg = tmp.join("arch-diff.svg");
+
+  let v1 = r#"version: "0.1"
+meta:
+  slug: "svc-diff"
+  title: "Service Platform"
+diagram:
+  kind: "arch"
+  layers:
+    - id: "edge"
+      name: "Edge"
+      tone: "blue"
+      nodes:
+        - { id: "gw", title: "API Gateway", icon: "envoy" }
+    - id: "data"
+      name: "Data"
+      tone: "purple"
+      nodes:
+        - { id: "pg", title: "PostgreSQL", shape: "database", icon: "postgres" }
+        - { id: "legacy", title: "Legacy Cache", shape: "cache" }
+  edges:
+    - { from: "gw", to: "pg", kind: "main" }
+    - { from: "gw", to: "legacy", kind: "normal" }
+"#;
+  let v2 = r#"version: "0.1"
+meta:
+  slug: "svc-diff"
+  title: "Service Platform"
+diagram:
+  kind: "arch"
+  layers:
+    - id: "edge"
+      name: "Edge"
+      tone: "blue"
+      nodes:
+        - { id: "gw", title: "Envoy Gateway", icon: "envoy" }
+    - id: "data"
+      name: "Data"
+      tone: "purple"
+      nodes:
+        - { id: "pg", title: "PostgreSQL", shape: "database", icon: "postgres" }
+        - { id: "redis", title: "Redis Cluster", shape: "cache", icon: "redis" }
+  edges:
+    - { from: "gw", to: "pg", kind: "main" }
+    - { from: "gw", to: "redis", kind: "normal" }
+"#;
+  fs::write(&old_path, v1).expect("write v1");
+  fs::write(&new_path, v2).expect("write v2");
+
+  // 1. Identical document passes `--fail-on-changes` with exit 0.
+  let same = Command::new(BIN)
+    .args([
+      "diff",
+      &old_path.display().to_string(),
+      &old_path.display().to_string(),
+      "--fail-on-changes",
+    ])
+    .output()
+    .expect("run diff identical");
+  assert!(same.status.success());
+
+  // 2. Semantic diff with JSON + highlighted SVG succeeds cleanly.
+  let out = Command::new(BIN)
+    .args([
+      "diff",
+      &old_path.display().to_string(),
+      &new_path.display().to_string(),
+      "--json",
+      "--render-svg",
+      &diff_svg.display().to_string(),
+      "--theme",
+      "light",
+    ])
+    .output()
+    .expect("run diff json + svg");
+  assert!(
+    out.status.success(),
+    "diff failed: {}",
+    String::from_utf8_lossy(&out.stderr)
+  );
+  let payload: Value = serde_json::from_slice(&out.stdout).expect("parse diff json");
+  assert_eq!(payload["has_changes"], true);
+  assert_eq!(payload["has_breaking"], true);
+  assert_eq!(payload["counts"]["nodes_added"], 1);
+  assert_eq!(payload["counts"]["nodes_removed"], 1);
+  assert_eq!(payload["counts"]["nodes_modified"], 1);
+  assert_eq!(payload["counts"]["edges_added"], 1);
+  assert_eq!(payload["counts"]["edges_removed"], 1);
+
+  let svg = fs::read_to_string(&diff_svg).expect("read diff svg");
+  assert!(svg.contains("specdraw-diff-overlay"));
+  assert!(svg.contains("+ NEW"));
+  assert!(svg.contains("~ MOD"));
+  assert!(svg.contains("Removed:"));
+  assert!(!svg.contains("<foreignObject"));
+
+  // 3. Reverse check: `--fail-on-breaking` exits non-zero when nodes/edges are removed.
+  let brk = Command::new(BIN)
+    .args([
+      "diff",
+      &old_path.display().to_string(),
+      &new_path.display().to_string(),
+      "--fail-on-breaking",
+    ])
+    .output()
+    .expect("run diff fail-on-breaking");
+  assert!(
+    !brk.status.success(),
+    "--fail-on-breaking must exit non-zero when breaking deletions exist"
+  );
+
+  let _ = fs::remove_dir_all(&tmp);
+}

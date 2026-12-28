@@ -381,6 +381,27 @@
   - 在 `crates/specdraw-core/src/render/pptx.rs`（纯 Rust OOXML + `zip`，放于可选 feature gate 保持 WASM 轻量）将确定性几何场景（语义形状、泳道、正交折线/箭头与真实字号文本框）映射为原生 PowerPoint DrawingML 矢量对象，使导出后的节点与文字可在 PowerPoint / Keynote / WPS 中直接选中编辑
   - 接入 CLI `specdraw render --formats pptx`、MCP `specdraw_render` 与 Studio `Export` 面板；补齐 OOXML ZIP/XML 结构校验、全 9 图种导出单测与 Stage 18 全仓门禁验收
 
+---
+
+## Stage 19 — Release 工程收尾、多源导入闭环、Compose/Prisma 导入器与语义架构 Diff (`v0.11.0`)
+
+- [x] **S19.1** *(DONE)*: 完成 Release 工程收尾与展示刷新 — 补齐 VS Code `.vsix` 图标与自动化打包流水线、降低 `release.yml` macOS runner 并发峰值（4 机 → 1 机）、刷新 README 云原生/AI 图标展示图与实测指标（提交 `2210a04`；VS Code `sync-assets.mjs` 支持 `SPECDRAW_CLI_BIN` + 128px 图标并通过 4/4 测试，`release.yml` 拆分 `build-cli-macos` / `build-studio-macos` 单机双 target 串行并新增 `build-vscode-vsix` 产物任务，刷新 14 份纯 SVG showcase 含云原生/AI 图标并同步中英文 README，全仓 6 项强制门禁全绿）
+  - 为 `editors/vscode/package.json` 补齐扩展图标（同步 `icon-128.png`），升级 `editors/vscode/scripts/sync-assets.mjs` 支持 `SPECDRAW_CLI_BIN` 复用预编 CLI，并在 `.github/workflows/release.yml` 新增 `build-vscode-vsix` job 输出 `specdraw-<version>.vsix` 纳入 `SHA256SUMS.txt`
+  - 合并 `.github/workflows/release.yml` 中 `build-cli` 与 `build-studio` 的 macOS 双 target（`x86_64` + `aarch64`）至单台 `macos-15-intel` 顺序构建并令 `build-studio-macos` 排在 `build-cli-macos` 之后，将并发抢占 `macos-15-intel` 从 4 台降至峰值 1 台
+  - 更新 `scripts/generate-showcase.sh` 纳入 `fixtures/arch-cloud-ai-icons.specdraw.yaml`（33 枚云原生/AI 图标），同步刷新 `docs/showcase/svg/`、`README.md` 与 `README.zh-CN.md` 展示图与实测 WASM 体积（`3.09 MiB` / gzip `1.09 MiB`）
+- [x] **S19.2** *(DONE)*: 对齐 Studio 与 Live Playground 多源导入体验及图标样例曝光 — 补齐原生桌面端导入弹窗的多格式支持与 Playground 图标/Cargo 展示缺口（提交 `92e2b09`；桌面端导入弹窗全面接入 `ImportFormat::Auto`、SQL/Cargo/OpenAPI 预设、目标图种切换与 JSON/YAML 智能高亮，Playground 下拉首屏新增 `arch-cloud-ai-icons.specdraw.yaml` 并补齐 Cargo 预设、语义化目标单选组与滚动隔离，全仓 253 项 Rust 测试、3 项 JS 测试与 6 项强制门禁全绿）
+  - 升级 `crates/specdraw-studio` 导入弹窗与菜单（`ui/dialogs.rs`、`ui/topbar.rs`、`ui/actions.rs`、`state/ops.rs`、`i18n.rs`）为统一多源「导入外部源码（Mermaid / SQL DDL / Cargo / OpenAPI）」，支持自动格式探测、内置预设、目标图种切换（如 Cargo → Arch/C4、OpenAPI → Arch/Sequence）与中英双语高亮，补齐 `dioxus-ssr` 与单测
+  - 升级 `playground/index.html` 与 `playground/i18n.mjs`：示例下拉首屏新增 `arch-cloud-ai-icons.specdraw.yaml`（33 枚云原生/AI 矢量图标），同步多源导入弹窗文案、Cargo 预设、目标图种选项与 Node 自动化测试
+- [x] **S19.3** *(DONE)*: 实现 Docker Compose (`--from compose`) 与 Prisma Schema (`--from prisma`) 零依赖确定性导入器 — 覆盖容器编排与全栈 ORM 两大高频真相源并打通全端闭环（提交 `f269749`；新增 `import/compose.rs` 自动按镜像名挂载 33 枚内置技术栈矢量图标并输出 `arch`/`c4`，新增 `import/prisma.rs` 解析 `datasource`/`enum`/`model`/`@relation`/`@@id`/`@@schema` 并推导乌鸦脚与隐式 M:N 输出 `er`，接入 `--from auto`、CLI/MCP/WASM/Studio 拖放与导入弹窗/Playground/4 款补全与 Skill，两份黄金语料 `fixtures/compose/cloud-ai-stack.compose.yaml` 与 `fixtures/prisma/saas-billing.prisma` 全绿通过 `--strict` 0 错 0 警，全仓 259 项 Rust 测试、WASM 测试、3 项 JS 测试与 6 项强制门禁全绿）
+  - 新增 `crates/specdraw-core/src/import/compose.rs`（复用 `serde-saphyr` 解析 `docker-compose.yml`/`compose.yaml` 的 `services`/`image`/`depends_on`/`ports`/`networks`/`volumes`，按镜像名自动匹配内置 33 枚技术栈图标，支持导出 `arch` 泳道与 `--to c4` 容器模型）
+  - 新增 `crates/specdraw-core/src/import/prisma.rs`（零外部依赖解析 `schema.prisma` 的 `datasource`/`enum`/`model`/`@id`/`@unique`/`@relation`/`@@id`/`@@unique` 与可选/数组修饰符，确定性推导乌鸦脚基数并生成出版级 `er` 图）
+  - 接入 `--from auto` 确定性探测、CLI / MCP / WASM / Studio / Playground / 4 款 Shell 补全与 AI Skill，补齐 `fixtures/compose/`、`fixtures/prisma/` 黄金语料 `--strict` 零错零警回归与正反向单测
+- [x] **S19.4** *(DONE)*: 实现确定性语义架构 Diff 与可视化变更图（`specdraw diff` + MCP `specdraw_diff`） — 让 Git PR 与 AI 审阅可一键产出精准架构增删改报告与红/绿/琥珀高亮 SVG（提交 `66cfaf7`；新增 `specdraw-core::diff` 跨全 9 图种忽略空白与 `overrides` 识别增删改分组/节点/ER 列/UML 成员/连线与破坏性变更，落地 `render_diff_svg` 零 `<foreignObject>` 三色高亮叠加与底部摘要/删除条，接入 `specdraw diff` CLI 含 `--from`/`--render-svg`/`--fail-on-breaking`、MCP 第 8 工具 `specdraw_diff`、4 款补全与 Skill/README，全仓 264 项 Rust 测试、WASM `3.14 MiB` / gzip `1.11 MiB`、VS Code 4/4 真机 WASM 测试、3 项 JS 单测、`cargo doc -D warnings` 与 6 项强制门禁全绿）
+  - 新增 `crates/specdraw-core/src/diff.rs` 对全 9 类图种执行忽略格式空白与 `overrides` 的强类型拓扑 Diff（精确识别新增/删除/修改的分组、节点、属性与连线，区分破坏性变更）
+  - 实现可视化高亮 Diff 渲染（复用现有 9 图种布局与 5 套主题引擎，生成绿=新增 / 红=删除 / 琥珀=修改 + 变更徽标图例的纯 SVG，零 `<foreignObject>`）
+  - 新增 `specdraw diff <OLD> <NEW>`（终端人类可读摘要、`--json`、`--render-svg <PATH>`、`--theme`、`--fail-on-breaking`）与 MCP `specdraw_diff` 工具，同步 4 款 Shell 补全、AI Skill、文档与全仓 6 项强制门禁验收
+
+
 
 
 

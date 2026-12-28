@@ -1,0 +1,91 @@
+// Multi-Tenant SaaS Billing Schema (Prisma)
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+}
+
+/// Tenant organization owning workspaces and subscriptions
+model Organization {
+  id            String         @id @default(uuid())
+  slug          String         @unique
+  name          String
+  plan          PlanTier       @default(FREE)
+  createdAt     DateTime       @default(now())
+  memberships   Membership[]
+  subscription  Subscription?
+  projects      Project[]
+}
+
+model User {
+  id          String       @id @default(uuid())
+  email       String       @unique
+  displayName String
+  createdAt   DateTime     @default(now())
+  memberships Membership[]
+  apiKeys     ApiKey[]
+}
+
+/// Composite join table linking users to organizations
+model Membership {
+  orgId  String
+  userId String
+  role   String       @default("member")
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, userId])
+}
+
+model Subscription {
+  id        String       @id @default(uuid())
+  orgId     String       @unique
+  plan      PlanTier
+  renewsAt  DateTime?
+  org       Organization @relation(fields: [orgId], references: [id])
+  invoices  Invoice[]
+}
+
+model Invoice {
+  id             String        @id @default(uuid())
+  subscriptionId String
+  amountCents    Int
+  status         InvoiceStatus @default(OPEN)
+  paidAt         DateTime?
+  subscription   Subscription  @relation(fields: [subscriptionId], references: [id])
+}
+
+model Project {
+  id      String       @id @default(uuid())
+  orgId   String
+  name    String
+  org     Organization @relation(fields: [orgId], references: [id])
+  apiKeys ApiKey[]
+}
+
+model ApiKey {
+  id        String    @id @default(uuid())
+  projectId String
+  ownerId   String?
+  prefix    String    @unique
+  expiresAt DateTime?
+  project   Project   @relation(fields: [projectId], references: [id])
+  owner     User?     @relation(fields: [ownerId], references: [id])
+}

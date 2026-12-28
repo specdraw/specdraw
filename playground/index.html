@@ -923,6 +923,8 @@
     /* Native Modal Mermaid Dialog with Highlighted Code Editor */
     dialog.mermaid-dialog {
       inline-size: min(680px, calc(100vw - 28px));
+      max-block-size: calc(100dvh - 32px);
+      overflow: auto;
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 0;
@@ -935,6 +937,7 @@
     }
     dialog.mermaid-dialog::backdrop {
       background: rgba(15, 23, 42, 0.52);
+      overflow: hidden;
       overscroll-behavior: contain;
     }
     .dialog-body {
@@ -962,14 +965,19 @@
       line-height: 1.45;
     }
     .mermaid-editor-shell {
+      flex: 0 0 248px;
       block-size: 248px;
+      min-block-size: 160px;
+      max-block-size: 40dvh;
       border: 1px solid var(--border);
       border-radius: 8px;
     }
     .dialog-options {
       display: flex;
       flex-wrap: wrap;
-      gap: 14px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
       padding: 8px 10px;
       border-radius: 8px;
       border: 1px solid var(--border);
@@ -981,6 +989,29 @@
       align-items: center;
       gap: 6px;
       cursor: pointer;
+    }
+    .dialog-target-fieldset {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    .dialog-target-fieldset legend {
+      float: inline-start;
+      margin-inline-end: 2px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .dialog-target-radio {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      font-size: 12px;
     }
     .dialog-error {
       font-size: 12px;
@@ -1050,6 +1081,7 @@
     <div class="topbar-controls">
       <select id="preset-select" aria-label="Example diagram">
         <option value="arch-engine.specdraw.yaml" data-i18n="presetArch">Architecture (arch)</option>
+        <option value="arch-cloud-ai-icons.specdraw.yaml" data-i18n="presetArchIcons">Cloud &amp; AI Icons (arch)</option>
         <option value="c4-ecommerce-containers.specdraw.yaml" data-i18n="presetC4">C4 Model (c4)</option>
         <option value="mindmap-roadmap.specdraw.yaml" data-i18n="presetMindmap">Mindmap (mindmap)</option>
         <option value="sequence-self-heal.specdraw.yaml" data-i18n="presetSequence">UML Sequence (sequence)</option>
@@ -1072,7 +1104,7 @@
         <option value="marked" data-i18n="flowMarked">Flow: Marked</option>
         <option value="off" data-i18n="flowOff">Flow: Off</option>
       </select>
-      <button id="import-mmd-btn" type="button" data-i18n="importMermaid">Import Mermaid</button>
+      <button id="import-mmd-btn" type="button" data-i18n="importMermaid" title="Import Mermaid, SQL, Prisma, Docker Compose, Cargo, or OpenAPI">Import</button>
       <button id="share-link-btn" type="button" data-i18n="shareLink">Share</button>
       <button id="export-btn" class="primary export-trigger" type="button" popovertarget="export-panel">
         <span data-i18n="exportMenu">Export</span>
@@ -1113,7 +1145,7 @@
             <button id="fmt-json-btn" class="seg-btn" type="button" aria-pressed="false" data-i18n="formatJson">JSON</button>
           </div>
           <button id="open-file-btn" class="compact" type="button" data-i18n="openFile">Open</button>
-          <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.specdraw,.mmd,.mermaid,.sql,.ddl,.toml,.txt" hidden />
+          <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.specdraw,.mmd,.mermaid,.sql,.ddl,.prisma,.toml,.txt" hidden />
           <button id="copy-ir-btn" class="compact" type="button" data-i18n="copyIr">Copy IR</button>
           <button id="upgrade-arch-btn" class="compact upgrade-pill" type="button" hidden data-i18n="upgradeArch">Upgrade → Arch</button>
         </div>
@@ -1178,7 +1210,7 @@
 
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-card">
-      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .json, .mmd, .sql, Cargo.toml, or OpenAPI</h2>
+      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .json, .mmd, .sql, .prisma, compose.yaml, Cargo.toml, or OpenAPI</h2>
       <p data-i18n="dropHintDesc">Parsed locally in WebAssembly — zero files uploaded.</p>
     </div>
   </div>
@@ -1199,6 +1231,9 @@
         <button id="mmd-sample-c4" class="compact" type="button">C4</button>
         <button id="mmd-sample-gantt" class="compact" type="button">Gantt</button>
         <button id="mmd-sample-sql" class="compact" type="button">SQL DDL</button>
+        <button id="mmd-sample-prisma" class="compact" type="button">Prisma</button>
+        <button id="mmd-sample-compose" class="compact" type="button">Compose</button>
+        <button id="mmd-sample-cargo" class="compact" type="button">Cargo.toml</button>
         <button id="mmd-sample-openapi" class="compact" type="button">OpenAPI</button>
       </div>
       <p class="dialog-desc" data-i18n="mermaidDesc">Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Context/C4Container/C4Component, or gantt to convert into canonical .specdraw.yaml.</p>
@@ -1219,14 +1254,29 @@
         </div>
       </div>
       <div class="dialog-options">
-        <label class="dialog-option">
-          <input id="mermaid-enhance-cb" type="checkbox" checked />
+        <label class="dialog-option" for="mermaid-enhance-cb">
+          <input id="mermaid-enhance-cb" name="import-enhance" type="checkbox" checked />
           <span data-i18n="mermaidEnhance">SpecDraw Auto-Enhance (semantic tones &amp; main-path flow)</span>
         </label>
-        <label class="dialog-option">
-          <input id="mermaid-as-arch-cb" type="checkbox" />
-          <span data-i18n="mermaidAsArch">Upgrade Flowchart → Layered Arch</span>
-        </label>
+        <fieldset class="dialog-target-fieldset">
+          <legend data-i18n="importTargetLabel">Output Target</legend>
+          <label class="dialog-target-radio" for="import-target-auto">
+            <input id="import-target-auto" name="import-target" type="radio" value="auto" checked />
+            <span data-i18n="importTargetAuto">Auto</span>
+          </label>
+          <label class="dialog-target-radio" for="import-target-arch">
+            <input id="import-target-arch" name="import-target" type="radio" value="arch" />
+            <span data-i18n="importTargetArch">Arch</span>
+          </label>
+          <label class="dialog-target-radio" for="import-target-c4">
+            <input id="import-target-c4" name="import-target" type="radio" value="c4" />
+            <span data-i18n="importTargetC4">C4</span>
+          </label>
+          <label class="dialog-target-radio" for="import-target-sequence">
+            <input id="import-target-sequence" name="import-target" type="radio" value="sequence" />
+            <span data-i18n="importTargetSequence">Sequence</span>
+          </label>
+        </fieldset>
       </div>
       <div id="mermaid-error" class="dialog-error" role="alert"></div>
       <div class="dialog-actions">
@@ -1262,13 +1312,16 @@
     const MERMAID_SAMPLES = {
       flow: 'flowchart TB\n  start([Start Order]) ==> auth[API Auth]\n  auth -->|OK| pay{Risk Check}\n  pay -->|Low| db[(Orders DB)]\n  pay -.->|High| rev[/Manual Review/]\n  rev --> db\n  db --> finish([Complete])',
       seq: 'sequenceDiagram\n  autonumber\n  actor User\n  participant API as Gateway\n  participant DB as Postgres\n  User->>API: POST /orders\n  activate API\n  API->>DB: INSERT order\n  DB-->>API: order_id\n  API-->>User: 201 Created\n  deactivate API',
-      mindmap: 'mindmap\n  root((SpecDraw))\n    ir[Declarative IR]\n      :::blue\n      YAML / JSON Lossless\n      JSON Schema 2020-12\n    core{{Pure-Rust Engine}}\n      :::teal\n      cosmic-text Typography\n      8px A* Orthogonal Routing\n    agent)AI Agent Loop(\n      :::purple\n      CLI + stdio MCP\n      8-Gate Geometric Lint',
+      mindmap: 'mindmap\n  root((SpecDraw))\n    ir[Declarative IR]\n      :::blue\n      YAML / JSON Lossless\n      JSON Schema 2020-12\n      Semantic Diff\n    core{{Pure-Rust Engine}}\n      :::teal\n      cosmic-text Typography\n      8px A* Orthogonal Routing\n      Built-in Tech Icons\n    agent)AI Agent Loop(\n      :::purple\n      CLI + stdio MCP\n      8-Gate Geometric Lint\n      6 External Importers\n    studio(Desktop Studio)\n      :::orange\n      Dioxus 0.7 Native\n      WASM Playground\n      VS Code Live Preview',
       class: 'classDiagram\n  direction TB\n  namespace domain {\n    class Order {\n      +id: OrderId\n      -total_cents: i64\n      +mark_paid(tx_id: String)\n    }\n    class OrderItem {\n      <<struct>>\n      +sku: String\n      +qty: u32\n    }\n  }\n  class PaymentGateway {\n    <<interface>>\n    +charge(req: ChargeReq) Receipt\n  }\n  PaymentGateway <|.. StripeAdapter : implements\n  Order "1" *-- "1..*" OrderItem : owns\n  Order ..> PaymentGateway : invokes',
       er: 'erDiagram\n  direction TB\n  ORGANIZATIONS["Tenant"] {\n    uuid id PK\n    varchar(64) slug UK\n  }\n  SUBSCRIPTIONS["Active Plan"] {\n    uuid id PK\n    uuid org_id FK\n    timestamptz renew_at "nullable"\n  }\n  INVOICES["Billing"] {\n    uuid id PK\n    uuid sub_id FK\n    bigint amount_cents\n  }\n  ORGANIZATIONS ||--o{ SUBSCRIPTIONS : owns\n  SUBSCRIPTIONS ||--o{ INVOICES : generates',
       state: 'stateDiagram-v2\n  direction TB\n  [*] --> Created\n  state "Payment Phase" as Payment {\n    Authorizing --> Authorizing : retry [attempts < 3] / switchChannel()\n    state PayCheck <<choice>>\n    Authorizing --> PayCheck : webhook_recv\n    PayCheck --> Paid : [verified == true]\n  }\n  Created --> Authorizing : submit_pay\n  PayCheck --> Cancelled : [timeout]\n  Paid --> Fulfilled : ship_confirmed\n  Fulfilled --> [*]\n  Cancelled --> [*]\n  classDef ok fill:#dcfce7\n  class Paid,Fulfilled ok',
       c4: 'C4Container\n  title Online Banking C4 Container Architecture\n  Person(customer, "Banking Customer", "Personal banking account holder")\n  System_Boundary(c1, "Internet Banking System") {\n    Container(web_app, "Web Application", "React, TypeScript", "Delivers customer SPA")\n    Container(api_app, "API Application", "Rust, Axum", "Provides JSON/HTTPS API")\n    ContainerDb(db, "Database", "PostgreSQL", "Stores accounts and credentials")\n    ContainerQueue(events, "Audit Event Bus", "Kafka", "Streams settlement events")\n  }\n  System_Ext(mainframe, "Mainframe Banking System", "Core ledger balances")\n  Rel(customer, web_app, "Visits & signs in", "HTTPS")\n  Rel(web_app, api_app, "Makes API calls", "JSON / HTTPS")\n  Rel(api_app, db, "Reads & writes", "SQL / TLS")\n  Rel(api_app, events, "Publishes events", "Kafka Async")\n  Rel(api_app, mainframe, "Queries ledger", "XML / HTTPS")',
       gantt: 'gantt\n  title Cloud Platform v2.0 Migration Roadmap\n  dateFormat YYYY-MM-DD\n  axisFormat %b %d\n  excludes weekends\n  section Foundation\n  Architecture RFC & Signoff :done, rfc, 2026-02-02, 14d\n  Multi-Region VPC & Mesh    :done, vpc, after rfc, 18d\n  Zero-Downtime DB Sharding  :crit, active, db, after vpc, 24d\n  section Application Cutover\n  Gateway Canary Routing     :active, gw, 2026-03-02, 21d\n  Payment Service Cutover    :crit, pay, after db gw, 16d\n  Full Traffic Cutover       :milestone, cutover, after pay, 0d',
       sql: '-- PostgreSQL Multi-Tenant Billing Schema\nCREATE TABLE organizations (\n  id UUID PRIMARY KEY,\n  slug VARCHAR(64) NOT NULL UNIQUE,\n  name VARCHAR(120) NOT NULL\n);\n\nCREATE TABLE users (\n  id UUID PRIMARY KEY,\n  email VARCHAR(255) NOT NULL UNIQUE,\n  display_name VARCHAR(120) NOT NULL\n);\n\nCREATE TABLE memberships (\n  org_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n  role VARCHAR(32) NOT NULL DEFAULT \'member\',\n  PRIMARY KEY (org_id, user_id)\n);\n\nCREATE TABLE subscriptions (\n  id UUID PRIMARY KEY,\n  org_id UUID NOT NULL UNIQUE REFERENCES organizations(id),\n  plan_code VARCHAR(32) NOT NULL,\n  renews_at TIMESTAMPTZ\n);\n\nCREATE TABLE invoices (\n  id UUID PRIMARY KEY,\n  subscription_id UUID NOT NULL REFERENCES subscriptions(id),\n  amount_cents BIGINT NOT NULL,\n  paid_at TIMESTAMPTZ\n);',
+      prisma: 'datasource db {\n  provider = "postgresql"\n}\n\nmodel Organization {\n  id           String        @id @default(uuid())\n  slug         String        @unique\n  name         String\n  subscription Subscription?\n  projects     Project[]\n}\n\nmodel Subscription {\n  id       String       @id @default(uuid())\n  orgId    String       @unique\n  plan     String\n  org      Organization @relation(fields: [orgId], references: [id])\n  invoices Invoice[]\n}\n\nmodel Invoice {\n  id             String       @id @default(uuid())\n  subscriptionId String\n  amountCents    Int\n  subscription   Subscription @relation(fields: [subscriptionId], references: [id])\n}\n\nmodel Project {\n  id    String       @id @default(uuid())\n  orgId String\n  name  String\n  org   Organization @relation(fields: [orgId], references: [id])\n}\n',
+      compose: 'name: cloud-ai-platform\nservices:\n  envoy-edge:\n    image: envoyproxy/envoy:v1.31-latest\n    ports: ["443:8443"]\n    depends_on: [api-gateway]\n  api-gateway:\n    image: ghcr.io/acme/rust-api:1.4\n    depends_on:\n      agent-runtime: { condition: service_healthy }\n      redis-cache: { condition: service_healthy }\n      postgres-db: { condition: service_healthy }\n  agent-runtime:\n    build: ./services/agent-python\n    depends_on: [vllm-inference, kafka-bus, qdrant-vector]\n  vllm-inference:\n    image: vllm/vllm-openai:v0.6.4\n  kafka-bus:\n    image: bitnami/kafka:3.8\n  redis-cache:\n    image: redis:7.4-alpine\n  postgres-db:\n    image: postgres:16-alpine\n  qdrant-vector:\n    image: qdrant/qdrant:v1.12\n',
+      cargo: '[package]\nname = "commerce-gateway"\nversion = "0.11.0"\nedition = "2024"\n\n[dependencies]\ncommerce-core = { path = "../commerce-core" }\ncommerce-auth = { path = "../commerce-auth" }\naxum = "0.8"\ntokio = "1.42"\nsqlx = "0.8"\nserde = "1.0"\n',
       openapi: 'openapi: 3.1.0\ninfo:\n  title: Commerce API\n  version: 2.0.0\nservers:\n  - url: https://api.commerce.dev/v2\nsecurity:\n  - bearerAuth: []\npaths:\n  /v2/orders:\n    post:\n      tags: [Orders]\n      operationId: createOrder\n      requestBody:\n        content:\n          application/json:\n            schema:\n              $ref: \'#/components/schemas/OrderRequest\'\n      responses:\n        \'201\':\n          description: Created\n          content:\n            application/json:\n              schema:\n                $ref: \'#/components/schemas/Order\'\n        \'400\':\n          description: Invalid payload\n  /v2/payments/charge:\n    post:\n      tags: [Payments]\n      operationId: chargePayment\n      responses:\n        \'200\':\n          description: Authorized\n          content:\n            application/json:\n              schema:\n                $ref: \'#/components/schemas/Receipt\'\ncomponents:\n  securitySchemes:\n    bearerAuth:\n      type: http\n      scheme: bearer\n  schemas:\n    OrderRequest: { type: object }\n    Order: { type: object }\n    Receipt: { type: object }',
     };
 
@@ -1327,7 +1380,8 @@
     const mmdPre = document.getElementById('mmd-pre');
     const mmdGutter = document.getElementById('mmd-gutter');
     const mermaidEnhanceCb = document.getElementById('mermaid-enhance-cb');
-    const mermaidAsArchCb = document.getElementById('mermaid-as-arch-cb');
+    const importTargetRadios = () =>
+      document.querySelector('input[name="import-target"]:checked')?.value || 'auto';
     const mermaidError = document.getElementById('mermaid-error');
     const mermaidCancelBtn = document.getElementById('mermaid-cancel-btn');
     const mermaidConvertBtn = document.getElementById('mermaid-convert-btn');
@@ -1379,6 +1433,7 @@
       presetSelect.setAttribute('aria-label', tr('presetLabel'));
       themeSelect.setAttribute('aria-label', tr('themeLabel'));
       flowSelect.setAttribute('aria-label', tr('flowLabel'));
+      importMmdBtn.title = tr('importTitle');
       upgradeArchBtn.title = tr('upgradeArchTitle');
       langBtn.textContent = tr('langButton');
       langBtn.setAttribute('aria-label', tr('toggleLang'));
@@ -1523,7 +1578,17 @@
 
     function syncMermaidHighlight(errorLine = null) {
       const text = mermaidInput.value;
-      mmdCode.innerHTML = highlightMermaidHtml(text, { errorLine });
+      const trimmed = text.trimStart();
+      const looksJson = trimmed.startsWith('{');
+      const looksYamlSpec =
+        trimmed.startsWith('openapi:') ||
+        trimmed.startsWith('services:') ||
+        /^\s*(?:openapi|services)\s*:/m.test(text.slice(0, 800));
+      mmdCode.innerHTML = looksJson
+        ? highlightIrHtml(text, { format: 'json', errorLine })
+        : looksYamlSpec
+          ? highlightIrHtml(text, { format: 'yaml', errorLine })
+          : highlightMermaidHtml(text, { errorLine });
       mmdGutter.innerHTML = renderGutterHtml(text, { errorLine });
       mmdPre.scrollTop = mermaidInput.scrollTop;
       mmdPre.scrollLeft = mermaidInput.scrollLeft;
@@ -2225,11 +2290,16 @@
     // -------------------------------------------------------------------------
     // Local File Open & Drag-and-Drop (.specdraw.yaml / .specdraw.json / .mmd)
     // -------------------------------------------------------------------------
-    function importMermaidSource(source, { enhance = true, asArch = false, formatCode = 0, closeDialog = false } = {}) {
+    function importMermaidSource(
+      source,
+      { enhance = true, targetKind = 'auto', formatCode = 0, closeDialog = false } = {},
+    ) {
       if (!wasm || (!wasm.wasm_import_source && !wasm.wasm_import_mermaid_opts && !wasm.wasm_import_mermaid)) return false;
       const srcBytes = enc.encode(source);
       const ptr = writeBytes(srcBytes);
-      const flags = (enhance ? 1 : 0) | (asArch ? 2 : 0);
+      const targetFlag =
+        targetKind === 'arch' ? 2 : targetKind === 'c4' ? 4 : targetKind === 'sequence' ? 8 : 0;
+      const flags = (enhance ? 1 : 0) | targetFlag;
       if (wasm.wasm_import_source) {
         wasm.wasm_import_source(ptr, srcBytes.length, formatCode, flags);
       } else if (wasm.wasm_import_mermaid_opts) {
@@ -2247,13 +2317,17 @@
         const statusKey =
           payload.source_format === 'sql'
             ? 'statusSqlImported'
-            : payload.source_format === 'cargo'
-              ? 'statusCargoImported'
-              : payload.source_format === 'openapi'
-                ? 'statusOpenApiImported'
-                : asArch
-                  ? 'statusMermaidImportedArch'
-                  : 'statusMermaidImported';
+            : payload.source_format === 'prisma'
+              ? 'statusPrismaImported'
+              : payload.source_format === 'compose'
+                ? 'statusComposeImported'
+                : payload.source_format === 'cargo'
+                  ? 'statusCargoImported'
+                  : payload.source_format === 'openapi'
+                    ? 'statusOpenApiImported'
+                    : targetKind === 'arch'
+                      ? 'statusMermaidImportedArch'
+                      : 'statusMermaidImported';
         reportActionStatus(tr(statusKey), true);
         return true;
       }
@@ -2273,16 +2347,26 @@
         const text = await file.text();
         const lower = file.name.toLowerCase();
         if (lower.endsWith('.mmd') || lower.endsWith('.mermaid')) {
-          importMermaidSource(text, { enhance: true, asArch: false, formatCode: 1, closeDialog: false });
+          importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 1, closeDialog: false });
         } else if (lower.endsWith('.sql') || lower.endsWith('.ddl')) {
-          importMermaidSource(text, { enhance: true, asArch: false, formatCode: 2, closeDialog: false });
+          importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 2, closeDialog: false });
+        } else if (lower.endsWith('.prisma')) {
+          importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 6, closeDialog: false });
         } else if (lower === 'cargo.toml' || lower.endsWith('/cargo.toml')) {
-          importMermaidSource(text, { enhance: true, asArch: false, formatCode: 3, closeDialog: false });
+          importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 3, closeDialog: false });
+        } else if (
+          lower === 'compose.yml' ||
+          lower === 'compose.yaml' ||
+          lower.includes('docker-compose.') ||
+          lower.endsWith('.compose.yml') ||
+          lower.endsWith('.compose.yaml')
+        ) {
+          importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 5, closeDialog: false });
         } else if (
           !lower.includes('.specdraw') &&
-          (/^\s*openapi\s*:/m.test(text) || /^\s*\{\s*"openapi"\s*:/.test(text) || /^\s*\{\s*"packages"\s*:/.test(text))
+          (/^\s*(?:openapi|services)\s*:/m.test(text) || /^\s*\{\s*"openapi"\s*:/.test(text) || /^\s*\{\s*"packages"\s*:/.test(text))
         ) {
-          importMermaidSource(text, { enhance: true, asArch: false, formatCode: 0, closeDialog: false });
+          importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 0, closeDialog: false });
         } else {
           setIrSource(text, { shouldFit: true });
           reportActionStatus(tr('statusFileLoaded', { name: file.name }), true);
@@ -2363,6 +2447,9 @@
       ['mmd-sample-c4', 'c4'],
       ['mmd-sample-gantt', 'gantt'],
       ['mmd-sample-sql', 'sql'],
+      ['mmd-sample-prisma', 'prisma'],
+      ['mmd-sample-compose', 'compose'],
+      ['mmd-sample-cargo', 'cargo'],
       ['mmd-sample-openapi', 'openapi'],
     ];
     for (const [btnId, sampleKey] of sampleBindings) {
@@ -2372,6 +2459,8 @@
           mermaidError.textContent = '';
           mermaidInput.value = MERMAID_SAMPLES[sampleKey];
           mermaidInput.scrollTop = 0;
+          const autoRadio = document.getElementById('import-target-auto');
+          if (autoRadio) autoRadio.checked = true;
           syncMermaidHighlight(null);
         });
       }
@@ -2380,7 +2469,7 @@
     mermaidConvertBtn.addEventListener('click', () => {
       importMermaidSource(mermaidInput.value, {
         enhance: mermaidEnhanceCb.checked,
-        asArch: mermaidAsArchCb.checked,
+        targetKind: importTargetRadios(),
         closeDialog: true,
       });
     });

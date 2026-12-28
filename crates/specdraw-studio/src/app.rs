@@ -235,6 +235,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   let mermaid_open = use_signal(move || initial_mmd_open);
   let mermaid_draft = use_signal(|| MERMAID_SAMPLE_FLOW.to_owned());
   let mermaid_enhance = use_signal(move || editor_prefs.peek().mermaid_auto_enhance);
+  let import_target = use_signal(|| specdraw_core::import::ImportTargetKind::Auto);
   let mermaid_error = use_signal(|| Option::<String>::None);
   let initial_new_open = config.initial_new_dialog_open;
   let new_dialog_open = use_signal(move || initial_new_open);
@@ -347,6 +348,7 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     mermaid_open,
     mermaid_draft,
     mermaid_enhance,
+    import_target,
     mermaid_error,
     new_dialog_open,
     pending_replace,

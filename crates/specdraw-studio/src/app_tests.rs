@@ -1890,7 +1890,7 @@ fn ssr_renders_bilingual_zh_cn_ui_settings_modal_and_appearance_decoupling() {
     "在此处添加节点",
     "自动重排图表",
     "拷贝 PNG 图片",
-    "导入 Mermaid 代码",
+    "导入外部源码",
     "新建图表",
     "9 套零告警起步模板",
     "存在未保存的修改",
@@ -2216,5 +2216,46 @@ fn ssr_renders_gantt_bilingual_inspectors_mermaid_preset_and_css_utilities() {
       && gantt_edge_zh.contains("依赖说明")
       && gantt_edge_zh.contains(r#"data-testid="edge-kind-main""#),
     "Gantt zh-CN SSR must localize Gantt badge, tick unit, today baseline, and dependency inspector"
+  );
+}
+
+#[test]
+fn ssr_renders_multi_source_import_dialog_with_code_presets_and_targets() {
+  use crate::preferences::{LocalePreference, StudioPreferences};
+
+  let en_html = render_with_config(StudioLaunchConfig {
+    initial_mermaid_open: true,
+    ..StudioLaunchConfig::default()
+  });
+  for token in [
+    r#"data-testid="studio-mermaid-dialog""#,
+    r#"data-testid="import-preset-sql""#,
+    r#"data-testid="import-preset-prisma""#,
+    r#"data-testid="import-preset-compose""#,
+    r#"data-testid="import-preset-cargo""#,
+    r#"data-testid="import-preset-openapi""#,
+    r#"data-testid="import-target-auto""#,
+    r#"data-testid="import-target-arch""#,
+    r#"data-testid="import-target-c4""#,
+    r#"data-testid="import-target-sequence""#,
+    "Import Diagram Source",
+  ] {
+    assert!(
+      en_html.contains(token),
+      "English multi-source import dialog SSR missing `{token}`"
+    );
+  }
+
+  let zh_html = render_with_config(StudioLaunchConfig {
+    initial_mermaid_open: true,
+    initial_editor_prefs: Some(StudioPreferences {
+      locale: LocalePreference::ZhCn,
+      ..StudioPreferences::default()
+    }),
+    ..StudioLaunchConfig::default()
+  });
+  assert!(
+    zh_html.contains("导入外部源码") && zh_html.contains("目标:"),
+    "zh-CN multi-source import dialog SSR must localize title and target label"
   );
 }

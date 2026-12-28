@@ -57,7 +57,7 @@ _specdraw_completions() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-  local subcommands="init import convert fmt validate render md watch schema completions mcp help"
+  local subcommands="init import convert fmt validate diff render md watch schema completions mcp help"
   local kinds="arch c4 gantt mindmap sequence flowchart class er state"
   local formats="yaml json"
   local render_formats="svg png pdf pptx svg,png svg,png,pdf svg,png,pdf,pptx"
@@ -93,7 +93,7 @@ _specdraw_completions() {
       return 0
       ;;
     --from)
-      COMPREPLY=( $(compgen -W "auto mermaid sql cargo openapi" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "auto mermaid sql cargo openapi compose prisma" -- "${cur}") )
       return 0
       ;;
     --to)
@@ -108,7 +108,7 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "picture dioxuspress markdown" -- "${cur}") )
       return 0
       ;;
-    --out|-o|--out-dir)
+    --out|-o|--out-dir|--render-svg)
       COMPREPLY=( $(compgen -f -- "${cur}") )
       return 0
       ;;
@@ -170,6 +170,13 @@ _specdraw_completions() {
     schema)
       COMPREPLY=( $(compgen -W "--kind --out --help" -- "${cur}") )
       ;;
+    diff)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--from --to --render-svg --theme --json --fail-on-breaking --fail-on-changes --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
     completions)
       COMPREPLY=( $(compgen -W "${shells} --help" -- "${cur}") )
       ;;
@@ -187,10 +194,11 @@ _specdraw() {
   local -a subcommands kinds themes theme_presets render_formats shells
   subcommands=(
     'init:Generate a valid starter template'
-    'import:Convert Mermaid, SQL DDL, Cargo, or OpenAPI into canonical IR + lint'
+    'import:Convert Mermaid, SQL, Prisma, Compose, Cargo, or OpenAPI into canonical IR + lint'
     'convert:Upgrade canonical IR diagrams (e.g. flowchart -> arch)'
     'fmt:Canonicalize YAML/JSON formatting and prune orphan overrides'
     'validate:Run IR + layout + A* routing + 8-gate geometric lint'
+    'diff:Compute semantic architecture diff and highlighted SVG'
     'render:Render SVG / PNG / PDF / PPTX artifacts'
     'md:Render and CI-check specdraw fenced blocks in Markdown'
     'watch:Watch diagram files and re-render on save'
@@ -220,7 +228,7 @@ _specdraw() {
       ;;
     import)
       _arguments \
-        '--from[Source syntax]:format:(auto mermaid sql cargo openapi)' \
+        '--from[Source syntax]:format:(auto mermaid sql cargo openapi compose prisma)' \
         '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
         '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
         '(-o --out)'{-o,--out}'[Output file]:file:_files' \
@@ -263,6 +271,19 @@ _specdraw() {
         '--dry-run[Preview auto-fixes without writing to disk]' \
         '(-h --help)'{-h,--help}'[Print help]' \
         '*:input file:_files'
+      ;;
+    diff)
+      _arguments \
+        '--from[External source syntax]:format:(auto mermaid sql cargo openapi compose prisma)' \
+        '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
+        '--render-svg[Write highlighted diff SVG]:file:_files' \
+        '(-t --theme)'{-t,--theme}'[Theme preset]:theme:('${(j: :)theme_presets}')' \
+        '--json[Emit JSON diff report]' \
+        '--fail-on-breaking[Exit non-zero on breaking changes]' \
+        '--fail-on-changes[Exit non-zero on any semantic change]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '1:old file:_files' \
+        '2:new file:_files'
       ;;
     render)
       _arguments \
@@ -318,7 +339,7 @@ _specdraw "$@"
 "#;
 
 const FISH_COMPLETION: &str = r#"# fish completion for specdraw
-set -l specdraw_cmds init import convert fmt validate render md watch schema completions mcp
+set -l specdraw_cmds init import convert fmt validate diff render md watch schema completions mcp
 set -l specdraw_kinds arch c4 gantt mindmap sequence flowchart class er state
 set -l specdraw_themes doc light dark both blueprint academic sketch all
 set -l specdraw_theme_presets editorial-light editorial-dark light dark blueprint academic sketch
@@ -328,6 +349,7 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a impo
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a convert -d "Upgrade canonical IR diagrams"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a fmt -d "Canonicalize YAML/JSON formatting"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a validate -d "Run IR + layout + 8-gate geometric lint"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a diff -d "Compute semantic architecture diff and highlighted SVG"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a render -d "Render SVG / PNG / PDF / PPTX artifacts"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a md -d "Render and CI-check specdraw fenced blocks in Markdown"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a watch -d "Watch diagram files and re-render on save"
@@ -338,9 +360,12 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a mcp 
 complete -c specdraw -n "__fish_seen_subcommand_from init schema" -s k -l kind -x -a "$specdraw_kinds"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt" -s f -l format -x -a "yaml json"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt schema" -s o -l out -r
-complete -c specdraw -n "__fish_seen_subcommand_from import" -l from -x -a "auto mermaid sql cargo openapi"
-complete -c specdraw -n "__fish_seen_subcommand_from import" -l to -x -a "auto arch c4 sequence er"
-complete -c specdraw -n "__fish_seen_subcommand_from import" -s t -l theme -x -a "$specdraw_theme_presets"
+complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l from -x -a "auto mermaid sql cargo openapi compose prisma"
+complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l to -x -a "auto arch c4 sequence er"
+complete -c specdraw -n "__fish_seen_subcommand_from import diff" -s t -l theme -x -a "$specdraw_theme_presets"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l render-svg -r -d "Write highlighted diff SVG"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l fail-on-breaking -d "Exit non-zero on breaking changes"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l fail-on-changes -d "Exit non-zero on any semantic change"
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l enhance -d "Auto-enhance semantic tones"
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l as-arch -d "Upgrade flowchart into layered arch"
 complete -c specdraw -n "__fish_seen_subcommand_from convert" -l to -x -a "arch"
@@ -366,7 +391,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
   param($wordToComplete, $commandAst, $cursorPosition)
 
   $tokens = $commandAst.CommandElements | ForEach-Object { $_.ToString() }
-  $subcommands = @('init', 'import', 'convert', 'fmt', 'validate', 'render', 'md', 'watch', 'schema', 'completions', 'mcp')
+  $subcommands = @('init', 'import', 'convert', 'fmt', 'validate', 'diff', 'render', 'md', 'watch', 'schema', 'completions', 'mcp')
   $kinds = @('arch', 'c4', 'gantt', 'mindmap', 'sequence', 'flowchart', 'class', 'er', 'state')
   $themes = @('doc', 'light', 'dark', 'both', 'blueprint', 'academic', 'sketch', 'all')
   $shells = @('bash', 'zsh', 'fish', 'powershell')
@@ -383,7 +408,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     { $_ -in @('--themes', '-t') } { $themes; break }
     '--format' { @('yaml', 'json'); break }
     '--formats' { @('svg', 'png', 'pdf', 'pptx', 'svg,png', 'svg,png,pdf', 'svg,png,pdf,pptx'); break }
-    '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi'); break }
+    '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma'); break }
     '--to' { if ($tokens[1] -eq 'import') { @('auto', 'arch', 'c4', 'sequence', 'er') } else { @('arch') }; break }
     '--embed' { @('picture', 'dioxuspress', 'markdown'); break }
     default {
@@ -393,6 +418,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
         'convert' { @('--to', '--format', '--out', '--json', '--strict', '--help') }
         'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
         'validate' { @('--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
+        'diff' { @('--from', '--to', '--render-svg', '--theme', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
         'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--stdout', '--json', '--help') }
         'md' { @('--out-dir', '--themes', '--embed', '--write', '--check', '--strict', '--no-strict', '--json', '--help') }
         'watch' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
@@ -428,6 +454,7 @@ mod tests {
         "convert",
         "fmt",
         "validate",
+        "diff",
         "render",
         "md",
         "watch",

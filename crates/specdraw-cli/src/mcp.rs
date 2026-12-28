@@ -6,6 +6,7 @@
 //! - `specdraw_import`: convert external syntax (e.g., Mermaid) into canonical IR + auto-lint
 //! - `specdraw_convert`: upgrade canonical IR diagrams (e.g., `flowchart` -> `arch`) + auto-lint
 //! - `specdraw_format`: canonicalize YAML/JSON IR formatting and optionally prune orphan overrides
+//! - `specdraw_diff`: compute semantic topology diff and optional three-tone highlighted SVG
 //! - `specdraw_validate`: parse, layout, A* route, and run all 8 deterministic geometric lint gates
 //! - `specdraw_render`: render SVG / PNG / PDF (inline SVG, files, and optional Base64 PNG preview)
 
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::diagnostics::ValidationReport;
+use specdraw_core::diff::{diff_documents, render_diff_svg};
 use specdraw_core::import::{ImportFormat, ImportOptions, ImportTargetKind, import_source};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema, fix_document,
@@ -280,23 +282,23 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, or OpenAPI 3.x YAML/JSON from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v0.1 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
+      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, or Prisma Schema from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v0.1 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
-            "enum": ["auto", "mermaid", "sql", "cargo", "openapi"],
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma"],
             "default": "auto",
-            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, or OpenAPI from content & optional `path`)."
+            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, OpenAPI, Docker Compose, or Prisma Schema from content & optional `path`)."
           },
           "path": {
             "type": "string",
-            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, or OpenAPI YAML/JSON; alternative to `source`)."
+            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, OpenAPI YAML/JSON, docker-compose.yml / compose.yaml, or schema.prisma; alternative to `source`)."
           },
           "source": {
             "type": "string",
-            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, or OpenAPI 3.x YAML/JSON)."
+            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, or Prisma Schema)."
           },
           "format": {
             "type": "string",
@@ -399,6 +401,52 @@ fn tool_definitions() -> Value {
           "out_path": {
             "type": "string",
             "description": "Optional destination path to write the formatted document."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "specdraw_diff",
+      "description": "Compute a deterministic semantic topology diff between two SpecDraw IR documents (or two external sources when `from` is set), flagging breaking changes and optionally writing a three-tone highlighted diff SVG.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "old_path": {
+            "type": "string",
+            "description": "Local path to the baseline (before) IR or external source file."
+          },
+          "old_source": {
+            "type": "string",
+            "description": "Raw baseline (before) IR or external source text."
+          },
+          "new_path": {
+            "type": "string",
+            "description": "Local path to the target (after) IR or external source file."
+          },
+          "new_source": {
+            "type": "string",
+            "description": "Raw target (after) IR or external source text."
+          },
+          "from": {
+            "type": "string",
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma"],
+            "description": "Optional external source format; when omitted, inputs are parsed directly as SpecDraw IR."
+          },
+          "target_kind": {
+            "type": "string",
+            "enum": ["auto", "arch", "c4", "sequence", "er"],
+            "default": "auto",
+            "description": "Optional projection target when `from` is set."
+          },
+          "render_svg_path": {
+            "type": "string",
+            "description": "Optional local output path where a pure-SVG three-tone highlighted diff diagram will be written."
+          },
+          "theme": {
+            "type": "string",
+            "enum": ["editorial-light", "editorial-dark", "light", "dark", "blueprint", "academic", "sketch"],
+            "description": "Optional theme override when rendering `render_svg_path`."
           }
         },
         "additionalProperties": false
@@ -508,7 +556,127 @@ fn handle_tool_call(engine: &mut Engine, id: Value, params: &Value) -> JsonRpcRe
     "specdraw_import" => handle_import_tool(engine, id, &args),
     "specdraw_convert" => handle_convert_tool(engine, id, &args),
     "specdraw_format" => handle_format_tool(id, &args),
+    "specdraw_diff" => handle_diff_tool(engine, id, &args),
     _ => err_resp(id, -32602, format!("Unknown tool: {name}")),
+  }
+}
+
+fn handle_diff_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResponse {
+  let from_fmt = match args.get("from").and_then(Value::as_str) {
+    None => None,
+    Some(raw) => match ImportFormat::parse(raw) {
+      Some(fmt) => Some(fmt),
+      None => {
+        return tool_error(
+          id,
+          format!(
+            "Unsupported `from` format '{raw}'; expected auto, mermaid, sql, cargo, openapi, compose, or prisma"
+          ),
+        );
+      }
+    },
+  };
+  let target_kind = match args.get("target_kind").and_then(Value::as_str) {
+    None => ImportTargetKind::Auto,
+    Some(raw) => match ImportTargetKind::parse(raw) {
+      Some(tk) => tk,
+      None => {
+        return tool_error(
+          id,
+          format!("Unsupported `target_kind` '{raw}'; expected auto, arch, c4, sequence, or er"),
+        );
+      }
+    },
+  };
+  let theme_override = match args.get("theme").and_then(Value::as_str) {
+    None => None,
+    Some(raw) => match ThemePreset::parse(raw) {
+      Some(preset) => Some(preset),
+      None => {
+        return tool_error(
+          id,
+          format!(
+            "Unsupported `theme` '{raw}'; expected editorial-light, editorial-dark, blueprint, academic, or sketch"
+          ),
+        );
+      }
+    },
+  };
+
+  let load_side = |path_key: &str, src_key: &str| -> Result<Document, String> {
+    let (raw, src_name) = if let Some(p) = args.get(path_key).and_then(Value::as_str) {
+      let text = fs::read_to_string(p).map_err(|e| format!("failed reading '{p}': {e}"))?;
+      (text, Some(p.to_owned()))
+    } else if let Some(s) = args.get(src_key).and_then(Value::as_str) {
+      (s.to_owned(), None)
+    } else {
+      return Err(format!("Provide `{path_key}` or `{src_key}`"));
+    };
+    if let Some(from) = from_fmt {
+      let opts = ImportOptions {
+        from,
+        source_name: src_name,
+        target_kind,
+        ..ImportOptions::default()
+      };
+      let imported = import_source(&raw, &opts).map_err(|e| e.to_string())?;
+      Ok(imported.document)
+    } else {
+      Document::parse(&raw).map_err(|e| e.to_string())
+    }
+  };
+
+  let old_doc = match load_side("old_path", "old_source") {
+    Ok(d) => d,
+    Err(msg) => return tool_error(id, msg),
+  };
+  let new_doc = match load_side("new_path", "new_source") {
+    Ok(d) => d,
+    Err(msg) => return tool_error(id, msg),
+  };
+
+  let diff = diff_documents(&old_doc, &new_doc);
+  let mut payload = match serde_json::to_value(&diff) {
+    Ok(v) => v,
+    Err(e) => return tool_error(id, e.to_string()),
+  };
+  if let Some(obj) = payload.as_object_mut() {
+    obj.insert("text".to_owned(), json!(diff.format_text()));
+  }
+
+  if let Some(svg_out_raw) = args.get("render_svg_path").and_then(Value::as_str) {
+    let rendered = match render_diff_svg(engine, &new_doc, &diff, theme_override) {
+      Ok(r) => r,
+      Err(e) => return tool_error(id, format!("failed rendering diff SVG: {e}")),
+    };
+    let svg_path = std::path::Path::new(svg_out_raw);
+    if let Some(parent) = svg_path.parent()
+      && !parent.as_os_str().is_empty()
+      && let Err(e) = fs::create_dir_all(parent)
+    {
+      return tool_error(id, format!("failed creating diff SVG directory: {e}"));
+    }
+    if let Err(e) = fs::write(svg_path, rendered.svg.as_bytes()) {
+      return tool_error(
+        id,
+        format!("failed writing diff SVG '{}': {e}", svg_path.display()),
+      );
+    }
+    if let Some(obj) = payload.as_object_mut() {
+      obj.insert(
+        "rendered_svg".to_owned(),
+        json!({
+          "path": svg_path.display().to_string(),
+          "width": rendered.width,
+          "height": rendered.height,
+        }),
+      );
+    }
+  }
+
+  match serde_json::to_string_pretty(&payload) {
+    Ok(text) => tool_text(id, text, false),
+    Err(e) => tool_error(id, e.to_string()),
   }
 }
 
@@ -1199,7 +1367,7 @@ mod tests {
 
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "specdraw");
     let tools = lines[1]["result"]["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 7);
+    assert_eq!(tools.len(), 8);
 
     // Schema response contains properties.
     let schema_text = lines[2]["result"]["content"][0]["text"]
@@ -1708,6 +1876,124 @@ overrides:
     let pptx_path = tmp.join("mcp-deck.light.pptx");
     let bytes = fs::read(&pptx_path).expect("read generated pptx");
     assert!(bytes.starts_with(b"PK\x03\x04"));
+    let _ = fs::remove_dir_all(&tmp);
+  }
+
+  #[test]
+  fn mcp_import_supports_auto_compose_and_prisma_schemas() {
+    let compose_src = include_str!("../../../fixtures/compose/cloud-ai-stack.compose.yaml");
+    let prisma_src = include_str!("../../../fixtures/prisma/saas-billing.prisma");
+    let requests = [
+      json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": { "source": compose_src, "target_kind": "arch", "enhance": true }
+        }
+      }),
+      json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": { "source": compose_src, "target_kind": "c4" }
+        }
+      }),
+      json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": { "source": prisma_src }
+        }
+      }),
+    ];
+    let input = requests
+      .iter()
+      .map(Value::to_string)
+      .collect::<Vec<_>>()
+      .join("\n")
+      + "\n";
+    let mut output = Vec::new();
+    serve_stdio(Cursor::new(input), &mut output).expect("serve stdio");
+    let lines: Vec<Value> = String::from_utf8(output)
+      .expect("utf8")
+      .lines()
+      .map(|l| serde_json::from_str(l).expect("jsonrpc"))
+      .collect();
+    assert_eq!(lines.len(), 3);
+
+    for (idx, expected_fmt, expected_kind) in [
+      (0, "compose", DiagramKind::Arch),
+      (1, "compose", DiagramKind::C4),
+      (2, "prisma", DiagramKind::Er),
+    ] {
+      assert_eq!(lines[idx]["result"]["isError"], false);
+      let payload: Value = serde_json::from_str(
+        lines[idx]["result"]["content"][0]["text"]
+          .as_str()
+          .expect("payload"),
+      )
+      .expect("parse payload");
+      assert_eq!(payload["ok"], true);
+      assert_eq!(payload["source_format"], expected_fmt);
+      assert_eq!(payload["report"]["warning_count"], 0);
+      let doc = Document::from_yaml(payload["output"].as_str().expect("yaml")).expect("parse doc");
+      assert_eq!(doc.kind(), expected_kind);
+    }
+  }
+
+  #[test]
+  fn mcp_diff_computes_semantic_delta_and_writes_highlighted_svg() {
+    let tmp = std::env::temp_dir().join(format!("specdraw-mcp-diff-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).expect("mkdir");
+    let svg_out = tmp.join("schema-diff.svg");
+
+    let old_prisma = "datasource db { provider = \"postgresql\" }\nmodel User { id String @id\n email String @unique }\nmodel LegacyToken { id String @id }\n";
+    let new_prisma = "datasource db { provider = \"postgresql\" }\nmodel User { id String @id\n email String @unique\n role String }\nmodel Session { id String @id\n userId String\n user User @relation(fields: [userId], references: [id]) }\n";
+
+    let req = json!({
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "specdraw_diff",
+        "arguments": {
+          "old_source": old_prisma,
+          "new_source": new_prisma,
+          "from": "prisma",
+          "render_svg_path": svg_out.display().to_string(),
+          "theme": "dark"
+        }
+      }
+    });
+    let mut output = Vec::new();
+    serve_stdio(Cursor::new(format!("{req}\n")), &mut output).expect("serve stdio");
+    let resp: Value =
+      serde_json::from_str(String::from_utf8(output).expect("utf8").trim()).expect("jsonrpc");
+    assert_eq!(resp["result"]["isError"], false);
+    let payload: Value = serde_json::from_str(
+      resp["result"]["content"][0]["text"]
+        .as_str()
+        .expect("payload"),
+    )
+    .expect("parse payload");
+    assert_eq!(payload["has_changes"], true);
+    assert_eq!(payload["has_breaking"], true);
+    assert_eq!(payload["counts"]["nodes_added"], 1);
+    assert_eq!(payload["counts"]["nodes_removed"], 1);
+    assert_eq!(payload["counts"]["nodes_modified"], 1);
+    let svg = fs::read_to_string(&svg_out).expect("read diff svg");
+    assert!(svg.contains("specdraw-diff-overlay"));
+    assert!(svg.contains("+ NEW"));
+    assert!(svg.contains("~ MOD"));
+    assert!(svg.contains("Removed:"));
+    assert!(!svg.contains("<foreignObject"));
     let _ = fs::remove_dir_all(&tmp);
   }
 }

@@ -32,6 +32,7 @@ mkdir -p "$OUT_DIR"
 echo "Generating showcase SVGs into $OUT_DIR..."
 "$CLI_BIN" render "$ROOT_DIR/fixtures/arch-engine.specdraw.yaml" --out-dir "$OUT_DIR" --stem arch-engine --formats svg --themes light > /dev/null
 "$CLI_BIN" render "$ROOT_DIR/fixtures/arch-engine.specdraw.yaml" --out-dir "$OUT_DIR" --stem arch-engine --formats svg --themes blueprint > /dev/null
+"$CLI_BIN" render "$ROOT_DIR/fixtures/arch-cloud-ai-icons.specdraw.yaml" --out-dir "$OUT_DIR" --stem arch-cloud-ai-icons --formats svg --themes both > /dev/null
 "$CLI_BIN" render "$ROOT_DIR/fixtures/c4-ecommerce-containers.specdraw.yaml" --out-dir "$OUT_DIR" --stem c4-ecommerce-containers --formats svg --themes light > /dev/null
 "$CLI_BIN" render "$ROOT_DIR/fixtures/gantt-release-roadmap.specdraw.yaml" --out-dir "$OUT_DIR" --stem gantt-release-roadmap --formats svg --themes light > /dev/null
 "$CLI_BIN" render "$ROOT_DIR/fixtures/mindmap-roadmap.specdraw.yaml" --out-dir "$OUT_DIR" --stem mindmap-roadmap --formats svg --themes sketch > /dev/null

@@ -1,0 +1,86 @@
+name: cloud-ai-platform
+
+services:
+  envoy-edge:
+    image: envoyproxy/envoy:v1.31-latest
+    ports:
+      - "443:8443"
+      - "80:8080"
+    depends_on:
+      - api-gateway
+    networks:
+      - edge
+      - core
+
+  api-gateway:
+    image: ghcr.io/acme/rust-api:1.4
+    ports:
+      - "8080:8080"
+    depends_on:
+      agent-runtime:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      postgres-db:
+        condition: service_healthy
+    networks:
+      - core
+
+  agent-runtime:
+    build:
+      context: ./services/agent-python
+      dockerfile: Dockerfile
+    depends_on:
+      vllm-inference:
+        condition: service_started
+      kafka-bus:
+        condition: service_healthy
+      qdrant-vector:
+        condition: service_healthy
+    networks:
+      - core
+      - ai
+
+  vllm-inference:
+    image: vllm/vllm-openai:v0.6.4
+    ports:
+      - "8000:8000"
+    networks:
+      - ai
+
+  kafka-bus:
+    image: bitnami/kafka:3.8
+    ports:
+      - "9092:9092"
+    networks:
+      - core
+
+  redis-cache:
+    image: redis:7.4-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - core
+
+  postgres-db:
+    image: postgres:16-alpine
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - core
+
+  qdrant-vector:
+    image: qdrant/qdrant:v1.12
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - ai
+
+networks:
+  edge: {}
+  core: {}
+  ai: {}
+
+volumes:
+  pg_data: {}
+  qdrant_data: {}

@@ -17,6 +17,7 @@ use std::path::PathBuf;
 
 use dioxus::document::Eval;
 use dioxus::prelude::*;
+use specdraw_core::import::ImportTargetKind;
 use specdraw_core::ir::{ErKeyKind, Visibility};
 
 use crate::i18n::{self, UiLocale};
@@ -45,6 +46,15 @@ pub(crate) const MERMAID_SAMPLE_C4: &str =
   include_str!("../../../../fixtures/mermaid/c4-containers.mmd");
 pub(crate) const MERMAID_SAMPLE_GANTT: &str =
   include_str!("../../../../fixtures/mermaid/release-gantt.mmd");
+pub(crate) const IMPORT_SAMPLE_SQL: &str =
+  include_str!("../../../../fixtures/sql/postgres-saas.sql");
+pub(crate) const IMPORT_SAMPLE_CARGO: &str = include_str!("../../../../Cargo.toml");
+pub(crate) const IMPORT_SAMPLE_OPENAPI: &str =
+  include_str!("../../../../fixtures/openapi/commerce-api.yaml");
+pub(crate) const IMPORT_SAMPLE_COMPOSE: &str =
+  include_str!("../../../../fixtures/compose/cloud-ai-stack.compose.yaml");
+pub(crate) const IMPORT_SAMPLE_PRISMA: &str =
+  include_str!("../../../../fixtures/prisma/saas-billing.prisma");
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasContextMenuState {
@@ -74,7 +84,7 @@ impl PendingReplaceAction {
       }
       (UiLocale::En, Self::OpenNewDialog) => "start a new diagram".to_owned(),
       (UiLocale::En, Self::OpenFileDialog) => "open another file".to_owned(),
-      (UiLocale::En, Self::OpenMermaidDialog) => "import a Mermaid diagram".to_owned(),
+      (UiLocale::En, Self::OpenMermaidDialog) => "import an external diagram source".to_owned(),
       (UiLocale::En, Self::OpenPath(path)) => format!("open {}", format_recent_label(path)),
       (UiLocale::En, Self::ImportExternalPath(path)) => {
         format!("import {}", format_recent_label(path))
@@ -84,7 +94,7 @@ impl PendingReplaceAction {
       }
       (UiLocale::ZhCn, Self::OpenNewDialog) => "新建图表".to_owned(),
       (UiLocale::ZhCn, Self::OpenFileDialog) => "打开其他文件".to_owned(),
-      (UiLocale::ZhCn, Self::OpenMermaidDialog) => "导入 Mermaid 图表".to_owned(),
+      (UiLocale::ZhCn, Self::OpenMermaidDialog) => "导入外部图表源码".to_owned(),
       (UiLocale::ZhCn, Self::OpenPath(path)) => format!("打开 {}", format_recent_label(path)),
       (UiLocale::ZhCn, Self::ImportExternalPath(path)) => {
         format!("导入 {}", format_recent_label(path))
@@ -212,6 +222,7 @@ pub(crate) struct StudioCtx {
   pub mermaid_open: Signal<bool>,
   pub mermaid_draft: Signal<String>,
   pub mermaid_enhance: Signal<bool>,
+  pub import_target: Signal<ImportTargetKind>,
   pub mermaid_error: Signal<Option<String>>,
   pub new_dialog_open: Signal<bool>,
   pub pending_replace: Signal<Option<PendingReplaceAction>>,

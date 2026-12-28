@@ -270,7 +270,7 @@ pub(crate) fn StudioTopbar() -> Element {
                 MenubarSeparator {}
                 MenubarItem {
                   onclick: move |_| ctx.request_replace_action(PendingReplaceAction::OpenMermaidDialog),
-                  {locale.t("Import Mermaid...", "导入 Mermaid…")}
+                  {locale.t("Import Source...", "导入外部源码…")}
                   MenubarShortcut { "⇧⌘M" }
                 }
                 MenubarItem {
@@ -619,8 +619,8 @@ pub(crate) fn StudioTopbar() -> Element {
             size: ButtonSize::Xs,
             class: "gap-1.5",
             title: locale.t(
-              "Import Mermaid flowchart, sequence, class, ER, or state diagram (⇧⌘M)",
-              "导入 Mermaid 流程图、时序图、导图、类图、ER 图或状态机 (⇧⌘M)",
+              "Import Mermaid, SQL, Prisma, Docker Compose, Cargo, or OpenAPI source (⇧⌘M)",
+              "导入 Mermaid、SQL、Prisma、Docker Compose、Cargo 或 OpenAPI 源码 (⇧⌘M)",
             ),
             "data-testid": "btn-import-mermaid",
             onclick: move |_| ctx.request_replace_action(PendingReplaceAction::OpenMermaidDialog),
@@ -637,7 +637,7 @@ pub(crate) fn StudioTopbar() -> Element {
               path { d: "m8 11 4 4 4-4" }
               path { d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" }
             }
-            span { {locale.t("Import Mermaid", "导入 Mermaid")} }
+            span { {locale.t("Import", "导入")} }
           }
           Button {
             variant: ButtonVariant::Outline,

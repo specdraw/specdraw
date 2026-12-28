@@ -22,6 +22,7 @@ use dioxus_shadcn::{
   Tree,
 };
 use specdraw_core::diagnostics::{DiagnosticCode, Severity};
+use specdraw_core::import::ImportTargetKind;
 use specdraw_core::ir::{
   ArchShape, Cardinality, ClassMember, ClassRelationKind, ClassStereotype, Corridor, DiagramKind,
   EdgeKind, EdgeLineStyle, EdgeMarker, ErColumn, ErKeyKind, FlowDirection, FlowShape, MessageKind,
@@ -45,9 +46,10 @@ use crate::state::{
 };
 use crate::ui::widgets::*;
 use crate::ui::{
-  CanvasContextMenuState, MERMAID_SAMPLE_C4, MERMAID_SAMPLE_CLASS, MERMAID_SAMPLE_ER,
-  MERMAID_SAMPLE_FLOW, MERMAID_SAMPLE_GANTT, MERMAID_SAMPLE_MINDMAP, MERMAID_SAMPLE_SEQ,
-  MERMAID_SAMPLE_STATE, PendingReplaceAction, STAGE_ID, StudioCtx,
+  CanvasContextMenuState, IMPORT_SAMPLE_CARGO, IMPORT_SAMPLE_COMPOSE, IMPORT_SAMPLE_OPENAPI,
+  IMPORT_SAMPLE_PRISMA, IMPORT_SAMPLE_SQL, MERMAID_SAMPLE_C4, MERMAID_SAMPLE_CLASS,
+  MERMAID_SAMPLE_ER, MERMAID_SAMPLE_FLOW, MERMAID_SAMPLE_GANTT, MERMAID_SAMPLE_MINDMAP,
+  MERMAID_SAMPLE_SEQ, MERMAID_SAMPLE_STATE, PendingReplaceAction, STAGE_ID, StudioCtx,
 };
 use crate::viewport::ViewportCommand;
 
@@ -157,6 +159,7 @@ pub(crate) fn MermaidImportDialog() -> Element {
   let mut mermaid_open = ctx.mermaid_open;
   let mut mermaid_draft = ctx.mermaid_draft;
   let mut mermaid_enhance = ctx.mermaid_enhance;
+  let mut import_target = ctx.import_target;
   let mut mermaid_error = ctx.mermaid_error;
   let locale = ctx.locale();
 
@@ -167,7 +170,21 @@ pub(crate) fn MermaidImportDialog() -> Element {
     let draft = (ctx.mermaid_draft)();
     let err = (ctx.mermaid_error)();
     let err_line = highlight::extract_error_line(err.as_deref());
-    let html = highlight::highlight_mermaid_html(&draft, err_line);
+    let trimmed = draft.trim_start();
+    let looks_json = trimmed.starts_with('{');
+    let looks_yaml_spec = trimmed.starts_with("openapi:")
+      || trimmed.starts_with("services:")
+      || draft.lines().take(10).any(|l| {
+        let s = l.trim_start();
+        s.starts_with("openapi:") || s == "services:" || s.starts_with("services:")
+      });
+    let html = if looks_json {
+      highlight::highlight_ir_html(&draft, SourceFormat::Json, err_line, None)
+    } else if looks_yaml_spec {
+      highlight::highlight_ir_html(&draft, SourceFormat::Yaml, err_line, None)
+    } else {
+      highlight::highlight_mermaid_html(&draft, err_line)
+    };
     let gutter = highlight::gutter_html(&draft, err_line, None);
     (html, gutter)
   });
@@ -189,10 +206,10 @@ pub(crate) fn MermaidImportDialog() -> Element {
         div {
           class: "flex flex-col gap-3",
           div {
-            class: "flex items-center justify-between gap-2",
+            class: "flex items-center justify-between gap-2 flex-wrap",
             DialogTitle {
               class: "text-sm font-semibold whitespace-nowrap shrink-0",
-              {locale.t("Import from Mermaid", "导入 Mermaid 代码")}
+              {locale.t("Import Diagram Source", "导入外部源码")}
             }
             {
               let cur_draft = mermaid_draft();
@@ -222,6 +239,7 @@ pub(crate) fn MermaidImportDialog() -> Element {
                           "data-testid": "mermaid-preset-{pid}",
                           onclick: move |_| {
                             mermaid_error.set(None);
+                            import_target.set(ImportTargetKind::Auto);
                             mermaid_draft.set(sample_src.to_owned());
                           },
                           "{label}"
@@ -233,11 +251,90 @@ pub(crate) fn MermaidImportDialog() -> Element {
               }
             }
           }
+          div {
+            class: "flex items-center justify-between gap-2 flex-wrap",
+            {
+              let cur_draft = mermaid_draft();
+              let code_presets = [
+                ("sql", "SQL", IMPORT_SAMPLE_SQL),
+                ("prisma", "Prisma", IMPORT_SAMPLE_PRISMA),
+                ("compose", "Compose", IMPORT_SAMPLE_COMPOSE),
+                ("cargo", "Cargo", IMPORT_SAMPLE_CARGO),
+                ("openapi", "OpenAPI", IMPORT_SAMPLE_OPENAPI),
+              ];
+              rsx! {
+                div {
+                  class: "studio-segmented",
+                  role: "group",
+                  "aria-label": locale.t("Code and schema presets", "代码与 Schema 示例模板"),
+                  for (pid, label, sample_src) in code_presets {
+                    {
+                      let active = cur_draft.trim() == sample_src.trim();
+                      rsx! {
+                        button {
+                          key: "{pid}",
+                          r#type: "button",
+                          class: if active { "studio-segmented-btn is-active" } else { "studio-segmented-btn" },
+                          "data-testid": "import-preset-{pid}",
+                          onclick: move |_| {
+                            mermaid_error.set(None);
+                            import_target.set(ImportTargetKind::Auto);
+                            mermaid_draft.set(sample_src.to_owned());
+                          },
+                          "{label}"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            {
+              let cur_target = import_target();
+              let targets = [
+                ("auto", locale.t("Auto", "自动"), ImportTargetKind::Auto),
+                ("arch", "Arch", ImportTargetKind::Arch),
+                ("c4", "C4", ImportTargetKind::C4),
+                ("sequence", locale.t("Seq", "时序"), ImportTargetKind::Sequence),
+              ];
+              rsx! {
+                div {
+                  class: "flex items-center gap-1.5",
+                  span {
+                    class: "text-xs text-muted-foreground whitespace-nowrap",
+                    {locale.t("Target:", "目标:")}
+                  }
+                  div {
+                    class: "studio-segmented",
+                    role: "group",
+                    "aria-label": locale.t("Target diagram kind", "输出目标图种"),
+                    for (tid, label, kind_val) in targets {
+                      button {
+                        key: "{tid}",
+                        r#type: "button",
+                        class: if cur_target == kind_val {
+                          "studio-segmented-btn is-active"
+                        } else {
+                          "studio-segmented-btn"
+                        },
+                        "data-testid": "import-target-{tid}",
+                        onclick: move |_| {
+                          mermaid_error.set(None);
+                          import_target.set(kind_val);
+                        },
+                        "{label}"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
           DialogDescription {
             class: "text-xs text-muted-foreground",
             {locale.t(
-              "Paste Mermaid flowchart/graph, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Context/C4Container/C4Component, or gantt to convert into canonical IR v0.1 and run all 8 geometric lint gates.",
-              "粘贴 Mermaid 流程图、时序图、思维导图、类图、ER 图、状态机、C4 架构或甘特图代码，自动转译为规范 IR v0.1 并执行 8 项几何质检门禁。",
+              "Auto-detects Mermaid (8 kinds), SQL DDL, Prisma Schema, Docker Compose, Cargo.toml / metadata JSON, or OpenAPI 3.x into canonical IR v0.1 with all 8 geometric lint gates.",
+              "自动识别 Mermaid（全 8 类）、SQL 建表脚本、Prisma Schema、Docker Compose、Cargo.toml / metadata 或 OpenAPI 3.x，转译为规范 IR v0.1 并执行 8 项几何质检。",
             )}
           }
           {
@@ -272,10 +369,10 @@ pub(crate) fn MermaidImportDialog() -> Element {
                   textarea {
                     class: "studio-code-editor",
                     "data-testid": "studio-mermaid-input",
-                    "aria-label": locale.t("Mermaid diagram source", "Mermaid 图表源码"),
+                    "aria-label": locale.t("External diagram source", "外部图表源码"),
                     placeholder: locale.t(
-                      "Paste Mermaid source here (e.g. flowchart TB, sequenceDiagram, mindmap, classDiagram, erDiagram, stateDiagram-v2, C4Container, gantt)...",
-                      "在此粘贴 Mermaid 源码（支持 flowchart、sequenceDiagram、mindmap、classDiagram、erDiagram、stateDiagram-v2、C4Container、gantt）…",
+                      "Paste Mermaid, SQL DDL, Prisma Schema, Docker Compose, Cargo.toml, or OpenAPI 3.x...",
+                      "在此粘贴 Mermaid、SQL DDL、Prisma Schema、Docker Compose、Cargo.toml 或 OpenAPI 3.x 源码…",
                     ),
                     spellcheck: "false",
                     autocomplete: "off",

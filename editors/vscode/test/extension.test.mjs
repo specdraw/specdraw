@@ -31,6 +31,9 @@ test('manifest, TextMate grammar, and exported JSON Schema are valid and aligned
   const pkg = JSON.parse(fs.readFileSync(path.join(extDir, 'package.json'), 'utf-8'));
   assert.equal(pkg.name, 'specdraw');
   assert.equal(pkg.main, './out/extension.js');
+  assert.equal(pkg.icon, 'media/icon.png');
+  const iconBytes = fs.readFileSync(path.join(extDir, pkg.icon));
+  assert.deepEqual([...iconBytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   assert.ok(pkg.contributes.jsonValidation.some((v) => v.fileMatch === '*.specdraw.json'));
   assert.ok(
     pkg.contributes.yamlValidation.some(

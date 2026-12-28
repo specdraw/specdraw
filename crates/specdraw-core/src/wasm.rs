@@ -305,7 +305,7 @@ pub unsafe extern "C" fn wasm_convert_format(ptr: *const u8, len: usize, to_json
 
 /// Converts an external diagram/schema/code source into canonical `.specdraw.yaml` JSON.
 ///
-/// - `format_code`: `0` = `auto`, `1` = `mermaid`, `2` = `sql`, `3` = `cargo`, `4` = `openapi`.
+/// - `format_code`: `0` = `auto`, `1` = `mermaid`, `2` = `sql`, `3` = `cargo`, `4` = `openapi`, `5` = `compose`, `6` = `prisma`.
 /// - `flags`: bit 0 = `enhance`, bit 1 = `arch`, bit 2 = `c4`, bit 3 = `sequence`.
 ///
 /// # Safety
@@ -342,6 +342,8 @@ pub fn import_source_json_payload(input: &str, format_code: u32, flags: u32) -> 
     2 => ImportFormat::Sql,
     3 => ImportFormat::Cargo,
     4 => ImportFormat::OpenApi,
+    5 => ImportFormat::Compose,
+    6 => ImportFormat::Prisma,
     other => {
       let payload = WasmUnifiedImportResult {
         ok: false,
@@ -860,6 +862,29 @@ mod tests {
     let oas_val: serde_json::Value = serde_json::from_str(&oas_json).expect("valid oas json");
     assert_eq!(oas_val["source_format"], "openapi");
     assert_eq!(oas_val["source_kind"], "openapi_3");
+
+    // Verify S19.3 `wasm_import_source` auto-detects Docker Compose -> Arch/C4 and Prisma -> ER.
+    let compose_src = include_str!("../../../fixtures/compose/cloud-ai-stack.compose.yaml");
+    let (cmp_ok, cmp_json) = import_source_json_payload(
+      compose_src,
+      0,
+      WASM_IMPORT_FLAG_ENHANCE | WASM_IMPORT_FLAG_AS_C4,
+    );
+    assert!(cmp_ok, "WASM Compose C4 import failed: {cmp_json}");
+    let cmp_val: serde_json::Value = serde_json::from_str(&cmp_json).expect("valid compose json");
+    assert_eq!(cmp_val["source_format"], "compose");
+    let cmp_yaml = cmp_val["yaml"].as_str().expect("compose yaml");
+    let (cmp_ren_ok, _) = render_json_payload(&mut engine, cmp_yaml, 1);
+    assert!(cmp_ren_ok, "WASM Compose C4 diagram must render cleanly");
+
+    let prisma_src = include_str!("../../../fixtures/prisma/saas-billing.prisma");
+    let (pri_ok, pri_json) = import_source_json_payload(prisma_src, 0, 0);
+    assert!(pri_ok, "WASM Prisma import failed: {pri_json}");
+    let pri_val: serde_json::Value = serde_json::from_str(&pri_json).expect("valid prisma json");
+    assert_eq!(pri_val["source_format"], "prisma");
+    let pri_yaml = pri_val["yaml"].as_str().expect("prisma yaml");
+    let (pri_ren_ok, _) = render_json_payload(&mut engine, pri_yaml, 1);
+    assert!(pri_ren_ok, "WASM Prisma ER diagram must render cleanly");
     let oas_ir = oas_val["yaml"].as_str().expect("oas yaml");
     let (oas_ren_ok, _) = render_json_payload(&mut engine, oas_ir, 1);
     assert!(

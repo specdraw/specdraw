@@ -24,9 +24,9 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
 | :---: | :---: | :---: |
 | ![Flowchart](docs/showcase/svg/mermaid-imported-flow.light.svg) | ![Class](docs/showcase/svg/class-order-domain.academic.svg) | ![Mindmap](docs/showcase/svg/mindmap-roadmap.sketch.svg) |
 
-| C4 Container Model (Light) | Gantt Release Roadmap (Light) |
-| :---: | :---: |
-| ![C4 Container](docs/showcase/svg/c4-ecommerce-containers.light.svg) | ![Gantt Roadmap](docs/showcase/svg/gantt-release-roadmap.light.svg) |
+| Cloud & AI Tech-Stack Icons (Light) | C4 Container Model (Light) | Gantt Release Roadmap (Light) |
+| :---: | :---: | :---: |
+| ![Cloud AI Icons](docs/showcase/svg/arch-cloud-ai-icons.light.svg) | ![C4 Container](docs/showcase/svg/c4-ecommerce-containers.light.svg) | ![Gantt Roadmap](docs/showcase/svg/gantt-release-roadmap.light.svg) |
 
 ---
 
@@ -49,18 +49,21 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
 - **IR Validator 2.0, 8px-Grid A* Orthogonal Router & 27-Fixture Stress Corpus**: Planar radial port ordering, crossing-minimizing Z-channels, perpendicular LR/RL self-loops, rounded corners, semicircular line-jump bridges, collision-free pill labels, custom multi-leg edge waypoints, exact `line`/`column` + `field_path` + `Did you mean` syntax error recovery, 6 AI semantic quality checks (`DISCONNECTED_NODE`, `DUPLICATE_EDGE`, `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`, `PLACEHOLDER_TEXT`, `HIGH_EDGE_CROSSINGS`), compact topology `summary`, deterministic safe auto-fix (`specdraw validate --fix`), and 8 geometric lint gates locked against 27 complex stress fixtures (`fixtures/stress/`, 0 errors / 0 warnings) plus a 200-node Release performance benchmark (`~20ms`).
 - **Markdown Fenced-Block Pipeline (`specdraw md`) & Docs Site Integration**: Author ```` ```specdraw ```` blocks directly inside Markdown / README / DioxusPress / mdBook docs; `specdraw md --write` incrementally renders content-hashed `.light.svg`/`.dark.svg` and refreshes `<picture>` or DioxusPress `ZoomableDiagram` embeds, while `specdraw md --check` enforces freshness and `--strict` quality in CI. See [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md).
 - **Zero-Backend VS Code / Cursor Extension (`editors/vscode/`)**: Reuses `specdraw_core.wasm` (`wasm_validate` + `wasm_render`) and `specdraw.schema.json` to deliver JSON/YAML completions, Markdown ```` ```specdraw ```` syntax injection, live line/column squiggles, and a strict-CSP dual-theme side preview with pan/zoom, SVG export, and click-node-to-source navigation.
-- **Deterministic Multi-Format Importers (`import --from auto|mermaid|sql|cargo|openapi`)**:
+- **Deterministic Multi-Format Importers (`import --from auto|mermaid|sql|cargo|openapi|compose|prisma`)**:
   - **Mermaid (`mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle` stroke/width/dasharray, lossless connector markers & Mermaid v11 `@{ shape: ... }` cloud shapes), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`, and `gantt` directly into `.specdraw.yaml`, with optional `--enhance` and `--as-arch` / `specdraw convert --to arch`.
   - **SQL DDL → ER (`sql`)**: Zero-dependency pure-Rust parser for PostgreSQL, MySQL/MariaDB, and SQLite (`CREATE TABLE`, `ALTER TABLE`, `CREATE UNIQUE INDEX`, table/column `COMMENT`, multi-schema grouping), automatically inferring Crow's-Foot cardinality (`1:1`, `1:0..1`, `0..1:0..1`, `1:0..*`, `0..1:0..*`) and M:N join tables.
+  - **Prisma Schema → ER (`prisma`)**: Zero-dependency parser for `schema.prisma` (`datasource`, `enum`, `model`, `view`, `@id`, `@unique`, `@relation`, `@@id`, `@@unique`, `@@schema`), inferring Crow's-Foot cardinality and implicit M:N relations.
+  - **Docker Compose → Arch / C4 (`compose`)**: Parses `docker-compose.yml` / `compose.yaml` (`services`, `image`, `build`, `ports`, `depends_on`, `networks`, `volumes`) into layered `arch` or `c4` diagrams while automatically matching built-in tech-stack icons (`envoy`, `nginx`, `rust`, `python`, `llm`, `kafka`, `redis`, `postgres`, `vector`, etc.).
   - **Cargo → Arch / C4 (`cargo`)**: Parse `cargo metadata --format-version 1` JSON (full or `--no-deps`) and workspace/package `Cargo.toml` into cycle-safe layered `arch` swimlanes or dashed-boundary `c4` container models (`--to c4`) with transitive external-edge pruning and tail folding.
   - **OpenAPI 3.x → Arch / Sequence (`openapi`)**: Parse OpenAPI 3.0/3.1 YAML & JSON (`servers`, `tags`, `securitySchemes`, `paths`, `components.schemas`) into tag-grouped `arch` overviews or numbered endpoint call `sequence` diagrams (`--to sequence`).
+- **Semantic Architecture Diff & Highlighted PR Diagrams (`specdraw diff` + MCP `specdraw_diff`)**: Compare any two IR documents (or two external schema/compose specs via `--from`) ignoring formatting whitespace and visual `overrides`; detects added/removed/modified groups, nodes, ER columns, UML members & edges, flags breaking changes (`--fail-on-breaking`), and optionally renders a three-tone (`+ NEW` emerald / `~ MOD` amber / `- Removed` crimson) pure-SVG diff diagram via `--render-svg`.
 - **Visual Styling, Directional Flow, Spatial Pinning & Interactive Waypoints**:
   - Customize any edge's `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), semantic `tone`, or `#RRGGBB` `color` — written cleanly inline in IR (`override > inline > semantic default`).
   - Visualize dependency flow with animated SVG pulses (defaulting to `Hover` in Desktop Studio and `Auto` in Playground, toggleable via `Hover / Auto / All / Marked / Off`, respecting `prefers-reduced-motion` and staying 100% static in PNG/PDF exports).
   - Topology edits (adding/deleting edges or nodes) automatically freeze existing node coordinates via backward-compatible `overrides.nodes.<id>.{x, y}` for `0px` jump stability, paired with one-click `Auto-Layout` and 60fps interactive edge waypoints (`overrides.edges[*].waypoints`).
 - **Native Dioxus 0.7 Desktop App & Zero-Backend WASM Playground**:
   - **SpecDraw Desktop** (`crates/specdraw-studio`, built with Dioxus 0.7 & [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)) delivers a native bilingual (**English / 简体中文**) 3-pane workbench with `Settings (⌘,)` (locale, chrome appearance decoupling, bundled `Maple Mono CN` / custom code font & size, defaults), collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, syntax-highlighted IR & Mermaid editors with Canvas ↔ IR line sync & debounced Auto-Apply, 4-way node port drag-to-connect & edge endpoint reconnect/disconnect, SVG visual connector builder & live tech-stack icon picker, 5 compact context menus, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, macOS trackpad 2-finger pan & pinch/`⌘+wheel` zoom, toggleable pure-SVG Minimap (`M`), non-blocking background **Copy 2× PNG** (`⇧⌘C`) & multi-theme **Export Bundle**, OS **Copy SVG** (`⌥⌘C`) / **Copy IR**, native Save As (SVG / PNG / PDF / editable PPTX), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
-  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`2.87 MiB` raw / `1.01 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.github.io/specdraw/)** (source in [playground/](playground/)) with YAML/JSON/Mermaid syntax highlighting, line numbers & error highlights, light/dark UI & EN/中文 bilingual switch, YAML ↔ JSON lossless conversion, all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, click-node-to-source, drag-drop file open, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
+  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`3.14 MiB` raw / `1.11 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.github.io/specdraw/)** (source in [playground/](playground/)) with YAML/JSON/Mermaid syntax highlighting, line numbers & error highlights, light/dark UI & EN/中文 bilingual switch, YAML ↔ JSON lossless conversion, all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, click-node-to-source, drag-drop file open, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
 
 ---
 
@@ -101,16 +104,20 @@ specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes bo
 specdraw completions zsh > ~/.zsh/completions/_specdraw
 ```
 
-### 2. Deterministic Import from Mermaid, SQL DDL, Cargo & OpenAPI (`--from auto`)
+### 2. Deterministic Import & Semantic Architecture Diff (`--from auto` & `specdraw diff`)
 
 ```bash
-# Auto-detect format by content & extension (mermaid | sql | cargo | openapi)
+# Auto-detect format by content & extension (mermaid | sql | prisma | compose | cargo | openapi)
 specdraw import fixtures/mermaid/order-flow.mmd --enhance --out order-flow.specdraw.yaml --strict
 specdraw import fixtures/sql/postgres-saas.sql --out saas-er.specdraw.yaml --strict
-cargo metadata --format-version 1 | specdraw import - --to arch --out workspace-arch.specdraw.yaml --strict
+specdraw import fixtures/prisma/saas-billing.prisma --out prisma-er.specdraw.yaml --strict
+specdraw import fixtures/compose/cloud-ai-stack.compose.yaml --enhance --out stack-arch.specdraw.yaml --strict
 cargo metadata --format-version 1 | specdraw import - --to c4 --out workspace-c4.specdraw.yaml --strict
-specdraw import fixtures/openapi/commerce-api.yaml --to arch --out api-arch.specdraw.yaml --strict
 specdraw import fixtures/openapi/commerce-api.yaml --to sequence --out api-seq.specdraw.yaml --strict
+
+# Compute semantic architecture/schema diff & render a 3-tone highlighted PR SVG (green/amber/red)
+specdraw diff v1.specdraw.yaml v2.specdraw.yaml --render-svg arch-diff.svg --fail-on-breaking
+specdraw diff old.prisma new.prisma --from prisma --render-svg er-diff.svg --json
 
 # Deterministically upgrade an existing flowchart IR into a 12-column layered architecture diagram
 specdraw convert order-flow.specdraw.yaml \
@@ -134,12 +141,12 @@ Register the single-binary `specdraw` CLI as a zero-dependency MCP server (works
 }
 ```
 
-Exposed MCP tools (7 tools, supporting token-saving local `path` inputs and `specdraw_render.include_png_preview` Base64 PNG visual self-check): `specdraw_schema`, `specdraw_init`, `specdraw_import`, `specdraw_validate`, `specdraw_render`, `specdraw_convert`, `specdraw_format`.  
+Exposed MCP tools (8 tools, supporting token-saving local `path` inputs, semantic diff SVG output, and `specdraw_render.include_png_preview` Base64 PNG visual self-check): `specdraw_schema`, `specdraw_init`, `specdraw_import`, `specdraw_validate`, `specdraw_diff`, `specdraw_render`, `specdraw_convert`, `specdraw_format`.  
 Pair with the included Agent Skill in [skills/specdraw/SKILL.md](skills/specdraw/SKILL.md).
 
 ### 4. Launch SpecDraw Desktop App (Dioxus 0.7)
 
-Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Apple Silicon & Intel, `SpecDraw-*.tar.gz` + `.desktop` for Linux, `SpecDraw-*.zip` for Windows) or standalone CLI/MCP binaries (`specdraw-cli-*`) from [GitHub Releases](https://github.com/specdraw/specdraw/releases), or run from source:
+Download prebuilt **SpecDraw** desktop installers (`SpecDraw-*.dmg` for macOS Apple Silicon & Intel, `SpecDraw-*.tar.gz` + `.desktop` for Linux, `SpecDraw-*.zip` for Windows), standalone CLI/MCP binaries (`specdraw-cli-*`), or the VS Code / Cursor extension package (`specdraw-*.vsix`) from [GitHub Releases](https://github.com/specdraw/specdraw/releases), or run from source:
 
 ```bash
 cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
