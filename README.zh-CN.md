@@ -74,8 +74,10 @@
 ### 1. 安装单二进制 CLI 并渲染图表
 
 ```bash
-# 免编译预构建安装：cargo-binstall 或带 SHA-256 校验的一键安装脚本
-cargo binstall specdraw-cli
+# 预编译二进制免编译安装（Homebrew Tap / cargo-binstall / SHA-256 校验脚本）
+brew install specdraw/tap/specdraw          # macOS / Linux CLI 与 Shell 补全
+# macOS 原生桌面端：brew install --cask specdraw/tap/specdraw
+# 或 cargo-binstall：cargo binstall specdraw-cli
 # macOS (arm64/x86_64) & Linux (x86_64/arm64)：
 # curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
 # Windows (PowerShell)：
@@ -123,6 +125,7 @@ specdraw import fixtures/openapi/commerce-api.yaml --to sequence --out api-seq.s
 # 计算语义架构/Schema 变更并输出三色高亮 PR 变更图（绿=新增 / 琥珀=修改 / 红=删除）
 specdraw diff v1.specdraw.yaml v2.specdraw.yaml --render-svg arch-diff.svg --fail-on-breaking
 specdraw diff old.prisma new.prisma --from prisma --render-svg er-diff.svg --json
+specdraw diff --git main...HEAD --markdown --render-svg-dir ./diff-svgs --fail-on-breaking
 
 # 将既有流程图 IR 确定性升格为 12 列泳道分层架构图
 specdraw convert order-flow.specdraw.yaml \
@@ -161,7 +164,7 @@ cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 ./scripts/install-local.sh --register-mcp
 ```
 
-在 GitHub Actions 中可直接复用仓库内置的复合 Action：`specdraw/specdraw/.github/actions/setup-specdraw@main`（SHA-256 校验安装 CLI）与 `specdraw/specdraw/.github/actions/md-check@main`（一键校验 Markdown ```` ```specdraw ```` 图表块零漂移）。
+在 GitHub Actions 中可直接复用仓库内置的复合 Action：`specdraw/specdraw/.github/actions/setup-specdraw@main`（SHA-256 校验安装 CLI）、`specdraw/specdraw/.github/actions/md-check@main`（一键校验 Markdown ```` ```specdraw ```` 图表块零漂移）与 `specdraw/specdraw/.github/actions/pr-diff@main`（在 PR 中自动执行 `specdraw diff --git` 并以幂等评论汇报架构变更与破坏性告警）。
 
 ### 5. 在线体验或本地构建零后端浏览器 WASM Playground
 

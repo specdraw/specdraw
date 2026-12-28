@@ -74,8 +74,10 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
 ### 1. Install CLI & Render a Diagram
 
 ```bash
-# Prebuilt binary (no Rust compilation wait): cargo-binstall or SHA-256 verified installer
-cargo binstall specdraw-cli
+# Prebuilt binary (no Rust compilation wait): Homebrew Tap, cargo-binstall, or SHA-256 verified installer
+brew install specdraw/tap/specdraw          # macOS / Linux CLI + shell completions
+# Desktop app (macOS): brew install --cask specdraw/tap/specdraw
+# Or cargo-binstall:   cargo binstall specdraw-cli
 # macOS (arm64/x86_64) & Linux (x86_64/arm64):
 # curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
 # Windows (PowerShell):
@@ -123,6 +125,7 @@ specdraw import fixtures/openapi/commerce-api.yaml --to sequence --out api-seq.s
 # Compute semantic architecture/schema diff & render a 3-tone highlighted PR SVG (green/amber/red)
 specdraw diff v1.specdraw.yaml v2.specdraw.yaml --render-svg arch-diff.svg --fail-on-breaking
 specdraw diff old.prisma new.prisma --from prisma --render-svg er-diff.svg --json
+specdraw diff --git main...HEAD --markdown --render-svg-dir ./diff-svgs --fail-on-breaking
 
 # Deterministically upgrade an existing flowchart IR into a 12-column layered architecture diagram
 specdraw convert order-flow.specdraw.yaml \
@@ -161,7 +164,7 @@ cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 ./scripts/install-local.sh --register-mcp
 ```
 
-In GitHub Actions, install the SHA-256-verified CLI or enforce Markdown ```` ```specdraw ```` freshness in one step via the built-in reusable composite actions: `specdraw/specdraw/.github/actions/setup-specdraw@main` and `specdraw/specdraw/.github/actions/md-check@main`.
+In GitHub Actions, reuse the built-in composite actions: `specdraw/specdraw/.github/actions/setup-specdraw@main` (SHA-256 verified CLI setup), `specdraw/specdraw/.github/actions/md-check@main` (Markdown ```` ```specdraw ```` freshness guard), and `specdraw/specdraw/.github/actions/pr-diff@main` (automatic Git-range architecture diff with idempotent sticky PR comments & breaking-change alerts).
 
 ### 5. Try or Build the Zero-Backend Browser WASM Playground
 

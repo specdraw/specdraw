@@ -1,0 +1,26 @@
+cask "specdraw" do
+  arch arm: "aarch64", intel: "x86_64"
+
+  version "{{VERSION}}"
+  sha256 arm:   "{{SHA_CASK_ARM64}}",
+         intel: "{{SHA_CASK_X64}}"
+
+  url "https://github.com/specdraw/specdraw/releases/download/v#{version}/SpecDraw-#{arch}-apple-darwin.dmg",
+      verified: "github.com/specdraw/specdraw/"
+  name "SpecDraw"
+  desc "Native Dioxus 0.7 desktop studio for SpecDraw declarative engineering diagrams"
+  homepage "https://specdraw.github.io/specdraw/"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  app "SpecDraw.app"
+
+  zap trash: [
+    "~/Library/Application Support/SpecDraw",
+    "~/Library/Preferences/dev.specdraw.studio.plist",
+    "~/Library/Saved Application State/dev.specdraw.studio.savedState",
+  ]
+end

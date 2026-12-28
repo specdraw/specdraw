@@ -280,4 +280,102 @@ testShellSyntax();
 testActionManifests();
 testInstallShDryRunMatrix();
 testInstallLocalMcpRegistration();
-console.log("PASS: GitHub Composite Actions & install-local.sh MCP registration tests");
+testHomebrewTemplatesAndReleaseWorkflow();
+console.log("PASS: GitHub Composite Actions, Homebrew templates & install-local.sh MCP registration tests");
+
+function testHomebrewTemplatesAndReleaseWorkflow() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specdraw-homebrew-test-"));
+  try {
+    const checksums = path.join(tmpDir, "SHA256SUMS.txt");
+    const outDir = path.join(tmpDir, "out");
+    const assets = [
+      ["specdraw-cli-aarch64-apple-darwin.tar.gz", "1".repeat(64)],
+      ["specdraw-cli-x86_64-apple-darwin.tar.gz", "2".repeat(64)],
+      ["specdraw-cli-aarch64-unknown-linux-gnu.tar.gz", "3".repeat(64)],
+      ["specdraw-cli-x86_64-unknown-linux-gnu.tar.gz", "4".repeat(64)],
+      ["SpecDraw-aarch64-apple-darwin.dmg", "5".repeat(64)],
+      ["SpecDraw-x86_64-apple-darwin.dmg", "6".repeat(64)],
+    ];
+    fs.writeFileSync(
+      checksums,
+      assets.map(([name, sha]) => `${sha}  ${name}`).join("\n") + "\n",
+      "utf8",
+    );
+
+    run("node", [
+      "scripts/render-homebrew.mjs",
+      "--version",
+      "0.13.0",
+      "--checksums",
+      checksums,
+      "--out-dir",
+      outDir,
+    ]);
+
+    const formulaPath = path.join(outDir, "Formula", "specdraw.rb");
+    const caskPath = path.join(outDir, "Casks", "specdraw.rb");
+    const formula = fs.readFileSync(formulaPath, "utf8");
+    const cask = fs.readFileSync(caskPath, "utf8");
+
+    assert.doesNotMatch(formula, /\{\{[A-Z0-9_]+\}\}/, "Formula has unreplaced placeholders");
+    assert.doesNotMatch(cask, /\{\{[A-Z0-9_]+\}\}/, "Cask has unreplaced placeholders");
+    assert.match(formula, /version "0\.13\.0"/);
+    assert.match(formula, /license "MIT"/);
+    assert.match(formula, new RegExp("1".repeat(64)));
+    assert.match(formula, new RegExp("4".repeat(64)));
+    assert.match(cask, /version "0\.13\.0"/);
+    assert.match(cask, new RegExp("5".repeat(64)));
+    assert.match(cask, new RegExp("6".repeat(64)));
+
+    // Syntax check rendered Ruby files & release.yml when ruby is installed.
+    try {
+      run("ruby", ["-c", formulaPath]);
+      run("ruby", ["-c", caskPath]);
+      run("ruby", [
+        "--disable-gems",
+        "-ryaml",
+        "-e",
+        "YAML.load_file(ARGV[0])",
+        path.join(ROOT, ".github", "workflows", "release.yml"),
+      ]);
+    } catch (err) {
+      if (err.code !== "ENOENT") {
+        throw new Error(`Ruby validation failed: ${err.stderr || err.message}`);
+      }
+    }
+
+    // Reverse check: missing asset checksum must fail fast.
+    const incompleteChecksums = path.join(tmpDir, "MISSING_SHA256SUMS.txt");
+    fs.writeFileSync(
+      incompleteChecksums,
+      `${"a".repeat(64)}  specdraw-cli-aarch64-apple-darwin.tar.gz\n`,
+      "utf8",
+    );
+    assert.throws(
+      () =>
+        run("node", [
+          "scripts/render-homebrew.mjs",
+          "--version",
+          "0.13.0",
+          "--checksums",
+          incompleteChecksums,
+          "--out-dir",
+          path.join(tmpDir, "bad-out"),
+        ]),
+      /Missing SHA-256 entry/,
+    );
+
+    // Verify release.yml secret-gated marketplace & Homebrew tap jobs exist safely.
+    const releaseYml = fs.readFileSync(
+      path.join(ROOT, ".github", "workflows", "release.yml"),
+      "utf8",
+    );
+    assert.match(releaseYml, /publish-vscode-extensions:/);
+    assert.match(releaseYml, /VSCE_PAT/);
+    assert.match(releaseYml, /OVSX_PAT/);
+    assert.match(releaseYml, /update-homebrew-tap:/);
+    assert.match(releaseYml, /HOMEBREW_TAP_TOKEN/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
