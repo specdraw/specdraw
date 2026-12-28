@@ -580,6 +580,101 @@
     .badge.ok { background: var(--ok-bg); color: var(--ok); }
     .badge.warn { background: var(--warn-bg); color: var(--warn); }
     .badge.err { background: var(--err-bg); color: var(--err); }
+    .badge.add { background: rgba(22, 163, 74, 0.14); color: #16a34a; }
+    .badge.mod { background: rgba(217, 119, 6, 0.15); color: #d97706; }
+    .badge.rem { background: rgba(220, 38, 38, 0.15); color: #dc2626; }
+    .badge.brk { background: #991b1b; color: #ffffff; }
+
+    /* Mode Tabs (WCAG 1.4.1 non-color underline indicator + ARIA tablist) */
+    .mode-tablist {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .mode-tab {
+      position: relative;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      min-block-size: 26px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .mode-tab[aria-selected="true"] {
+      color: var(--ink);
+    }
+    .mode-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset-inline: 6px;
+      inset-block-end: 0;
+      border-block-end: 2.5px solid var(--accent);
+    }
+
+    /* Panel hosts — avoid padding/gap on role="tabpanel" per Modern Web Guidance */
+    .editor-tabpanel {
+      flex: 1;
+      min-block-size: 0;
+      min-inline-size: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .diff-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 12px;
+      background: var(--gutter-bg);
+      border-block-end: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .diff-badge-strip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .diff-editors-grid {
+      flex: 1;
+      min-block-size: 0;
+      min-inline-size: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .diff-col {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
+      min-inline-size: 0;
+    }
+    .diff-col + .diff-col {
+      border-inline-start: 1px solid var(--border);
+    }
+    .diff-col-head {
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--muted);
+      background: var(--surface-subtle);
+      border-block-end: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    @media (max-width: 1160px) {
+      .diff-editors-grid {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+      }
+      .diff-col + .diff-col {
+        border-inline-start: 0;
+        border-block-start: 1px solid var(--border);
+      }
+    }
 
     /* Pixel-Locked Syntax-Highlighted Code Editor (Studio parity) */
     .code-shell {
@@ -746,6 +841,9 @@
     .diag-code.is-err { color: var(--err); }
     .diag-code.is-warn { color: var(--warn); }
     .diag-code.is-info { color: var(--focus); }
+    .diag-code.is-add { color: #16a34a; }
+    .diag-code.is-mod { color: #d97706; }
+    .diag-code.is-rem { color: #dc2626; }
     .diag-sug { color: var(--muted); font-style: normal; }
 
     /* Legacy scrollbar fallback gated cleanly via @supports */
@@ -1140,32 +1238,92 @@
     <section class="pane-editor">
       <div class="pane-bar">
         <div class="pane-bar-group">
-          <div class="seg-group" role="group" aria-label="IR format">
-            <button id="fmt-yaml-btn" class="seg-btn" type="button" aria-pressed="true" data-i18n="formatYaml">YAML</button>
-            <button id="fmt-json-btn" class="seg-btn" type="button" aria-pressed="false" data-i18n="formatJson">JSON</button>
+          <div id="mode-tablist" class="mode-tablist" role="tablist" aria-label="Editor mode">
+            <button id="tab-edit" class="mode-tab" type="button" role="tab" aria-selected="true" tabindex="0" data-i18n="modeEdit">Edit</button>
+            <button id="tab-diff" class="mode-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-i18n="modeDiff">Diff</button>
           </div>
-          <button id="open-file-btn" class="compact" type="button" data-i18n="openFile">Open</button>
-          <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.specdraw,.mmd,.mermaid,.sql,.ddl,.prisma,.toml,.txt" hidden />
-          <button id="copy-ir-btn" class="compact" type="button" data-i18n="copyIr">Copy IR</button>
-          <button id="upgrade-arch-btn" class="compact upgrade-pill" type="button" hidden data-i18n="upgradeArch">Upgrade → Arch</button>
+          <span class="topbar-sep" aria-hidden="true"></span>
+          <div id="edit-bar-actions" class="pane-bar-group">
+            <div class="seg-group" role="group" aria-label="IR format">
+              <button id="fmt-yaml-btn" class="seg-btn" type="button" aria-pressed="true" data-i18n="formatYaml">YAML</button>
+              <button id="fmt-json-btn" class="seg-btn" type="button" aria-pressed="false" data-i18n="formatJson">JSON</button>
+            </div>
+            <button id="open-file-btn" class="compact" type="button" data-i18n="openFile">Open</button>
+            <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.specdraw,.mmd,.mermaid,.sql,.ddl,.prisma,.toml,.txt" hidden />
+            <button id="copy-ir-btn" class="compact" type="button" data-i18n="copyIr">Copy IR</button>
+            <button id="upgrade-arch-btn" class="compact upgrade-pill" type="button" hidden data-i18n="upgradeArch">Upgrade → Arch</button>
+          </div>
+          <div id="diff-bar-actions" class="pane-bar-group" hidden>
+            <button id="diff-demo-btn" class="compact upgrade-pill" type="button" data-i18n="diffDemoBtn">Demo Diff</button>
+            <button id="diff-from-current-btn" class="compact" type="button" data-i18n="diffFromCurrentBtn">Current → Base</button>
+            <button id="diff-swap-btn" class="compact" type="button" data-i18n="diffSwapBtn">Swap</button>
+          </div>
         </div>
         <span id="status-badge" class="badge ok">Loading WASM...</span>
       </div>
 
-      <div class="code-shell">
-        <div id="ir-gutter" class="code-gutter" aria-hidden="true"><div class="hl-ln">1</div></div>
-        <div class="code-stack">
-          <pre id="ir-pre" class="code-pre" aria-hidden="true"><code id="ir-code"></code></pre>
-          <textarea
-            id="ir-input"
-            class="code-textarea"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-            autocorrect="off"
-            wrap="off"
-            aria-label="Declarative IR YAML or JSON"
-          ></textarea>
+      <div id="panel-edit" class="editor-tabpanel" role="tabpanel" aria-labelledby="tab-edit">
+        <div class="code-shell">
+          <div id="ir-gutter" class="code-gutter" aria-hidden="true"><div class="hl-ln">1</div></div>
+          <div class="code-stack">
+            <pre id="ir-pre" class="code-pre" aria-hidden="true"><code id="ir-code"></code></pre>
+            <textarea
+              id="ir-input"
+              class="code-textarea"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              wrap="off"
+              aria-label="Declarative IR YAML or JSON"
+            ></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-diff" class="editor-tabpanel" role="tabpanel" aria-labelledby="tab-diff" hidden>
+        <div class="diff-toolbar">
+          <div id="diff-badge-strip" class="diff-badge-strip"></div>
+        </div>
+        <div class="diff-editors-grid">
+          <div class="diff-col">
+            <div class="diff-col-head" data-i18n="diffBaseTitle">Base (Before)</div>
+            <div class="code-shell">
+              <div id="diff-old-gutter" class="code-gutter" aria-hidden="true"><div class="hl-ln">1</div></div>
+              <div class="code-stack">
+                <pre id="diff-old-pre" class="code-pre" aria-hidden="true"><code id="diff-old-code"></code></pre>
+                <textarea
+                  id="diff-old-input"
+                  class="code-textarea"
+                  spellcheck="false"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  wrap="off"
+                  aria-label="Base IR (Before)"
+                ></textarea>
+              </div>
+            </div>
+          </div>
+          <div class="diff-col">
+            <div class="diff-col-head" data-i18n="diffTargetTitle">Target (After)</div>
+            <div class="code-shell">
+              <div id="diff-new-gutter" class="code-gutter" aria-hidden="true"><div class="hl-ln">1</div></div>
+              <div class="code-stack">
+                <pre id="diff-new-pre" class="code-pre" aria-hidden="true"><code id="diff-new-code"></code></pre>
+                <textarea
+                  id="diff-new-input"
+                  class="code-textarea"
+                  spellcheck="false"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  wrap="off"
+                  aria-label="Target IR (After)"
+                ></textarea>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1332,6 +1490,25 @@
 
     const workspace = document.getElementById('workspace');
     const splitter = document.getElementById('pane-splitter');
+    const modeTablist = document.getElementById('mode-tablist');
+    const tabEdit = document.getElementById('tab-edit');
+    const tabDiff = document.getElementById('tab-diff');
+    const panelEdit = document.getElementById('panel-edit');
+    const panelDiff = document.getElementById('panel-diff');
+    const editBarActions = document.getElementById('edit-bar-actions');
+    const diffBarActions = document.getElementById('diff-bar-actions');
+    const diffBadgeStrip = document.getElementById('diff-badge-strip');
+    const diffDemoBtn = document.getElementById('diff-demo-btn');
+    const diffFromCurrentBtn = document.getElementById('diff-from-current-btn');
+    const diffSwapBtn = document.getElementById('diff-swap-btn');
+    const diffOldInput = document.getElementById('diff-old-input');
+    const diffOldCode = document.getElementById('diff-old-code');
+    const diffOldPre = document.getElementById('diff-old-pre');
+    const diffOldGutter = document.getElementById('diff-old-gutter');
+    const diffNewInput = document.getElementById('diff-new-input');
+    const diffNewCode = document.getElementById('diff-new-code');
+    const diffNewPre = document.getElementById('diff-new-pre');
+    const diffNewGutter = document.getElementById('diff-new-gutter');
     const editor = document.getElementById('ir-input');
     const irCode = document.getElementById('ir-code');
     const irPre = document.getElementById('ir-pre');
@@ -1405,7 +1582,75 @@
     let lastHeight = 0;
     let lastElapsedMs = null;
     let lastReport = null;
+    let lastDiff = null;
+    let lastDiffError = null;
+    let editorMode = 'edit';
+    let diffInitialized = false;
+    let diffOldSelectedRange = null;
+    let diffNewSelectedRange = null;
     let lastImportWarnings = [];
+
+    const DIFF_DEMO_OLD = `version: "0.1"
+meta:
+  slug: "checkout-arch-diff"
+  title: "Checkout Platform Architecture"
+  subtitle: "v1.0 Baseline"
+diagram:
+  kind: "arch"
+  layers:
+    - id: "edge"
+      name: "Edge & Gateway"
+      tone: "blue"
+      nodes:
+        - { id: "gw", title: "API Gateway", subtitle: "TLS & Auth", shape: "card", icon: "gateway" }
+    - id: "core"
+      name: "Domain Services"
+      tone: "teal"
+      nodes:
+        - { id: "order_svc", title: "Order Service", subtitle: "REST / Sync", shape: "card", icon: "rust" }
+        - { id: "legacy_pay", title: "Legacy Billing", subtitle: "SOAP Adapter", shape: "card" }
+    - id: "data"
+      name: "Storage"
+      tone: "purple"
+      nodes:
+        - { id: "pg_db", title: "PostgreSQL 15", subtitle: "Primary Store", shape: "card", icon: "postgres" }
+  edges:
+    - { from: "gw", to: "order_svc", kind: "main", label: "POST /orders" }
+    - { from: "order_svc", to: "legacy_pay", kind: "normal", label: "charge" }
+    - { from: "order_svc", to: "pg_db", kind: "normal", label: "SQL" }
+`;
+
+    const DIFF_DEMO_NEW = `version: "0.1"
+meta:
+  slug: "checkout-arch-diff"
+  title: "Checkout Platform Architecture"
+  subtitle: "v2.0 Event-Driven Cutover"
+diagram:
+  kind: "arch"
+  layers:
+    - id: "edge"
+      name: "Edge & Gateway"
+      tone: "blue"
+      nodes:
+        - { id: "gw", title: "API Gateway", subtitle: "TLS, JWT & Rate Limit", shape: "card", icon: "gateway" }
+    - id: "core"
+      name: "Domain Services"
+      tone: "teal"
+      nodes:
+        - { id: "order_svc", title: "Order Service", subtitle: "gRPC / Async Outbox", shape: "card", icon: "rust" }
+        - { id: "fraud_ai", title: "Fraud Risk Engine", subtitle: "Real-Time Scoring", shape: "card", icon: "llm" }
+    - id: "data"
+      name: "Storage & Events"
+      tone: "purple"
+      nodes:
+        - { id: "pg_db", title: "PostgreSQL 16", subtitle: "Primary + Outbox", shape: "card", icon: "postgres" }
+        - { id: "kafka_bus", title: "Kafka Event Bus", subtitle: "Order Events", shape: "queue", icon: "kafka" }
+  edges:
+    - { from: "gw", to: "order_svc", kind: "main", label: "gRPC CreateOrder" }
+    - { from: "order_svc", to: "fraud_ai", kind: "main", label: "Score TX" }
+    - { from: "order_svc", to: "pg_db", kind: "normal", label: "SQL + Outbox" }
+    - { from: "order_svc", to: "kafka_bus", kind: "dashed", label: "Publish Event" }
+`;
     let currentErrorLine = null;
     let selectedLineRange = null;
     let renderTimer = null;
@@ -1447,12 +1692,17 @@
       zoomInBtn.setAttribute('aria-label', tr('zoomIn'));
       zoomInBtn.title = tr('zoomIn');
       splitter.setAttribute('aria-label', tr('resizePanes'));
+      modeTablist.setAttribute('aria-label', tr('modeSwitchLabel'));
+      diffOldInput.setAttribute('aria-label', tr('diffBaseTitle'));
+      diffNewInput.setAttribute('aria-label', tr('diffTargetTitle'));
       stageLoaderTitle.textContent = tr('loadingStageTitle');
 
       if (!wasm) {
         statusBadge.textContent = tr('loadingWasm');
         diagBox.textContent = tr('initializingCore');
         metricsLabel.textContent = tr('previewTitle');
+      } else if (editorMode === 'diff') {
+        refreshDiffStatusAndSummary();
       } else {
         refreshStatusAndMetrics();
         if (lastReport) renderDiagnosticsSafe(lastReport.diagnostics);
@@ -1603,6 +1853,32 @@
       irGutter.scrollTop = editor.scrollTop;
     }
 
+    function syncDiffHighlight(which) {
+      const inputEl = which === 'old' ? diffOldInput : diffNewInput;
+      const codeEl = which === 'old' ? diffOldCode : diffNewCode;
+      const preEl = which === 'old' ? diffOldPre : diffNewPre;
+      const gutterEl = which === 'old' ? diffOldGutter : diffNewGutter;
+      const selectedRange = which === 'old' ? diffOldSelectedRange : diffNewSelectedRange;
+      const text = inputEl.value;
+      const fmt = detectHighlightFormat(text);
+      codeEl.innerHTML = highlightIrHtml(text, { format: fmt, selectedRange });
+      gutterEl.innerHTML = renderGutterHtml(text, { selectedRange });
+      preEl.scrollTop = inputEl.scrollTop;
+      preEl.scrollLeft = inputEl.scrollLeft;
+      gutterEl.scrollTop = inputEl.scrollTop;
+    }
+
+    function scrollDiffEditorToLine(which, lineNo) {
+      if (!lineNo || lineNo < 1) return;
+      const inputEl = which === 'old' ? diffOldInput : diffNewInput;
+      const preEl = which === 'old' ? diffOldPre : diffNewPre;
+      const gutterEl = which === 'old' ? diffOldGutter : diffNewGutter;
+      const targetTop = Math.max(0, (lineNo - 3) * LINE_HEIGHT_PX);
+      inputEl.scrollTop = targetTop;
+      preEl.scrollTop = inputEl.scrollTop;
+      gutterEl.scrollTop = inputEl.scrollTop;
+    }
+
     function bindCodeEditorBehavior(textareaEl, preEl, gutterEl, onChange, onSubmit) {
       textareaEl.addEventListener('scroll', () => {
         preEl.scrollTop = textareaEl.scrollTop;
@@ -1664,6 +1940,32 @@
         syncMermaidHighlight(null);
       },
       () => mermaidConvertBtn.click(),
+    );
+
+    bindCodeEditorBehavior(
+      diffOldInput,
+      diffOldPre,
+      diffOldGutter,
+      () => {
+        diffOldSelectedRange = null;
+        syncDiffHighlight('old');
+        clearTimeout(renderTimer);
+        renderTimer = setTimeout(() => renderDiffNow(false), 120);
+      },
+      () => renderDiffNow(false),
+    );
+
+    bindCodeEditorBehavior(
+      diffNewInput,
+      diffNewPre,
+      diffNewGutter,
+      () => {
+        diffNewSelectedRange = null;
+        syncDiffHighlight('new');
+        clearTimeout(renderTimer);
+        renderTimer = setTimeout(() => renderDiffNow(false), 120);
+      },
+      () => renderDiffNow(false),
     );
 
     // -------------------------------------------------------------------------
@@ -1753,9 +2055,10 @@
     }
 
     function getExportFilename(ext) {
-      const slug = extractDocumentSlug(editor.value);
+      const srcText = editorMode === 'diff' ? diffNewInput.value : editor.value;
+      const slug = extractDocumentSlug(srcText);
       const base = slug || presetSelect.value.replace(/\.(specdraw|darch)\.(yaml|json)$/, '');
-      return `${base}.${ext}`;
+      return editorMode === 'diff' ? `${base}-diff.${ext}` : `${base}.${ext}`;
     }
 
     // -------------------------------------------------------------------------
@@ -2002,6 +2305,262 @@
       refreshStatusAndMetrics();
       renderDiagnosticsSafe(rep.diagnostics);
     }
+
+    function refreshDiffStatusAndSummary() {
+      if (lastElapsedMs !== null) {
+        latencyLabel.textContent = tr('wasmLatency', { ms: lastElapsedMs.toFixed(1) });
+      }
+      diffBadgeStrip.replaceChildren();
+      diagBox.replaceChildren();
+
+      if (lastDiffError || !lastDiff) {
+        statusBadge.className = 'badge err';
+        statusBadge.textContent = tr('diffStatusError');
+        const errRow = document.createElement('div');
+        errRow.className = 'diag-row';
+        const code = document.createElement('span');
+        code.className = 'diag-code is-err';
+        code.textContent = '[DIFF_ERROR]';
+        errRow.append(code, document.createTextNode(lastDiffError || 'Failed to compute diff.'));
+        diagBox.appendChild(errRow);
+        return;
+      }
+
+      const c = lastDiff.counts || {};
+      const add = (c.groups_added || 0) + (c.nodes_added || 0) + (c.edges_added || 0);
+      const mod = (c.groups_modified || 0) + (c.nodes_modified || 0) + (c.edges_modified || 0);
+      const rem = (c.groups_removed || 0) + (c.nodes_removed || 0) + (c.edges_removed || 0);
+      const brk = c.breaking_changes || 0;
+
+      if (lastDiff.has_breaking) {
+        statusBadge.className = 'badge err';
+        statusBadge.textContent = tr('diffStatusBreaking', { brk, add, mod, rem });
+      } else if (lastDiff.has_changes) {
+        statusBadge.className = 'badge warn';
+        statusBadge.textContent = tr('diffStatusChanged', { add, mod, rem });
+      } else {
+        statusBadge.className = 'badge ok';
+        statusBadge.textContent = tr('diffStatusUnchanged');
+      }
+
+      metricsLabel.textContent = tr('diffMetricsSummary', {
+        w: lastWidth || 0,
+        h: lastHeight || 0,
+        add,
+        mod,
+        rem,
+      });
+
+      const mkBadge = (cls, text) => {
+        const sp = document.createElement('span');
+        sp.className = `badge ${cls}`;
+        sp.textContent = text;
+        return sp;
+      };
+      diffBadgeStrip.append(
+        mkBadge('add', `+${add}`),
+        mkBadge('mod', `~${mod}`),
+        mkBadge('rem', `-${rem}`),
+      );
+      if (lastDiff.has_breaking) {
+        diffBadgeStrip.append(mkBadge('brk', `${tr('diffBreakingTag')} (${brk})`));
+      }
+
+      const entries = [];
+      const pushSet = (kindLabel, set) => {
+        if (!set) return;
+        for (const e of set.added || []) {
+          entries.push({ cls: 'is-add', tag: `+ ${kindLabel}`, id: e.id, label: e.label, detail: e.detail || '', side: 'new' });
+        }
+        for (const m of set.modified || []) {
+          const fields = (m.changes || []).map((ch) => `${ch.field}${ch.breaking ? ' [BREAKING]' : ''}`).join(', ');
+          entries.push({ cls: 'is-mod', tag: `~ ${kindLabel}`, id: m.id, label: m.label, detail: fields, side: 'new' });
+        }
+        for (const e of set.removed || []) {
+          entries.push({ cls: 'is-rem', tag: `- ${kindLabel}`, id: e.id, label: e.label, detail: `${e.detail ? `${e.detail} ` : ''}[BREAKING]`, side: 'old' });
+        }
+      };
+      pushSet('GROUP', lastDiff.groups);
+      pushSet('NODE', lastDiff.nodes);
+      pushSet('EDGE', lastDiff.edges);
+
+      if (entries.length === 0) {
+        const okRow = document.createElement('div');
+        okRow.className = 'diag-row';
+        okRow.textContent = tr('diffNoChanges');
+        diagBox.appendChild(okRow);
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const item of entries) {
+        const srcText = item.side === 'old' ? diffOldInput.value : diffNewInput.value;
+        const range = locateEntityLineRange(srcText, item.id);
+        const row = document.createElement(range ? 'button' : 'div');
+        if (range) row.type = 'button';
+        row.className = range ? 'diag-row is-clickable' : 'diag-row';
+
+        const code = document.createElement('span');
+        code.className = `diag-code ${item.cls}`;
+        code.textContent = `[${item.tag}]`;
+        const msg = document.createTextNode(`${item.id} (${item.label})${item.detail ? ' — ' : ''}`);
+        const sug = document.createElement('span');
+        sug.className = 'diag-sug';
+        sug.textContent = item.detail || '';
+        row.append(code, msg, sug);
+
+        if (range) {
+          row.addEventListener('click', () => {
+            if (item.side === 'old') {
+              diffOldSelectedRange = range;
+              diffNewSelectedRange = null;
+              syncDiffHighlight('old');
+              syncDiffHighlight('new');
+              scrollDiffEditorToLine('old', range[0]);
+            } else {
+              diffNewSelectedRange = range;
+              diffOldSelectedRange = null;
+              syncDiffHighlight('new');
+              syncDiffHighlight('old');
+              scrollDiffEditorToLine('new', range[0]);
+            }
+          });
+        }
+        frag.appendChild(row);
+      }
+      diagBox.appendChild(frag);
+    }
+
+    function renderDiffNow(shouldFit = false) {
+      if (!wasm || !wasm.wasm_diff) return;
+      syncCanvasStageTheme();
+      const oldBytes = enc.encode(diffOldInput.value);
+      const newBytes = enc.encode(diffNewInput.value);
+      const themeBytes = enc.encode(JSON.stringify({ theme_mode: Number(themeSelect.value) }));
+      const oldPtr = writeBytes(oldBytes);
+      const newPtr = writeBytes(newBytes);
+      const themePtr = writeBytes(themeBytes);
+      let payload = null;
+      let elapsed = 0;
+      try {
+        const t0 = performance.now();
+        wasm.wasm_diff(oldPtr, oldBytes.length, newPtr, newBytes.length, themePtr, themeBytes.length);
+        elapsed = performance.now() - t0;
+        payload = readWasmJsonResult();
+      } finally {
+        wasm.wasm_dealloc(themePtr, themeBytes.length);
+        wasm.wasm_dealloc(newPtr, newBytes.length);
+        wasm.wasm_dealloc(oldPtr, oldBytes.length);
+      }
+
+      lastElapsedMs = elapsed;
+      if (payload && payload.ok && payload.svg) {
+        lastDiff = payload.diff || null;
+        lastDiffError = null;
+        lastSvg = payload.svg;
+        lastWidth = Number(payload.width) || 0;
+        lastHeight = Number(payload.height) || 0;
+        svgHost.innerHTML = payload.svg;
+        if (shouldFit) fitCanvas();
+      } else {
+        lastDiff = null;
+        lastDiffError = (payload && payload.error) || 'Failed to compute diff.';
+      }
+      refreshDiffStatusAndSummary();
+    }
+
+    function setEditorMode(mode, { focusTab = false } = {}) {
+      const next = mode === 'diff' ? 'diff' : 'edit';
+      editorMode = next;
+      const isDiff = next === 'diff';
+      tabEdit.setAttribute('aria-selected', String(!isDiff));
+      tabEdit.tabIndex = isDiff ? -1 : 0;
+      tabDiff.setAttribute('aria-selected', String(isDiff));
+      tabDiff.tabIndex = isDiff ? 0 : -1;
+      if (focusTab) (isDiff ? tabDiff : tabEdit).focus();
+
+      panelEdit.hidden = isDiff;
+      panelDiff.hidden = !isDiff;
+      editBarActions.hidden = isDiff;
+      diffBarActions.hidden = !isDiff;
+
+      if (isDiff) {
+        if (!diffInitialized) {
+          diffInitialized = true;
+          diffOldInput.value = DIFF_DEMO_OLD;
+          diffNewInput.value = DIFF_DEMO_NEW;
+        }
+        syncDiffHighlight('old');
+        syncDiffHighlight('new');
+        renderDiffNow(true);
+      } else {
+        syncIrHighlight();
+        renderNow(true);
+      }
+    }
+
+    tabEdit.addEventListener('click', () => setEditorMode('edit'));
+    tabDiff.addEventListener('click', () => setEditorMode('diff'));
+    modeTablist.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setEditorMode(editorMode === 'edit' ? 'diff' : 'edit', { focusTab: true });
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setEditorMode('edit', { focusTab: true });
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setEditorMode('diff', { focusTab: true });
+      }
+    });
+
+    diffDemoBtn.addEventListener('click', () => {
+      diffOldSelectedRange = null;
+      diffNewSelectedRange = null;
+      diffOldInput.value = DIFF_DEMO_OLD;
+      diffNewInput.value = DIFF_DEMO_NEW;
+      syncDiffHighlight('old');
+      syncDiffHighlight('new');
+      renderDiffNow(true);
+      reportActionStatus(tr('diffDemoLoaded'), true);
+    });
+
+    diffFromCurrentBtn.addEventListener('click', () => {
+      diffOldSelectedRange = null;
+      diffNewSelectedRange = null;
+      diffOldInput.value = editor.value;
+      if (!diffNewInput.value.trim()) diffNewInput.value = editor.value;
+      syncDiffHighlight('old');
+      syncDiffHighlight('new');
+      renderDiffNow(true);
+      reportActionStatus(tr('diffCopiedBase'), true);
+    });
+
+    diffSwapBtn.addEventListener('click', () => {
+      const prevOld = diffOldInput.value;
+      diffOldInput.value = diffNewInput.value;
+      diffNewInput.value = prevOld;
+      diffOldSelectedRange = null;
+      diffNewSelectedRange = null;
+      syncDiffHighlight('old');
+      syncDiffHighlight('new');
+      renderDiffNow(false);
+      reportActionStatus(tr('diffSwapped'), true);
+    });
+
+    diffOldInput.addEventListener('input', () => {
+      diffOldSelectedRange = null;
+      syncDiffHighlight('old');
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(() => renderDiffNow(false), 120);
+    });
+
+    diffNewInput.addEventListener('input', () => {
+      diffNewSelectedRange = null;
+      syncDiffHighlight('new');
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(() => renderDiffNow(false), 120);
+    });
 
     function setIrSource(text, { shouldFit = true, clearImportNotes = true } = {}) {
       if (clearImportNotes) lastImportWarnings = [];
@@ -2276,13 +2835,19 @@
     fmtYamlBtn.addEventListener('click', () => convertIrFormat(false));
     fmtJsonBtn.addEventListener('click', () => convertIrFormat(true));
 
-    presetSelect.addEventListener('change', () => loadPreset(presetSelect.value, { clearHash: true }));
+    presetSelect.addEventListener('change', () => {
+      if (editorMode === 'diff') setEditorMode('edit');
+      loadPreset(presetSelect.value, { clearHash: true });
+    });
     window.addEventListener('hashchange', () => {
       if (wasm && hasShareHash(window.location.hash)) {
         applyShareHash(window.location.hash);
       }
     });
-    themeSelect.addEventListener('change', () => renderNow(false));
+    themeSelect.addEventListener('change', () => {
+      if (editorMode === 'diff') renderDiffNow(false);
+      else renderNow(false);
+    });
     flowSelect.addEventListener('change', () => {
       svgHost.dataset.flowMode = flowSelect.value;
     });

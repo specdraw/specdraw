@@ -4,8 +4,10 @@
 // range mapping, strict WebView CSP, and extension manifest / JSON Schema integrity.
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +22,7 @@ const {
   buildEmbeddedFontStyleCss,
   embedFontsInSvg,
 } = require(path.join(extDir, 'out', 'wasmEngine.js'));
+const { readGitHeadContent } = require(path.join(extDir, 'out', 'gitDiff.js'));
 const { extractSpecdrawFences, findFenceAtLine } = require(path.join(extDir, 'out', 'fences.js'));
 const { locateEntityLine } = require(path.join(extDir, 'out', 'locator.js'));
 const { mapReportDiagnostics, isSpecdrawIrFilename, isMarkdownFilename } = require(
@@ -53,6 +56,8 @@ test('manifest, TextMate grammar, and exported JSON Schema are valid and aligned
     'specdraw.validateDocument',
     'specdraw.convertFormat',
     'specdraw.importSource',
+    'specdraw.diffWithGitHead',
+    'specdraw.diffWithFile',
     'specdraw.exportSvg',
     'specdraw.exportPng',
   ]) {
@@ -233,6 +238,8 @@ test('preview WebView HTML enforces strict nonce CSP, color-scheme, and zero uns
   assert.ok(html.includes('exportPng'));
   assert.ok(html.includes('rasterizePng'));
   assert.ok(html.includes('pngRendered'));
+  assert.ok(html.includes("msg.type === 'diff'"));
+  assert.ok(html.includes('exitDiff'));
 });
 
 test('real WASM bridge supports YAML<->JSON conversion, 6-source import, and embedded-font SVG', async () => {
@@ -288,4 +295,88 @@ test('real WASM bridge supports YAML<->JSON conversion, 6-source import, and emb
   const selfContained = embedFontsInSvg(lightSvg, fontCss);
   assert.ok(selfContained.includes('<style>@font-face'));
   assert.equal(selfContained.includes('<foreignObject'), false);
+});
+
+test('real WASM bridge computes three-tone visual diff and Git HEAD snapshot reader works end-to-end', async () => {
+  const engine = await SpecDrawWasmEngine.loadFromMedia(wasmPath, fontsDir);
+  const baseYaml = fs.readFileSync(
+    path.join(repoRoot, 'fixtures', 'er-saas-billing.specdraw.yaml'),
+    'utf-8',
+  );
+
+  // 1. Identical IR reports zero semantic changes and pure SVG without <foreignObject>.
+  const unchanged = engine.diff(baseYaml, baseYaml, 'editorial-light');
+  assert.equal(unchanged.ok, true);
+  assert.equal(unchanged.diff.has_changes, false);
+  assert.equal(unchanged.diff.has_breaking, false);
+  assert.ok(unchanged.svg.startsWith('<svg '));
+  assert.equal(unchanged.svg.includes('<foreignObject'), false);
+
+  // 2. Modified IR (added table + removed column -> breaking) yields three-tone SVG + breaking flag.
+  const asJson = JSON.parse(engine.convertFormat(baseYaml, true).output);
+  asJson.diagram.entities[0].columns.pop();
+  const removedEnt = asJson.diagram.entities.pop();
+  asJson.diagram.relations = asJson.diagram.relations.filter(
+    (r) => r.from !== removedEnt.id && r.to !== removedEnt.id,
+  );
+  asJson.diagram.entities.push({
+    id: 'audit_events',
+    name: 'audit_events',
+    columns: [{ name: 'id', data_type: 'uuid', key: 'pk', nullable: false }],
+  });
+  const nextYaml = engine.convertFormat(JSON.stringify(asJson), false).output;
+
+  const changed = engine.diff(baseYaml, nextYaml, 'editorial-dark');
+  assert.equal(changed.ok, true);
+  assert.equal(changed.diff.has_changes, true);
+  assert.equal(changed.diff.has_breaking, true);
+  assert.equal(changed.diff.counts.nodes_added, 1);
+  assert.equal(changed.diff.counts.nodes_removed, 1);
+  assert.equal(changed.diff.counts.nodes_modified, 1);
+  assert.ok(changed.svg.includes('#0B1120'));
+  assert.ok(changed.svg.includes('#16A34A'));
+  assert.ok(changed.svg.includes('#D97706'));
+  assert.ok(changed.svg.includes('#DC2626'));
+  assert.equal(changed.svg.includes('<foreignObject'), false);
+
+  // 3. Invalid IR fails cleanly with ok=false and descriptive error.
+  const invalid = engine.diff('not: valid: [', nextYaml, 'doc');
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.error, /old IR parse error/);
+
+  // 4. readGitHeadContent reads committed HEAD from a real temporary Git repository.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'specdraw-vscode-git-'));
+  try {
+    const git = (...args) =>
+      execFileSync('git', args, { cwd: tmpDir, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
+    git('init', '-b', 'main');
+    git('config', 'user.email', 'test@specdraw.dev');
+    git('config', 'user.name', 'SpecDraw Test');
+
+    const diagramPath = path.join(tmpDir, 'docs', 'schema.specdraw.yaml');
+    fs.mkdirSync(path.dirname(diagramPath), { recursive: true });
+    fs.writeFileSync(diagramPath, baseYaml, 'utf-8');
+    git('add', 'docs/schema.specdraw.yaml');
+    git('commit', '-m', 'Initial schema');
+
+    // Modify working tree without committing.
+    fs.writeFileSync(diagramPath, nextYaml, 'utf-8');
+    const head = await readGitHeadContent(diagramPath);
+    assert.equal(head.ok, true);
+    assert.equal(head.refLabel, 'HEAD:docs/schema.specdraw.yaml');
+    assert.equal(head.content, baseYaml);
+
+    const gitDiffRes = engine.diff(head.content, fs.readFileSync(diagramPath, 'utf-8'), 'editorial-light');
+    assert.equal(gitDiffRes.ok, true);
+    assert.equal(gitDiffRes.diff.has_breaking, true);
+
+    // Untracked file fails cleanly.
+    const untrackedPath = path.join(tmpDir, 'docs', 'new.specdraw.yaml');
+    fs.writeFileSync(untrackedPath, nextYaml, 'utf-8');
+    const untracked = await readGitHeadContent(untrackedPath);
+    assert.equal(untracked.ok, false);
+    assert.ok(untracked.error.length > 0);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

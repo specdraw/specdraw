@@ -13,15 +13,16 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::convert::convert_flowchart_to_arch;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
+use crate::diff::{DiagramDiff, diff_documents, render_diff_svg};
 use crate::import::{
   ImportFormat, ImportOptions, ImportSourceFormat, ImportTargetKind, ImportWarning,
   MermaidImportOptions, MermaidKind, import_mermaid, import_source,
 };
-use crate::ir::{DiagramKind, Document, ThemePreset, syntax_error_report};
+use crate::ir::{DiagramKind, Document, ThemePreset, ThemeTokens, syntax_error_report};
 use crate::render::{Engine, RenderTarget};
 use crate::text::FontBundle;
 
@@ -79,6 +80,29 @@ struct WasmFormatResult {
   format: &'static str,
   output: String,
   error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct WasmDiffResult {
+  ok: bool,
+  width: u32,
+  height: u32,
+  svg: String,
+  diff: Option<DiagramDiff>,
+  summary_text: String,
+  error: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct WasmDiffThemeSpec {
+  #[serde(default)]
+  preset: Option<String>,
+  #[serde(default)]
+  theme: Option<String>,
+  #[serde(default)]
+  theme_mode: Option<u32>,
+  #[serde(default)]
+  tokens: Option<ThemeTokens>,
 }
 
 /// Bitflag for [`wasm_import_mermaid_opts`] and [`wasm_import_source`]: apply SpecDraw Auto-Enhance.
@@ -329,6 +353,68 @@ pub unsafe extern "C" fn wasm_import_source(
     return 0;
   };
   let (ok, payload) = import_source_json_payload(input, format_code, flags);
+  guard.last_output = payload.into_bytes();
+  u32::from(ok)
+}
+
+/// Computes a deterministic semantic topology diff between `old_ptr..old_len` and
+/// `new_ptr..new_len`, returning structured change counts, breaking-change alerts,
+/// and a three-tone highlighted pure SVG (`#16A34A` added, `#D97706` modified,
+/// `#DC2626` removed, zero `<foreignObject>`).
+///
+/// `theme_ptr..theme_len` accepts:
+/// - empty string or `"{}"` / `"doc"` to keep the target document's theme preset,
+/// - a plain preset name (`"light"`, `"editorial-light"`, `"dark"`, `"editorial-dark"`,
+///   `"blueprint"`, `"academic"`, `"sketch"`),
+/// - or a JSON object `{ "preset"?: string, "theme"?: string, "theme_mode"?: 0..5, "tokens"?: ThemeTokens }`.
+///
+/// Returns `1` on success, `0` on parse/validation/render failure.
+///
+/// # Safety
+/// Every non-null `(ptr, len)` pair must point to `len` valid UTF-8 bytes in linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_diff(
+  old_ptr: *const u8,
+  old_len: usize,
+  new_ptr: *const u8,
+  new_len: usize,
+  theme_ptr: *const u8,
+  theme_len: usize,
+) -> u32 {
+  let old_input = if old_ptr.is_null() || old_len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `old_ptr..old_ptr+old_len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(old_ptr, old_len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+  let new_input = if new_ptr.is_null() || new_len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `new_ptr..new_ptr+new_len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(new_ptr, new_len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+  let theme_json = if theme_ptr.is_null() || theme_len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `theme_ptr..theme_ptr+theme_len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(theme_ptr, theme_len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  if guard.engine.is_none() {
+    let bundle = guard.bundle.clone();
+    guard.engine = Some(Engine::from_bundle(bundle));
+  }
+
+  let (ok, payload) = match guard.engine.as_mut() {
+    Some(engine) => diff_json_payload(engine, old_input, new_input, theme_json),
+    None => (false, "{}".into()),
+  };
   guard.last_output = payload.into_bytes();
   u32::from(ok)
 }
@@ -671,6 +757,145 @@ pub fn render_json_payload(engine: &mut Engine, input: &str, theme_mode: u32) ->
   }
 }
 
+fn theme_preset_from_mode(mode: u32) -> Option<ThemePreset> {
+  match mode {
+    1 => Some(ThemePreset::EditorialLight),
+    2 => Some(ThemePreset::EditorialDark),
+    3 => Some(ThemePreset::Blueprint),
+    4 => Some(ThemePreset::Academic),
+    5 => Some(ThemePreset::Sketch),
+    _ => None,
+  }
+}
+
+fn parse_diff_theme_json(raw: &str) -> Result<(Option<ThemePreset>, Option<ThemeTokens>), String> {
+  let trimmed = raw.trim();
+  if trimmed.is_empty() || trimmed == "{}" || trimmed.eq_ignore_ascii_case("doc") {
+    return Ok((None, None));
+  }
+  if let Some(preset) = ThemePreset::parse(trimmed) {
+    return Ok((Some(preset), None));
+  }
+  if trimmed.starts_with('"') {
+    let parsed_str: String =
+      serde_json::from_str(trimmed).map_err(|e| format!("invalid theme_json string: {e}"))?;
+    let inner = parsed_str.trim();
+    if inner.is_empty() || inner.eq_ignore_ascii_case("doc") {
+      return Ok((None, None));
+    }
+    let preset = ThemePreset::parse(inner)
+      .ok_or_else(|| format!("unsupported theme preset '{inner}' in theme_json"))?;
+    return Ok((Some(preset), None));
+  }
+  let spec: WasmDiffThemeSpec =
+    serde_json::from_str(trimmed).map_err(|e| format!("invalid theme_json object: {e}"))?;
+  let preset = if let Some(name) = spec.preset.as_deref().or(spec.theme.as_deref()) {
+    let inner = name.trim();
+    if inner.is_empty() || inner.eq_ignore_ascii_case("doc") {
+      None
+    } else {
+      Some(
+        ThemePreset::parse(inner)
+          .ok_or_else(|| format!("unsupported theme preset '{inner}' in theme_json"))?,
+      )
+    }
+  } else {
+    spec.theme_mode.and_then(theme_preset_from_mode)
+  };
+  Ok((preset, spec.tokens))
+}
+
+fn apply_token_overrides(dst: &mut ThemeTokens, src: &ThemeTokens) {
+  if src.bg.is_some() {
+    dst.bg.clone_from(&src.bg);
+  }
+  if src.surface.is_some() {
+    dst.surface.clone_from(&src.surface);
+  }
+  if src.ink.is_some() {
+    dst.ink.clone_from(&src.ink);
+  }
+  if src.muted.is_some() {
+    dst.muted.clone_from(&src.muted);
+  }
+  if src.border.is_some() {
+    dst.border.clone_from(&src.border);
+  }
+  if src.accent.is_some() {
+    dst.accent.clone_from(&src.accent);
+  }
+}
+
+fn diff_error_payload(msg: String) -> (bool, String) {
+  let payload = WasmDiffResult {
+    ok: false,
+    width: 0,
+    height: 0,
+    svg: String::new(),
+    diff: None,
+    summary_text: String::new(),
+    error: Some(msg),
+  };
+  (false, serde_json::to_string(&payload).unwrap_or_default())
+}
+
+/// Pure-Rust core behind [`wasm_diff`] (also unit-testable on native targets).
+///
+/// Parses `old_input` and `new_input` as canonical SpecDraw IR v0.1, computes a
+/// deterministic [`DiagramDiff`], validates `new_doc`, and renders a three-tone
+/// visual diff SVG (`#16A34A` added, `#D97706` modified, `#DC2626` removed) with
+/// zero `<foreignObject>` elements.
+#[must_use]
+pub fn diff_json_payload(
+  engine: &mut Engine,
+  old_input: &str,
+  new_input: &str,
+  theme_json: &str,
+) -> (bool, String) {
+  let (theme_override, token_override) = match parse_diff_theme_json(theme_json) {
+    Ok(v) => v,
+    Err(err) => return diff_error_payload(err),
+  };
+  let old_doc = match Document::parse(old_input) {
+    Ok(d) => d,
+    Err(err) => return diff_error_payload(format!("old IR parse error: {err}")),
+  };
+  let mut new_doc = match Document::parse(new_input) {
+    Ok(d) => d,
+    Err(err) => return diff_error_payload(format!("new IR parse error: {err}")),
+  };
+  let ir_report = new_doc.validate();
+  if !ir_report.ok {
+    let first_msg = ir_report
+      .diagnostics
+      .first()
+      .map(|d| format!("[{:?}] {}", d.code, d.message))
+      .unwrap_or_else(|| "target IR failed structural validation".to_owned());
+    return diff_error_payload(format!("new IR validation error: {first_msg}"));
+  }
+  if let Some(tokens) = token_override {
+    apply_token_overrides(&mut new_doc.theme.tokens, &tokens);
+  }
+
+  let diff = diff_documents(&old_doc, &new_doc);
+  let summary_text = diff.format_text();
+  match render_diff_svg(engine, &new_doc, &diff, theme_override) {
+    Ok(rendered) => {
+      let payload = WasmDiffResult {
+        ok: true,
+        width: rendered.width,
+        height: rendered.height,
+        svg: rendered.svg,
+        diff: Some(diff),
+        summary_text,
+        error: None,
+      };
+      (true, serde_json::to_string(&payload).unwrap_or_default())
+    }
+    Err(err) => diff_error_payload(format!("failed rendering diff SVG: {err}")),
+  }
+}
+
 #[cfg(all(test, feature = "bundled-fonts"))]
 mod tests {
   use super::*;
@@ -891,5 +1116,123 @@ mod tests {
       oas_ren_ok,
       "WASM OpenAPI sequence diagram must render cleanly"
     );
+  }
+
+  #[test]
+  fn wasm_diff_bridge_detects_semantic_and_breaking_changes_across_themes() {
+    let mut engine = Engine::bundled();
+    let old_yaml = include_str!("../../../fixtures/er-saas-billing.specdraw.yaml");
+
+    // 1. Identical documents yield has_changes == false and pure SVG with zero <foreignObject>.
+    let (same_ok, same_json) = diff_json_payload(&mut engine, old_yaml, old_yaml, "");
+    assert!(same_ok, "identical diff failed: {same_json}");
+    let same_val: serde_json::Value = serde_json::from_str(&same_json).expect("valid diff json");
+    assert_eq!(same_val["ok"], true);
+    assert_eq!(same_val["diff"]["has_changes"], false);
+    assert_eq!(same_val["diff"]["has_breaking"], false);
+    let same_svg = same_val["svg"].as_str().expect("svg");
+    assert!(same_svg.starts_with("<svg "));
+    assert!(!same_svg.contains("<foreignObject"));
+    assert!(same_svg.contains("DIFF SUMMARY"));
+
+    // 2. Construct modified ER document: drop a column (breaking), remove an entity (breaking),
+    //    and add a new entity + relation.
+    let mut modified_doc = Document::from_yaml(old_yaml).expect("parse er");
+    if let crate::ir::Diagram::Er(er) = &mut modified_doc.diagram {
+      er.entities[0].columns.pop();
+      let removed = er.entities.pop().expect("pop entity");
+      er.relations
+        .retain(|r| r.from != removed.id && r.to != removed.id);
+      let anchor = er.entities[0].id.clone();
+      er.entities.push(crate::ir::ErEntity {
+        id: "audit_logs".to_owned(),
+        name: "audit_logs".to_owned(),
+        subtitle: None,
+        group: None,
+        tone: None,
+        columns: vec![crate::ir::ErColumn {
+          name: "id".to_owned(),
+          data_type: "uuid".to_owned(),
+          key: Some(crate::ir::ErKeyKind::Pk),
+          nullable: false,
+          note: None,
+        }],
+      });
+      er.relations.push(crate::ir::ErRelation {
+        id: Some("rel_audit".to_owned()),
+        from: anchor,
+        to: "audit_logs".to_owned(),
+        from_card: crate::ir::Cardinality::One,
+        to_card: crate::ir::Cardinality::ZeroOrMore,
+        label: Some("logs".to_owned()),
+        identifying: false,
+        from_side: None,
+        to_side: None,
+        corridor: None,
+        tone: None,
+        color: None,
+        animated: None,
+        line_style: None,
+        start_marker: None,
+        end_marker: None,
+      });
+    }
+    let new_yaml = modified_doc.to_yaml().expect("serialize modified");
+
+    // 3. Verify theme_json object with dark preset and custom token override.
+    let (diff_ok, diff_json) = diff_json_payload(
+      &mut engine,
+      old_yaml,
+      &new_yaml,
+      r##"{"preset":"editorial-dark","tokens":{"accent":"#38BDF8"}}"##,
+    );
+    assert!(diff_ok, "breaking diff failed: {diff_json}");
+    let val: serde_json::Value = serde_json::from_str(&diff_json).expect("valid diff json");
+    assert_eq!(val["ok"], true);
+    assert_eq!(val["diff"]["has_changes"], true);
+    assert_eq!(val["diff"]["has_breaking"], true);
+    assert_eq!(val["diff"]["counts"]["nodes_added"], 1);
+    assert_eq!(val["diff"]["counts"]["nodes_removed"], 1);
+    assert_eq!(val["diff"]["counts"]["nodes_modified"], 1);
+    assert!(
+      val["summary_text"]
+        .as_str()
+        .unwrap_or("")
+        .contains("BREAKING")
+    );
+    let diff_svg = val["svg"].as_str().expect("diff svg");
+    assert!(
+      diff_svg.contains("#0B1120"),
+      "dark theme background expected"
+    );
+    assert!(diff_svg.contains("#16A34A"), "added emerald expected");
+    assert!(diff_svg.contains("#D97706"), "modified amber expected");
+    assert!(diff_svg.contains("#DC2626"), "removed crimson expected");
+    assert!(!diff_svg.contains("<foreignObject"));
+
+    // 4. Plain preset string and theme_mode integer forms work cleanly.
+    let (bp_ok, bp_json) = diff_json_payload(&mut engine, old_yaml, &new_yaml, "blueprint");
+    assert!(bp_ok, "plain blueprint theme failed: {bp_json}");
+    let (mode_ok, mode_json) =
+      diff_json_payload(&mut engine, old_yaml, &new_yaml, r#"{"theme_mode":2}"#);
+    assert!(mode_ok, "theme_mode json failed: {mode_json}");
+
+    // 5. Invalid old IR, invalid new IR, and invalid theme_json fail fast with descriptive errors.
+    let (bad_old_ok, bad_old_json) = diff_json_payload(&mut engine, "not: valid: [", &new_yaml, "");
+    assert!(!bad_old_ok);
+    assert!(bad_old_json.contains("old IR parse error"));
+
+    let (bad_new_ok, bad_new_json) = diff_json_payload(&mut engine, old_yaml, "not: valid: [", "");
+    assert!(!bad_new_ok);
+    assert!(bad_new_json.contains("new IR parse error"));
+
+    let (bad_theme_ok, bad_theme_json) = diff_json_payload(
+      &mut engine,
+      old_yaml,
+      &new_yaml,
+      r#"{"preset":"neon-vapor"}"#,
+    );
+    assert!(!bad_theme_ok);
+    assert!(bad_theme_json.contains("unsupported theme preset"));
   }
 }
