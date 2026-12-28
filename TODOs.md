@@ -454,7 +454,7 @@
   - 在 `.github/workflows/release.yml` 新增 `ubuntu-24.04-arm` 原生构建 `specdraw-cli-aarch64-unknown-linux-gnu.tar.gz` 并接入 `SHA256SUMS.txt`；更新 `scripts/install.sh` 支持 Linux `aarch64`/`arm64` 自动探测与校验
   - 新增 Windows PowerShell 一键安装脚本 `scripts/install.ps1`（支持 `-Version`/`-InstallDir`/`-NoVerify`/`-DryRun` 与 SHA-256 校验），同步安装说明至中英文 `README`、`crates/specdraw-cli/README.md` 与 `skills/specdraw/SKILL.md`
   - 完善 `editors/vscode/package.json` 与 `editors/vscode/README.md` 的 VS Code Marketplace / Open VSX 上架字段（`homepage`/`bugs`/`galleryBanner`/`qna`/MIT 声明）
-- [ ] **S21.5**: 增强 VS Code / Cursor 扩展零后端高频命令 — 新增 YAML↔JSON 无损互转、6 源外部源码一键导入与严格 CSP 2× PNG 导出
+- [x] **S21.5** *(DONE)*: 增强 VS Code / Cursor 扩展零后端高频命令 — 新增 YAML↔JSON 无损互转、6 源外部源码一键导入与严格 CSP 2× PNG 导出（提交 `4b6f650`；复用已编译 `specdraw_core.wasm` 零体积增长，补齐 `panelReady` 防竞态握手与内置 SIL OFL 字体嵌入，5/5 真机 WASM 自动化测试全绿）
   - 扩展 `editors/vscode/src/wasmEngine.ts` 封装已编译的 `wasm_convert_format` 与 `wasm_import_source`（零 Rust 变更、零 WASM 体积增长）
   - 在 `editors/vscode/src/{extension.ts,previewHtml.ts}` 与 `package.json` 新增 `specdraw.convertFormat`、`specdraw.importSource`（自动探测 Mermaid/SQL/Prisma/Compose/Cargo/OpenAPI）与 `specdraw.exportPng`（WebView 内嵌 SIL OFL `@font-face` + Canvas 2× 光栅化经原生保存弹窗落盘）
   - 在 `editors/vscode/test/extension.test.mjs` 补齐真实 WASM 格式转换、6 源导入、PNG 导出协议与 MIT `LICENSE` 校验测试

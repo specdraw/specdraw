@@ -171,6 +171,13 @@ impl StudioWorkspace {
         Some("?"),
       ),
       mk(
+        "cmd:about",
+        "View",
+        "About SpecDraw (Version & MIT License)",
+        "关于 SpecDraw（版本与 MIT 协议）",
+        None,
+      ),
+      mk(
         "cmd:flow-hover",
         "Actions",
         "Flow Animation: On Hover (0% Idle CPU)",

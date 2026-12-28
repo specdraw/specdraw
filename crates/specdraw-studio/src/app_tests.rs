@@ -456,6 +456,7 @@ fn ssr_emitted_base_utility_classes_are_backed_by_studio_css() {
       initial_right_tab: Some("export".to_owned()),
       initial_settings_open: true,
       initial_shortcuts_open: true,
+      initial_about_open: true,
       initial_unsaved_guard_open: true,
       initial_editor_prefs: Some(StudioPreferences {
         locale: LocalePreference::ZhCn,
@@ -2257,5 +2258,81 @@ fn ssr_renders_multi_source_import_dialog_with_code_presets_and_targets() {
   assert!(
     zh_html.contains("导入外部源码") && zh_html.contains("目标:"),
     "zh-CN multi-source import dialog SSR must localize title and target label"
+  );
+}
+
+#[test]
+fn ssr_renders_about_dialog_with_version_and_mit_license_in_en_and_zh() {
+  use crate::preferences::{LocalePreference, StudioPreferences};
+  use crate::state::{StudioWorkspace, rank_command_actions};
+
+  let en_html = render_with_config(StudioLaunchConfig {
+    initial_about_open: true,
+    ..StudioLaunchConfig::default()
+  });
+  let ver = format!("v{}", env!("CARGO_PKG_VERSION"));
+  for token in [
+    r#"data-testid="studio-about-dialog""#,
+    r#"data-testid="studio-about-version""#,
+    r#"data-testid="studio-about-license""#,
+    r#"data-testid="menu-open-about""#,
+    r#"data-testid="btn-copy-github-url""#,
+    r#"data-testid="btn-copy-playground-url""#,
+    ver.as_str(),
+    "IR v0.1",
+    "MIT License",
+    "SIL Open Font License 1.1",
+    "Maple Mono CN",
+    "https://github.com/specdraw/specdraw",
+    "https://specdraw.github.io/specdraw/",
+  ] {
+    assert!(
+      en_html.contains(token),
+      "English About dialog SSR missing `{token}`"
+    );
+  }
+
+  let zh_html = render_with_config(StudioLaunchConfig {
+    initial_about_open: true,
+    initial_editor_prefs: Some(StudioPreferences {
+      locale: LocalePreference::ZhCn,
+      ..StudioPreferences::default()
+    }),
+    ..StudioLaunchConfig::default()
+  });
+  for token in [
+    "关于 SpecDraw",
+    "开源许可协议",
+    "MIT License",
+    "SIL OFL 1.1",
+    "THIRD_PARTY_NOTICES.md",
+    "拷贝仓库地址",
+    "拷贝 Playground",
+  ] {
+    assert!(
+      zh_html.contains(token),
+      "zh-CN About dialog SSR missing `{token}`"
+    );
+  }
+
+  // Command palette fuzzy search must surface `cmd:about` in both EN and ZH.
+  let ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("arch sample");
+  let en_hits = rank_command_actions(
+    ws.build_command_actions_for_locale(crate::i18n::UiLocale::En),
+    "mit",
+    10,
+  );
+  assert!(
+    en_hits.iter().any(|a| a.id == "cmd:about"),
+    "EN command palette query 'mit' must match cmd:about"
+  );
+  let zh_hits = rank_command_actions(
+    ws.build_command_actions_for_locale(crate::i18n::UiLocale::ZhCn),
+    "协议",
+    10,
+  );
+  assert!(
+    zh_hits.iter().any(|a| a.id == "cmd:about"),
+    "ZH command palette query '协议' must match cmd:about"
   );
 }
