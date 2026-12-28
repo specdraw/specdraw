@@ -487,7 +487,7 @@
   - 在 `crates/specdraw-core` 定义强类型 `ProjectConfig` 与向上目录发现机制（支持 `--config` 显式指定与 `--no-config` 禁用，严禁越界加载）
   - 严格落实优先级 `CLI flags > document IR > specdraw.toml > built-in defaults`，接入 `specdraw-cli` 全量子命令与 `specdraw-studio` 打开项目文件时的默认配置识别
   - 补齐向上发现、优先级覆盖、非法 TOML 精准行号诊断与跨目录隔离单元测试
-- [ ] **S22.6**: 强化正交总线捆绑路由（Orthogonal Bus / Trunk Routing）与 27 份高压语料确定性几何指标基线回归锁
+- [x] **S22.6** *(DONE)*: 强化正交总线捆绑路由（Orthogonal Bus / Trunk Routing）与 27 份高压语料确定性几何指标基线回归锁（提交 `baa240d`；实现拥塞感知共享干线轨道路由，宽裕 3–4 边保留独立 Z 路径、高扇出 `>=5` 或窄通道拥挤合并单干线对称圆角分支，1→5/5→1 2× PNG 目检通过；建立全量 27 份高压语料交叉数/折点数/边长/画布面积上限基线回归锁含反向退化自证，全仓 288 项测试与双 `wasm32` 全绿）
   - 在 `crates/specdraw-core/src/routing.rs` 识别高扇出（`>= 3`）同源/同汇边，沿共享干线段合并通道并分配对称分支点与圆角转折，降低高密度架构图与流程图的平行线拥挤度（保持双向边分离、胶囊标签避让与端口朝向惩罚不退化）
   - 为 `fixtures/stress/` 全部 27 份高压语料建立确定性几何指标基线回归锁（校验 `errors == 0`、`crossings`、`total_bends`、`total_edge_length` 与画布面积上限，防后续布局/路由改动静默退化）
   - 补齐总线捆绑红→绿对比测试与典型高扇出图 2× PNG 视觉目检
