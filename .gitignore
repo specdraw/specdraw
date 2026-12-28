@@ -11,4 +11,5 @@
 /editors/vscode/out/
 /editors/vscode/media/specdraw_core.wasm
 /editors/vscode/media/fonts/
+/editors/vscode/media/icon.png
 /editors/vscode/*.vsix

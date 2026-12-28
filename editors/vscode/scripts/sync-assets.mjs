@@ -27,7 +27,7 @@ if (!fs.existsSync(playgroundWasm)) {
 const destWasm = path.join(mediaDir, 'specdraw_core.wasm');
 fs.copyFileSync(playgroundWasm, destWasm);
 
-// 2. Copy all bundled fonts from `crates/specdraw-core/assets/fonts/`.
+// 2. Copy all bundled fonts from `crates/specdraw-core/assets/fonts/` and extension icon.
 const srcFontsDir = path.join(repoRoot, 'crates', 'specdraw-core', 'assets', 'fonts');
 let fontCount = 0;
 for (const file of fs.readdirSync(srcFontsDir).sort()) {
@@ -37,17 +37,29 @@ for (const file of fs.readdirSync(srcFontsDir).sort()) {
   }
 }
 
-// 3. Export canonical JSON Schema via `specdraw-cli` (unless SKIP_SCHEMA=1 and schema exists).
+const srcIcon = path.join(repoRoot, 'crates', 'specdraw-studio', 'assets', 'icons', 'icon-128.png');
+const destIcon = path.join(mediaDir, 'icon.png');
+fs.copyFileSync(srcIcon, destIcon);
+
+// 3. Export canonical JSON Schema via `specdraw` CLI (reuse `SPECDRAW_CLI_BIN` if supplied).
 const schemaPath = path.join(mediaDir, 'specdraw.schema.json');
 if (process.env.SKIP_SCHEMA !== '1' || !fs.existsSync(schemaPath)) {
-  execFileSync('cargo', ['run', '-q', '-p', 'specdraw-cli', '--', 'schema', '--out', schemaPath], {
-    cwd: repoRoot,
-    stdio: 'inherit',
-  });
+  const cliBin = process.env.SPECDRAW_CLI_BIN;
+  if (cliBin && fs.existsSync(cliBin)) {
+    execFileSync(cliBin, ['schema', '--out', schemaPath], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    });
+  } else {
+    execFileSync('cargo', ['run', '-q', '-p', 'specdraw-cli', '--', 'schema', '--out', schemaPath], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    });
+  }
 }
 
 const wasmSize = fs.statSync(destWasm).size;
 const schemaSize = fs.statSync(schemaPath).size;
 console.log(
-  `Synced VS Code extension media: wasm=${(wasmSize / (1024 * 1024)).toFixed(2)} MiB, fonts=${fontCount}, schema=${(schemaSize / 1024).toFixed(1)} KiB`,
+  `Synced VS Code extension media: wasm=${(wasmSize / (1024 * 1024)).toFixed(2)} MiB, fonts=${fontCount}, icon=128px, schema=${(schemaSize / 1024).toFixed(1)} KiB`,
 );
