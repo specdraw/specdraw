@@ -317,6 +317,7 @@ pub struct TextEngine {
   face_family_map: HashMap<fontdb::ID, String>,
   sans_latin_family: String,
   mono_family: String,
+  glyph_cache: HashMap<(bool, char), bool>,
 }
 
 impl TextEngine {
@@ -361,6 +362,7 @@ impl TextEngine {
       face_family_map,
       sans_latin_family,
       mono_family,
+      glyph_cache: HashMap::new(),
     }
   }
 
@@ -511,6 +513,128 @@ impl TextEngine {
     let shaped = self.shape(text, style, None);
     (shaped.max_line_width, shaped.total_height)
   }
+
+  /// Returns distinct visible characters in `text` that resolve to `.notdef`
+  /// (`glyph_id == 0`) across the loaded [`FontBundle`], preserving first-seen order.
+  ///
+  /// Splits inline `` `code` `` spans identically to [`Self::shape`] and caches
+  /// per-`(is_mono, char)` support so repeated checks across large diagrams are O(n).
+  pub fn find_missing_glyphs(&mut self, text: &str) -> Vec<char> {
+    if text.is_empty() || self.face_family_map.is_empty() {
+      return Vec::new();
+    }
+
+    let spans = if text.contains('`') {
+      parse_inline_code_spans(text)
+    } else {
+      vec![InlineSpan {
+        text,
+        is_mono: false,
+      }]
+    };
+
+    let mut unknown_sans: Vec<char> = Vec::new();
+    let mut unknown_mono: Vec<char> = Vec::new();
+
+    for span in &spans {
+      for ch in span.text.chars() {
+        if is_ignorable_glyph_char(ch) {
+          continue;
+        }
+        if !self.glyph_cache.contains_key(&(span.is_mono, ch)) {
+          let bucket = if span.is_mono {
+            &mut unknown_mono
+          } else {
+            &mut unknown_sans
+          };
+          if !bucket.contains(&ch) {
+            bucket.push(ch);
+          }
+        }
+      }
+    }
+
+    if !unknown_sans.is_empty() {
+      self.probe_glyph_support(&unknown_sans, false);
+    }
+    if !unknown_mono.is_empty() {
+      self.probe_glyph_support(&unknown_mono, true);
+    }
+
+    let mut missing = Vec::new();
+    for span in &spans {
+      for ch in span.text.chars() {
+        if is_ignorable_glyph_char(ch) {
+          continue;
+        }
+        if self.glyph_cache.get(&(span.is_mono, ch)) == Some(&false) && !missing.contains(&ch) {
+          missing.push(ch);
+        }
+      }
+    }
+    missing
+  }
+
+  fn probe_glyph_support(&mut self, chars: &[char], is_mono: bool) {
+    let mut probe = String::with_capacity(chars.len() * 5);
+    for (idx, &ch) in chars.iter().enumerate() {
+      if idx > 0 {
+        probe.push(' ');
+      }
+      probe.push(ch);
+    }
+
+    let mut buffer = Buffer::new(&mut self.font_system, Metrics::new(14.0, 20.0));
+    buffer.set_wrap(Wrap::None);
+    buffer.set_size(None, None);
+
+    let family = if is_mono {
+      Family::Name(&self.mono_family)
+    } else {
+      Family::Name(&self.sans_latin_family)
+    };
+    let attrs = Attrs::new()
+      .family(family)
+      .weight(Weight(FontWeight::Regular.as_u16()));
+    buffer.set_text(&probe, &attrs, Shaping::Advanced, None);
+    buffer.shape_until_scroll(&mut self.font_system, false);
+
+    // Default every probed character to unsupported until a non-zero glyph is observed.
+    for &ch in chars {
+      self.glyph_cache.insert((is_mono, ch), false);
+    }
+
+    for run in buffer.layout_runs() {
+      for g in run.glyphs.iter() {
+        if g.glyph_id == 0 {
+          continue;
+        }
+        if let Some(slice) = run.text.get(g.start..g.end) {
+          for ch in slice.chars() {
+            if !is_ignorable_glyph_char(ch) {
+              self.glyph_cache.insert((is_mono, ch), true);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn is_ignorable_glyph_char(ch: char) -> bool {
+  ch.is_control()
+    || ch.is_whitespace()
+    || matches!(
+      ch,
+      '\u{00AD}'
+        | '\u{200B}'
+        | '\u{200C}'
+        | '\u{200D}'
+        | '\u{2060}'
+        | '\u{FE0E}'
+        | '\u{FE0F}'
+        | '\u{FEFF}'
+    )
 }
 
 fn push_font_run(
@@ -752,5 +876,50 @@ mod tests {
     assert!(svg.contains("&lt;"));
     assert!(svg.contains("&amp;"));
     assert!(svg.contains("&gt;"));
+  }
+
+  #[test]
+  fn find_missing_glyphs_detects_tofu_and_probes_academic_symbols() {
+    let mut engine = TextEngine::bundled();
+
+    // U+1D40 ('ᵀ') is absent from bundled Inter / Noto Sans SC / JetBrains Mono.
+    let missing = engine.find_missing_glyphs("3D 方向 `zᵀ` 损失");
+    assert_eq!(missing, vec!['\u{1D40}']);
+
+    // ASCII '^T' and common bundled Greek/math/CJK glyphs are fully supported.
+    assert!(
+      engine
+        .find_missing_glyphs(
+          "360°-JEPA `z^T` ± × ÷ ≤ ≥ ≈ ≠ → ↔ α β γ θ λ μ π σ φ ω Δ Σ Ω 中文 100%"
+        )
+        .is_empty()
+    );
+
+    // Probe bundled-font coverage across common academic math & Greek symbols.
+    let verified_supported = [
+      '°', '±', '×', '÷', '·', '≤', '≥', '≈', '≠', '∞', '√', '∑', '∏', '∫', '∂', '∇', '∈', '∉',
+      '⊂', '⊆', '∪', '∩', '∀', '∃', '⊗', '⊕', '⊙', '→', '←', '↔', '⇒', '⇔', '↑', '↓', '¹', '²',
+      '³', '⁰', '⁴', 'ⁿ', 'ⁱ', '₀', '₁', '₂', 'ℓ', 'ℝ', '𝔼', 'α', 'β', 'γ', 'δ', 'ε', 'θ', 'λ',
+      'μ', 'π', 'ρ', 'σ', 'τ', 'φ', 'ψ', 'ω', 'Δ', 'Θ', 'Λ', 'Π', 'Σ', 'Φ', 'Ψ', 'Ω', '—', '…',
+      '•', '✓', '✗',
+    ];
+    for ch in verified_supported {
+      let plain = ch.to_string();
+      assert!(
+        engine.find_missing_glyphs(&plain).is_empty(),
+        "expected bundled fonts to cover '{ch}' (U+{:04X})",
+        ch as u32
+      );
+      let backticked = format!("`{ch}`");
+      assert!(
+        engine.find_missing_glyphs(&backticked).is_empty(),
+        "expected bundled fonts to cover backticked '{ch}' (U+{:04X})",
+        ch as u32
+      );
+    }
+    for ch in ['\u{1D40}', '\u{2112}'] {
+      let s = ch.to_string();
+      assert_eq!(engine.find_missing_glyphs(&s), vec![ch]);
+    }
   }
 }

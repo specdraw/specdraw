@@ -28,6 +28,7 @@ pub enum DiagnosticCode {
   LabelCollision,
   SubgraphBoundaryViolation,
   ForbiddenToken,
+  MissingGlyph,
   AspectRatioOutOfRange,
   RoutingFallback,
   OrphanOverride,

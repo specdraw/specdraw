@@ -18,7 +18,7 @@ use thiserror::Error;
 use crate::diagnostics::ValidationReport;
 use crate::ir::{Diagram, Document, validate_document};
 use crate::layout;
-use crate::lint::{LintScene, lint_scene};
+use crate::lint::{LintScene, check_missing_glyphs, lint_scene_with_extra};
 use crate::text::{FontBundle, TextEngine};
 use crate::theme::ResolvedTheme;
 
@@ -134,8 +134,18 @@ impl Engine {
   /// Skips SVG serialization (`RenderTarget::LintOnly`) for minimal latency.
   #[must_use]
   pub fn validate(&mut self, doc: &Document) -> ValidationReport {
-    let ir_report = validate_document(doc);
+    let mut ir_report = validate_document(doc);
     if !ir_report.ok {
+      let missing = check_missing_glyphs(doc, &mut self.text);
+      if !missing.is_empty() {
+        let summary = ir_report.summary.take();
+        let mut diagnostics = ir_report.diagnostics;
+        diagnostics.extend(missing);
+        ir_report = ValidationReport::from_parts(diagnostics, ir_report.metrics);
+        if let Some(s) = summary {
+          ir_report = ir_report.with_summary(s);
+        }
+      }
       return ir_report;
     }
 
@@ -189,7 +199,8 @@ impl Engine {
 
     let width = scene.canvas_width;
     let height = scene.canvas_height;
-    let report = lint_scene(doc, &scene);
+    let missing_glyphs = check_missing_glyphs(doc, &mut self.text);
+    let report = lint_scene_with_extra(doc, &scene, missing_glyphs);
 
     Ok(RenderedDiagram {
       svg,

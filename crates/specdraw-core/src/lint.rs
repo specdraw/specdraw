@@ -10,7 +10,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use crate::geometry::{Point, Rect, segment_intersects_rect_interior, segments_properly_cross};
+use crate::ir::validate::collect_rendered_texts;
 use crate::ir::{Document, validate_document};
+use crate::text::TextEngine;
 
 /// Text measurement check for Gate 1 (`TEXT_OVERFLOW`).
 #[derive(Debug, Clone)]
@@ -87,10 +89,22 @@ pub struct LintScene {
 /// Runs IR structural validation + all 8 deterministic geometric quality gates.
 #[must_use]
 pub fn lint_scene(doc: &Document, scene: &LintScene) -> ValidationReport {
+  lint_scene_with_extra(doc, scene, Vec::new())
+}
+
+/// Runs IR validation, all geometric lint gates, and appends engine-level diagnostics
+/// such as [`DiagnosticCode::MissingGlyph`].
+#[must_use]
+pub(crate) fn lint_scene_with_extra(
+  doc: &Document,
+  scene: &LintScene,
+  extra: Vec<Diagnostic>,
+) -> ValidationReport {
   // Start with IR structural checks (includes Gate 6 FORBIDDEN_TOKEN & ORPHAN_OVERRIDE).
   let mut report = validate_document(doc);
   let summary = report.summary.take();
   let mut diagnostics = report.diagnostics;
+  diagnostics.extend(extra);
 
   check_gate_1_text_overflow(scene, &mut diagnostics);
   check_gate_2_node_overlap(scene, &mut diagnostics);
@@ -134,6 +148,99 @@ pub fn lint_scene(doc: &Document, scene: &LintScene) -> ValidationReport {
     final_report = final_report.with_summary(s);
   }
   final_report
+}
+
+/// Scans every visible text field in `doc` against `text`'s loaded fonts and emits
+/// `MISSING_GLYPH` errors for any character that resolves to `.notdef` (tofu box).
+#[must_use]
+pub fn check_missing_glyphs(doc: &Document, text: &mut TextEngine) -> Vec<Diagnostic> {
+  let rendered_texts = collect_rendered_texts(doc);
+  let mut per_target: HashMap<Option<String>, Vec<char>> = HashMap::new();
+  let mut target_order: Vec<Option<String>> = Vec::new();
+
+  for (target_id, content) in rendered_texts {
+    let missing = text.find_missing_glyphs(&content);
+    if missing.is_empty() {
+      continue;
+    }
+    if !per_target.contains_key(&target_id) {
+      target_order.push(target_id.clone());
+    }
+    let entry = per_target.entry(target_id).or_default();
+    for ch in missing {
+      if !entry.contains(&ch) {
+        entry.push(ch);
+      }
+    }
+  }
+
+  let mut out = Vec::with_capacity(target_order.len());
+  for target_id in target_order {
+    let Some(chars) = per_target.get(&target_id) else {
+      continue;
+    };
+    let formatted: Vec<String> = chars
+      .iter()
+      .map(|&ch| format!("'{ch}' (U+{:04X})", ch as u32))
+      .collect();
+    let hints: Vec<String> = chars
+      .iter()
+      .filter_map(|&ch| suggested_ascii_fallback(ch).map(|rep| format!("'{ch}' -> '{rep}'")))
+      .collect();
+    let suggestion = if hints.is_empty() {
+      "Replace unsupported Unicode glyph(s) with ASCII or bundled-font-supported math/Greek symbols so SVG/PNG/PDF renders cleanly without tofu boxes.".to_owned()
+    } else {
+      format!(
+        "Replace unsupported glyph(s) with bundled-font-safe equivalents ({}) so SVG/PNG/PDF renders without tofu boxes.",
+        hints.join(", ")
+      )
+    };
+    out.push(Diagnostic::error(
+      DiagnosticCode::MissingGlyph,
+      target_id,
+      format!(
+        "Bundled fonts do not cover glyph(s): {} (renders as tofu box)",
+        formatted.join(", ")
+      ),
+      suggestion,
+    ));
+  }
+  out
+}
+
+fn suggested_ascii_fallback(ch: char) -> Option<&'static str> {
+  match ch {
+    '\u{1D40}' => Some("^T"),
+    '\u{2071}' => Some("^i"),
+    '\u{207F}' => Some("^n"),
+    '\u{2070}' => Some("^0"),
+    '\u{2074}' => Some("^4"),
+    '\u{2075}' => Some("^5"),
+    '\u{2076}' => Some("^6"),
+    '\u{2077}' => Some("^7"),
+    '\u{2078}' => Some("^8"),
+    '\u{2079}' => Some("^9"),
+    '\u{207A}' => Some("^+"),
+    '\u{207B}' => Some("^-"),
+    '\u{2080}' => Some("_0"),
+    '\u{2081}' => Some("_1"),
+    '\u{2082}' => Some("_2"),
+    '\u{2083}' => Some("_3"),
+    '\u{2084}' => Some("_4"),
+    '\u{2085}' => Some("_5"),
+    '\u{2086}' => Some("_6"),
+    '\u{2087}' => Some("_7"),
+    '\u{2088}' => Some("_8"),
+    '\u{2089}' => Some("_9"),
+    '\u{2113}' | '\u{2112}' => Some("L"),
+    '\u{211D}' => Some("R"),
+    '\u{1D53C}' => Some("E"),
+    '\u{2207}' => Some("grad"),
+    '\u{2297}' => Some("x"),
+    '\u{2295}' => Some("+"),
+    '\u{2299}' => Some("*"),
+    _ => None,
+  }
 }
 
 /// Gate 1: `TEXT_OVERFLOW` — exact `cosmic-text` width/height must fit inside available box.
@@ -775,5 +882,45 @@ diagram:
     assert!(green.ok);
     assert_eq!(green.metrics.crossings, Some(0));
     assert!(!has_code(&green, DiagnosticCode::HighEdgeCrossings));
+  }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn gate_missing_glyph_reverse_verification() {
+    use crate::render::Engine;
+
+    let mut engine = Engine::bundled();
+    let mut doc = base_flowchart_doc();
+    if let crate::ir::Diagram::Flowchart(ref mut flow) = doc.diagram {
+      flow.nodes[0].label = "cos(z₁, z₂ᵀ)".into();
+    }
+
+    let red = engine.validate(&doc);
+    assert!(!red.ok, "U+1D40 must fail validation with MISSING_GLYPH");
+    let diag = red
+      .diagnostics
+      .iter()
+      .find(|d| d.code == DiagnosticCode::MissingGlyph)
+      .expect("expected MISSING_GLYPH diagnostic");
+    assert_eq!(diag.severity, Severity::Error);
+    assert_eq!(diag.target_id.as_deref(), Some("n1"));
+    assert!(
+      diag.message.contains("U+1D40"),
+      "expected U+1D40 codepoint in message, got: {}",
+      diag.message
+    );
+    assert!(
+      diag.suggestion.contains("^T"),
+      "expected ^T replacement hint in suggestion, got: {}",
+      diag.suggestion
+    );
+
+    // Fix: replace unsupported superscript/subscript glyphs with bundled-font-safe ASCII.
+    if let crate::ir::Diagram::Flowchart(ref mut flow) = doc.diagram {
+      flow.nodes[0].label = "cos(z1, z2^T)".into();
+    }
+    let green = engine.validate(&doc);
+    assert!(green.ok, "ASCII ^T must pass: {:?}", green.diagnostics);
+    assert!(!has_code(&green, DiagnosticCode::MissingGlyph));
   }
 }

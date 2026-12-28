@@ -124,6 +124,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 | `LABEL_COLLISION` | error | Shorten edge `label` (`<= 22` chars) or raise `height_weight`. |
 | `SUBGRAPH_BOUNDARY_VIOLATION` | error | Clear conflicting `overrides.nodes` or flip flowchart `direction`. |
 | `FORBIDDEN_TOKEN` | error | Remove or rephrase matched banned substring from `meta.forbidden`. |
+| `MISSING_GLYPH` | error | Replace unsupported Unicode character (e.g. `ᵀ` `U+1D40` → `^T`, `ℒ` `U+2112` → `L`) with ASCII or a bundled-font-verified symbol below. |
 | `ASPECT_RATIO_OUT_OF_RANGE` | warning | Run `specdraw validate --fix`, flip `direction` (`tb` ↔ `lr`), rebalance mindmap branches, or tighten `arch` `canvas.width`. |
 | `ROUTING_FALLBACK` | error | Add `corridor: "left"|"right"` or increase lane spacing (`height_weight`). |
 | `ORPHAN_OVERRIDE` | warning | Clean with `specdraw validate --fix --in-place` or `specdraw fmt <file> --prune-overrides --in-place`. |
@@ -133,6 +134,15 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 | `UNUSED_PARTICIPANT` | warning | Add sequence message(s) referencing the participant or remove it from `participants`. |
 | `PLACEHOLDER_TEXT` | warning | Replace `TODO` / `TBD` / `FIXME` / `...` / `待补充` with concrete domain labels. |
 | `HIGH_EDGE_CROSSINGS` | warning | Reorder nodes/groups, flip `direction` (`tb` ↔ `lr`), or route long jump edges via outer `corridor`. |
+
+### Verified Bundled-Font Academic / Math Glyph Coverage (Inter + Noto Sans SC + JetBrains Mono)
+
+- **Safe to use directly (0 tofu boxes in SVG / PNG / PDF)**:
+  - Operators & relations: `° ± × ÷ · ≤ ≥ ≈ ≠ ∞ √ ∑ ∏ ∫ ∂ ∇ ∈ ∉ ⊂ ⊆ ∪ ∩ ∀ ∃ ⊗ ⊕ ⊙`
+  - Arrows & punctuation: `→ ← ↔ ⇒ ⇔ ↑ ↓ — … • ✓ ✗`
+  - Greek: `α β γ δ ε θ λ μ π ρ σ τ φ ψ ω Δ Θ Λ Π Σ Φ Ψ Ω`
+  - Verified scripts / blackboard: `⁰ ¹ ² ³ ⁴ ⁿ ⁱ ₀ ₁ ₂ ℓ ℝ 𝔼`
+- **Avoid (triggers `MISSING_GLYPH` error)**: phonetic modifier superscripts (`ᵀ` `U+1D40`, use `^T`) and unsupported calligraphic letters (`ℒ` `U+2112`, use `L`). Use inline backticks (`` `360°-JEPA` ``, `` `L_cos` ``) for JetBrains Mono code/formula tokens.
 
 ---
 
