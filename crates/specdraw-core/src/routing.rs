@@ -1784,7 +1784,7 @@ fn place_pill_label(
   // Pre-filter obstacles, avoid boxes, placed labels, and peer polylines to the local
   // search window around this edge so large diagrams avoid O(E * N) full-canvas rescans.
   let pad_x = lw * 0.5 + 72.0;
-  let pad_y = lh * 0.5 + 72.0;
+  let pad_y = lh * 0.5 + 96.0;
   let search_area = Rect::new(
     own_bbox.x - pad_x,
     own_bbox.y - pad_y,
@@ -1825,7 +1825,7 @@ fn place_pill_label(
     }
     let is_horiz = (seg[0].y - seg[1].y).abs() < 0.5;
     let t_samples = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85];
-    let perp_offsets: [f64; 11] = [
+    let base_perp_offsets: [f64; 11] = [
       0.0, -14.0, 14.0, -26.0, 26.0, -40.0, 40.0, -52.0, 52.0, -64.0, 64.0,
     ];
     let tangent_offsets: [f64; 3] = [0.0, -28.0, 28.0];
@@ -1841,7 +1841,37 @@ fn place_pill_label(
         continue;
       }
 
-      for &off in &perp_offsets {
+      // On short horizontal segments (`len < lw + 12`), adjacent sibling cards pinch the pill.
+      // Append exact tight clearance offsets (6px above/below the pinching cards) so the pill
+      // hugs the card edge instead of overshooting to coarse ±64px steps or colliding on tall cards.
+      let mut perp_buf = [0.0_f64; 13];
+      perp_buf[..11].copy_from_slice(&base_perp_offsets);
+      let mut perp_len = 11usize;
+      if is_horiz && len < lw + 12.0 {
+        let probe = Rect::new(anchor.x - lw * 0.5, anchor.y - lh * 0.5, lw, lh);
+        let mut min_obs_y = f64::INFINITY;
+        let mut max_obs_bot = f64::NEG_INFINITY;
+        for obs_rect in &near_obstacles {
+          if probe.intersects_with_gap(obs_rect, 4.0) {
+            min_obs_y = min_obs_y.min(obs_rect.y);
+            max_obs_bot = max_obs_bot.max(obs_rect.bottom());
+          }
+        }
+        if min_obs_y.is_finite() {
+          let tight_above = (min_obs_y - lh * 0.5 - 6.0) - anchor.y;
+          let tight_below = (max_obs_bot + lh * 0.5 + 6.0) - anchor.y;
+          if tight_above.abs() <= 88.0 {
+            perp_buf[perp_len] = tight_above;
+            perp_len += 1;
+          }
+          if tight_below.abs() <= 88.0 {
+            perp_buf[perp_len] = tight_below;
+            perp_len += 1;
+          }
+        }
+      }
+
+      for &off in &perp_buf[..perp_len] {
         let base_off = center_bias + off.abs() * 0.8;
         if base_off >= best_score {
           continue;
@@ -1920,14 +1950,20 @@ fn place_pill_label(
             continue;
           }
 
-          // Soft penalty for overlapping other edges' segments.
+          // Soft penalty for overlapping or crowding other edges' segments.
+          let halo = Rect::new(cand.x - 10.0, cand.y - 10.0, cand.w + 20.0, cand.h + 20.0);
           'poly_scan: for &ei in &near_polylines {
-            if !poly_bboxes[ei].intersects(&cand) {
+            if !poly_bboxes[ei].intersects(&halo) {
               continue;
             }
             for oseg in all_polylines[ei].windows(2) {
               if segment_intersects_rect_interior(oseg[0], oseg[1], cand, 0.5) {
                 score += 120.0;
+                if score >= best_score {
+                  break 'poly_scan;
+                }
+              } else if segment_intersects_rect_interior(oseg[0], oseg[1], halo, 0.5) {
+                score += 8.0;
                 if score >= best_score {
                   break 'poly_scan;
                 }
@@ -3015,5 +3051,103 @@ mod tests {
         ));
       }
     }
+  }
+
+  #[test]
+  fn short_horizontal_edge_pill_hugs_tall_nodes_tightly_and_avoids_crowded_side() {
+    // Two tall sibling cards (h=104) separated by a 40px horizontal gap: fixed ±64px offsets
+    // would collide (`52 + 11 + 4 = 67 > 64`), whereas tight clearance places the pill cleanly
+    // 6px from the card border AND prefers the uncrowded bottom side when a peer edge passes above.
+    let left = Rect::new(100.0, 160.0, 180.0, 104.0);
+    let right = Rect::new(320.0, 160.0, 180.0, 104.0);
+    // Upper lane sits 48px above `left`/`right` (typical arch inter-layer gap), so the
+    // cross-layer edge routes right across the corridor above `left`/`right`.
+    let top_src = Rect::new(120.0, 64.0, 120.0, 48.0);
+    let top_dst = Rect::new(360.0, 64.0, 120.0, 48.0);
+
+    let out = route_edges(&RouteInput {
+      canvas_width: 640.0,
+      canvas_height: 400.0,
+      obstacles: vec![
+        Obstacle {
+          id: "left".into(),
+          rect: left,
+          is_container: false,
+        },
+        Obstacle {
+          id: "right".into(),
+          rect: right,
+          is_container: false,
+        },
+        Obstacle {
+          id: "top_src".into(),
+          rect: top_src,
+          is_container: false,
+        },
+        Obstacle {
+          id: "top_dst".into(),
+          rect: top_dst,
+          is_container: false,
+        },
+      ],
+      label_avoid_rects: Vec::new(),
+      edges: vec![
+        // Upper cross-layer edge crowding the space right above `left`/`right`.
+        RouteRequest {
+          key: "upper".into(),
+          from_id: "top_src".into(),
+          to_id: "right".into(),
+          from_rect: top_src,
+          to_rect: right,
+          kind: EdgeKind::Normal,
+          from_side: Some(Side::Bottom),
+          to_side: Some(Side::Top),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+        RouteRequest {
+          key: "short_h".into(),
+          from_id: "left".into(),
+          to_id: "right".into(),
+          from_rect: left,
+          to_rect: right,
+          kind: EdgeKind::Main,
+          from_side: Some(Side::Right),
+          to_side: Some(Side::Left),
+          corridor: None,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: Some((88.0, 22.0)),
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        },
+      ],
+    });
+
+    let short_edge = out
+      .edges
+      .iter()
+      .find(|e| e.key == "short_h")
+      .expect("short_h edge");
+    let lr = short_edge.label_rect.expect("short_h label rect");
+
+    // Zero collision with either sibling card (4px lint gap).
+    assert!(
+      !lr.intersects_with_gap(&left, 4.0) && !lr.intersects_with_gap(&right, 4.0),
+      "pill must not collide with tall sibling cards: {lr:?}"
+    );
+    // Must pick the uncrowded bottom side tightly hugging the card bottom (gap ~6px).
+    assert!(
+      lr.y >= left.bottom() + 4.0 && lr.y <= left.bottom() + 10.0,
+      "expected pill tightly below sibling cards (y in {}..={}), got {lr:?}",
+      left.bottom() + 4.0,
+      left.bottom() + 10.0
+    );
   }
 }
