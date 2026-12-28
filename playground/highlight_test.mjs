@@ -247,4 +247,25 @@ function stripHtmlTags(html) {
   assert.equal(t('en', 'passBadge', { warn: 0 }), 'PASS · 0 errors (0 warn)');
 }
 
+// 7. Playground HTML includes cloud/AI icons showcase preset and multi-source import controls.
+{
+  const html = fs.readFileSync(path.join(repoRoot, 'playground', 'index.html'), 'utf8');
+  assert.ok(
+    html.includes('value="arch-cloud-ai-icons.specdraw.yaml"'),
+    'Playground preset selector must expose arch-cloud-ai-icons.specdraw.yaml',
+  );
+  assert.ok(html.includes('id="mmd-sample-sql"'), 'Import dialog must include SQL DDL preset');
+  assert.ok(html.includes('id="mmd-sample-cargo"'), 'Import dialog must include Cargo.toml preset');
+  assert.ok(html.includes('id="mmd-sample-openapi"'), 'Import dialog must include OpenAPI preset');
+  assert.ok(html.includes('id="import-target-c4"'), 'Import dialog must expose C4 target radio');
+  assert.ok(
+    html.includes('id="import-target-sequence"'),
+    'Import dialog must expose Sequence target radio',
+  );
+  assert.ok(
+    html.includes('overscroll-behavior: contain'),
+    'Modal dialog must include overscroll containment',
+  );
+}
+
 console.log('highlight_test.mjs: all syntax highlight, locator, indent, XSS, and i18n tests passed!');
