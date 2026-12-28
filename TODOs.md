@@ -471,7 +471,7 @@
 ## Stage 22 — 高 ROI 收尾与路线 A：出版级引擎护城河深水区 (v0.12.0)
 
 - [x] **S22.1** *(DONE)*: 评估并合入端口微折弯与 `flowchart` 子图顶栏通道修复（`fix/flowchart-port-stub-clearance` / `549c677` / PR #17）— 同步 `main` 主干并通过全仓 6 项门禁与双端 CI（已核验 `astar_search` 传入 `to_side` 施加 `+48` 端口朝向软罚分消除非 8px 对齐 `∩/∪` 微折弯、`flowchart.rs` 抽出 `SUBGRAPH_HEADER_GAP = 32.0` 与 `layered.rs` 对齐；274/274 本地测试及 Linux 5m07s + macOS 10m19s 双端 CI 全绿，PR #17 合入 `main` @ `17bc3bf` 并清理分支）
-- [ ] **S22.2**: 落地零凭证高 ROI 自动化集成 — 新增官方可复用 GitHub Composite Actions（`.github/actions/setup-specdraw` 与 `.github/actions/md-check`），并在 `scripts/install-local.sh` 新增 `--register-mcp` 选项
+- [x] **S22.2** *(DONE)*: 落地零凭证高 ROI 自动化集成 — 新增官方可复用 GitHub Composite Actions（`.github/actions/setup-specdraw` 与 `.github/actions/md-check`），并在 `scripts/install-local.sh` 新增 `--register-mcp` 选项（提交 `767d649`；新增支持 Linux/macOS/Windows 与 SHA-256 校验的两套 Composite Actions、全量 `env:` 防注入、幂等 JSON 合并+`.bak` 备份与 `scripts/test_actions_and_install.mjs` 自动化测试并接入 CI，4 套 JS/脚本测试与严格 YAML 解析全绿）
   - `.github/actions/setup-specdraw/action.yml`：支持 `version` / SHA-256 校验 / 自动匹配 Linux x64/arm64、macOS arm64/x64、Windows x64 预编译 CLI 并注入 `PATH`
   - `.github/actions/md-check/action.yml`：在 CI 一键运行 `specdraw md check`（支持 `--strict`）守护仓库 Markdown 图表零漂移
   - `scripts/install-local.sh --register-mcp`：幂等写入或更新 `specdraw` stdio MCP 入口至 `~/.gemini/config/mcp_config.json`（含 `--dry-run` 与备份保护），补齐脚本验证测试与文档示例
