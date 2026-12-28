@@ -433,6 +433,35 @@
   - 升级工作区与 `editors/vscode/package.json` 至 `0.11.1`，重编 WASM Playground（验证 `< 4 MiB`），通过全仓 6 项强制门禁、`cargo doc -D warnings`、3 项 JS 测试、VS Code 4 项真机 WASM 测试与 `cargo publish --dry-run --locked`
   - 经用户确认后推送分支/PR、合入 `main`、打标 `v0.11.1` 验收全 9 个 Release Job 绿灯，发布 `crates.io` 并重编本地 `dist/SpecDraw.app`
 
+---
+
+## Stage 21 — 全仓 MIT 合规、开源社区基建、多平台分发与端体验补齐
+
+- [ ] **S21.1**: 补齐全仓 MIT 协议文件与第三方内置字体 SIL OFL 1.1 合规声明 — 覆盖 `THIRD_PARTY_NOTICES.md`、`crates/{specdraw-core,specdraw-cli}` crates.io 打包、`editors/vscode`、`skills/specdraw`、全端 Release 产物与愿景文档统一 MIT 定位
+  - 新增根目录 `THIRD_PARTY_NOTICES.md`（附完整 SIL OFL 1.1 原文与 `Inter`/`JetBrains Mono`/`Noto Sans SC`/`Maple Mono CN` 四套字体上游信息）
+  - 补齐 `crates/specdraw-core/`、`crates/specdraw-cli/`、`editors/vscode/`、`skills/specdraw/` 的 MIT `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，纳入 `Cargo.toml` `include` 清单与 `editors/vscode/scripts/sync-assets.mjs`、`skills/specdraw/SKILL.md` frontmatter（`license: MIT`）
+  - 补齐 `.github/workflows/release.yml`（`playground`/`skill`/CLI/Desktop 归档）、`scripts/package-studio-macos.sh` 与 `scripts/package-studio-linux.sh` 中的 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`，在 `.github/workflows/ci.yml` 增加 `cargo package --list` 打包合规检查
+  - 同步更新 `docs/vision-and-roadmap.md` 与 `docs/open-core-and-dsl-assessment.md`，移除与全仓统一 MIT 冲突的旧 Open-Core 商业分割描述并更新 Stage 20 为已交付
+- [ ] **S21.2**: 同步文档、AI Skill、速查卡与 GitHub 仓库元数据漂移 — 修复 `README.md`/`README.zh-CN.md`、`skills/specdraw/` 与 GitHub 仓库 Description / Homepage / Topics 滞后项
+  - 修正 `README.md` 与 `README.zh-CN.md` Workspace 表格（补齐 `Compose/Prisma`、`33 图标`、`PPTX`、`diff` 与 8 工具 MCP）、顶部补充 `crates.io`/`Release` 徽章、底部字体致谢补齐 `Maple Mono CN` 与 `THIRD_PARTY_NOTICES.md`
+  - 修正 `skills/specdraw/SKILL.md` 第 3 节 MCP 列表（补 `specdraw_diff` 与 `Compose`/`Prisma`）及 `skills/specdraw/references/ir-quickref.md`（`render`/`watch` 补 `pptx`）
+  - 更新 GitHub 仓库元数据（Description 反映 9 图种全栈能力、Homepage 指向 `https://specdraw.github.io/specdraw/`、补充 `c4`/`gantt`/`pptx`/`er-diagram`/`vscode-extension` Topics）
+- [ ] **S21.3**: 补齐开源社区健康文件与 GitHub Issue/PR 模板 — `CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md`、`editors/vscode/CHANGELOG.md`、`.github/ISSUE_TEMPLATE/` 与 `.github/PULL_REQUEST_TEMPLATE.md`
+  - 新增根目录 `CHANGELOG.md`（Keep a Changelog 格式梳理 `v0.4.0`–`v0.11.1`）与 `editors/vscode/CHANGELOG.md`
+  - 新增 `CONTRIBUTING.md`（开发环境、6 项门禁、红→绿质检规则、Commit 规范与 `dioxus-ui` 反哺边界）与 `SECURITY.md`
+  - 新增 `.github/ISSUE_TEMPLATE/{bug_report,diagram_lint_feedback,feature_request,config}.yml` 与 `.github/PULL_REQUEST_TEMPLATE.md`
+- [ ] **S21.4**: 扩展多平台零摩擦分发（Linux ARM64 CLI + Windows `install.ps1` + VS Code 商店清单就绪）
+  - 在 `.github/workflows/release.yml` 新增 `ubuntu-24.04-arm` 原生构建 `specdraw-cli-aarch64-unknown-linux-gnu.tar.gz` 并接入 `SHA256SUMS.txt`；更新 `scripts/install.sh` 支持 Linux `aarch64`/`arm64` 自动探测与校验
+  - 新增 Windows PowerShell 一键安装脚本 `scripts/install.ps1`（支持 `-Version`/`-InstallDir`/`-NoVerify`/`-DryRun` 与 SHA-256 校验），同步安装说明至中英文 `README`、`crates/specdraw-cli/README.md` 与 `skills/specdraw/SKILL.md`
+  - 完善 `editors/vscode/package.json` 与 `editors/vscode/README.md` 的 VS Code Marketplace / Open VSX 上架字段（`homepage`/`bugs`/`galleryBanner`/`qna`/MIT 声明）
+- [ ] **S21.5**: 增强 VS Code / Cursor 扩展零后端高频命令 — 新增 YAML↔JSON 无损互转、6 源外部源码一键导入与严格 CSP 2× PNG 导出
+  - 扩展 `editors/vscode/src/wasmEngine.ts` 封装已编译的 `wasm_convert_format` 与 `wasm_import_source`（零 Rust 变更、零 WASM 体积增长）
+  - 在 `editors/vscode/src/{extension.ts,previewHtml.ts}` 与 `package.json` 新增 `specdraw.convertFormat`、`specdraw.importSource`（自动探测 Mermaid/SQL/Prisma/Compose/Cargo/OpenAPI）与 `specdraw.exportPng`（WebView 内嵌 SIL OFL `@font-face` + Canvas 2× 光栅化经原生保存弹窗落盘）
+  - 在 `editors/vscode/test/extension.test.mjs` 补齐真实 WASM 格式转换、6 源导入、PNG 导出协议与 MIT `LICENSE` 校验测试
+- [ ] **S21.6**: 为 SpecDraw Desktop Studio 新增双语「关于 SpecDraw / MIT 协议」弹窗并完成 Stage 21 全仓门禁验收
+  - 在 `crates/specdraw-studio` 新增双语 `AboutDialog`（从 `Help` 菜单与 `⌘K` 命令面板打开），展示品牌图标、版本（`CARGO_PKG_VERSION`）、IR 版本、MIT License、SIL OFL 1.1 字体致谢及一键拷贝仓库 / Playground URL，并补齐中英双语 `dioxus-ssr` 与模糊搜索回归测试
+  - 全绿通过全仓 6 项强制门禁、`cargo doc -D warnings`、3 项 JS 测试、VS Code 扩展全量测试与 `cargo package --list` MIT `LICENSE` 合规检查，汇总交付待确认合并与发版
+
 
 
 
