@@ -428,7 +428,7 @@
 - [x] **S20.7** *(DONE)*: 为 `FlowchartDiagram` 新增可选 `legend` 图例支持并同步 Schema、跨线建议与 AI Skill（`FB-specdraw-03` & `FB-specdraw-05`）（提交 `e2193c2`；向后兼容新增 `FlowchartDiagram.legend` 并复用 `SvgCanvas::render_legend` 与 `MISSING_GLYPH`/转换保留，强化 `HIGH_EDGE_CROSSINGS` 走廊/泳道锚点建议，同步 `editors/vscode/media/specdraw.schema.json` 与 `skills/specdraw/references/ir-quickref.md`）
   - 在 `crates/specdraw-core/src/ir/mod.rs` 为 `FlowchartDiagram` 新增向后兼容可选字段 `legend: Vec<LegendItem>`，在 `layout/flowchart.rs` 复用 `SvgCanvas::render_legend`（同步纳入 `MISSING_GLYPH` 扫描与 `diff`）
   - 增强 `HIGH_EDGE_CROSSINGS` 修复建议文案（引导目的端外侧 `corridor` 或 `"layer:<id>"` 锚点），同步 `editors/vscode/media/specdraw.schema.json` 与 `skills/specdraw/references/ir-quickref.md`（含下标/上标与反引号规范）
-- [ ] **S20.8**: 完成真实复现用例 2x PNG 视觉验收、全仓门禁、WASM 重编与 `v0.11.1` 发布准备
+- [x] **S20.8** *(DONE)*: 完成真实复现用例 2x PNG 视觉验收、全仓门禁、WASM 重编与 `v0.11.1` 正式发布（提交 `05ca728`，PR #14 双端 CI 全绿合入 `main` @ `3c5f358`；推送附注标签 `v0.11.1` 触发 Release Run `#52245191374` 全部 10 个 Job 绿灯产出 12 份产物含 `specdraw-0.11.1.vsix` 与 `SHA256SUMS.txt`；`specdraw-core 0.11.1` 与 `specdraw-cli 0.11.1` 已发布至 `crates.io`；本地 `dist/SpecDraw.app` 与 `dist/SpecDraw-aarch64-apple-darwin.dmg` 已重编并通过 `plutil`/`codesign --verify --deep --strict` 校验；全仓 272+1(`wasm`) 项测试、`specdraw_core.wasm` `3.16 MiB` / gzip `1.12 MiB`、3 项 JS 与 VS Code 4/4 真机测试全绿）
   - 用新引擎实测 `feedback_repro_360jepa_flowchart.specdraw.yaml`（验证 `U+1D40` 报 `MISSING_GLYPH`，修正 `^T` 后 `--strict` 0 错 0 警，2x PNG 目检无子图重叠、无胶囊截字、无孤字折行）
   - 升级工作区与 `editors/vscode/package.json` 至 `0.11.1`，重编 WASM Playground（验证 `< 4 MiB`），通过全仓 6 项强制门禁、`cargo doc -D warnings`、3 项 JS 测试、VS Code 4 项真机 WASM 测试与 `cargo publish --dry-run --locked`
   - 经用户确认后推送分支/PR、合入 `main`、打标 `v0.11.1` 验收全 9 个 Release Job 绿灯，发布 `crates.io` 并重编本地 `dist/SpecDraw.app`
