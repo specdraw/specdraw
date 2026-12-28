@@ -504,7 +504,7 @@
 
 ## Stage 23 — 路线 B：Git-Native 视觉架构 Diff、全端 Diff 闭环与分发破圈 (v0.13.0)
 
-- [ ] **S23.1**: 暴露 `wasm_diff` 桥接并在 Live Playground 与 VS Code 扩展落地零后端视觉架构 Diff
+- [x] **S23.1** *(DONE)*: 暴露 `wasm_diff` 桥接并在 Live Playground 与 VS Code 扩展落地零后端视觉架构 Diff（提交 `eb7b9aa`；新增 `wasm_diff`/`diff_json_payload` 返回三色纯 SVG（`3.24 MiB` / gzip `1.15 MiB`、零 `<foreignObject>`），落地无障碍标签页双栏 Playground Diff 模式与 VS Code `diffWithGitHead`/`diffWithFile`，6/6 真机 WASM + 真实 Git 仓库测试、Playground 与全仓 6 项门禁全绿）
   - 在 `crates/specdraw-core/src/wasm.rs` 新增 `wasm_diff(old_src, new_src, theme_json)`，单次返回结构化语义变更 JSON（新增/修改/删除与破坏性变更告警）及三色高亮变更 SVG
   - 在 `playground/` 新增「Diff 对比模式」（左右双栏 IR 输入 + 实时三色视觉 Diff 画布 + 变更摘要角标与 SVG/PNG 导出）
   - 在 `editors/vscode/` 新增 `specdraw.diffWithGitHead` 与 `specdraw.diffWithFile` 命令，零 CLI 依赖在 WebView 实时渲染 Git HEAD 视觉架构差异，并补齐真机 WASM 测试
