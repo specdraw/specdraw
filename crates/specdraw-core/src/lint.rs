@@ -210,28 +210,28 @@ pub fn check_missing_glyphs(doc: &Document, text: &mut TextEngine) -> Vec<Diagno
 
 fn suggested_ascii_fallback(ch: char) -> Option<&'static str> {
   match ch {
-    '\u{1D40}' => Some("^T"),
-    '\u{2071}' => Some("^i"),
-    '\u{207F}' => Some("^n"),
-    '\u{2070}' => Some("^0"),
-    '\u{2074}' => Some("^4"),
-    '\u{2075}' => Some("^5"),
-    '\u{2076}' => Some("^6"),
-    '\u{2077}' => Some("^7"),
-    '\u{2078}' => Some("^8"),
-    '\u{2079}' => Some("^9"),
-    '\u{207A}' => Some("^+"),
-    '\u{207B}' => Some("^-"),
-    '\u{2080}' => Some("_0"),
-    '\u{2081}' => Some("_1"),
-    '\u{2082}' => Some("_2"),
-    '\u{2083}' => Some("_3"),
-    '\u{2084}' => Some("_4"),
-    '\u{2085}' => Some("_5"),
-    '\u{2086}' => Some("_6"),
-    '\u{2087}' => Some("_7"),
-    '\u{2088}' => Some("_8"),
-    '\u{2089}' => Some("_9"),
+    '\u{1D40}' => Some("^{T}"),
+    '\u{2071}' => Some("^{i}"),
+    '\u{207F}' => Some("^{n}"),
+    '\u{2070}' => Some("^{0}"),
+    '\u{2074}' => Some("^{4}"),
+    '\u{2075}' => Some("^{5}"),
+    '\u{2076}' => Some("^{6}"),
+    '\u{2077}' => Some("^{7}"),
+    '\u{2078}' => Some("^{8}"),
+    '\u{2079}' => Some("^{9}"),
+    '\u{207A}' => Some("^{+}"),
+    '\u{207B}' => Some("^{-}"),
+    '\u{2080}' => Some("_{0}"),
+    '\u{2081}' => Some("_{1}"),
+    '\u{2082}' => Some("_{2}"),
+    '\u{2083}' => Some("_{3}"),
+    '\u{2084}' => Some("_{4}"),
+    '\u{2085}' => Some("_{5}"),
+    '\u{2086}' => Some("_{6}"),
+    '\u{2087}' => Some("_{7}"),
+    '\u{2088}' => Some("_{8}"),
+    '\u{2089}' => Some("_{9}"),
     '\u{2113}' | '\u{2112}' => Some("L"),
     '\u{211D}' => Some("R"),
     '\u{1D53C}' => Some("E"),
@@ -910,17 +910,21 @@ diagram:
       diag.message
     );
     assert!(
-      diag.suggestion.contains("^T"),
-      "expected ^T replacement hint in suggestion, got: {}",
+      diag.suggestion.contains("^{T}"),
+      "expected ^{{T}} replacement hint in suggestion, got: {}",
       diag.suggestion
     );
 
-    // Fix: replace unsupported superscript/subscript glyphs with bundled-font-safe ASCII.
+    // Fix: replace unsupported superscript/subscript glyphs with inline ^{sup} / _{sub} syntax.
     if let crate::ir::Diagram::Flowchart(ref mut flow) = doc.diagram {
-      flow.nodes[0].label = "cos(z1, z2^T)".into();
+      flow.nodes[0].label = "cos(z_{1}, z_{2}^{T})".into();
     }
     let green = engine.validate(&doc);
-    assert!(green.ok, "ASCII ^T must pass: {:?}", green.diagnostics);
+    assert!(
+      green.ok,
+      "inline sup/sub must pass: {:?}",
+      green.diagnostics
+    );
     assert!(!has_code(&green, DiagnosticCode::MissingGlyph));
   }
 }

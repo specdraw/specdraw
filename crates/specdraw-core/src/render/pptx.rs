@@ -15,7 +15,7 @@ use flate2::write::DeflateEncoder;
 use roxmltree::{Document as XmlDocument, Node as XmlNode};
 
 use crate::render::RenderError;
-use crate::text::xml_escape;
+use crate::text::{SCRIPT_FONT_SCALE, ScriptStyle, xml_escape};
 
 /// Standard PowerPoint 16:9 widescreen slide width in EMU (`13.333 in × 914400`).
 pub const SLIDE_WIDTH_EMU: i64 = 12_192_000;
@@ -148,6 +148,7 @@ struct MarkerDef {
 struct TextRun {
   text: String,
   is_mono: bool,
+  script: ScriptStyle,
 }
 
 #[derive(Debug, Clone)]
@@ -1028,8 +1029,13 @@ impl SlideBuilder {
         };
         let latin_font = if run.is_mono { "Courier New" } else { "Arial" };
         let ea_font = "PingFang SC";
+        let baseline_attr = match run.script {
+          ScriptStyle::Normal => "",
+          ScriptStyle::Sup => r#" baseline="30000""#,
+          ScriptStyle::Sub => r#" baseline="-25000""#,
+        };
         paragraphs_xml.push_str(&format!(
-          r#"<a:r><a:rPr lang="{lang}" altLang="{alt_lang}" sz="{sz_hundredths}"{bold_attr} dirty="0">{color_fill}<a:latin typeface="{latin_font}"/><a:ea typeface="{ea_font}"/><a:cs typeface="{latin_font}"/></a:rPr><a:t>{text}</a:t></a:r>"#,
+          r#"<a:r><a:rPr lang="{lang}" altLang="{alt_lang}" sz="{sz_hundredths}"{bold_attr}{baseline_attr} dirty="0">{color_fill}<a:latin typeface="{latin_font}"/><a:ea typeface="{ea_font}"/><a:cs typeface="{latin_font}"/></a:rPr><a:t>{text}</a:t></a:r>"#,
           text = xml_escape(&run.text),
         ));
       }
@@ -1244,18 +1250,22 @@ fn parse_text_element(
       if let Some(txt) = child.text()
         && !txt.is_empty()
       {
-        push_or_merge_run(&mut runs, txt, parent_mono);
+        push_or_merge_run(&mut runs, txt, parent_mono, ScriptStyle::Normal);
       }
     } else if child.is_element() && child.tag_name().name() == "tspan" {
       let is_mono = child
         .attribute("font-family")
         .map(is_mono_font_family)
         .unwrap_or(parent_mono);
+      let script = child
+        .attribute("data-script")
+        .map(ScriptStyle::parse_svg_attr)
+        .unwrap_or_else(|| infer_tspan_script(&child, raw_y, font_size / tx.avg_scale()));
       for gc in child.children() {
         if let Some(txt) = gc.text()
           && !txt.is_empty()
         {
-          push_or_merge_run(&mut runs, txt, is_mono);
+          push_or_merge_run(&mut runs, txt, is_mono, script);
         }
       }
     }
@@ -1275,9 +1285,32 @@ fn parse_text_element(
   })
 }
 
-fn push_or_merge_run(runs: &mut Vec<TextRun>, txt: &str, is_mono: bool) {
+fn infer_tspan_script(
+  tspan: &XmlNode<'_, '_>,
+  parent_raw_y: f64,
+  parent_font_size: f64,
+) -> ScriptStyle {
+  let Some(tspan_y) = parse_f64_attr(tspan, "y") else {
+    return ScriptStyle::Normal;
+  };
+  let smaller = parse_f64_attr(tspan, "font-size").is_some_and(|fs| fs < parent_font_size * 0.9);
+  if !smaller {
+    return ScriptStyle::Normal;
+  }
+  let dy = tspan_y - parent_raw_y;
+  if dy < -parent_font_size * 0.15 {
+    ScriptStyle::Sup
+  } else if dy > parent_font_size * 0.10 {
+    ScriptStyle::Sub
+  } else {
+    ScriptStyle::Normal
+  }
+}
+
+fn push_or_merge_run(runs: &mut Vec<TextRun>, txt: &str, is_mono: bool, script: ScriptStyle) {
   if let Some(last) = runs.last_mut()
     && last.is_mono == is_mono
+    && last.script == script
   {
     last.text.push_str(txt);
     return;
@@ -1285,6 +1318,7 @@ fn push_or_merge_run(runs: &mut Vec<TextRun>, txt: &str, is_mono: bool) {
   runs.push(TextRun {
     text: txt.to_owned(),
     is_mono,
+    script,
   });
 }
 
@@ -1317,6 +1351,11 @@ fn estimate_text_line_width(runs: &[TextRun], font_size: f64, font_weight: u16) 
   let bold_mul = if font_weight >= 600 { 1.09 } else { 1.0 };
   let mut w = 0.0;
   for run in runs {
+    let script_mul = if run.script == ScriptStyle::Normal {
+      1.0
+    } else {
+      f64::from(SCRIPT_FONT_SCALE)
+    };
     for ch in run.text.chars() {
       let factor = if run.is_mono {
         if ch.is_ascii() { 0.65 } else { 1.06 }
@@ -1333,7 +1372,7 @@ fn estimate_text_line_width(runs: &[TextRun], font_size: f64, font_weight: u16) 
       } else {
         0.58
       };
-      w += font_size * factor * bold_mul;
+      w += font_size * script_mul * factor * bold_mul;
     }
   }
   w
@@ -2828,5 +2867,56 @@ mod tests {
       er_slide.contains(":marker\""),
       "ER crow's-foot relationships must emit synthesized vector marker shapes"
     );
+  }
+
+  #[test]
+  fn pptx_preserves_inline_superscript_and_subscript_drawingml_baselines() {
+    let mut engine = Engine::bundled();
+    let doc = Document::from_yaml(
+      r#"
+version: "0.1"
+meta:
+  slug: "academic-sup-sub"
+  title: "Scaled Dot-Product Attention (QK^{T} / √d_{k})"
+  subtitle: "Loss L_{total} = L_{rec} + λ_{1}L_{align}"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  nodes:
+    - { id: "qk", label: "MatMul QK^{T}", subtitle: "Scale by 1 / √d_{k}" }
+    - { id: "loss", label: "Loss L_{total}", subtitle: "O(N^{2}) -> O(N)" }
+  edges:
+    - { from: "qk", to: "loss", label: "z_{i}^{T}", kind: "main" }
+"#,
+    )
+    .expect("parse academic doc");
+
+    let rendered = engine
+      .render_with_target(&doc, RenderTarget::BrowserOnly)
+      .expect("render academic svg");
+    assert!(
+      rendered.report.ok && rendered.report.warning_count == 0,
+      "expected 0 errors/0 warnings: {:?}",
+      rendered.report.diagnostics
+    );
+    let svg = rendered.svg.as_str();
+    assert!(!svg.contains("foreignObject"));
+    assert!(svg.contains(r#"data-script="sup""#));
+    assert!(svg.contains(r#"data-script="sub""#));
+
+    let pptx = engine.export_pptx(&rendered).expect("export pptx");
+    let entries = read_zip_entries(&pptx);
+    let slide = entries.get("ppt/slides/slide1.xml").expect("slide1");
+    assert!(
+      slide.contains(r#"baseline="30000""#),
+      "superscript runs must emit OOXML DrawingML baseline=\"30000\""
+    );
+    assert!(
+      slide.contains(r#"baseline="-25000""#),
+      "subscript runs must emit OOXML DrawingML baseline=\"-25000\""
+    );
+    assert!(slide.contains("<a:t>T</a:t>"));
+    assert!(slide.contains("<a:t>total</a:t>"));
+    assert!(slide.contains("<a:t>k</a:t>"));
   }
 }

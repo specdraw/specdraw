@@ -2070,4 +2070,72 @@ diagram:
       "200N/216E arch render exceeded budget: {elapsed_ms:.1}ms >= {budget_ms:.1}ms"
     );
   }
+
+  #[cfg(feature = "bundled-fonts")]
+  #[test]
+  fn inline_sup_sub_renders_cleanly_across_all_nine_diagram_kinds() {
+    let fixtures = [
+      (
+        "arch",
+        include_str!("../../../../fixtures/arch-engine.specdraw.yaml"),
+      ),
+      (
+        "c4",
+        include_str!("../../../../fixtures/c4-ecommerce-containers.specdraw.yaml"),
+      ),
+      (
+        "gantt",
+        include_str!("../../../../fixtures/gantt-release-roadmap.specdraw.yaml"),
+      ),
+      (
+        "mindmap",
+        include_str!("../../../../fixtures/mindmap-roadmap.specdraw.yaml"),
+      ),
+      (
+        "sequence",
+        include_str!("../../../../fixtures/sequence-self-heal.specdraw.yaml"),
+      ),
+      (
+        "flowchart",
+        include_str!("../../../../fixtures/flowchart-ecommerce.specdraw.yaml"),
+      ),
+      (
+        "class",
+        include_str!("../../../../fixtures/class-order-domain.specdraw.yaml"),
+      ),
+      (
+        "er",
+        include_str!("../../../../fixtures/er-saas-billing.specdraw.yaml"),
+      ),
+      (
+        "state",
+        include_str!("../../../../fixtures/state-order-lifecycle.specdraw.yaml"),
+      ),
+    ];
+
+    let mut engine = Engine::bundled();
+    for (name, yaml) in fixtures {
+      let mut doc = Document::from_yaml(yaml).expect("parse golden fixture");
+      doc.meta.title = format!("{} (QK^{{T}} / √d_{{k}})", doc.meta.title);
+      doc.meta.subtitle = Some("L_{total} = O(N^{2})".to_owned());
+
+      let rendered = engine.render(&doc).expect("render diagram with sup/sub");
+      assert!(
+        rendered.report.ok && rendered.report.error_count == 0,
+        "{name}: inline sup/sub failed lint: {:?}",
+        rendered.report.diagnostics
+      );
+      assert!(!rendered.svg.contains("<foreignObject"));
+      assert!(
+        rendered.svg.contains(r#"data-script="sup""#)
+          && rendered.svg.contains(r#"data-script="sub""#),
+        "{name}: browser SVG must emit sup & sub tspans"
+      );
+      assert!(
+        rendered.svg_usvg.contains(r#"data-script="sup""#)
+          && rendered.svg_usvg.contains(r#"data-script="sub""#),
+        "{name}: usvg SVG must emit sup & sub tspans"
+      );
+    }
+  }
 }

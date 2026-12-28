@@ -210,13 +210,85 @@ impl TextStyle {
   }
 }
 
-/// A contiguous text segment within one shaped line sharing a single resolved font family.
+/// Scale factor applied to inline superscript (`^{...}`) and subscript (`_{...}`) runs.
+pub const SCRIPT_FONT_SCALE: f32 = 0.72;
+/// Minimum rendered font size (px) for superscript/subscript runs to preserve legibility.
+pub const SCRIPT_MIN_FONT_SIZE: f32 = 7.5;
+/// Vertical baseline shift ratio (fraction of parent font size) for superscripts.
+pub const SUP_BASELINE_SHIFT_RATIO: f32 = -0.36;
+/// Vertical baseline shift ratio (fraction of parent font size) for subscripts.
+pub const SUB_BASELINE_SHIFT_RATIO: f32 = 0.22;
+
+const META_SCRIPT_NORMAL: usize = 0;
+const META_SCRIPT_SUP: usize = 1;
+const META_SCRIPT_SUB: usize = 2;
+const META_MONO_BIT: usize = 4;
+
+/// Inline typographic script style for a shaped text run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ScriptStyle {
+  #[default]
+  Normal,
+  Sup,
+  Sub,
+}
+
+impl ScriptStyle {
+  #[must_use]
+  pub const fn as_svg_attr(self) -> Option<&'static str> {
+    match self {
+      Self::Normal => None,
+      Self::Sup => Some("sup"),
+      Self::Sub => Some("sub"),
+    }
+  }
+
+  #[must_use]
+  pub fn parse_svg_attr(raw: &str) -> Self {
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "sup" | "super" => Self::Sup,
+      "sub" => Self::Sub,
+      _ => Self::Normal,
+    }
+  }
+
+  const fn encode_meta(self, is_mono: bool) -> usize {
+    let base = match self {
+      Self::Normal => META_SCRIPT_NORMAL,
+      Self::Sup => META_SCRIPT_SUP,
+      Self::Sub => META_SCRIPT_SUB,
+    };
+    if is_mono { base | META_MONO_BIT } else { base }
+  }
+
+  const fn decode_meta(meta: usize) -> (Self, bool) {
+    let is_mono = (meta & META_MONO_BIT) != 0;
+    let script = match meta & 0b11 {
+      META_SCRIPT_SUP => Self::Sup,
+      META_SCRIPT_SUB => Self::Sub,
+      _ => Self::Normal,
+    };
+    (script, is_mono)
+  }
+}
+
+/// Computes the scaled font size for an inline superscript or subscript run.
+#[must_use]
+pub fn script_font_size(base_font_size: f32) -> f32 {
+  (base_font_size * SCRIPT_FONT_SCALE)
+    .max(SCRIPT_MIN_FONT_SIZE)
+    .min(base_font_size)
+}
+
+/// A contiguous text segment within one shaped line sharing a single resolved font family
+/// and inline script style.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FontRun {
   pub family: String,
   pub text: String,
   pub start_x: f32,
   pub is_mono: bool,
+  pub script: ScriptStyle,
 }
 
 /// A single laid-out visual line after wrapping and shaping.
@@ -286,19 +358,47 @@ impl ShapedText {
         r#"<text x="{line_x:.2}" y="{baseline_y:.2}" font-size="{size:.1}" font-weight="{weight}" fill="{fill}" text-anchor="start" xml:space="preserve">"#,
       ));
 
+      let has_scripts = line.runs.iter().any(|r| r.script != ScriptStyle::Normal);
+      let sub_size = script_font_size(size);
+
       for run in &line.runs {
         let family_stack = font_family_stack(&run.family, run.is_mono, mode);
         let escaped = xml_escape(&run.text);
-        match mode {
-          TextRenderMode::BrowserClean => {
+        if !has_scripts {
+          match mode {
+            TextRenderMode::BrowserClean => {
+              out.push_str(&format!(
+                r#"<tspan font-family="{family_stack}">{escaped}</tspan>"#,
+              ));
+            }
+            TextRenderMode::UsvgExact => {
+              let run_x = line_x + run.start_x;
+              out.push_str(&format!(
+                r#"<tspan x="{run_x:.2}" font-family="{family_stack}">{escaped}</tspan>"#,
+              ));
+            }
+          }
+          continue;
+        }
+
+        let run_y = match run.script {
+          ScriptStyle::Normal => baseline_y,
+          ScriptStyle::Sup => baseline_y + size * SUP_BASELINE_SHIFT_RATIO,
+          ScriptStyle::Sub => baseline_y + size * SUB_BASELINE_SHIFT_RATIO,
+        };
+        let x_attr = match mode {
+          TextRenderMode::BrowserClean => String::new(),
+          TextRenderMode::UsvgExact => format!(r#" x="{:.2}""#, line_x + run.start_x),
+        };
+        match run.script.as_svg_attr() {
+          Some(script_attr) => {
             out.push_str(&format!(
-              r#"<tspan font-family="{family_stack}">{escaped}</tspan>"#,
+              r#"<tspan{x_attr} y="{run_y:.2}" font-size="{sub_size:.1}" data-script="{script_attr}" font-family="{family_stack}">{escaped}</tspan>"#,
             ));
           }
-          TextRenderMode::UsvgExact => {
-            let run_x = line_x + run.start_x;
+          None => {
             out.push_str(&format!(
-              r#"<tspan x="{run_x:.2}" font-family="{family_stack}">{escaped}</tspan>"#,
+              r#"<tspan{x_attr} y="{run_y:.2}" font-family="{family_stack}">{escaped}</tspan>"#,
             ));
           }
         }
@@ -404,22 +504,44 @@ impl TextEngine {
     };
     let default_attrs = Attrs::new()
       .family(default_family)
-      .weight(Weight(style.weight.as_u16()));
+      .weight(Weight(style.weight.as_u16()))
+      .metadata(ScriptStyle::Normal.encode_meta(style.mono));
 
-    if !style.mono && style.parse_backticks && text.contains('`') {
-      let segments = parse_inline_code_spans(text);
+    let has_inline_markup = !style.mono
+      && style.parse_backticks
+      && (text.contains('`') || text.contains("^{") || text.contains("_{"));
+
+    if has_inline_markup {
+      let segments = parse_inline_spans(text);
       let mono_attrs = Attrs::new()
         .family(Family::Name(&self.mono_family))
-        .weight(Weight(FontWeight::Regular.as_u16()));
+        .weight(Weight(FontWeight::Regular.as_u16()))
+        .metadata(ScriptStyle::Normal.encode_meta(true));
+      let script_metrics = Metrics::new(script_font_size(style.font_size), style.line_height);
+      let sup_attrs = Attrs::new()
+        .family(default_family)
+        .weight(Weight(style.weight.as_u16()))
+        .metrics(script_metrics)
+        .metadata(ScriptStyle::Sup.encode_meta(false));
+      let sub_attrs = Attrs::new()
+        .family(default_family)
+        .weight(Weight(style.weight.as_u16()))
+        .metrics(script_metrics)
+        .metadata(ScriptStyle::Sub.encode_meta(false));
+
       let rich_spans: Vec<(&str, Attrs<'_>)> = segments
         .iter()
         .map(|seg| {
           let attrs = if seg.is_mono {
             mono_attrs.clone()
           } else {
-            default_attrs.clone()
+            match seg.script {
+              ScriptStyle::Normal => default_attrs.clone(),
+              ScriptStyle::Sup => sup_attrs.clone(),
+              ScriptStyle::Sub => sub_attrs.clone(),
+            }
           };
-          (seg.text, attrs)
+          (seg.text.as_ref(), attrs)
         })
         .collect();
       buffer.set_rich_text(rich_spans, &default_attrs, Shaping::Advanced, None);
@@ -436,6 +558,8 @@ impl TextEngine {
     for run in buffer.layout_runs() {
       let mut runs: Vec<FontRun> = Vec::new();
       let mut cur_fam: Option<String> = None;
+      let mut cur_script = ScriptStyle::Normal;
+      let mut cur_is_mono = style.mono;
       let mut cur_start: usize = 0;
       let mut cur_end: usize = 0;
       let mut cur_x: f32 = 0.0;
@@ -446,9 +570,16 @@ impl TextEngine {
           .get(&g.font_id)
           .cloned()
           .unwrap_or_else(|| self.sans_latin_family.clone());
+        let (g_script, g_meta_mono) = ScriptStyle::decode_meta(g.metadata);
+        let g_is_mono = g_meta_mono || g_fam == self.mono_family || g_fam.contains("Mono");
 
         match &cur_fam {
-          Some(f) if *f == g_fam && g.start >= cur_start => {
+          Some(f)
+            if *f == g_fam
+              && cur_script == g_script
+              && cur_is_mono == g_is_mono
+              && g.start >= cur_start =>
+          {
             cur_end = cur_end.max(g.end);
           }
           Some(f) => {
@@ -459,15 +590,20 @@ impl TextEngine {
               cur_start,
               cur_end,
               cur_x,
-              &self.mono_family,
+              cur_is_mono,
+              cur_script,
             );
             cur_fam = Some(g_fam);
+            cur_script = g_script;
+            cur_is_mono = g_is_mono;
             cur_start = g.start;
             cur_end = g.end;
             cur_x = g.x;
           }
           None => {
             cur_fam = Some(g_fam);
+            cur_script = g_script;
+            cur_is_mono = g_is_mono;
             cur_start = g.start;
             cur_end = g.end;
             cur_x = g.x;
@@ -483,7 +619,8 @@ impl TextEngine {
           cur_start,
           cur_end,
           cur_x,
-          &self.mono_family,
+          cur_is_mono,
+          cur_script,
         );
       }
 
@@ -622,12 +759,13 @@ impl TextEngine {
       return Vec::new();
     }
 
-    let spans = if text.contains('`') {
-      parse_inline_code_spans(text)
+    let spans = if text.contains('`') || text.contains("^{") || text.contains("_{") {
+      parse_inline_spans(text)
     } else {
-      vec![InlineSpan {
-        text,
+      vec![StyledSpan {
+        text: Cow::Borrowed(text),
         is_mono: false,
+        script: ScriptStyle::Normal,
       }]
     };
 
@@ -761,6 +899,7 @@ fn is_ignorable_glyph_char(ch: char) -> bool {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_font_run(
   out: &mut Vec<FontRun>,
   line_text: &str,
@@ -768,7 +907,8 @@ fn push_font_run(
   start: usize,
   end: usize,
   start_x: f32,
-  mono_family: &str,
+  is_mono: bool,
+  script: ScriptStyle,
 ) {
   let Some(slice) = line_text.get(start..end) else {
     return;
@@ -781,8 +921,123 @@ fn push_font_run(
     family: family.to_owned(),
     text: trimmed.to_owned(),
     start_x,
-    is_mono: family == mono_family || family.contains("Mono"),
+    is_mono,
+    script,
   });
+}
+
+/// Inline text span supporting backtick monospace (`` `code` ``) and
+/// curly-braced superscript/subscript (`^{sup}` / `_{sub}`) formatting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyledSpan<'a> {
+  pub text: Cow<'a, str>,
+  pub is_mono: bool,
+  pub script: ScriptStyle,
+}
+
+fn push_plain_styled<'a>(out: &mut Vec<StyledSpan<'a>>, slice: &'a str) {
+  if slice.is_empty() {
+    return;
+  }
+  if let Some(last) = out.last_mut()
+    && !last.is_mono
+    && last.script == ScriptStyle::Normal
+  {
+    last.text.to_mut().push_str(slice);
+    return;
+  }
+  out.push(StyledSpan {
+    text: Cow::Borrowed(slice),
+    is_mono: false,
+    script: ScriptStyle::Normal,
+  });
+}
+
+/// Splits text into inline monospace (`` `...` ``), superscript (`^{...}`),
+/// subscript (`_{...}`), and plain segments.
+///
+/// Design invariants:
+/// - Backtick spans keep `^{...}` / `_{...}` strictly literal (code mode).
+/// - Bare `^` / `_` without `{...}` (e.g. `order_svc`, `v1^2`) stay literal.
+/// - `\^{` and `\_{` escape literal `^{` / `_{`; other backslashes remain untouched.
+/// - Empty `^{}` / `_{}`, unclosed braces, or braces crossing `\n` / `` ` `` stay literal.
+#[must_use]
+pub fn parse_inline_spans(input: &str) -> Vec<StyledSpan<'_>> {
+  let mut spans = Vec::new();
+  let bytes = input.as_bytes();
+  let len = bytes.len();
+  let mut i = 0usize;
+  let mut plain_start = 0usize;
+
+  while i < len {
+    // Escaped literal `\^{` or `\_{` (preserves all other backslashes such as `\d` or `C:\`).
+    if bytes[i] == b'\\'
+      && i + 2 < len
+      && (bytes[i + 1] == b'^' || bytes[i + 1] == b'_')
+      && bytes[i + 2] == b'{'
+    {
+      push_plain_styled(&mut spans, &input[plain_start..i]);
+      push_plain_styled(&mut spans, &input[i + 1..i + 3]);
+      i += 3;
+      plain_start = i;
+      continue;
+    }
+
+    // Inline monospace `` `code` `` (contents stay literal).
+    if bytes[i] == b'`' {
+      let after = &input[i + 1..];
+      if let Some(close_rel) = after.find('`') {
+        if close_rel == 0 {
+          // Empty ``: keep literal inside plain text.
+          i += 2;
+          continue;
+        }
+        push_plain_styled(&mut spans, &input[plain_start..i]);
+        spans.push(StyledSpan {
+          text: Cow::Borrowed(&after[..close_rel]),
+          is_mono: true,
+          script: ScriptStyle::Normal,
+        });
+        i = i + 1 + close_rel + 1;
+        plain_start = i;
+        continue;
+      }
+      // Unclosed backtick: keep remainder literal.
+      i += 1;
+      continue;
+    }
+
+    // Curly-braced superscript `^{...}` or subscript `_{...}`.
+    if (bytes[i] == b'^' || bytes[i] == b'_') && i + 1 < len && bytes[i + 1] == b'{' {
+      let script = if bytes[i] == b'^' {
+        ScriptStyle::Sup
+      } else {
+        ScriptStyle::Sub
+      };
+      let mut j = i + 2;
+      while j < len && bytes[j] != b'}' && bytes[j] != b'\n' && bytes[j] != b'`' {
+        j += 1;
+      }
+      if j < len && bytes[j] == b'}' && j > i + 2 {
+        push_plain_styled(&mut spans, &input[plain_start..i]);
+        spans.push(StyledSpan {
+          text: Cow::Borrowed(&input[i + 2..j]),
+          is_mono: false,
+          script,
+        });
+        i = j + 1;
+        plain_start = i;
+        continue;
+      }
+      i += 2;
+      continue;
+    }
+
+    i += 1;
+  }
+
+  push_plain_styled(&mut spans, &input[plain_start..]);
+  spans
 }
 
 /// Inline text span parsed from markdown-style backticks (`` `code` ``).
@@ -1090,6 +1345,287 @@ mod tests {
     assert_eq!(
       engine.shape_balanced(single, style, Some(200.0)),
       engine.shape(single, style, Some(200.0))
+    );
+  }
+
+  #[test]
+  fn inline_span_parser_handles_sup_sub_backticks_escapes_and_snake_case() {
+    let spans = parse_inline_spans("Attention(Q,K,V) = softmax(QK^{T}/√d_{k})V");
+    assert_eq!(
+      spans,
+      vec![
+        StyledSpan {
+          text: Cow::Borrowed("Attention(Q,K,V) = softmax(QK"),
+          is_mono: false,
+          script: ScriptStyle::Normal,
+        },
+        StyledSpan {
+          text: Cow::Borrowed("T"),
+          is_mono: false,
+          script: ScriptStyle::Sup,
+        },
+        StyledSpan {
+          text: Cow::Borrowed("/√d"),
+          is_mono: false,
+          script: ScriptStyle::Normal,
+        },
+        StyledSpan {
+          text: Cow::Borrowed("k"),
+          is_mono: false,
+          script: ScriptStyle::Sub,
+        },
+        StyledSpan {
+          text: Cow::Borrowed(")V"),
+          is_mono: false,
+          script: ScriptStyle::Normal,
+        },
+      ]
+    );
+
+    // Backtick code spans keep ^{...} / _{...} strictly literal, while prose outside parses scripts.
+    let mixed = parse_inline_spans("fn `x^{2}_a` + y_{i,j}^{2}");
+    assert_eq!(
+      mixed,
+      vec![
+        StyledSpan {
+          text: Cow::Borrowed("fn "),
+          is_mono: false,
+          script: ScriptStyle::Normal,
+        },
+        StyledSpan {
+          text: Cow::Borrowed("x^{2}_a"),
+          is_mono: true,
+          script: ScriptStyle::Normal,
+        },
+        StyledSpan {
+          text: Cow::Borrowed(" + y"),
+          is_mono: false,
+          script: ScriptStyle::Normal,
+        },
+        StyledSpan {
+          text: Cow::Borrowed("i,j"),
+          is_mono: false,
+          script: ScriptStyle::Sub,
+        },
+        StyledSpan {
+          text: Cow::Borrowed("2"),
+          is_mono: false,
+          script: ScriptStyle::Sup,
+        },
+      ]
+    );
+
+    // Escapes `\^{` / `\_{` emit literal syntax; unrelated backslashes stay untouched.
+    let escaped = parse_inline_spans(r"\^{T} + \_{k} + C:\Users\app + \d+");
+    assert_eq!(
+      escaped,
+      vec![StyledSpan {
+        text: Cow::Owned(r"^{T} + _{k} + C:\Users\app + \d+".to_owned()),
+        is_mono: false,
+        script: ScriptStyle::Normal,
+      }]
+    );
+
+    // Snake_case identifiers, bare carets, empty scripts, unclosed, and cross-line stay literal.
+    for literal in [
+      "order_svc_v1 -> api_gw",
+      "v1^2 / a_b",
+      "empty ^{} and _{}",
+      "unclosed ^{abc",
+      "cross ^{a\nb}",
+    ] {
+      let out = parse_inline_spans(literal);
+      assert_eq!(
+        out,
+        vec![StyledSpan {
+          text: Cow::Borrowed(literal),
+          is_mono: false,
+          script: ScriptStyle::Normal,
+        }],
+        "expected literal preservation for {literal:?}"
+      );
+    }
+
+    // CJK multi-byte boundaries inside superscript and subscript.
+    let cjk = parse_inline_spans("模型^{增强}与_{基础}");
+    assert_eq!(cjk.len(), 4);
+    assert_eq!(cjk[1].text, "增强");
+    assert_eq!(cjk[1].script, ScriptStyle::Sup);
+    assert_eq!(cjk[3].text, "基础");
+    assert_eq!(cjk[3].script, ScriptStyle::Sub);
+  }
+
+  #[test]
+  fn shapes_inline_sup_and_sub_with_scaled_metrics_and_pure_svg_tspans() {
+    let mut engine = TextEngine::bundled();
+    let style = TextStyle::sans(14.0, 20.0, FontWeight::Bold);
+    let formula = "QK^{T} / √d_{k}";
+    let plain_equiv = "QKT / √dk";
+
+    let shaped = engine.shape(formula, style, Some(400.0));
+    let plain = engine.shape(plain_equiv, style, Some(400.0));
+
+    assert_eq!(shaped.lines.len(), 1);
+    let line = &shaped.lines[0];
+    assert!(
+      line.width < plain.lines[0].width,
+      "scaled sup/sub width ({:.2}) must be narrower than full-size plain ({:.2})",
+      line.width,
+      plain.lines[0].width
+    );
+    assert!(
+      line
+        .runs
+        .iter()
+        .any(|r| r.script == ScriptStyle::Sup && r.text == "T"),
+      "expected superscript run 'T', got {:?}",
+      line.runs
+    );
+    assert!(
+      line
+        .runs
+        .iter()
+        .any(|r| r.script == ScriptStyle::Sub && r.text == "k"),
+      "expected subscript run 'k', got {:?}",
+      line.runs
+    );
+
+    let browser_svg = shaped.render_svg_text(
+      20.0,
+      30.0,
+      300.0,
+      TextAlign::Left,
+      "#0F172A",
+      TextRenderMode::BrowserClean,
+    );
+    assert!(!browser_svg.contains("foreignObject"));
+    assert!(browser_svg.contains(r#"data-script="sup""#));
+    assert!(browser_svg.contains(r#"data-script="sub""#));
+    assert!(browser_svg.contains(r#"font-size="10.1""#));
+    assert!(!browser_svg.contains("<tspan x="));
+
+    let usvg_svg = shaped.render_svg_text(
+      20.0,
+      30.0,
+      300.0,
+      TextAlign::Left,
+      "#0F172A",
+      TextRenderMode::UsvgExact,
+    );
+    assert!(usvg_svg.contains("<tspan x="));
+    assert!(usvg_svg.contains(r#"data-script="sup""#));
+    assert!(usvg_svg.contains(r#"data-script="sub""#));
+
+    // Monospace style keeps ^{...} / _{...} strictly literal (code/schema identifiers).
+    let mono_shaped = engine.shape(
+      "x^{2} + y_{i}",
+      TextStyle::mono(12.0, 17.0, FontWeight::Regular),
+      None,
+    );
+    assert!(
+      mono_shaped.lines[0]
+        .runs
+        .iter()
+        .all(|r| r.script == ScriptStyle::Normal)
+    );
+    assert_eq!(mono_shaped.lines[0].text, "x^{2} + y_{i}");
+  }
+
+  #[cfg(feature = "export-raster")]
+  #[test]
+  fn resvg_renders_superscript_above_and_subscript_below_baseline_without_overlap() {
+    use std::sync::Arc;
+
+    let bundle = FontBundle::bundled();
+    let mut engine = TextEngine::from_bundle(&bundle);
+    let style = TextStyle::sans(24.0, 34.0, FontWeight::Bold);
+
+    let mut fontdb = resvg::usvg::fontdb::Database::new();
+    for face in bundle.faces() {
+      fontdb.load_font_data(face.as_ref().to_vec());
+    }
+    let fontdb = Arc::new(fontdb);
+
+    let mut measure_run_centroids = |text: &str, mode: TextRenderMode| -> (f64, f64, usize) {
+      let shaped = engine.shape(text, style, None);
+      assert_eq!(shaped.lines.len(), 1);
+      assert_eq!(shaped.lines[0].runs.len(), 2);
+      let split_x = (20.0 + shaped.lines[0].runs[1].start_x).floor() as usize;
+
+      let text_svg = shaped.render_svg_text(20.0, 30.0, 200.0, TextAlign::Left, "#000000", mode);
+      let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100" viewBox="0 0 160 100"><rect width="160" height="100" fill="#FFFFFF"/>{text_svg}</svg>"##
+      );
+      let opts = resvg::usvg::Options {
+        fontdb: Arc::clone(&fontdb),
+        ..Default::default()
+      };
+      let tree = resvg::usvg::Tree::from_str(&svg, &opts).expect("parse svg");
+      let mut pixmap = resvg::tiny_skia::Pixmap::new(160, 100).expect("pixmap");
+      resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+      );
+
+      let data = pixmap.data();
+      let mut last_ink = 0usize;
+      for x in 0..160usize {
+        for y in 0..100usize {
+          let idx = (y * 160 + x) * 4;
+          if data[idx] < 200 {
+            last_ink = last_ink.max(x);
+          }
+        }
+      }
+
+      let centroid_y = |x_range: std::ops::Range<usize>| -> f64 {
+        let mut sum_y = 0.0;
+        let mut count = 0.0;
+        for x in x_range {
+          for y in 0..100usize {
+            let idx = (y * 160 + x) * 4;
+            let darkness = (255.0 - f64::from(data[idx])) / 255.0;
+            if darkness > 0.1 {
+              sum_y += (y as f64) * darkness;
+              count += darkness;
+            }
+          }
+        }
+        assert!(
+          count > 0.0,
+          "expected visible ink pixels for {text:?} ({mode:?})"
+        );
+        sum_y / count
+      };
+
+      (centroid_y(0..split_x), centroid_y(split_x..160), last_ink)
+    };
+
+    let (usvg_sup_base, usvg_sup_y, usvg_sup_right) =
+      measure_run_centroids("X^{T}", TextRenderMode::UsvgExact);
+    let (browser_sup_base, browser_sup_y, browser_sup_right) =
+      measure_run_centroids("X^{T}", TextRenderMode::BrowserClean);
+    assert!(
+      usvg_sup_y < usvg_sup_base - 4.0 && browser_sup_y < browser_sup_base - 4.0,
+      "superscript 'T' must sit strictly above 'X': usvg=({usvg_sup_base:.2},{usvg_sup_y:.2}), browser=({browser_sup_base:.2},{browser_sup_y:.2})"
+    );
+    assert!(
+      usvg_sup_right.abs_diff(browser_sup_right) <= 2,
+      "UsvgExact ({usvg_sup_right}) and BrowserClean ({browser_sup_right}) right edges must match within 2px"
+    );
+
+    let (usvg_sub_base, usvg_sub_y, usvg_sub_right) =
+      measure_run_centroids("X_{2}", TextRenderMode::UsvgExact);
+    let (browser_sub_base, browser_sub_y, browser_sub_right) =
+      measure_run_centroids("X_{2}", TextRenderMode::BrowserClean);
+    assert!(
+      usvg_sub_y > usvg_sub_base + 3.0 && browser_sub_y > browser_sub_base + 3.0,
+      "subscript '2' must sit strictly below 'X': usvg=({usvg_sub_base:.2},{usvg_sub_y:.2}), browser=({browser_sub_base:.2},{browser_sub_y:.2})"
+    );
+    assert!(
+      usvg_sub_right.abs_diff(browser_sub_right) <= 2,
+      "UsvgExact ({usvg_sub_right}) and BrowserClean ({browser_sub_right}) right edges must match within 2px"
     );
   }
 }
