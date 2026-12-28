@@ -13,7 +13,7 @@
   irm https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.ps1 | iex
 
 .EXAMPLE
-  .\scripts\install.ps1 -Version v0.11.1 -InstallDir "$HOME\.local\bin"
+  .\scripts\install.ps1 -Version v0.11.2 -InstallDir "$HOME\.local\bin"
 #>
 [CmdletBinding()]
 param(

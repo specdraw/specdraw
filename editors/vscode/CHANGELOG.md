@@ -4,6 +4,8 @@ All notable changes to the `specdraw` VS Code / Cursor extension are documented 
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-28
+
 ### Added
 - MIT `LICENSE` and SIL OFL 1.1 `THIRD_PARTY_NOTICES.md` bundled directly in `.vsix` packages (eliminating `vsce` missing-license warning).
 - Marketplace / Open VSX manifest metadata (`homepage`, `bugs`, `galleryBanner`, `qna`).

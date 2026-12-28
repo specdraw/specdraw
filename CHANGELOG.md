@@ -6,10 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-28
+
 ### Added
 - Full-repository MIT license packaging compliance across `specdraw-core`, `specdraw-cli`, `editors/vscode`, `skills/specdraw`, Playground, and Desktop release bundles, accompanied by `THIRD_PARTY_NOTICES.md` (SIL OFL 1.1 bundled font notices).
 - Community health documentation (`CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, GitHub Issue & PR templates).
-- Native Linux ARM64 (`aarch64-unknown-linux-gnu`) CLI release artifact, Windows PowerShell installer (`scripts/install.ps1`), and Marketplace-ready VS Code extension metadata.
+- Native Linux ARM64 (`aarch64-unknown-linux-gnu`) CLI release artifact, Windows PowerShell installer (`scripts/install.ps1`), local source-build system installer (`scripts/install-local.sh` installing CLI, Desktop App, and Antigravity `agy` Skill), and Marketplace-ready VS Code extension metadata.
 - Additional zero-backend VS Code / Cursor commands (`specdraw.convertFormat`, `specdraw.importSource`, `specdraw.exportPng`) and Desktop Studio bilingual About / License dialog.
 
 ## [0.11.1] - 2026-12-28
@@ -69,7 +71,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Initial public multi-platform release of Pure-Rust `specdraw-core`, `specdraw-cli` (with stdio MCP server), `specdraw-studio` (Dioxus 0.7 Desktop App with native macOS `NSPasteboardTypePNG` clipboard and `0.0%` idle CPU), zero-backend WASM Playground, and open-source AI Agent Skill across 7 diagram kinds and 5 WCAG-AA themes.
 
-[Unreleased]: https://github.com/specdraw/specdraw/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/specdraw/specdraw/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/specdraw/specdraw/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/specdraw/specdraw/compare/v0.10.0...v0.11.1
 [0.10.0]: https://github.com/specdraw/specdraw/compare/v0.8.0...v0.10.0
 [0.8.0]: https://github.com/specdraw/specdraw/compare/v0.7.0...v0.8.0
