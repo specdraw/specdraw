@@ -1109,6 +1109,77 @@ impl StudioCtx {
     }
   }
 
+  pub fn do_auto_fix(mut self) {
+    let mut ctx = self;
+    let mut workspace = ctx.workspace;
+    let mut stage_size = ctx.stage_size;
+    let mut editor_draft = ctx.editor_draft;
+    let mut last_synced_source = ctx.last_synced_source;
+    let mut expanded_outline = ctx.expanded_outline;
+
+    let loc = ctx.cur_locale();
+    let res = workspace.write().auto_fix_document();
+    match res {
+      Ok(fixes) if !fixes.is_empty() => {
+        let (vw, vh) = *stage_size.peek();
+        let (next_cam, next_raw, next_outline) = {
+          let ws = workspace.read();
+          let cam = ViewportCamera::fit_stage(
+            f64::from(ws.rendered.width),
+            f64::from(ws.rendered.height),
+            vw,
+            vh,
+          );
+          (
+            cam,
+            ws.raw_source.clone(),
+            default_expanded_outline_ids(&ws.outline),
+          )
+        };
+        workspace.write().camera = next_cam;
+        editor_draft.set(next_raw.clone());
+        last_synced_source.set(next_raw);
+        expanded_outline.set(next_outline);
+        ctx.sync_camera_to_js(next_cam);
+        ctx.sync_peers_to_js(&workspace.read());
+        let first_desc = fixes
+          .first()
+          .map(|f| f.description.as_str())
+          .unwrap_or_default();
+        ctx.push_notice(
+          loc.t("Auto-Fix Applied", "自动修复已应用"),
+          if loc.is_zh() {
+            format!(
+              "已应用 {} 项安全修复（{first_desc}）；按 ⌘Z 可一键撤销。",
+              fixes.len()
+            )
+          } else {
+            format!(
+              "Applied {} safe fix(es) ({first_desc}). Press ⌘Z to undo.",
+              fixes.len()
+            )
+          },
+          NoticeLevel::Success,
+        );
+      }
+      Ok(_) => ctx.push_notice(
+        loc.t("No Auto-Fixes Needed", "无需自动修复"),
+        loc
+          .t(
+            "No safe automatic fixes apply to the current diagnostics.",
+            "当前告警暂无可自动应用的安全修复项。",
+          )
+          .to_owned(),
+        NoticeLevel::Info,
+      ),
+      Err(err) => ctx.push_notice(
+        loc.t("Auto-Fix Failed", "自动修复失败"),
+        err,
+        NoticeLevel::Error,
+      ),
+    }
+  }
+
   pub fn do_convert_flowchart_to_arch(mut self) {
     let mut ctx = self;
     let mut workspace = ctx.workspace;
@@ -2490,6 +2561,7 @@ impl StudioCtx {
           ctx.do_delete_entity(sel);
         }
       }
+      "cmd:auto-fix" => ctx.do_auto_fix(),
       "cmd:prune-orphans" => ctx.do_prune_orphans(),
       "cmd:reset-overrides" => ctx.do_reset_overrides(),
       _ => {}

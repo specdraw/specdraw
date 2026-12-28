@@ -66,18 +66,40 @@ pub(crate) fn LintTabBody() -> Element {
     .diagnostics
     .iter()
     .any(|d| d.code == DiagnosticCode::OrphanOverride);
+  let has_auto_fixable = report.diagnostics.iter().any(|d| {
+    matches!(
+      d.code,
+      DiagnosticCode::OrphanOverride
+        | DiagnosticCode::DuplicateEdge
+        | DiagnosticCode::AspectRatioOutOfRange
+    )
+  });
   let crossings = report.metrics.crossings.unwrap_or(0);
   drop(ws_read);
 
   rsx! {
                   div {
                     class: "studio-pane-stack",
-                    if has_orphan_warnings {
-                      Button {
-                        variant: ButtonVariant::Outline,
-                        size: ButtonSize::Xs,
-                        onclick: move |_| ctx.do_prune_orphans(),
-                        {locale.t("Prune Orphan Overrides", "清理孤立视觉覆写")}
+                    if has_auto_fixable || has_orphan_warnings {
+                      div {
+                        class: "flex items-center gap-1.5 flex-wrap",
+                        if has_auto_fixable {
+                          Button {
+                            variant: ButtonVariant::Primary,
+                            size: ButtonSize::Xs,
+                            "data-testid": "btn-lint-auto-fix",
+                            onclick: move |_| ctx.do_auto_fix(),
+                            {locale.t("Auto-Fix Safe Issues", "一键自动修复")}
+                          }
+                        }
+                        if has_orphan_warnings {
+                          Button {
+                            variant: ButtonVariant::Outline,
+                            size: ButtonSize::Xs,
+                            onclick: move |_| ctx.do_prune_orphans(),
+                            {locale.t("Prune Orphan Overrides", "清理孤立视觉覆写")}
+                          }
+                        }
                       }
                     }
                     if report.diagnostics.is_empty() {
