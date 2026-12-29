@@ -26,6 +26,8 @@ pub enum DroppedFileKind {
   Compose,
   /// Prisma Schema (`*.prisma`) routed through the Prisma -> ER importer.
   Prisma,
+  /// Kubernetes YAML/JSON manifest routed through the Kubernetes -> Arch/C4 importer.
+  Kubernetes,
   /// Any other extension not directly supported for drop-open.
   Unsupported,
 }
@@ -41,6 +43,7 @@ impl DroppedFileKind {
       Self::OpenApi => Some(ImportSourceFormat::OpenApi),
       Self::Compose => Some(ImportSourceFormat::Compose),
       Self::Prisma => Some(ImportSourceFormat::Prisma),
+      Self::Kubernetes => Some(ImportSourceFormat::Kubernetes),
       Self::IrDocument | Self::Unsupported => None,
     }
   }
@@ -101,6 +104,7 @@ pub fn classify_dropped_file_with_content(path: &Path, content: &str) -> Dropped
     Ok(ImportSourceFormat::OpenApi) => DroppedFileKind::OpenApi,
     Ok(ImportSourceFormat::Compose) => DroppedFileKind::Compose,
     Ok(ImportSourceFormat::Prisma) => DroppedFileKind::Prisma,
+    Ok(ImportSourceFormat::Kubernetes) => DroppedFileKind::Kubernetes,
     Ok(ImportSourceFormat::Cargo) => DroppedFileKind::Cargo,
     Ok(ImportSourceFormat::Sql) => DroppedFileKind::Sql,
     Ok(ImportSourceFormat::Mermaid) => DroppedFileKind::Mermaid,
@@ -346,6 +350,13 @@ mod tests {
         r#"{"packages":[],"workspace_members":[],"version":1}"#
       ),
       DroppedFileKind::Cargo
+    );
+    assert_eq!(
+      classify_dropped_file_with_content(
+        Path::new("/tmp/deploy.yaml"),
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n"
+      ),
+      DroppedFileKind::Kubernetes
     );
     assert_eq!(
       classify_dropped_file_with_content(

@@ -71,7 +71,8 @@ export type WasmImportFormat =
   | 'cargo'
   | 'openapi'
   | 'compose'
-  | 'prisma';
+  | 'prisma'
+  | 'k8s';
 
 export type WasmImportTargetKind = 'auto' | 'arch' | 'c4' | 'sequence';
 
@@ -208,6 +209,7 @@ const IMPORT_FORMAT_CODE: Record<WasmImportFormat, number> = {
   openapi: 4,
   compose: 5,
   prisma: 6,
+  k8s: 7,
 };
 
 const WASM_IMPORT_FLAG_ENHANCE = 1 << 0;

@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
+use crate::import::ImportSourceFormat;
 use crate::ir::{
   Diagram, DiagramKind, Document, MindmapNode, SeqEvent, ThemePreset, deterministic_edge_key,
 };
@@ -921,6 +922,132 @@ pub fn diff_removed_document(old_doc: &Document) -> DiagramDiff {
     edges,
     counts,
   }
+}
+
+/// Augments a topology [`DiagramDiff`] with source-level breaking-contract deltas
+/// that may be folded inside compact `arch`/`c4` visual summaries (for example,
+/// Kubernetes `Service` port removals/changes or service-type downgrades).
+pub fn augment_source_diff(
+  source_format: ImportSourceFormat,
+  old_raw: &str,
+  new_raw: &str,
+  diff: &mut DiagramDiff,
+) {
+  if source_format == ImportSourceFormat::Kubernetes {
+    augment_k8s_source_diff(old_raw, new_raw, diff);
+  }
+}
+
+fn augment_k8s_source_diff(old_raw: &str, new_raw: &str, diff: &mut DiagramDiff) {
+  let Ok(old_contracts) = crate::import::k8s::extract_k8s_service_contracts(old_raw) else {
+    return;
+  };
+  let Ok(new_contracts) = crate::import::k8s::extract_k8s_service_contracts(new_raw) else {
+    return;
+  };
+
+  let mut any_added = false;
+  for (node_id, old_svc) in &old_contracts {
+    let Some(new_svc) = new_contracts.get(node_id) else {
+      // Removed services are already counted as breaking in `diff.nodes.removed`.
+      continue;
+    };
+
+    let mut extra_changes: Vec<FieldChange> = Vec::new();
+    if old_svc.service_type != new_svc.service_type {
+      extra_changes.push(FieldChange {
+        field: "k8s.service.type".to_owned(),
+        before: Some(old_svc.service_type.clone()),
+        after: Some(new_svc.service_type.clone()),
+        breaking: true,
+      });
+    }
+
+    let mut port_keys: BTreeSet<&str> = BTreeSet::new();
+    for k in old_svc.ports.keys() {
+      port_keys.insert(k.as_str());
+    }
+    for k in new_svc.ports.keys() {
+      port_keys.insert(k.as_str());
+    }
+    for key in port_keys {
+      let before = old_svc.ports.get(key).map(String::as_str);
+      let after = new_svc.ports.get(key).map(String::as_str);
+      if before != after {
+        // Removing or changing any existing service port is breaking; purely adding a new port is not.
+        let breaking = before.is_some();
+        extra_changes.push(FieldChange {
+          field: format!("k8s.port.{key}"),
+          before: before.map(ToOwned::to_owned),
+          after: after.map(ToOwned::to_owned),
+          breaking,
+        });
+      }
+    }
+
+    if !extra_changes.is_empty() {
+      any_added = true;
+      upsert_node_field_changes(diff, node_id, &new_svc.label, extra_changes);
+    }
+  }
+
+  if any_added {
+    recompute_diff_summary(diff);
+  }
+}
+
+fn upsert_node_field_changes(
+  diff: &mut DiagramDiff,
+  node_id: &str,
+  label: &str,
+  extra: Vec<FieldChange>,
+) {
+  if let Some(existing) = diff.nodes.modified.iter_mut().find(|m| m.id == node_id) {
+    for ch in extra {
+      if !existing.changes.iter().any(|c| c.field == ch.field) {
+        existing.breaking |= ch.breaking;
+        existing.changes.push(ch);
+      }
+    }
+  } else {
+    let breaking = extra.iter().any(|c| c.breaking);
+    diff.nodes.modified.push(ModifiedEntity {
+      id: node_id.to_owned(),
+      label: label.to_owned(),
+      changes: extra,
+      breaking,
+    });
+    diff.nodes.modified.sort_by(|a, b| a.id.cmp(&b.id));
+  }
+}
+
+fn recompute_diff_summary(diff: &mut DiagramDiff) {
+  let mut breaking_changes = 0usize;
+  if diff.kind_changed {
+    breaking_changes += 1;
+  }
+  breaking_changes += diff.nodes.removed.len();
+  breaking_changes += diff.edges.removed.len();
+  breaking_changes += diff.nodes.modified.iter().filter(|m| m.breaking).count();
+  breaking_changes += diff.edges.modified.iter().filter(|m| m.breaking).count();
+
+  diff.counts.groups_added = diff.groups.added.len();
+  diff.counts.groups_removed = diff.groups.removed.len();
+  diff.counts.groups_modified = diff.groups.modified.len();
+  diff.counts.nodes_added = diff.nodes.added.len();
+  diff.counts.nodes_removed = diff.nodes.removed.len();
+  diff.counts.nodes_modified = diff.nodes.modified.len();
+  diff.counts.edges_added = diff.edges.added.len();
+  diff.counts.edges_removed = diff.edges.removed.len();
+  diff.counts.edges_modified = diff.edges.modified.len();
+  diff.counts.breaking_changes = breaking_changes;
+
+  diff.has_breaking = breaking_changes > 0;
+  diff.has_changes = diff.kind_changed
+    || !diff.meta_changes.is_empty()
+    || !diff.groups.is_empty()
+    || !diff.nodes.is_empty()
+    || !diff.edges.is_empty();
 }
 
 fn push_meta_change(

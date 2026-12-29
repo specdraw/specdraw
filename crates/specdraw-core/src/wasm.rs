@@ -329,7 +329,7 @@ pub unsafe extern "C" fn wasm_convert_format(ptr: *const u8, len: usize, to_json
 
 /// Converts an external diagram/schema/code source into canonical `.specdraw.yaml` JSON.
 ///
-/// - `format_code`: `0` = `auto`, `1` = `mermaid`, `2` = `sql`, `3` = `cargo`, `4` = `openapi`, `5` = `compose`, `6` = `prisma`.
+/// - `format_code`: `0` = `auto`, `1` = `mermaid`, `2` = `sql`, `3` = `cargo`, `4` = `openapi`, `5` = `compose`, `6` = `prisma`, `7` = `k8s`.
 /// - `flags`: bit 0 = `enhance`, bit 1 = `arch`, bit 2 = `c4`, bit 3 = `sequence`.
 ///
 /// # Safety
@@ -430,6 +430,7 @@ pub fn import_source_json_payload(input: &str, format_code: u32, flags: u32) -> 
     4 => ImportFormat::OpenApi,
     5 => ImportFormat::Compose,
     6 => ImportFormat::Prisma,
+    7 => ImportFormat::Kubernetes,
     other => {
       let payload = WasmUnifiedImportResult {
         ok: false,
@@ -1234,5 +1235,29 @@ mod tests {
     );
     assert!(!bad_theme_ok);
     assert!(bad_theme_json.contains("unsupported theme preset"));
+  }
+
+  #[test]
+  fn wasm_import_source_supports_k8s_format_code_and_auto() {
+    let k8s_yaml = include_str!("../../../fixtures/k8s/cloud-ai-platform.k8s.yaml");
+    for fmt_code in [0u32, 7u32] {
+      let (ok, payload) = import_source_json_payload(k8s_yaml, fmt_code, WASM_IMPORT_FLAG_ENHANCE);
+      assert!(ok, "k8s wasm import failed (code {fmt_code}): {payload}");
+      let val: serde_json::Value = serde_json::from_str(&payload).expect("valid json");
+      assert_eq!(val["source_format"], "k8s");
+      assert!(
+        val["yaml"]
+          .as_str()
+          .is_some_and(|y| y.contains("Namespace: app"))
+      );
+    }
+    let (ok_c4, payload_c4) = import_source_json_payload(k8s_yaml, 7, WASM_IMPORT_FLAG_AS_C4);
+    assert!(ok_c4, "k8s c4 wasm import failed: {payload_c4}");
+    let val_c4: serde_json::Value = serde_json::from_str(&payload_c4).expect("valid c4 json");
+    assert!(
+      val_c4["yaml"]
+        .as_str()
+        .is_some_and(|y| y.contains("kind: c4"))
+    );
   }
 }

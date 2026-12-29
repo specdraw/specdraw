@@ -1,9 +1,10 @@
 //! One-way importers converting external diagram, schema, and code formats into
-//! canonical IR v0.1 (`mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`)
+//! canonical IR v0.1 (`mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`, `k8s`)
 //! with deterministic auto-detection (`--from auto`).
 
 pub mod cargo;
 pub mod compose;
+pub mod k8s;
 pub mod mermaid;
 pub mod openapi;
 pub mod prisma;
@@ -19,6 +20,7 @@ use crate::ir::{DiagramKind, Document, ThemePreset};
 
 pub use cargo::import_cargo;
 pub use compose::import_compose;
+pub use k8s::import_k8s;
 pub use mermaid::{
   MermaidImportOptions, MermaidImportResult, MermaidKind, import_mermaid, warning_code_histogram,
 };
@@ -65,9 +67,9 @@ pub enum ImportError {
 fn format_unrecognized_error(hint: Option<&str>) -> String {
   match hint {
     Some(detail) => format!(
-      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi|compose|prisma` explicitly"
+      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s` explicitly"
     ),
-    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, or Prisma Schema (pass `--from mermaid|sql|cargo|openapi|compose|prisma` explicitly)".to_owned(),
+    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, or Kubernetes YAML/JSON (pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s` explicitly)".to_owned(),
   }
 }
 
@@ -82,17 +84,20 @@ pub enum ImportSourceFormat {
   OpenApi,
   Compose,
   Prisma,
+  #[serde(rename = "k8s")]
+  Kubernetes,
 }
 
 impl ImportSourceFormat {
   /// All concrete external import formats supported by SpecDraw.
-  pub const ALL: [Self; 6] = [
+  pub const ALL: [Self; 7] = [
     Self::Mermaid,
     Self::Sql,
     Self::Cargo,
     Self::OpenApi,
     Self::Compose,
     Self::Prisma,
+    Self::Kubernetes,
   ];
 
   /// Canonical lowercase CLI/MCP identifier.
@@ -105,6 +110,7 @@ impl ImportSourceFormat {
       Self::OpenApi => "openapi",
       Self::Compose => "compose",
       Self::Prisma => "prisma",
+      Self::Kubernetes => "k8s",
     }
   }
 
@@ -118,6 +124,7 @@ impl ImportSourceFormat {
       Self::OpenApi => "OpenAPI 3.x",
       Self::Compose => "Docker Compose",
       Self::Prisma => "Prisma Schema",
+      Self::Kubernetes => "Kubernetes",
     }
   }
 
@@ -131,6 +138,7 @@ impl ImportSourceFormat {
       "openapi" | "oas" | "swagger" => Some(Self::OpenApi),
       "compose" | "docker-compose" | "docker_compose" => Some(Self::Compose),
       "prisma" | "prisma-schema" | "prisma_schema" => Some(Self::Prisma),
+      "k8s" | "kubernetes" | "kube" => Some(Self::Kubernetes),
       _ => None,
     }
   }
@@ -149,6 +157,8 @@ pub enum ImportFormat {
   OpenApi,
   Compose,
   Prisma,
+  #[serde(rename = "k8s")]
+  Kubernetes,
 }
 
 impl ImportFormat {
@@ -163,10 +173,11 @@ impl ImportFormat {
       Self::OpenApi => "openapi",
       Self::Compose => "compose",
       Self::Prisma => "prisma",
+      Self::Kubernetes => "k8s",
     }
   }
 
-  /// Parses `--from` values (`auto`, `mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`).
+  /// Parses `--from` values (`auto`, `mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`, `k8s`).
   #[must_use]
   pub fn parse(raw: &str) -> Option<Self> {
     if raw.trim().eq_ignore_ascii_case("auto") {
@@ -185,6 +196,7 @@ impl From<ImportSourceFormat> for ImportFormat {
       ImportSourceFormat::OpenApi => Self::OpenApi,
       ImportSourceFormat::Compose => Self::Compose,
       ImportSourceFormat::Prisma => Self::Prisma,
+      ImportSourceFormat::Kubernetes => Self::Kubernetes,
     }
   }
 }
@@ -282,7 +294,10 @@ pub fn detect_import_format(
     return detect_json_format(trimmed);
   }
 
-  // 3. YAML OpenAPI 3.x / Swagger 2.0, Docker Compose, or SpecDraw IR YAML.
+  // 3. YAML OpenAPI 3.x / Swagger 2.0, Kubernetes, Docker Compose, or SpecDraw IR YAML.
+  if k8s::looks_like_k8s_manifest(trimmed) {
+    return Ok(ImportSourceFormat::Kubernetes);
+  }
   if let Some(yaml_res) = detect_yaml_format(trimmed) {
     return yaml_res;
   }
@@ -322,6 +337,7 @@ pub fn import_source(input: &str, options: &ImportOptions) -> Result<ImportResul
     ImportFormat::OpenApi => ImportSourceFormat::OpenApi,
     ImportFormat::Compose => ImportSourceFormat::Compose,
     ImportFormat::Prisma => ImportSourceFormat::Prisma,
+    ImportFormat::Kubernetes => ImportSourceFormat::Kubernetes,
   };
 
   let mut result = match source_format {
@@ -331,6 +347,7 @@ pub fn import_source(input: &str, options: &ImportOptions) -> Result<ImportResul
     ImportSourceFormat::OpenApi => openapi::import_openapi(input, options)?,
     ImportSourceFormat::Compose => compose::import_compose(input, options)?,
     ImportSourceFormat::Prisma => prisma::import_prisma(input, options)?,
+    ImportSourceFormat::Kubernetes => k8s::import_k8s(input, options)?,
   };
 
   if options.enhance {
@@ -426,8 +443,14 @@ fn detect_json_format(trimmed: &str) -> Result<ImportSourceFormat, ImportError> 
     });
   }
 
+  if k8s::looks_like_k8s_manifest(trimmed) {
+    return Ok(ImportSourceFormat::Kubernetes);
+  }
+
   Err(ImportError::UnrecognizedFormat {
-    hint: Some("JSON object is neither OpenAPI 3.x nor `cargo metadata` output".to_owned()),
+    hint: Some(
+      "JSON object is neither OpenAPI 3.x, `cargo metadata`, nor Kubernetes manifest".to_owned(),
+    ),
   })
 }
 
@@ -802,6 +825,19 @@ mod tests {
       detect_import_format(prisma_src, None).expect("detect prisma schema"),
       ImportSourceFormat::Prisma
     );
+
+    // 7. Kubernetes YAML and JSON
+    let k8s_yaml =
+      "apiVersion: v1\nkind: Service\nmetadata:\n  name: api\nspec:\n  ports:\n    - port: 80\n";
+    assert_eq!(
+      detect_import_format(k8s_yaml, Some("deploy.yaml")).expect("detect k8s yaml"),
+      ImportSourceFormat::Kubernetes
+    );
+    let k8s_json = r#"{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web"}}"#;
+    assert_eq!(
+      detect_import_format(k8s_json, Some("deploy.json")).expect("detect k8s json"),
+      ImportSourceFormat::Kubernetes
+    );
   }
 
   #[test]
@@ -907,6 +943,11 @@ mod tests {
       Some(ImportFormat::Compose)
     );
     assert_eq!(ImportFormat::parse("prisma"), Some(ImportFormat::Prisma));
+    assert_eq!(ImportFormat::parse("k8s"), Some(ImportFormat::Kubernetes));
+    assert_eq!(
+      ImportFormat::parse("kubernetes"),
+      Some(ImportFormat::Kubernetes)
+    );
     assert_eq!(ImportFormat::parse("graphviz"), None);
 
     assert_eq!(

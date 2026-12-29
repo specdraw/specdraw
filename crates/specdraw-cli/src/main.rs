@@ -267,18 +267,18 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
+          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
-          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma)",
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s)",
         )?;
         from_fmt = ImportFormat::parse(val).ok_or_else(|| {
           format!(
-            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, or prisma"
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, or k8s"
           )
         })?;
       }
@@ -1504,7 +1504,13 @@ fn load_document_for_diff(
   path_arg: &str,
   from_fmt: Option<ImportFormat>,
   target_kind: ImportTargetKind,
-) -> Result<Document, String> {
+) -> Result<
+  (
+    Document,
+    Option<(specdraw_core::import::ImportSourceFormat, String)>,
+  ),
+  String,
+> {
   let raw = read_input(path_arg)?;
   if let Some(from) = from_fmt {
     let opts = ImportOptions {
@@ -1515,9 +1521,10 @@ fn load_document_for_diff(
     };
     let imported =
       import_source(&raw, &opts).map_err(|e| format!("import '{path_arg}' failed: {e}"))?;
-    return Ok(imported.document);
+    return Ok((imported.document, Some((imported.source_format, raw))));
   }
-  Document::parse(&raw).map_err(|e| format!("failed parsing IR '{path_arg}': {e}"))
+  let doc = Document::parse(&raw).map_err(|e| format!("failed parsing IR '{path_arg}': {e}"))?;
+  Ok((doc, None))
 }
 
 fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
@@ -1541,7 +1548,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
+          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1578,11 +1585,11 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
-          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma)",
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s)",
         )?;
         let parsed = ImportFormat::parse(val).ok_or_else(|| {
           format!(
-            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, or prisma"
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, or k8s"
           )
         })?;
         from_fmt = Some(parsed);
@@ -1692,9 +1699,14 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     return Err("diff cannot read both <OLD> and <NEW> from stdin (`-`)".to_owned());
   }
 
-  let old_doc = load_document_for_diff(&positionals[0], from_fmt, target_kind)?;
-  let new_doc = load_document_for_diff(&positionals[1], from_fmt, target_kind)?;
-  let diff = diff_documents(&old_doc, &new_doc);
+  let (old_doc, old_ext) = load_document_for_diff(&positionals[0], from_fmt, target_kind)?;
+  let (new_doc, new_ext) = load_document_for_diff(&positionals[1], from_fmt, target_kind)?;
+  let mut diff = diff_documents(&old_doc, &new_doc);
+  if let (Some((old_fmt, old_raw)), Some((new_fmt, new_raw))) = (old_ext, new_ext)
+    && old_fmt == new_fmt
+  {
+    specdraw_core::diff::augment_source_diff(new_fmt, &old_raw, &new_raw, &mut diff);
+  }
 
   let project_cfg = load_project_config(
     config_path.as_deref(),
@@ -2080,6 +2092,57 @@ mod tests {
       prisma_rep.ok && prisma_rep.warning_count == 0,
       "imported prisma failed strict lint: {:?}",
       prisma_rep.diagnostics
+    );
+
+    let k8s_path = tmp_dir.join("cloud-ai-platform.k8s.yaml");
+    let k8s_raw = include_str!("../../../fixtures/k8s/cloud-ai-platform.k8s.yaml");
+    fs::write(&k8s_path, k8s_raw).expect("write k8s");
+    for (to_arg, expected_kind) in [("arch", DiagramKind::Arch), ("c4", DiagramKind::C4)] {
+      let out_yaml = tmp_dir.join(format!("k8s-{to_arg}.specdraw.yaml"));
+      let code = run(&[
+        "import".into(),
+        k8s_path.display().to_string(),
+        "--to".into(),
+        to_arg.into(),
+        "--strict".into(),
+        "--out".into(),
+        out_yaml.display().to_string(),
+      ])
+      .unwrap_or_else(|e| panic!("cli import k8s --to {to_arg} failed: {e}"));
+      assert_eq!(code, ExitCode::SUCCESS);
+      let doc = Document::from_yaml(&fs::read_to_string(&out_yaml).expect("read k8s yaml"))
+        .expect("parse k8s yaml");
+      assert_eq!(doc.kind(), expected_kind);
+      let rep = engine.validate(&doc);
+      assert!(
+        rep.ok && rep.warning_count == 0,
+        "imported k8s ({to_arg}) failed strict lint: {:?}",
+        rep.diagnostics
+      );
+    }
+
+    // Verify 2-file `specdraw diff --from k8s --fail-on-breaking` catches Service port changes.
+    let k8s_mut_path = tmp_dir.join("cloud-ai-platform-mut.k8s.yaml");
+    let k8s_mut = k8s_raw.replacen(
+      "port: 80\n      targetPort: 8080",
+      "port: 8081\n      targetPort: 8080",
+      1,
+    );
+    fs::write(&k8s_mut_path, &k8s_mut).expect("write mutated k8s");
+    let diff_code = run(&[
+      "diff".into(),
+      k8s_path.display().to_string(),
+      k8s_mut_path.display().to_string(),
+      "--from".into(),
+      "k8s".into(),
+      "--fail-on-breaking".into(),
+      "--json".into(),
+    ])
+    .expect("cli diff k8s");
+    assert_eq!(
+      diff_code,
+      ExitCode::FAILURE,
+      "K8s service port change must exit non-zero under --fail-on-breaking"
     );
 
     let _ = fs::remove_dir_all(&tmp_dir);

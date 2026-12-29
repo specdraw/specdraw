@@ -21,7 +21,7 @@ pub mod theme;
 pub mod wasm;
 
 pub use convert::convert_flowchart_to_arch;
-pub use diff::{DiagramDiff, DiffSvgOutput, diff_documents, render_diff_svg};
+pub use diff::{DiagramDiff, DiffSvgOutput, augment_source_diff, diff_documents, render_diff_svg};
 
 /// Canonical IR specification version supported by this crate.
 pub const IR_VERSION: &str = "0.1";

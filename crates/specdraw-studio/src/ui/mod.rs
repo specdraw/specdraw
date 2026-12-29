@@ -56,6 +56,8 @@ pub(crate) const IMPORT_SAMPLE_COMPOSE: &str =
   include_str!("../../../../fixtures/compose/cloud-ai-stack.compose.yaml");
 pub(crate) const IMPORT_SAMPLE_PRISMA: &str =
   include_str!("../../../../fixtures/prisma/saas-billing.prisma");
+pub(crate) const IMPORT_SAMPLE_K8S: &str =
+  include_str!("../../../../fixtures/k8s/cloud-ai-platform.k8s.yaml");
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasContextMenuState {

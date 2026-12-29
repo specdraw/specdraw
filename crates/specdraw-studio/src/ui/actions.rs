@@ -3101,7 +3101,8 @@ impl StudioCtx {
       | DroppedFileKind::Cargo
       | DroppedFileKind::OpenApi
       | DroppedFileKind::Compose
-      | DroppedFileKind::Prisma => {
+      | DroppedFileKind::Prisma
+      | DroppedFileKind::Kubernetes => {
         ctx.request_replace_action(PendingReplaceAction::ImportExternalPath(path));
       }
       DroppedFileKind::Unsupported => {
@@ -3110,12 +3111,12 @@ impl StudioCtx {
           loc.t("Unsupported File", "不支持的文件类型"),
           if loc.is_zh() {
             format!(
-              "请拖入 .specdraw.yaml / .json / .specdraw、.mmd、.sql、.prisma、compose.yaml、Cargo.toml 或 OpenAPI 文件（当前为 {}）。",
+              "请拖入 .specdraw.yaml / .json / .specdraw、.mmd、.sql、.prisma、compose.yaml、Kubernetes 清单、Cargo.toml 或 OpenAPI 文件（当前为 {}）。",
               format_recent_label(&path)
             )
           } else {
             format!(
-              "Drop a .specdraw.yaml/.json/.specdraw diagram or a .mmd, .sql, .prisma, compose.yaml, Cargo.toml, or OpenAPI file (got {}).",
+              "Drop a .specdraw.yaml/.json/.specdraw diagram or a .mmd, .sql, .prisma, compose.yaml, Kubernetes YAML/JSON, Cargo.toml, or OpenAPI file (got {}).",
               format_recent_label(&path)
             )
           },

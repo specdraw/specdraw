@@ -1421,7 +1421,8 @@ async function loadLocalFile(file) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 5, closeDialog: false });
     } else if (
       !lower.includes('.specdraw') &&
-      (/^\s*(?:openapi|services)\s*:/m.test(text) || /^\s*\{\s*"openapi"\s*:/.test(text) || /^\s*\{\s*"packages"\s*:/.test(text))
+      (/^\s*(?:openapi|services|apiVersion)\s*:/m.test(text) ||
+        /^\s*\{\s*"(?:openapi|packages|apiVersion)"\s*:/.test(text))
     ) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 0, closeDialog: false });
     } else {
@@ -1506,6 +1507,7 @@ const sampleBindings = [
   ['mmd-sample-sql', 'sql'],
   ['mmd-sample-prisma', 'prisma'],
   ['mmd-sample-compose', 'compose'],
+  ['mmd-sample-k8s', 'k8s'],
   ['mmd-sample-cargo', 'cargo'],
   ['mmd-sample-openapi', 'openapi'],
 ];

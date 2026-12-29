@@ -14,9 +14,13 @@ use std::process::Command;
 
 use serde::Serialize;
 use specdraw_core::diff::{
-  DiagramDiff, diff_added_document, diff_documents, diff_removed_document, render_diff_svg,
+  DiagramDiff, augment_source_diff, diff_added_document, diff_documents, diff_removed_document,
+  render_diff_svg,
 };
-use specdraw_core::import::{ImportFormat, ImportOptions, ImportTargetKind, import_source};
+use specdraw_core::import::k8s::looks_like_k8s_manifest;
+use specdraw_core::import::{
+  ImportFormat, ImportOptions, ImportSourceFormat, ImportTargetKind, import_source,
+};
 use specdraw_core::ir::{Document, ThemePreset};
 use specdraw_core::render::Engine;
 
@@ -110,6 +114,7 @@ impl SourceKind {
       Self::External(ImportFormat::OpenApi) => "openapi",
       Self::External(ImportFormat::Cargo) => "cargo",
       Self::External(ImportFormat::Mermaid) => "mermaid",
+      Self::External(ImportFormat::Kubernetes) => "k8s",
       Self::External(ImportFormat::Auto) => "auto",
     }
   }
@@ -388,6 +393,9 @@ fn detect_source_kind(
     return Some(SourceKind::External(ImportFormat::Mermaid));
   }
   if lower.ends_with(".yaml") || lower.ends_with(".yml") || lower.ends_with(".json") {
+    if looks_like_k8s_manifest(sample_content) {
+      return Some(SourceKind::External(ImportFormat::Kubernetes));
+    }
     let name_hint = file_name.contains("openapi") || file_name.contains("swagger");
     if (name_hint || looks_like_openapi(sample_content)) && looks_like_openapi(sample_content) {
       return Some(SourceKind::External(ImportFormat::OpenApi));
@@ -401,11 +409,11 @@ fn parse_snapshot_to_doc(
   raw: &str,
   rel_path: &str,
   target_kind: ImportTargetKind,
-) -> Result<Document, String> {
+) -> Result<(Document, Option<ImportSourceFormat>), String> {
   match kind {
-    SourceKind::SpecDrawIr => {
-      Document::parse(raw).map_err(|e| format!("failed parsing IR '{rel_path}': {e}"))
-    }
+    SourceKind::SpecDrawIr => Document::parse(raw)
+      .map(|doc| (doc, None))
+      .map_err(|e| format!("failed parsing IR '{rel_path}': {e}")),
     SourceKind::External(from) => {
       let opts = ImportOptions {
         from,
@@ -415,7 +423,7 @@ fn parse_snapshot_to_doc(
       };
       let imported =
         import_source(raw, &opts).map_err(|e| format!("failed importing '{rel_path}': {e}"))?;
-      Ok(imported.document)
+      Ok((imported.document, Some(imported.source_format)))
     }
   }
 }
@@ -489,9 +497,14 @@ pub(crate) fn run_git_diff(
 
     match (old_raw, new_raw) {
       (Some(old_text), Some(new_text)) => {
-        let old_doc = parse_snapshot_to_doc(source_kind, &old_text, old_rel, opts.target_kind)?;
-        let new_doc = parse_snapshot_to_doc(source_kind, &new_text, &item.path, opts.target_kind)?;
-        let diff = diff_documents(&old_doc, &new_doc);
+        let (old_doc, old_fmt) =
+          parse_snapshot_to_doc(source_kind, &old_text, old_rel, opts.target_kind)?;
+        let (new_doc, new_fmt) =
+          parse_snapshot_to_doc(source_kind, &new_text, &item.path, opts.target_kind)?;
+        let mut diff = diff_documents(&old_doc, &new_doc);
+        if let Some(src_fmt) = new_fmt.or(old_fmt) {
+          augment_source_diff(src_fmt, &old_text, &new_text, &mut diff);
+        }
         let summary_text = diff.format_text();
         let has_changes = diff.has_changes;
         let has_breaking = diff.has_breaking;
@@ -521,7 +534,8 @@ pub(crate) fn run_git_diff(
         }
       }
       (None, Some(new_text)) => {
-        let new_doc = parse_snapshot_to_doc(source_kind, &new_text, &item.path, opts.target_kind)?;
+        let (new_doc, _) =
+          parse_snapshot_to_doc(source_kind, &new_text, &item.path, opts.target_kind)?;
         let diff = diff_added_document(&new_doc);
         let summary_text = diff.format_text();
         let has_changes = diff.has_changes;
@@ -544,7 +558,8 @@ pub(crate) fn run_git_diff(
         }
       }
       (Some(old_text), None) => {
-        let old_doc = parse_snapshot_to_doc(source_kind, &old_text, old_rel, opts.target_kind)?;
+        let (old_doc, _) =
+          parse_snapshot_to_doc(source_kind, &old_text, old_rel, opts.target_kind)?;
         let diff = diff_removed_document(&old_doc);
         let summary_text = diff.format_text();
         entries.push(GitFileDiffEntry {
@@ -851,6 +866,14 @@ mod tests {
       Some(SourceKind::External(ImportFormat::OpenApi))
     );
     assert_eq!(
+      detect_source_kind(
+        "deploy/k8s/platform.yaml",
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n",
+        None
+      ),
+      Some(SourceKind::External(ImportFormat::Kubernetes))
+    );
+    assert_eq!(
       detect_source_kind(".github/workflows/ci.yml", "name: CI\non: push", None),
       None
     );
@@ -870,5 +893,65 @@ mod tests {
     assert_eq!(parsed[1].path, "db/new.sql");
     assert_eq!(parsed[2].status_code, "A");
     assert_eq!(parsed[2].path, "prisma/schema.prisma");
+  }
+
+  #[test]
+  fn git_diff_detects_k8s_service_removal_and_port_change_as_breaking() {
+    let unique = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_nanos())
+      .unwrap_or(0);
+    let repo = std::env::temp_dir().join(format!("specdraw-git-k8s-test-{unique}"));
+    let _ = fs::remove_dir_all(&repo);
+    fs::create_dir_all(repo.join("k8s")).expect("mkdir k8s");
+
+    let run_ok = |args: &[&str]| {
+      run_git(&repo, args).unwrap_or_else(|e| panic!("git {:?} failed: {e}", args));
+    };
+    run_ok(&["init", "-b", "main"]);
+    run_ok(&["config", "user.name", "SpecDraw Test"]);
+    run_ok(&["config", "user.email", "test@specdraw.dev"]);
+
+    let base_k8s = include_str!("../../../fixtures/k8s/cloud-ai-platform.k8s.yaml");
+    fs::write(repo.join("k8s/platform.yaml"), base_k8s).expect("write base k8s");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "init k8s"]);
+
+    // Commit 2: change `api-svc` port 80 -> 8081 (breaking port change).
+    let changed_port = base_k8s.replacen(
+      "port: 80\n      targetPort: 8080",
+      "port: 8081\n      targetPort: 8080",
+      1,
+    );
+    assert_ne!(changed_port, base_k8s);
+    fs::write(repo.join("k8s/platform.yaml"), &changed_port).expect("write mutated k8s");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "change api-svc port"]);
+
+    let report = run_git_diff(
+      &GitDiffOptions {
+        range: "HEAD~1..HEAD".to_owned(),
+        repo_dir: Some(repo.clone()),
+        path_filters: Vec::new(),
+        from_fmt: None,
+        target_kind: ImportTargetKind::Auto,
+        render_svg_file: None,
+        render_svg_dir: None,
+        theme: None,
+      },
+      || Ok(Engine::bundled()),
+    )
+    .expect("run k8s git diff");
+
+    assert!(report.has_changes);
+    assert!(
+      report.has_breaking,
+      "changing K8s service port must trigger breaking change in git diff: {report:?}"
+    );
+    assert_eq!(report.files.len(), 1);
+    assert_eq!(report.files[0].source_kind, "k8s");
+    assert!(report.files[0].summary_text.contains("k8s.port.http"));
+
+    let _ = fs::remove_dir_all(&repo);
   }
 }

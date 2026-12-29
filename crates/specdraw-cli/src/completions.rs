@@ -93,7 +93,7 @@ _specdraw_completions() {
       return 0
       ;;
     --from)
-      COMPREPLY=( $(compgen -W "auto mermaid sql cargo openapi compose prisma" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "auto mermaid sql cargo openapi compose prisma k8s" -- "${cur}") )
       return 0
       ;;
     --to)
@@ -228,7 +228,7 @@ _specdraw() {
       ;;
     import)
       _arguments \
-        '--from[Source syntax]:format:(auto mermaid sql cargo openapi compose prisma)' \
+        '--from[Source syntax]:format:(auto mermaid sql cargo openapi compose prisma k8s)' \
         '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
         '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
         '(-o --out)'{-o,--out}'[Output file]:file:_files' \
@@ -278,7 +278,7 @@ _specdraw() {
       _arguments \
         '--git[Compare Git revision range (e.g. main..HEAD)]:range:' \
         '--repo[Git repository directory]:dir:_directories' \
-        '--from[External source syntax]:format:(auto mermaid sql cargo openapi compose prisma)' \
+        '--from[External source syntax]:format:(auto mermaid sql cargo openapi compose prisma k8s)' \
         '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
         '--render-svg[Write highlighted diff SVG]:file:_files' \
         '--render-svg-dir[Directory for multi-file diff SVGs]:dir:_directories' \
@@ -377,7 +377,7 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a mcp 
 complete -c specdraw -n "__fish_seen_subcommand_from init schema" -s k -l kind -x -a "$specdraw_kinds"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt" -s f -l format -x -a "yaml json"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt schema" -s o -l out -r
-complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l from -x -a "auto mermaid sql cargo openapi compose prisma"
+complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l from -x -a "auto mermaid sql cargo openapi compose prisma k8s"
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l to -x -a "auto arch c4 sequence er"
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -s t -l theme -x -a "$specdraw_theme_presets"
 complete -c specdraw -n "__fish_seen_subcommand_from diff" -l git -x -d "Compare Git revision range (e.g. main..HEAD)"
@@ -432,7 +432,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     { $_ -in @('--themes', '-t') } { $themes; break }
     '--format' { @('yaml', 'json'); break }
     '--formats' { @('svg', 'png', 'pdf', 'pptx', 'svg,png', 'svg,png,pdf', 'svg,png,pdf,pptx'); break }
-    '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma'); break }
+    '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', 'k8s'); break }
     '--to' { if ($tokens[1] -eq 'import') { @('auto', 'arch', 'c4', 'sequence', 'er') } else { @('arch') }; break }
     '--embed' { @('picture', 'dioxuspress', 'markdown'); break }
     default {
