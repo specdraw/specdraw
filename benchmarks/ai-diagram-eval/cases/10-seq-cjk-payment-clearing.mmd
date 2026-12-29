@@ -1,0 +1,41 @@
+sequenceDiagram
+  autonumber
+  actor buyer as 海外消费者
+  participant gw as 支付统一网关
+  participant pay as 支付编排核心
+  participant fx as 实时汇率报价
+  participant risk as 反欺诈风控
+  participant ledger as 多币种账务库
+  participant kafka as 清算事件总线
+  participant bank as 境外收单通道
+
+  Note over buyer,bank: 阶段 1 · 汇率锁价与并行风控预审
+  buyer->>gw: 提交跨境订单支付 (USD 199.00)
+  gw->>+pay: 创建支付单与幂等检查
+  par 并行锁汇与反欺诈评估
+    pay->>fx: 锁定 USD/CNY 实时汇率 (TTL 60s)
+    fx-->>pay: 返回锁汇凭证 quote_id
+  and 并行风控打分
+    pay->>risk: 评估设备指纹与卡 BIN 风险
+    risk-->>pay: 风控评分 12 (放行)
+  end
+
+  Note over buyer,bank: 阶段 2 · 冻结额度与境外收单扣款
+  pay->>ledger: 记账预冻结过渡户额度
+  ledger-->>pay: 预冻结流水号 TX-9021
+  pay->>bank: 发起 ISO 8583 实时扣款请求
+  alt 银行返回 00 扣款成功
+    bank-->>pay: 授权码 AUTH-88412
+    pay->>ledger: 正式核销入账并生成复式分录
+    pay--)kafka: 广播 PaymentSettled 清算事件
+    pay-->>-gw: 返回支付成功凭据
+    gw-->>buyer: 展示电子回单
+  else 收单通道超时 / 冲正补偿
+    bank--xpay: 504 网关超时
+    break 触发自动冲正与回滚
+      pay--)bank: 发送冲正撤销指令 (Reversal)
+      pay--xledger: 解冻过渡户并标记待日终对账
+    end
+    pay-->>gw: 返回处理中提示
+  end
+  Note over ledger,kafka: 事务 Outbox 模式保证账务入库与 Kafka 广播最终一致

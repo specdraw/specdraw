@@ -1,0 +1,37 @@
+flowchart LR
+  commit([Git Tag Push])
+  subgraph g_ci["Parallel CI & Security"]
+    build[Cargo Release Build<br/>Linux + macOS]
+    wasm[WASM Bundle Check<br/>Under 4 MiB Gate]
+    scan[[SBOM & Audit]]
+    ci_pass{All Gates Green?}
+  end
+  subgraph g_stage["Canary & Rollback Gate"]
+    canary((5% Canary Pods))
+    slo_ok{SLO Healthy?}
+    rollback[Instant Rollback]
+  end
+  subgraph g_prod["Multi-Region Production"]
+    us_prod[US-East Fleet]
+    eu_prod[EU-West Fleet]
+    cache_warm[(Warm Edge Cache)]
+  end
+  released([Release Live])
+
+  commit ==> build
+  commit --> wasm
+  commit --> scan
+  build ==> ci_pass
+  wasm --> ci_pass
+  scan --> ci_pass
+  ci_pass ==>|Deploy 5%| canary
+  ci_pass --x|Fix & Retry| build
+  canary ==> slo_ok
+  slo_ok ==>|Healthy| us_prod
+  slo_ok ==>|Healthy| eu_prod
+  slo_ok -->|Preload| cache_warm
+  slo_ok --x|Error Spike| rollback
+  rollback -.->|Re-test| canary
+  us_prod ==> released
+  eu_prod ==> released
+  cache_warm --> released

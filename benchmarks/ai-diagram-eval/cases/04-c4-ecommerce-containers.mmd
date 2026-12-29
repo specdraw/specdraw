@@ -1,0 +1,23 @@
+C4Container
+  title 电商履约平台 C4 容器架构图
+
+  Person(customer, "终端消费者", "浏览商品、提交订单并追踪支付与物流状态")
+
+  System_Boundary(b_platform, "电商履约平台") {
+    Container(web_app, "Web / 小程序前端", "React / TypeScript", "提供商品浏览、购物车与结账交互界面")
+    Container(api_gw, "API 网关与鉴权", "Rust / Axum", "统一 TLS 终止、JWT 校验与限流路由")
+    Container(order_svc, "订单履约服务", "Rust / Tonic gRPC", "编排库存预占、支付状态机与履约拆单")
+    ContainerDb(order_db, "订单事务主库", "PostgreSQL 16", "持久化订单、支付流水与幂等状态")
+    ContainerQueue(event_bus, "领域事件总线", "Apache Kafka", "异步广播下单、支付与发货领域事件")
+  }
+
+  System_Ext(payment_gw, "第三方支付网关", "Stripe / 支付宝 · 执行银行卡扣款与退款回调")
+  System_Ext(notify_svc, "消息通知服务", "SMTP / SMS API · 向消费者投递订单确认与物流通知")
+
+  Rel(customer, web_app, "访问与下单", "HTTPS")
+  Rel(web_app, api_gw, "调用业务接口", "HTTPS / JSON")
+  Rel(api_gw, order_svc, "转发履约请求", "gRPC / Protobuf")
+  Rel(order_svc, order_db, "读写事务状态", "SQL / TLS")
+  Rel(order_svc, payment_gw, "发起收单扣款", "HTTPS / REST")
+  Rel(order_svc, event_bus, "发布履约事件", "Kafka Async")
+  Rel(event_bus, notify_svc, "触发通知投递", "Webhook / Async")

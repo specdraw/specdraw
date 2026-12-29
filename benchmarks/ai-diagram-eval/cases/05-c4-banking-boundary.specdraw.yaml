@@ -1,0 +1,83 @@
+version: "0.1"
+meta:
+  slug: online-banking-c4-container-architecture
+  title: Online Banking C4 Container Architecture
+  subtitle: Imported from Mermaid C4Container
+theme:
+  preset: editorial-light
+canvas: {}
+diagram:
+  kind: c4
+  boundaries:
+  - id: c1
+    title: Internet Banking System
+    tone: blue
+  elements:
+  - id: customer
+    name: Banking Customer
+    kind: person
+    description: Personal banking account holder
+    tone: blue
+  - id: web_app
+    name: Web Application
+    technology: React, TypeScript
+    description: Delivers static SPA and customer dashboards
+    boundary: c1
+    tone: green
+  - id: api_app
+    name: API Application
+    technology: Rust, Axum
+    description: Provides banking functionality via JSON/HTTPS API
+    boundary: c1
+    tone: green
+  - id: db
+    name: Database
+    kind: database
+    technology: PostgreSQL
+    description: Stores user registration, hashed credentials, and accounts
+    boundary: c1
+    tone: purple
+  - id: events
+    name: Audit Event Bus
+    kind: queue
+    technology: Kafka
+    description: Streams compliance and settlement events
+    boundary: c1
+    tone: amber
+  - id: mainframe
+    name: Mainframe Banking System
+    kind: external_system
+    description: Stores core ledger balances and transactions
+    tone: slate
+  - id: email
+    name: E-Mail System
+    kind: external_system
+    description: Microsoft Exchange / SMTP
+    tone: slate
+  relations:
+  - from: customer
+    to: web_app
+    label: Visits & signs in
+    technology: HTTPS
+  - from: web_app
+    to: api_app
+    label: Makes API calls
+    technology: JSON / HTTPS
+  - from: api_app
+    to: db
+    label: Reads & writes
+    technology: SQL / TLS
+  - from: api_app
+    to: events
+    label: Publishes audit events
+    technology: Kafka Async
+    kind: dashed
+  - from: api_app
+    to: mainframe
+    label: Queries ledger
+    technology: XML / HTTPS
+  - from: events
+    to: email
+    label: Triggers notifications
+    technology: SMTP / Async
+    kind: dashed

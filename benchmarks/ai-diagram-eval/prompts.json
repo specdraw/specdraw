@@ -1,0 +1,111 @@
+{
+  "schema_version": "1.0",
+  "description": "Reproducible 15-prompt engineering & academic diagram quality benchmark comparing idiomatic Mermaid (mmdc) against SpecDraw declarative IR + 8-gate geometric lint.",
+  "cases": [
+    {
+      "id": "01-arch-cloud-ai",
+      "category": "Cloud & AI Architecture",
+      "kind": "arch",
+      "lang": "zh-en",
+      "prompt": "Draw a 3-tier Cloud & AI inference platform (Clients & Edge, Agent & Compute with LLM Gateway + K8s GPU Pool, Data & Telemetry) with primary inference path, tool loop, and observability."
+    },
+    {
+      "id": "02-arch-cjk-microservices",
+      "category": "Enterprise CJK Microservices",
+      "kind": "arch",
+      "lang": "zh-en",
+      "prompt": "Draw a 5-layer Chinese/English distributed financial trading & real-time risk control architecture with API gateway, core accounting security domain, Kafka/Flink/RabbitMQ bus, multi-model storage, and OpenTelemetry."
+    },
+    {
+      "id": "03-arch-academic-vlm",
+      "category": "Academic Paper Model (Math)",
+      "kind": "arch",
+      "lang": "en-math",
+      "prompt": "Draw a publication-grade Multimodal Vision-Language Transformer architecture with patch projection X_{img} in R^{H*W*3}, cross-attention Q K^{T}/sqrt(d_{k}), and contrastive alignment loss L_{align} = 1 - u_{i}^{T} v_{i}."
+    },
+    {
+      "id": "04-c4-ecommerce-containers",
+      "category": "C4 Container Model",
+      "kind": "c4",
+      "lang": "zh-en",
+      "prompt": "Draw a C4 Container architecture for an e-commerce fulfillment platform showing Consumer, system boundary (Web SPA, Rust API Gateway, Order Service, Kafka Bus, PostgreSQL 16), Payment Gateway, and Notification Service."
+    },
+    {
+      "id": "05-c4-banking-boundary",
+      "category": "C4 Enterprise System",
+      "kind": "c4",
+      "lang": "en",
+      "prompt": "Draw an Online Banking C4 Container diagram with Banking Customer, Internet Banking System boundary (Web App, Rust/Axum API, PostgreSQL, Kafka Audit Bus), Mainframe Ledger, and E-Mail System."
+    },
+    {
+      "id": "06-flow-order-retry-saga",
+      "category": "Nested Workflow & Retries",
+      "kind": "flowchart",
+      "lang": "zh-en",
+      "prompt": "Draw a nested order fulfillment & payment risk workflow with 2 subgraphs, decision diamond, manual review branch, idempotent retry loop (<= 3 retries), PostgreSQL transaction, and async notification fan-out."
+    },
+    {
+      "id": "07-flow-ci-cd-canary",
+      "category": "LR DevOps Pipeline",
+      "kind": "flowchart",
+      "lang": "en",
+      "prompt": "Draw a left-to-right zero-downtime multi-region CI/CD pipeline with parallel Cargo/WASM/SBOM gates, 5% Kubernetes canary pods, SLO health check, automatic rollback loop, and US/EU fleet rollout."
+    },
+    {
+      "id": "08-flow-academic-ssl",
+      "category": "Academic Self-Supervised Pipeline",
+      "kind": "flowchart",
+      "lang": "en-math",
+      "prompt": "Draw an academic Joint-Embedding Predictive Architecture (JEPA) training flowchart showing context/target masking, online encoder f_{theta}, EMA teacher f_{xi} (xi <- tau*xi + (1-tau)*theta), predictor g_{phi}, and L_{JEPA} = ||z_hat_{j} - sg(z_{j})||_{2}^{2}."
+    },
+    {
+      "id": "09-seq-oauth2-pkce",
+      "category": "Security Protocol Sequence",
+      "kind": "sequence",
+      "lang": "zh-en",
+      "prompt": "Draw an OAuth2 PKCE authentication and token exchange sequence diagram with actor, SPA client, Auth Service, Database, Audit Queue, nested loop/alt fragments, phase divider, and cross-participant notes."
+    },
+    {
+      "id": "10-seq-cjk-payment-clearing",
+      "category": "Dense Bilingual Clearing Sequence",
+      "kind": "sequence",
+      "lang": "zh-en",
+      "prompt": "Draw an 8-participant cross-border payment clearing sequence diagram with parallel FX quote & risk check (par), ISO 8583 settlement, timeout reversal (alt + break), and transactional Outbox note."
+    },
+    {
+      "id": "11-er-saas-billing",
+      "category": "Relational Database Schema",
+      "kind": "er",
+      "lang": "zh-en",
+      "prompt": "Draw a multi-tenant SaaS billing ER schema with organizations, users, plans, subscriptions, and invoices, showing PK/FK/UK badges and Crow's-Foot cardinality."
+    },
+    {
+      "id": "12-er-analytics-star",
+      "category": "Analytics Snowflake Schema",
+      "kind": "er",
+      "lang": "en",
+      "prompt": "Draw a horizontal (LR) SaaS revenue analytics snowflake schema with central partitioned fact_revenue_events table linked to calendar, organization, industry, plan, and geo region dimensions."
+    },
+    {
+      "id": "13-class-ddd-order",
+      "category": "UML Class & DDD Model",
+      "kind": "class",
+      "lang": "zh-en",
+      "prompt": "Draw a DDD Order & Payment domain class diagram with tabbed packages, Order aggregate, OrderItem struct, PaymentGateway interface, composition, and dependency relations."
+    },
+    {
+      "id": "14-state-order-lifecycle",
+      "category": "Finite State Machine",
+      "kind": "state",
+      "lang": "zh-en",
+      "prompt": "Draw an order payment & fulfillment finite state machine with initial dot, final bullseye, composite payment region, choice diamond, guard/action labels, and retry self-loop."
+    },
+    {
+      "id": "15-gantt-platform-migration",
+      "category": "Engineering Release Roadmap",
+      "kind": "gantt",
+      "lang": "zh-en",
+      "prompt": "Draw a publication-grade multi-section release Gantt roadmap showing core engine, routing, desktop studio milestones, task progress bars, and cross-section dependencies."
+    }
+  ]
+}

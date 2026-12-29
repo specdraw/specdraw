@@ -1,0 +1,34 @@
+version: "0.1"
+meta:
+  slug: "academic-jepa-ssl"
+  title: "Self-Supervised Latent Prediction Pipeline (I-JEPA)"
+  subtitle: "Context Masking · EMA Target Encoder ξ ← τξ + (1-τ)θ · Smooth-L_{2} Latent Loss"
+  domain: "Computer Vision Research"
+theme:
+  preset: "academic"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  groups:
+    - { id: "g_mask", title: "Multi-Block Masking", tone: "slate" }
+    - { id: "g_online", title: "Online Student Branch (θ, φ)", tone: "blue" }
+    - { id: "g_teacher", title: "EMA Target Branch (ξ, stop-grad)", tone: "teal" }
+  nodes:
+    - { id: "img", label: "Input Image x", subtitle: "224×224 RGB", shape: "start" }
+    - { id: "ctx_mask", label: "Context Block x_{ctx}", subtitle: "Single Large Crop", shape: "process", group: "g_mask" }
+    - { id: "tgt_mask", label: "Target Blocks {B_{j}}_{j=1}^{M}", subtitle: "M=4 Semantic Spans", shape: "process", group: "g_mask" }
+    - { id: "enc_s", label: "Context Encoder f_{θ}", subtitle: "ViT-H/14 Trainable", shape: "subroutine", group: "g_online", tone: "blue" }
+    - { id: "pred", label: "Latent Predictor g_{φ}", subtitle: "Narrow ViT + Mask Tokens", shape: "process", group: "g_online", tone: "blue" }
+    - { id: "enc_t", label: "Target Encoder f_{ξ}", subtitle: "Momentum EMA Weights", shape: "subroutine", group: "g_teacher", tone: "teal" }
+    - { id: "sg", label: "Stop-Gradient sg(z_{j})", subtitle: "No Target Backprop", shape: "process", group: "g_teacher", tone: "teal" }
+    - { id: "loss", label: "L_{JEPA} = ‖ẑ_{j} - sg(z_{j})‖_{2}^{2}", subtitle: "L2 Distance in Latent Space", shape: "end", tone: "amber" }
+  edges:
+    - { from: "img", to: "ctx_mask", kind: "main", label: "Mask Context" }
+    - { from: "img", to: "tgt_mask", kind: "normal", label: "Sample Targets" }
+    - { from: "ctx_mask", to: "enc_s", kind: "main" }
+    - { from: "enc_s", to: "pred", kind: "main", label: "s_{ctx}" }
+    - { from: "tgt_mask", to: "enc_t", kind: "normal" }
+    - { from: "enc_t", to: "sg", kind: "normal", label: "z_{j}" }
+    - { from: "pred", to: "loss", kind: "main", label: "Predicted ẑ_{j}" }
+    - { from: "sg", to: "loss", kind: "normal", label: "Target sg(z_{j})" }
+    - { from: "enc_s", to: "enc_t", kind: "dashed", label: "EMA ξ ← τξ + (1-τ)θ" }

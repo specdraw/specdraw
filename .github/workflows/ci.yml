@@ -88,9 +88,10 @@ jobs:
             echo "$LIST" | grep -qx "THIRD_PARTY_NOTICES.md"
           done
 
-      - name: Verify AI Skill examples and Mermaid corpus pass strict 8-gate geometric lint
+      - name: Verify AI Skill examples, benchmark suite, and Mermaid corpus pass strict 8-gate geometric lint
         run: |
           cargo build -p specdraw-cli
+          SPECDRAW_CLI_BIN=./target/debug/specdraw node benchmarks/ai-diagram-eval/eval_test.mjs
           for f in skills/specdraw/examples/*.specdraw.yaml; do
             ./target/debug/specdraw validate "$f" --strict
           done

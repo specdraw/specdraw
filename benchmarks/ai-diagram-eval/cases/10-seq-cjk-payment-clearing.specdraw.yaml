@@ -1,0 +1,51 @@
+version: "0.1"
+meta:
+  slug: "stress-11-seq-cjk-clearing"
+  title: "跨境支付清结算与异常对账补偿全链路时序图"
+  subtitle: "8 参与者中英长标签 · 3 阶段分割线 · par / alt / break 嵌套片段"
+diagram:
+  kind: "sequence"
+  autonumber: true
+  participants:
+    - { id: "buyer", label: "海外消费者", subtitle: "Mobile App", kind: "actor", tone: "blue" }
+    - { id: "gw", label: "支付统一网关", subtitle: "`Envoy`", kind: "service", tone: "blue" }
+    - { id: "pay", label: "支付编排核心", subtitle: "`Rust` Saga", kind: "service", tone: "teal" }
+    - { id: "fx", label: "实时汇率报价", subtitle: "FX Engine", kind: "service", tone: "green" }
+    - { id: "risk", label: "反欺诈风控", subtitle: "Rule + ML", kind: "service", tone: "amber" }
+    - { id: "ledger", label: "多币种账务库", subtitle: "`PostgreSQL`", kind: "database", tone: "purple" }
+    - { id: "kafka", label: "清算事件总线", subtitle: "`Kafka`", kind: "queue", tone: "amber" }
+    - { id: "bank", label: "境外收单通道", subtitle: "Visa / SWIFT", kind: "external", tone: "slate" }
+  events:
+    - { type: "divider", label: "阶段 1 · 汇率锁价与并行风控预审" }
+    - { type: "message", from: "buyer", to: "gw", label: "提交跨境订单支付 (USD 199.00)" }
+    - { type: "message", from: "gw", to: "pay", label: "创建支付单与幂等检查", activate: true }
+    - { type: "group", kind: "par", label: "并行锁汇与反欺诈评估", events: [
+        { type: "message", from: "pay", to: "fx", label: "锁定 USD/CNY 实时汇率 (TTL 60s)" },
+        { type: "message", from: "fx", to: "pay", label: "返回锁汇凭证 quote_id", kind: "return" }
+      ], else_branches: [
+        { label: "并行风控打分", events: [
+            { type: "message", from: "pay", to: "risk", label: "评估设备指纹与卡 BIN 风险" },
+            { type: "message", from: "risk", to: "pay", label: "风控评分 12 (放行)", kind: "return" }
+          ] }
+      ] }
+    - { type: "divider", label: "阶段 2 · 冻结额度与境外收单扣款" }
+    - { type: "message", from: "pay", to: "ledger", label: "记账预冻结过渡户额度" }
+    - { type: "message", from: "ledger", to: "pay", label: "预冻结流水号 TX-9021", kind: "return" }
+    - { type: "message", from: "pay", to: "bank", label: "发起 ISO 8583 实时扣款请求" }
+    - { type: "group", kind: "alt", label: "银行返回 00 扣款成功", events: [
+        { type: "message", from: "bank", to: "pay", label: "授权码 AUTH-88412", kind: "return" },
+        { type: "message", from: "pay", to: "ledger", label: "正式核销入账并生成复式分录" },
+        { type: "message", from: "pay", to: "kafka", label: "广播 PaymentSettled 清算事件", kind: "async" },
+        { type: "message", from: "pay", to: "gw", label: "返回支付成功凭据", kind: "return", deactivate: true },
+        { type: "message", from: "gw", to: "buyer", label: "展示电子回单", kind: "return" }
+      ], else_branches: [
+        { label: "收单通道超时 / 冲正补偿", events: [
+            { type: "message", from: "bank", to: "pay", label: "504 网关超时", kind: "error" },
+            { type: "group", kind: "break", label: "触发自动冲正与回滚", events: [
+                { type: "message", from: "pay", to: "bank", label: "发送冲正撤销指令 (Reversal)", kind: "async" },
+                { type: "message", from: "pay", to: "ledger", label: "解冻过渡户并标记待日终对账", kind: "error" }
+              ] },
+            { type: "message", from: "pay", to: "gw", label: "返回处理中提示", kind: "return" }
+          ] }
+      ] }
+    - { type: "note", over: ["ledger", "kafka"], position: "over", text: "事务 Outbox 模式保证账务入库与 Kafka 广播最终一致" }

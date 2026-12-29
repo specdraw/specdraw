@@ -193,7 +193,7 @@ Measured with release `specdraw` (~15 MB stripped self-contained single binary; 
 | `er` | [er-saas-billing.specdraw.yaml](fixtures/er-saas-billing.specdraw.yaml) | 770×1342 | 0 | 0 err / 0 warn | **2.90 ms** | 127.99 ms |
 | `state` | [state-order-lifecycle.specdraw.yaml](fixtures/state-order-lifecycle.specdraw.yaml) | 929×1228 | 0 | 0 err / 0 warn | **3.68 ms** | 66.42 ms |
 
-Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-node / 320-edge flowchart renders pure SVG in **118.3 ms** (`0` errors). See [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md) for side-by-side Mermaid migration examples and visual theme previews.
+Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-node / 320-edge flowchart renders pure SVG in **118.3 ms** (`0` errors). See [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md) for side-by-side Mermaid migration examples and [docs/showcase/ai-benchmark.md](docs/showcase/ai-benchmark.md) for our reproducible 15-prompt empirical benchmark (`specdraw` vs `mmdc`: 21.3× faster SVG, 5.8× smaller pure SVG, 0 vs 396 `<foreignObject>`, 15/15 vs 8/15 readable aspect ratio).
 
 ---
 

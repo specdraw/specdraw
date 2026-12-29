@@ -193,7 +193,7 @@ python3 -m http.server 8080 --directory playground
 | `er` | [er-saas-billing.specdraw.yaml](fixtures/er-saas-billing.specdraw.yaml) | 770×1342 | 0 | 0 错 / 0 警 | **2.90 ms** | 127.99 ms |
 | `state` | [state-order-lifecycle.specdraw.yaml](fixtures/state-order-lifecycle.specdraw.yaml) | 929×1228 | 0 | 0 错 / 0 警 | **3.68 ms** | 66.42 ms |
 
-大图压测（跨边复用 A\* 缓冲区 + AABB 标签预过滤）：200 节点 / 320 边流程图纯 SVG 渲染仅 **118.3 ms**（0 错）。完整 Mermaid 迁移对比与 5 套主题效果见 [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)。
+大图压测（跨边复用 A\* 缓冲区 + AABB 标签预过滤）：200 节点 / 320 边流程图纯 SVG 渲染仅 **118.3 ms**（0 错）。完整 Mermaid 迁移对比见 [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)，15 组工程/学术可复现评测报告见 [docs/showcase/ai-benchmark.md](docs/showcase/ai-benchmark.md)（实测对比 `mmdc`：SVG 快 21.3×、体积小 5.8×、0 vs 396 `<foreignObject>`、15/15 vs 8/15 合理长宽比）。
 
 ---
 

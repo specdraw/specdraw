@@ -1,0 +1,45 @@
+flowchart TB
+  subgraph access["接入与边缘层"]
+    web[Web 商户工作台<br/>TypeScript + SSR]
+    app[移动端 SDK 网关<br/>iOS / Android QUIC]
+    waf((全球边缘 WAF / CDN<br/>DDoS 清洗 · TLS 1.3))
+    gw[统一 API 网关<br/>Envoy 限流与熔断]
+  end
+  subgraph domain["核心业务域"]
+    auth[统一鉴权中心<br/>OAuth2 · mTLS 签名]
+    subgraph audit_wrap["核心账务安全域"]
+      order[订单撮合引擎<br/>Rust 零拷贝状态机]
+      risk[实时风控决策<br/>规则引擎 + 特征评分]
+    end
+    settle[清结算账务核销<br/>双录分户账 · 幂等保障]
+  end
+  subgraph async_bus["异步事件总线"]
+    kafka_tx>交易事件总流<br/>Kafka 128 分区顺序日志]
+    flink_rt{{实时流式风控计算<br/>滑动窗口反欺诈聚合}}
+    mq_notify>异步回调与补偿队列<br/>RabbitMQ 延迟死信重试]
+  end
+  subgraph storage["多模存储层"]
+    redis_hot[(热点限流与幂等缓存<br/>Redis 集群)]
+    pg_ledger[(分片账务主库<br/>PostgreSQL 16)]
+    vec_feat[(风控特征向量库<br/>HNSW 检索)]
+    s3_arch[(合规归档对象存储<br/>S3 WORM)]
+  end
+  subgraph obs["可观测治理"]
+    otel[全链路追踪与指标平台<br/>OpenTelemetry · Prometheus]
+  end
+  web ==>|HTTPS| waf
+  app -->|HTTP/3| waf
+  waf ==>|回源转发| gw
+  gw -.->|JWT 校验| auth
+  gw ==>|下单请求| order
+  order ==>|同步风控| risk
+  risk ==>|放行记账| settle
+  order ==>|落盘事件| kafka_tx
+  kafka_tx -->|流式消费| flink_rt
+  flink_rt -->|特征更新| vec_feat
+  settle -.->|商户回调| mq_notify
+  order -->|幂等锁| redis_hot
+  settle ==>|分录事务| pg_ledger
+  mq_notify -.->|回执归档| s3_arch
+  pg_ledger -.->|慢 SQL 采样| otel
+  gw -.->|全量 Trace| otel

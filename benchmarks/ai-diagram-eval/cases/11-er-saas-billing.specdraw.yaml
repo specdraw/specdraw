@@ -1,0 +1,71 @@
+version: "0.1"
+meta:
+  slug: "er-saas-billing"
+  title: "多租户 SaaS 计费系统 ER 关系图"
+  subtitle: "核心租户、订阅方案、账单发票与支付流水表结构与基数约束"
+
+theme:
+  preset: "editorial-light"
+
+diagram:
+  kind: "er"
+  direction: "tb"
+  groups:
+    - id: "grp_tenant"
+      title: "租户与套餐域"
+      tone: "blue"
+    - id: "grp_ledger"
+      title: "账单与支付流水域"
+      tone: "green"
+  entities:
+    - id: "organizations"
+      name: "organizations"
+      subtitle: "租户主表"
+      group: "grp_tenant"
+      columns:
+        - { name: "id", data_type: "UUID", key: "pk" }
+        - { name: "slug", data_type: "VARCHAR(64)", key: "uk" }
+        - { name: "name", data_type: "VARCHAR(128)" }
+        - { name: "created_at", data_type: "TIMESTAMPTZ" }
+    - id: "plans"
+      name: "plans"
+      subtitle: "定价套餐"
+      group: "grp_tenant"
+      columns:
+        - { name: "id", data_type: "UUID", key: "pk" }
+        - { name: "code", data_type: "VARCHAR(32)", key: "uk" }
+        - { name: "price_cents", data_type: "BIGINT" }
+        - { name: "interval", data_type: "VARCHAR(16)" }
+    - id: "subscriptions"
+      name: "subscriptions"
+      subtitle: "生效订阅"
+      group: "grp_tenant"
+      columns:
+        - { name: "id", data_type: "UUID", key: "pk" }
+        - { name: "org_id", data_type: "UUID", key: "fk" }
+        - { name: "plan_id", data_type: "UUID", key: "fk" }
+        - { name: "status", data_type: "VARCHAR(24)" }
+        - { name: "renew_at", data_type: "TIMESTAMPTZ", nullable: true }
+    - id: "invoices"
+      name: "invoices"
+      subtitle: "周期账单"
+      group: "grp_ledger"
+      columns:
+        - { name: "id", data_type: "UUID", key: "pk" }
+        - { name: "sub_id", data_type: "UUID", key: "fk" }
+        - { name: "amount_cents", data_type: "BIGINT" }
+        - { name: "due_at", data_type: "TIMESTAMPTZ" }
+    - id: "payments"
+      name: "payments"
+      subtitle: "支付流水"
+      group: "grp_ledger"
+      columns:
+        - { name: "id", data_type: "UUID", key: "pk" }
+        - { name: "invoice_id", data_type: "UUID", key: "fk" }
+        - { name: "provider_ref", data_type: "VARCHAR(96)", key: "uk" }
+        - { name: "paid_at", data_type: "TIMESTAMPTZ", nullable: true }
+  relations:
+    - { from: "organizations", to: "subscriptions", from_card: "one", to_card: "zero_or_more", label: "owns" }
+    - { from: "plans", to: "subscriptions", from_card: "one", to_card: "zero_or_more", label: "defines" }
+    - { from: "subscriptions", to: "invoices", from_card: "one", to_card: "zero_or_more", label: "generates" }
+    - { from: "invoices", to: "payments", from_card: "one", to_card: "zero_or_more", label: "settled by", identifying: false }

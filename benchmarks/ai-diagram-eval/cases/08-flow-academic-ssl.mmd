@@ -1,0 +1,24 @@
+flowchart TB
+  img([Input Image x<br/>224x224 RGB])
+  subgraph g_mask["Multi-Block Masking"]
+    ctx_mask[Context Block x_ctx<br/>Single Large Crop]
+    tgt_mask[Target Blocks B_1..M<br/>M=4 Semantic Spans]
+  end
+  subgraph g_online["Online Student Branch (theta, phi)"]
+    enc_s[[Context Encoder f_theta<br/>ViT-H/14 Trainable]]
+    pred[Latent Predictor g_phi<br/>Narrow ViT + Mask Tokens]
+  end
+  subgraph g_teacher["EMA Target Branch (xi, stop-grad)"]
+    enc_t[[Target Encoder f_xi<br/>Momentum EMA Weights]]
+    sg["Stop-Gradient sg(z_j)<br/>No Target Backprop"]
+  end
+  loss(["L_JEPA = ||z_hat_j - sg(z_j)||_2^2"])
+  img ==>|Mask Context| ctx_mask
+  img -->|Sample Targets| tgt_mask
+  ctx_mask ==> enc_s
+  enc_s ==>|s_ctx| pred
+  tgt_mask --> enc_t
+  enc_t -->|z_j| sg
+  pred ==>|Predicted z_hat_j| loss
+  sg -->|Target sg_z_j| loss
+  enc_s -.->|EMA update| enc_t

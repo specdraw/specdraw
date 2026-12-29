@@ -1,0 +1,43 @@
+version: "0.1"
+meta:
+  slug: "stress-08-flow-lr-cicd"
+  title: "Zero-Downtime Multi-Region CI/CD Release Pipeline (LR)"
+  subtitle: "Parallel CI checks, canary verification, automatic rollback & global fleet rollout"
+diagram:
+  kind: "flowchart"
+  direction: "lr"
+  groups:
+    - { id: "g_ci", title: "Parallel CI & Security", tone: "blue" }
+    - { id: "g_stage", title: "Canary & Rollback Gate", tone: "teal" }
+    - { id: "g_prod", title: "Multi-Region Production", tone: "green" }
+  nodes:
+    - { id: "commit", label: "Git Tag Push", shape: "start", icon: "terminal" }
+    - { id: "build", label: "Cargo Release Build", subtitle: "Linux + macOS", shape: "process", icon: "rust", group: "g_ci" }
+    - { id: "wasm", label: "WASM Bundle Check", subtitle: "< 4 MiB Gate", shape: "process", icon: "wasm", group: "g_ci" }
+    - { id: "scan", label: "SBOM & Audit", shape: "subroutine", icon: "auth", group: "g_ci" }
+    - { id: "ci_pass", label: "All Gates Green?", shape: "decision", group: "g_ci" }
+    - { id: "canary", label: "5% Canary Pods", shape: "cloud", icon: "kubernetes", group: "g_stage" }
+    - { id: "slo_ok", label: "SLO Healthy?", shape: "decision", group: "g_stage" }
+    - { id: "rollback", label: "Instant Rollback", shape: "process", icon: "observability", group: "g_stage", tone: "red" }
+    - { id: "us_prod", label: "US-East Fleet", shape: "gateway", icon: "envoy", group: "g_prod" }
+    - { id: "eu_prod", label: "EU-West Fleet", shape: "gateway", icon: "nginx", group: "g_prod" }
+    - { id: "cache_warm", label: "Warm Edge Cache", shape: "cache", icon: "redis", group: "g_prod" }
+    - { id: "released", label: "Release Live", shape: "end" }
+  edges:
+    - { from: "commit", to: "build", kind: "main" }
+    - { from: "commit", to: "wasm", kind: "normal" }
+    - { from: "commit", to: "scan", kind: "normal" }
+    - { from: "build", to: "ci_pass", kind: "main" }
+    - { from: "wasm", to: "ci_pass", kind: "normal" }
+    - { from: "scan", to: "ci_pass", kind: "normal" }
+    - { from: "ci_pass", to: "canary", kind: "main", label: "Deploy 5%" }
+    - { from: "ci_pass", to: "build", kind: "error", corridor: "top", label: "Fix & Retry" }
+    - { from: "canary", to: "slo_ok", kind: "main" }
+    - { from: "slo_ok", to: "us_prod", kind: "main", label: "Healthy" }
+    - { from: "slo_ok", to: "eu_prod", kind: "main", label: "Healthy" }
+    - { from: "slo_ok", to: "cache_warm", kind: "normal", label: "Preload" }
+    - { from: "slo_ok", to: "rollback", kind: "error", label: "Error Spike" }
+    - { from: "rollback", to: "canary", kind: "dashed", corridor: "bottom", label: "Re-test" }
+    - { from: "us_prod", to: "released", kind: "main" }
+    - { from: "eu_prod", to: "released", kind: "main" }
+    - { from: "cache_warm", to: "released", kind: "normal" }

@@ -1,0 +1,39 @@
+erDiagram
+  direction LR
+  fact_revenue_events {
+    bigint event_id PK
+    integer date_key FK
+    integer org_key FK
+    integer plan_key FK
+    integer region_key FK
+    bigint mrr_delta_cents
+  }
+  dim_calendar {
+    integer date_key PK
+    date iso_date UK
+    varchar fiscal_quarter
+  }
+  dim_organizations {
+    integer org_key PK
+    integer industry_key FK
+    varchar org_name
+  }
+  dim_industry {
+    integer industry_key PK
+    varchar sector_name
+  }
+  dim_subscription_plans {
+    integer plan_key PK
+    varchar plan_code UK
+    integer seat_price_cents
+  }
+  dim_geo_regions {
+    integer region_key PK
+    char country_iso UK
+    char currency_code
+  }
+  dim_calendar ||--o{ fact_revenue_events : on_date
+  dim_organizations ||--o{ fact_revenue_events : billed_to
+  dim_industry ||--o{ dim_organizations : classifies
+  dim_subscription_plans ||--o{ fact_revenue_events : priced_by
+  dim_geo_regions ||--o{ fact_revenue_events : booked_in
