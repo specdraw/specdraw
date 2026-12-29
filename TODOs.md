@@ -545,7 +545,7 @@
 - [x] **S24.4** *(DONE)*: 构建可复现 AI Agent 制图质量 Benchmark（`benchmarks/ai-diagram-eval/`）— 量化对比原生 Mermaid 与 SpecDraw Skill + MCP 闭环（提交 `0a4214d`；落地 15 组工程/学术配对用例与自动化脚本 `run-eval.mjs`/`eval_test.mjs`，本机实测 `specdraw v0.13.0` vs `mmdc 12.2.0` 双方 15/15 合法下：SpecDraw 15/15 零告警纯 SVG（0 vs 396 `<foreignObject>`）、15/15 合理长宽比（vs 8/15）、SVG 中位耗时 33.9ms（快 21.3×）、体积 40.6KB（小 5.8×），输出报告 `docs/showcase/ai-benchmark.md` 并接入 `ci.yml`）
   - 设计覆盖架构图、C4、流程图、时序图、ER、UML 类图与学术模型图的 15 组标准工程/论文 Prompt 及可复现评分脚本
   - 量化采集一次性合法率、文字溢出/截断率、节点重叠数、连线交叉数与 2× PNG 视觉对比产物，输出客观评测报告至 `docs/showcase/ai-benchmark.md`
-- [ ] **S24.5**: 执行真实业务仓与学术论文集端到端 Dogfooding 实测 — 用真实复杂图与真实 PR 压测验证闭环并沉淀改进清单
+- [x] **S24.5** *(DONE)*: 执行真实业务仓与学术论文集端到端 Dogfooding 实测 — 用真实复杂图与真实 PR 压测验证闭环并沉淀改进清单（提交 `6f522b6`；新增可复现端到端实测脚本 `benchmarks/dogfooding-s24-5/run-dogfood.mjs` 与 3 份压测夹具，实测 `specdraw diff --git v0.10.0..v0.13.0`、多服务破坏性 PR 门禁、学术 `specdraw md` 含 DioxusPress 嵌入与漂移拦截及 4 格式导出，输出 `docs/dogfooding-s24-5-report.md` 沉淀 `DF-01` OpenAPI 删端点 Breaking 检测与 `DF-02`/`DF-03` 跨层/端口路由优化项直接输入 Stage 25）
   - 选取真实多服务仓库与学术论文文档，端到端实测 `specdraw md --write/--check`、`specdraw diff --git` 与 `.github/actions/pr-diff` 真实 PR 评论流
   - 将暴露出的几何排版、路由、导入或交互瑕疵记录为可复现最小夹具（`fixtures/stress/` 候选）与量化优先级清单，直接输入 Stage 25
 - [ ] **S24.6**: 发布 `v0.13.1` 全链路通电验收（Apple 公证 + R2 加速 + Homebrew + 双插件市场 + `specdraw.dev`）并推进开源社区首发
