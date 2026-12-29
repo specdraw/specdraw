@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..', '..');
-const CLI = process.env.SPECDRAW_CLI_BIN || 'specdraw';
+const rawCli = process.env.SPECDRAW_CLI_BIN || 'specdraw';
+const CLI = /[\\/]/.test(rawCli) ? path.resolve(rawCli) : rawCli;
 
 function run(cmd, args, cwd = ROOT) {
   return spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: 45000 });
