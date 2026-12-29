@@ -584,7 +584,7 @@
   - 建立 `cargo semver-checks` 基线门禁，确保 `1.x` 演进期间公共 API 零意外破坏
 - [x] **S26.3** *(DONE)*: 沿真实改动边界增量拆解热点单文件（严禁引入纯转发抽象壳层）（提交 `b89819d`；将 `routing.rs`（4,097 行）拆分为 `routing/{mod,grid,bus,svg_labels,tests}.rs`、将 `ir/validate.rs`（3,822 行）拆分为 `ir/validate/{mod,diagrams,semantic,tests}.rs`、将 `ui/actions.rs`（3,438 行）按直接 `impl StudioCtx` 拆分为 `ui/actions/{mod,files,edit,export,events}.rs`，零转发壳层、0 行为变化且全部 29 份高压几何基线锁不变，全仓 329 项测试、`RUSTDOCFLAGS="-D warnings"`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿）
   - 针对高维护摩擦文件（如 `crates/specdraw-core/src/routing.rs`、`crates/specdraw-core/src/ir/validate.rs`、`crates/specdraw-studio/src/ui/actions.rs`）按职责边界整理为高内聚子模块，保持 0 行为变化与全量基线锁完全一致
-- [ ] **S26.4**: 完成 `v1.0.0` 正式稳定版全仓门禁、文档总览更新与全平台发布验收
+- [x] **S26.4** *(DONE)*: 完成 `v1.0.0` 正式稳定版全仓门禁、文档总览更新与全平台发布验收（PR #24 合入 `main` @ `e76fcdf` 并打标 `v1.0.0`；`specdraw-core`/`specdraw-cli` `1.0.0` 已发布 crates.io；Release Run `#52505721252` 全 14 Job 与 Pages Run 100% 绿灯；实机核验 `https://specdraw.dev` & `/playground/` + `specdraw_core.wasm` HTTP 200、`https://dl.specdraw.dev/releases/latest/version.txt`=`v1.0.0` 与 12 项 `SHA256SUMS.txt`、GitHub Release `v1.0.0`（13 份资产）、Apple Developer ID 签名公证 `.dmg`/CLI、`specdraw/homebrew-tap` Formula & Cask 自动同步 `1.0.0`、VS Marketplace OIDC HTTP 200、Open VSX 上传成功及 `scripts/check-semver.sh` 切换至 `v1.0.0` 基线 229 项全绿）
   - 更新中英文 `README`、`CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/` 至 `1.0.0`
   - 全绿通过全仓 6 项门禁、JS / VS Code / Playwright / Benchmark 回归验证后，经用户确认发布 `v1.0.0` 里程碑
 
