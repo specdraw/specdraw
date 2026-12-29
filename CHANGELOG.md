@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-29
+
+### Added
+- **Official Product Site (`https://specdraw.dev`) & Modular Zero-Backend WASM Playground (`/playground/`)**:
+  - Split `playground/index.html` into dedicated `playground.css`, `theme-init.js`, `samples.mjs`, and `app.mjs` with zero inline scripts, strict CSP (`script-src 'self' 'wasm-unsafe-eval'`), and query deep-linking (`?preset=&theme=&flow=&mode=`).
+  - Launched the bilingual (EN / 简体中文) Light/Dark landing page at `https://specdraw.dev` featuring an interactive 9-kind showcase gallery, Mermaid vs SpecDraw comparison, direct download links, legacy `#v=1&...` share-link auto-redirect, and automated Cloudflare Pages + GitHub Pages dual deployment (`.github/workflows/pages.yml`).
+- **Global & China-Friendly Release Distribution + Apple Signing & Notarization**:
+  - Added secret-gated macOS `Developer ID Application` Hardened Runtime signing, `xcrun notarytool` notarization, `xcrun stapler` stapling, and `spctl --assess` verification across both macOS `.dmg` Desktop bundles and macOS CLI binaries (unified bundle identifier `dev.specdraw.app`).
+  - Added `sync-r2-releases` to `.github/workflows/release.yml` mirroring every release asset, `SHA256SUMS.txt`, and `install.{sh,ps1}` to Cloudflare R2 (`https://dl.specdraw.dev`) with automatic GitHub Releases fallback (`--mirror r2|github` / `SPECDRAW_MIRROR`).
+  - Enabled Visual Studio Marketplace GitHub OIDC Trusted Publishing (`--oidc`), idempotent Open VSX namespace publishing, and R2-backed Homebrew Formula/Cask updates to `specdraw/homebrew-tap`.
+- **Reproducible AI Diagram Quality Benchmark & End-to-End Dogfooding Suite**:
+  - Added `benchmarks/ai-diagram-eval/` (15 paired engineering & academic prompts comparing `specdraw` vs `mmdc` with empirical results in `docs/showcase/ai-benchmark.md`: 15/15 8-gate lint & 0 `<foreignObject>` vs 396, 21.3× faster median SVG latency, 5.8× smaller SVG output).
+  - Added `benchmarks/dogfooding-s24-5/` end-to-end validation covering real repository `specdraw diff --git`, simulated multi-service breaking PR gates, academic `specdraw md --write/--check` (`--embed dioxuspress`), and 4-format (`svg,png,pdf,pptx`) export with quantified Stage 25 backlog in `docs/dogfooding-s24-5-report.md`.
+
+### Fixed
+- Fixed Playground Diff mode sample icon (`shape: "gateway", icon: "envoy"`) that previously triggered a validation error when opening `/playground/?mode=diff`.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added
@@ -101,7 +118,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Initial public multi-platform release of Pure-Rust `specdraw-core`, `specdraw-cli` (with stdio MCP server), `specdraw-studio` (Dioxus 0.7 Desktop App with native macOS `NSPasteboardTypePNG` clipboard and `0.0%` idle CPU), zero-backend WASM Playground, and open-source AI Agent Skill across 7 diagram kinds and 5 WCAG-AA themes.
 
-[Unreleased]: https://github.com/specdraw/specdraw/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/specdraw/specdraw/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/specdraw/specdraw/compare/v0.13.0...v0.13.1
+[0.13.0]: https://github.com/specdraw/specdraw/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/specdraw/specdraw/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/specdraw/specdraw/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/specdraw/specdraw/compare/v0.10.0...v0.11.1
