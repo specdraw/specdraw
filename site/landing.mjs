@@ -72,7 +72,7 @@ const MESSAGES = {
     cardDiffTag: 'Git-Native Architecture Diff',
     cardDiffTitle: 'Visual PR Reviews & Breaking Alerts',
     cardDiffDesc:
-      'Run `specdraw diff --git main...HEAD` or `.github/actions/pr-diff` across .specdraw.yaml, SQL, Prisma, Compose, Cargo & OpenAPI to render 3-tone diff SVGs and catch breaking deletions.',
+      'Run `specdraw diff --git main...HEAD` or `.github/actions/pr-diff` across .specdraw.yaml, K8s, Protobuf, GraphQL, SQL, Prisma, Compose, Cargo & OpenAPI to render 3-tone diff SVGs and catch breaking deletions.',
     cardMdTag: 'Markdown & Docs CI',
     cardMdTitle: 'Zero-Drift Fenced Diagrams',
     cardMdDesc:
@@ -153,7 +153,7 @@ const MESSAGES = {
     cardDiffTag: 'Git 原生架构变更 Diff',
     cardDiffTitle: 'PR 视觉对比与破坏性告警',
     cardDiffDesc:
-      '执行 `specdraw diff --git main...HEAD` 或接入 `.github/actions/pr-diff`，自动读取 IR / SQL / Prisma / Compose / Cargo / OpenAPI 渲染三色变更图并拦截删表删服务。',
+      '执行 `specdraw diff --git main...HEAD` 或接入 `.github/actions/pr-diff`，自动读取 IR / K8s / Protobuf / GraphQL / SQL / Prisma / Compose / Cargo / OpenAPI 渲染三色变更图并拦截破坏性变更。',
     cardMdTag: 'Markdown 文档零漂移',
     cardMdTitle: '文档内联围栏增量渲染',
     cardMdDesc:

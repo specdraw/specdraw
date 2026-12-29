@@ -36,7 +36,7 @@ overrides: {}               # optional desktop interactive tweaks (coords within
 - **Manual Edge Waypoints (`overrides.edges.<key>`)**: `waypoints?: [{ x, y }, ...]` (explicit orthogonal bend points in pre-expansion canvas coordinates; interactive drag handles in Desktop Studio)
 - **`Side`**: `top | bottom | left | right`
 - **`Corridor`**: `left | right | top | bottom`
-- **Built-in Tech-Stack Vector Icons (`icon`, optional on `arch` / `flowchart` / `c4` nodes — 33 pure SVG `<path>` emblems, zero `<foreignObject>`, auto-themed across all 5 presets)**:
+- **Built-in Tech-Stack Vector Icons (`icon`, optional on `arch` / `flowchart` / `c4` nodes — 33 pure SVG `<path>` emblems + optional custom sanitized `.svg` directory via `--icon-dir` / `specdraw.toml` `icon_dir`, zero `<foreignObject>`, auto-themed across all 5 presets)**:
   - Languages: `rust`, `python`, `typescript`, `go`, `java`, `wasm`
   - Databases & Storage: `postgres`, `redis`, `mysql`, `mongodb`, `sqlite`, `s3`
   - Messaging & RPC: `kafka`, `rabbitmq`, `grpc`

@@ -31,8 +31,11 @@ Prebuilt single-binary archives for macOS, Linux, and Windows are also published
 # 1. Generate a zero-lint starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
 specdraw init --kind arch --slug order-platform --out order.specdraw.yaml
 
-# 2. Import Mermaid, Docker Compose, Prisma Schema, SQL DDL, Cargo metadata/Cargo.toml, or OpenAPI 3.x (`--from auto` by default)
+# 2. Import Mermaid, Kubernetes, Protobuf, GraphQL, Docker Compose, Prisma, SQL DDL, Cargo, or OpenAPI (`--from auto` by default)
 specdraw import flow.mmd --enhance --out flow.specdraw.yaml --strict
+specdraw import k8s-platform.yaml --out k8s.specdraw.yaml --strict
+specdraw import orders.proto --to class --out orders.specdraw.yaml --strict
+specdraw import commerce.graphql --to er --out gql.specdraw.yaml --strict
 specdraw import compose.yaml --out stack.specdraw.yaml --strict
 specdraw import schema.prisma --out prisma-er.specdraw.yaml --strict
 specdraw import schema.sql --out er.specdraw.yaml --strict
@@ -54,9 +57,9 @@ specdraw diff before.specdraw.yaml after.specdraw.yaml --render-svg diff.svg --f
 specdraw diff --git main...HEAD --markdown --render-svg-dir ./diff-svgs --fail-on-breaking
 
 # 7. Render SVG, 2x PNG (--scale 0.25..=8.0), vector PDF, and editable PPTX across themes, or pipe single SVG via --stdout
-#    (Optionally pass --font-dir DIR for custom TTF/OTF/TTC fonts, or rely on repo-level specdraw.toml defaults; --no-config / --no-strict disable project config or strictness)
+#    (Pass --font-dir DIR for custom fonts, --icon-dir DIR for sanitized team SVG icons, or rely on repo-level specdraw.toml defaults)
 specdraw render order.specdraw.yaml --out-dir ./exports --formats svg,png,pdf,pptx --themes both
-specdraw render order.specdraw.yaml --font-dir ./fonts --stdout > order.svg
+specdraw render order.specdraw.yaml --font-dir ./fonts --icon-dir ./icons --stdout > order.svg
 
 # 8. Render & CI-check ```specdraw fenced blocks inside Markdown / DioxusPress docs
 specdraw md docs/ README.md --write --strict
@@ -91,7 +94,7 @@ Register `specdraw` as a zero-dependency stdio MCP server (compatible with Claud
 Exposed MCP tools (8 tools, supporting token-saving local `path` inputs in addition to inline `source`):
 - `specdraw_schema` — export canonical IR v0.1 JSON Schema (full document or per diagram kind)
 - `specdraw_init` — generate a valid zero-lint starter `.specdraw.yaml` / `.specdraw.json`
-- `specdraw_import` — auto-detect and convert Mermaid, Docker Compose (→ `arch`/`c4` with auto icons), Prisma Schema (→ `er`), SQL DDL (→ `er`), `Cargo.toml`/`cargo metadata` (→ `arch`/`c4`), or OpenAPI 3.x YAML/JSON (→ `arch`/`sequence`) from `source` or `path` with optional `enhance`, `theme`, `target_kind`, and automatic 8-gate lint
+- `specdraw_import` — auto-detect and convert Mermaid, Kubernetes manifests (→ `arch`/`c4`), Protobuf (→ `class`/`er`/`sequence`), GraphQL SDL (→ `class`/`er`/`sequence`), Docker Compose (→ `arch`/`c4` with auto icons), Prisma Schema (→ `er`), SQL DDL (→ `er`), `Cargo.toml`/`cargo metadata` (→ `arch`/`c4`), or OpenAPI 3.x YAML/JSON (→ `arch`/`sequence`) from `source` or `path` with optional `enhance`, `theme`, `target_kind`, and automatic 8-gate lint
 - `specdraw_validate` — validate IR (inline `source`, `path`, or `document`) through syntax `line`/`column`/`Did you mean` checks, 6 AI semantic rules, layout, A\* routing, and 8 geometric lint gates with `strict`, `include_summary`, and deterministic `fix` options
 - `specdraw_render` — render SVG / 2× PNG / vector PDF / editable PPTX artifacts across themes, with optional `include_png_preview: true` returning a Base64 PNG `image` block for multimodal visual self-inspection
 - `specdraw_convert` — deterministically upgrade an existing `flowchart` IR into a 12-column layered `arch` diagram

@@ -45,27 +45,29 @@
   - `class` — 分栏 UML 类 / Trait / 接口 / 枚举卡片、标签式包容器与标准 UML 关系箭头
   - `er` — 数据库表卡片（`PK`/`FK`/`UK` 徽标与斑马纹行）及乌鸦脚（Crow's-Foot）基数标记（`||`、`o|`、`|<`、`o<`）
   - `state` — 有限状态机，支持初始实心点（`●`）、终态牛眼（`◉`）、条件菱形（`◇`）、复合状态区域与右侧自环
-- **33 枚内置纯 SVG 技术栈图标（`icon`）与 5 套 WCAG-AA 校验主题**：在 `arch`、`flowchart` 与 `c4` 节点支持通过 `icon` 挂载 33 枚 24×24 纯 `<path>` 技术栈图标（涵盖语言、数据库、消息/RPC、云原生、网关/安全、终端与 AI/算力，含 `Did you mean` 纠偏与 Studio 实时矢量选择器），自适应 `editorial-light`、`editorial-dark`、`blueprint`、`academic` 与 `sketch` 全 5 套主题配色。
+- **33 枚内置纯 SVG 技术栈图标（`icon`）+ 团队自定义本地 SVG 图标目录（`--icon-dir`）与 5 套 WCAG-AA 校验主题**：在 `arch`、`flowchart` 与 `c4` 节点支持通过 `icon` 挂载 33 枚 24×24 纯 `<path>` 技术栈图标，或通过 `--icon-dir` / `specdraw.toml` `icon_dir` 加载经安全清洗（禁 `<script>`/`<foreignObject>`/外链、零 WASM 膨胀）的团队私有 `.svg` 图标目录，自动归一化至 24×24 并自适应 `editorial-light`、`editorial-dark`、`blueprint`、`academic` 与 `sketch` 全 5 套主题配色。
 - **原生可编辑矢量 `.pptx` 导出（`--formats pptx`）**：纯 Rust ECMA-376 PresentationML + DrawingML 导出器将语义节点、泳道、正交折线、原生 PowerPoint 箭头 / UML 与乌鸦脚矢量端头、技术栈图标及分组多行文本框直接映射至 16:9 幻灯片（零位图光栅化，可在 PowerPoint / Keynote / WPS 中直接选中编辑文字与图形，并放于可选 feature gate 保持 WASM 零增量）。
 - **零 `<foreignObject>` 跨端像素一致、内联上下标（`^{sup}`/`_{sub}`）与自定义字体目录（`--font-dir`）**：内置 5 款 SIL OFL 1.1 字体（`Inter`、`JetBrains Mono`、GB2312 子集 `Noto Sans SC`）由 `cosmic-text` 统一测量换行，CLI `resvg` PNG、`svg2pdf` 矢量 PDF、浏览器与 macOS `WKWebView` 实测误差 `<= 1.06px`；内置零依赖轻量内联上下标（`^{sup}`/`_{sub}`）输出纯 SVG `<tspan>` 基线与 PowerPoint DrawingML 上下标，支持 `--font-dir <DIR>` 扩展本地 `.ttf`/`.otf`/`.ttc` 字体与项目级 `specdraw.toml` 统一配置（`CLI > IR > specdraw.toml > 默认值`）。
-- **IR 校验器 2.0、8px 网格 A* 正交总线路由与 27 份高压几何基线锁**：拥塞感知正交总线捆绑路由、极坐标径向端口排序、目标端口朝向避让、直通 Z 通道最小交叉搜索、LR/RL 垂直自环、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 与桌面端一键 Auto-Fix，以及 8 项几何质检门禁，全 9 图种 27 份高压复杂大图回归库（`fixtures/stress/`）100% 0 错 0 警并锁定确定性几何指标基线，通过 200 节点 Release `~20ms` 性能基准。
-- **Markdown 围栏管线（`specdraw md`）与文档站集成**：直接在 Markdown / README / DioxusPress / mdBook 文档内编写 ```` ```specdraw ```` 代码块；`specdraw md --write` 按内容哈希增量生成 `.light.svg`/`.dark.svg` 并自动回写 `<picture>` 或 DioxusPress `ZoomableDiagram` 原生图片语法，`specdraw md --check` 作为只读 CI 门禁拦截过期或违规图表（详见 [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)）。
+- **IR 校验器 2.0、8px 网格 A* 正交总线路由与 29 份高压几何基线锁**：拥塞感知正交总线捆绑路由、跨多层跳边自动外走廊选择、轴向选择性内画布外走廊路由、极坐标径向端口排序、目标端口朝向避让、直通 Z 通道最小交叉搜索、LR/RL 垂直自环、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 与桌面端一键 Auto-Fix，以及 8 项几何质检门禁，全 9 图种 29 份高压复杂大图回归库（`fixtures/stress/`）100% 0 错 0 警并锁定确定性几何指标基线，通过 200 节点 Release `~20ms` 性能基准。
+- **Markdown 围栏管线（`specdraw md`）与学术论文发布指南**：直接在 Markdown / README / DioxusPress / mdBook 文档内编写 ```` ```specdraw ```` 代码块；`specdraw md --write` 按内容哈希增量生成 `.light.svg`/`.dark.svg` 并自动回写 `<picture>` 或 DioxusPress `ZoomableDiagram` 原生图片语法，`specdraw md --check` 作为只读 CI 门禁拦截过期或违规图表（详见 [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md) 与学术 Typst / LaTeX + `pdffonts` 字体嵌入核验指南 [docs/academic-export-guide.md](docs/academic-export-guide.md)）。
 - **零后端 VS Code / Cursor 扩展（`editors/vscode/`）**：直接复用 `specdraw_core.wasm`（`wasm_validate` + `wasm_render`）与 `specdraw.schema.json`，开箱支持 YAML/JSON 字段补全、Markdown ```` ```specdraw ```` 语法高亮注入、实时行列波浪线诊断及跟随 VS Code 明暗主题的严格 CSP 侧边实时预览与点击节点跳转源码。
-- **确定性多源导入管线（`import --from auto|mermaid|sql|cargo|openapi|compose|prisma`）**：
+- **确定性多源导入管线（`import --from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql`）**：
   - **Mermaid 导入与升格（`mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`（支持 `classDef`/`class`/`style`/`linkStyle`、无损端头与 v11 `@{ shape: ... }` 云原生形态）、`sequenceDiagram`、`mindmap`、`classDiagram`、`erDiagram`、`stateDiagram-v2`、`C4*` 与 `gantt` 转为规范 `.specdraw.yaml`，支持 `--enhance` 与 `--as-arch` / `specdraw convert --to arch`。
+  - **Kubernetes 清单 → 架构图 / C4 模型（`k8s`）**：零依赖解析多文档 YAML / JSON / `List`（`Ingress`/`Service`/`Deployment`/`StatefulSet`/`DaemonSet`/`CronJob`/`ConfigMap`/`PVC`），按 `namespace` 分组、自动推导 selector/Ingress/ConfigMap/PVC/DNS 连线并自动匹配技术栈图标。
+  - **Protobuf 与 GraphQL Schema → 类图 / ER 图 / 时序图（`proto` / `graphql`）**：零依赖解析 `.proto`（`service`/`rpc`/`message`/`oneof`/`map`/`enum`）与 `.graphql`/`.gql` SDL（`type`/`interface`/`union`/`input`/`enum`/`Query`/`Mutation`/`Subscription`），支持 `--to class`（默认）、`--to er` 与 `--to sequence` 三种投影。
   - **SQL DDL → ER 图（`sql`）**：零依赖纯 Rust 解析 PostgreSQL、MySQL/MariaDB 与 SQLite 建表脚本（`CREATE TABLE`、`ALTER TABLE`、`CREATE UNIQUE INDEX`、表列 `COMMENT` 与多 Schema 分组），自动推导乌鸦脚基数（`1:1`、`1:0..1`、`0..1:0..1`、`1:0..*`、`0..1:0..*`）并识别 M:N 中间关联表。
   - **Prisma Schema → ER 图（`prisma`）**：零依赖解析 `schema.prisma`（`datasource`、`enum`、`model`、`view`、`@id`、`@unique`、`@relation`、`@@id`、`@@unique`、`@@schema`），确定性推导乌鸦脚基数与隐式 M:N 关系。
   - **Docker Compose → 架构图 / C4 模型（`compose`）**：解析 `docker-compose.yml` / `compose.yaml`（`services`、`image`、`build`、`ports`、`depends_on`、`networks`、`volumes`），直出 `arch` 分层图或 `c4` 容器图，并按镜像名自动挂载 33 枚内置技术栈矢量图标（`envoy`/`nginx`/`rust`/`python`/`llm`/`kafka`/`redis`/`postgres`/`vector` 等）。
   - **Cargo → 架构图 / C4 模型（`cargo`）**：解析 `cargo metadata --format-version 1` JSON（完整或 `--no-deps`）与 Workspace/单包 `Cargo.toml`，生成无环拓扑分层 `arch` 图或虚线边界 `c4` 容器图（`--to c4`），内置跨层传递外部依赖剪枝与长尾折叠卡片。
   - **OpenAPI 3.x → 架构图 / 时序图（`openapi`）**：解析 OpenAPI 3.0/3.1 YAML/JSON 的 `servers`、`tags`、`securitySchemes`、`paths` 与 `components.schemas`，支持按 Tag 直出 `arch` 总览图或按端点直出带编号 `sequence` 调用时序图（`--to sequence`）。
-- **确定性语义架构 Diff 与三色可视化变更图（`specdraw diff` + MCP `specdraw_diff`）**：跨全 9 类图种对比两份 IR 文档（或经 `--from` 直接对比两份 Prisma/SQL/Compose 源码），自动忽略空白排版与视觉 `overrides`，精准识别增删改分组、节点、ER 字段、UML 成员与连线并标记破坏性变更（`--fail-on-breaking`），支持 `--render-svg` 一键生成绿（`+ NEW`）/琥珀（`~ MOD`）/红（`- Removed`）三色高亮纯 SVG 架构变更图用于 Git PR 审阅。
+- **确定性语义架构 Diff 与 Git-Native PR 审阅（`specdraw diff` / `--git <range>` + MCP `specdraw_diff` + `wasm_diff`）**：跨全 9 类图种对比两份 IR 文档、外部架构源（`--from`）或 Git 版本区间（`--git main...HEAD`，直读 Git 对象库中的 `.specdraw.{yaml,json}`、K8s 清单、`.proto`、`.graphql`、`.sql`、`schema.prisma`、Docker Compose、`openapi.yaml`、`Cargo.toml` 与 `.mmd`），自动忽略空白排版与视觉 `overrides`，精准识别增删改分组/节点/表字段/K8s 服务端口/OpenAPI 端点/Protobuf RPC 与 tag/GraphQL 字段并标记破坏性变更（`--fail-on-breaking`），一键生成绿/琥珀/红三色高亮纯 SVG 变更图，并打通 WASM Playground、VS Code、Desktop Studio 与 `.github/actions/pr-diff`。
 - **统一连线视觉样式、空间锁定、流向动效与 60fps 交互拐点**：
   - 任意连线支持内联配置 `line_style`（`solid`/`dashed`/`dotted`/`thick`）、对称 `start_marker` / `end_marker`（含 UML 与乌鸦脚共 12 种端头）、语义 `tone` 或 `#RRGGBB` `color`（按 `override > inline > semantic default` 解析）。
   - 内置 SVG 依赖流向脉冲动画（桌面端默认 `悬停`，Playground 默认 `Auto`，支持 `悬停 / 自动 / 全部 / 仅标记 / 关闭` 切换，遵循 `prefers-reduced-motion`，且导出 PNG/PDF 保持 100% 静态清晰）。
   - 增删连线与节点前自动以向后兼容的 `overrides.nodes.<id>.{x, y}` 冻结节点坐标实现 `0px` 零漂移，搭配一键 `Auto-Layout` 与 60fps 交互连线拐点拖拽（`overrides.edges[*].waypoints`）。
 - **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
   - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号、本地图表字体目录）、非破坏性 `specdraw.toml` 项目配置预览、Lint 面板单步可撤销一键 **Auto-Fix**、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器与技术栈图标选择器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为（SVG / PNG / PDF / 可编辑 PPTX）及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
-  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `3.24 MiB` / gzip `1.15 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.dev/playground/)**（官网 **[specdraw.dev](https://specdraw.dev)**，源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、零后端双栏 **架构 Diff 对比模式**（`wasm_diff` 三色高亮与破坏性告警）、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
+  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `3.34 MiB` / gzip `1.19 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.dev/playground/)**（官网 **[specdraw.dev](https://specdraw.dev)**，源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、零后端双栏 **架构 Diff 对比模式**（`wasm_diff` 三色高亮与破坏性告警）、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
 
 ---
 
@@ -114,8 +116,11 @@ specdraw completions zsh > ~/.zsh/completions/_specdraw
 ### 2. 确定性多源导入与语义架构 Diff（`--from auto` & `specdraw diff`）
 
 ```bash
-# 按内容签名与后缀自动探测格式（mermaid | sql | prisma | compose | cargo | openapi）
+# 按内容签名与后缀自动探测格式（mermaid | sql | prisma | compose | cargo | openapi | k8s | proto | graphql）
 specdraw import fixtures/mermaid/order-flow.mmd --enhance --out order-flow.specdraw.yaml --strict
+specdraw import fixtures/k8s/cloud-ai-platform.k8s.yaml --out k8s-arch.specdraw.yaml --strict
+specdraw import fixtures/proto/orders.proto --to class --out orders-class.specdraw.yaml --strict
+specdraw import fixtures/graphql/commerce.graphql --to er --out gql-er.specdraw.yaml --strict
 specdraw import fixtures/sql/postgres-saas.sql --out saas-er.specdraw.yaml --strict
 specdraw import fixtures/prisma/saas-billing.prisma --out prisma-er.specdraw.yaml --strict
 specdraw import fixtures/compose/cloud-ai-stack.compose.yaml --enhance --out stack-arch.specdraw.yaml --strict

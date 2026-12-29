@@ -11,7 +11,7 @@ Zero-backend, Pure-Rust WebAssembly extension for authoring, importing, validati
 - **JSON Schema Completions & Highlighting**: Automatically binds the canonical IR v0.1 Draft 2020-12 JSON Schema (`media/specdraw.schema.json`) to both JSON and YAML files (`redhat.vscode-yaml` compatible) and injects YAML syntax highlighting into Markdown ```` ```specdraw ```` blocks.
 - **Live Line/Column Diagnostics**: Runs `specdraw_core.wasm` `wasm_validate` (`RenderTarget::LintOnly`) on every edit to surface exact line/column squiggles, `Did you mean` typo hints, AI semantic warnings (`DISCONNECTED_NODE`, `PLACEHOLDER_TEXT`, `INCOMPLETE_DECISION`, etc.), `MISSING_GLYPH` checks, and all 8 geometric quality gates.
 - **Zero-Backend Side Preview**: Opens a strict-CSP side WebView (`Cmd/Ctrl+K V` or editor title icon) synced to VS Code's light/dark theme, with 60fps pan/zoom, click-node-to-jump-source, and one-click SVG / 2× PNG export.
-- **Instant Format Conversion, 6-Source Import & Zero-Backend Visual Git Diff**: Convert IR losslessly between canonical YAML and pretty JSON (`specdraw.convertFormat`), import **Mermaid (8 kinds)**, **SQL DDL**, **Prisma Schema**, **Docker Compose**, **`Cargo.toml` / `cargo metadata`**, or **OpenAPI 3.x** files (`specdraw.importSource`), or visually diff the active diagram/schema against **Git HEAD** (`specdraw.diffWithGitHead`) or any file (`specdraw.diffWithFile`) with three-tone highlights and breaking-change badges — all in-process with zero external CLI daemon.
+- **Instant Format Conversion, 9-Source Import & Zero-Backend Visual Git Diff**: Convert IR losslessly between canonical YAML and pretty JSON (`specdraw.convertFormat`), import **Mermaid (8 kinds)**, **Kubernetes manifests**, **Protobuf (`.proto`)**, **GraphQL SDL**, **SQL DDL**, **Prisma Schema**, **Docker Compose**, **`Cargo.toml` / `cargo metadata`**, or **OpenAPI 3.x** files (`specdraw.importSource`), or visually diff the active diagram/schema against **Git HEAD** (`specdraw.diffWithGitHead`) or any file (`specdraw.diffWithFile`) with three-tone highlights and breaking-change badges — all in-process with zero external CLI daemon.
 
 ## Installation
 
@@ -25,7 +25,7 @@ Zero-backend, Pure-Rust WebAssembly extension for authoring, importing, validati
 | **SpecDraw: Open Side Preview** | `specdraw.openPreview` | Open live dual-theme SVG preview beside the editor (`Cmd/Ctrl+K V`) |
 | **SpecDraw: Validate & Show Topology Summary** | `specdraw.validateDocument` | Run full IR + semantic + geometric lint and print topology summary |
 | **SpecDraw: Convert Format (YAML <-> JSON)** | `specdraw.convertFormat` | Losslessly convert active IR file (or Markdown fence) between YAML and JSON |
-| **SpecDraw: Import Source to SpecDraw IR** | `specdraw.importSource` | Auto-detect and import Mermaid / SQL / Prisma / Compose / Cargo / OpenAPI into a new `.specdraw.yaml` tab |
+| **SpecDraw: Import Source to SpecDraw IR** | `specdraw.importSource` | Auto-detect and import Mermaid / K8s / Protobuf / GraphQL / SQL / Prisma / Compose / Cargo / OpenAPI into a new `.specdraw.yaml` tab |
 | **SpecDraw: Visual Diff with Git HEAD** | `specdraw.diffWithGitHead` | Zero-CLI three-tone visual diff between Git `HEAD` and the active diagram/schema file |
 | **SpecDraw: Visual Diff with Another File...** | `specdraw.diffWithFile` | Pick a baseline file and render a three-tone visual architecture diff beside the editor |
 | **SpecDraw: Export Active Diagram as SVG** | `specdraw.exportSvg` | Save rendered pure SVG to disk |

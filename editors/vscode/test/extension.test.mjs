@@ -242,7 +242,7 @@ test('preview WebView HTML enforces strict nonce CSP, color-scheme, and zero uns
   assert.ok(html.includes('exitDiff'));
 });
 
-test('real WASM bridge supports YAML<->JSON conversion, 6-source import, and embedded-font SVG', async () => {
+test('real WASM bridge supports YAML<->JSON conversion, 9-source import, and embedded-font SVG', async () => {
   const engine = await SpecDrawWasmEngine.loadFromMedia(wasmPath, fontsDir);
   const archYaml = fs.readFileSync(
     path.join(repoRoot, 'fixtures', 'arch-engine.specdraw.yaml'),
@@ -265,7 +265,7 @@ test('real WASM bridge supports YAML<->JSON conversion, 6-source import, and emb
   assert.equal(badFmt.ok, false);
   assert.ok(badFmt.error);
 
-  // 2. Auto-detect all 6 external source formats and verify rendered SVG.
+  // 2. Auto-detect all 9 external source formats and verify rendered SVG.
   const importCases = [
     ['mermaid', fs.readFileSync(path.join(repoRoot, 'fixtures', 'mermaid', 'order-flow.mmd'), 'utf-8')],
     ['sql', fs.readFileSync(path.join(repoRoot, 'fixtures', 'sql', 'postgres-saas.sql'), 'utf-8')],
@@ -276,6 +276,15 @@ test('real WASM bridge supports YAML<->JSON conversion, 6-source import, and emb
     ],
     ['cargo', fs.readFileSync(path.join(repoRoot, 'Cargo.toml'), 'utf-8')],
     ['openapi', fs.readFileSync(path.join(repoRoot, 'fixtures', 'openapi', 'commerce-api.yaml'), 'utf-8')],
+    [
+      'k8s',
+      fs.readFileSync(path.join(repoRoot, 'fixtures', 'k8s', 'cloud-ai-platform.k8s.yaml'), 'utf-8'),
+    ],
+    ['proto', fs.readFileSync(path.join(repoRoot, 'fixtures', 'proto', 'orders.proto'), 'utf-8')],
+    [
+      'graphql',
+      fs.readFileSync(path.join(repoRoot, 'fixtures', 'graphql', 'commerce.graphql'), 'utf-8'),
+    ],
   ];
   for (const [expectedFmt, src] of importCases) {
     const res = engine.importSource(src, { format: 'auto', enhance: true });
