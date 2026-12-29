@@ -12,6 +12,7 @@
 [![Release](https://img.shields.io/github/v/release/specdraw/specdraw?color=2563eb)](https://github.com/specdraw/specdraw/releases)
 [![crates.io](https://img.shields.io/crates/v/specdraw-core.svg?label=crates.io)](https://crates.io/crates/specdraw-core)
 [![官网与在线体验](https://img.shields.io/badge/Website-specdraw.dev-ea580c.svg)](https://specdraw.dev)
+[![X (@specdraw)](https://img.shields.io/badge/X-%40specdraw-0f172a.svg)](https://x.com/specdraw)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)

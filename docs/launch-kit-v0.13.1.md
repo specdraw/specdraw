@@ -1,5 +1,7 @@
 # SpecDraw `v0.13.1` Public Launch Kit & Directory Submission Checklist
 
+> **Superseded**: For current `v1.0.0` launch copy, `@specdraw` X profile setup, Launch Thread, and ready-to-upload 2× PNG visuals, see [docs/launch-kit-v1.0.0.md](launch-kit-v1.0.0.md).
+
 > Verified live release assets for `v0.13.1` (MIT License):
 > - Website & 9-kind Interactive Gallery: `https://specdraw.dev`
 > - Zero-Backend WASM Playground (Edit & Diff): `https://specdraw.dev/playground/`

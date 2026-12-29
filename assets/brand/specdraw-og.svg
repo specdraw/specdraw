@@ -64,13 +64,13 @@
   </g>
 
   <text x="202" y="168" font-family="Inter, sans-serif" font-size="60" font-weight="700" fill="#F8FAFC">Spec<tspan fill="#FB923C">Draw</tspan></text>
-  <text x="204" y="200" font-family="JetBrains Mono, monospace" font-size="16" fill="#38BDF8">github.com/specdraw/specdraw</text>
+  <text x="204" y="200" font-family="JetBrains Mono, monospace" font-size="16" fill="#38BDF8">specdraw.dev<tspan fill="#64748B">&#160;&#160;·&#160;&#160;</tspan><tspan fill="#CBD5E1">v1.0</tspan><tspan fill="#64748B">&#160;&#160;·&#160;&#160;</tspan><tspan fill="#CBD5E1">@specdraw</tspan></text>
 
   <text x="86" y="274" font-family="Inter, sans-serif" font-size="28" font-weight="700" fill="#F1F5F9">AI-Native Declarative</text>
   <text x="86" y="314" font-family="Inter, sans-serif" font-size="28" font-weight="700" fill="#F1F5F9">Engineering Diagram Engine</text>
 
   <text x="86" y="362" font-family="Inter, sans-serif" font-size="18" fill="#94A3B8">Write semantic topology once in YAML or JSON.</text>
-  <text x="86" y="390" font-family="Inter, sans-serif" font-size="18" fill="#94A3B8">Compile to crisp SVG, 2x PNG, and PDF with zero overlaps.</text>
+  <text x="86" y="390" font-family="Inter, sans-serif" font-size="18" fill="#94A3B8">Compile to crisp SVG, 2x PNG, PDF &amp; editable PPTX.</text>
 
   <!-- 2x2 Capability pills -->
   <g font-family="JetBrains Mono, monospace" font-size="13.5">
@@ -136,9 +136,9 @@
   <text x="966" y="424" text-anchor="middle" font-family="Inter, sans-serif" font-size="14" font-weight="700" fill="#0F172A">A* Router</text>
   <text x="966" y="444" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#475569">8px Orthogonal</text>
 
-  <!-- Node 3: Pure SVG / PNG / PDF -->
-  <rect x="1020" y="472" width="138" height="44" rx="10" fill="#0F172A"/>
-  <text x="1089" y="499" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">SVG · PNG · PDF</text>
+  <!-- Node 3: Pure SVG / PNG / PDF / PPTX -->
+  <rect x="984" y="472" width="174" height="44" rx="10" fill="#0F172A"/>
+  <text x="1071" y="499" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#F8FAFC">SVG · PNG · PDF · PPTX</text>
 
   <!-- Node 4: 8 Lint Gates -->
   <rect x="708" y="476" width="136" height="40" rx="10" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
@@ -148,9 +148,9 @@
   <path d="M 844 425 H 890" fill="none" stroke="#EA580C" stroke-width="3" stroke-linecap="round"/>
   <polygon points="898,425 886,419 886,431" fill="#EA580C"/>
 
-  <path d="M 1034 425 H 1077 A 12 12 0 0 1 1089 437 V 464" fill="none" stroke="#EA580C" stroke-width="3" stroke-linecap="round"/>
-  <polygon points="1089,472 1083,460 1095,460" fill="#EA580C"/>
+  <path d="M 1034 425 H 1059 A 12 12 0 0 1 1071 437 V 464" fill="none" stroke="#EA580C" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="1071,472 1065,460 1077,460" fill="#EA580C"/>
 
-  <path d="M 966 458 V 484 A 12 12 0 0 1 954 496 H 852" fill="none" stroke="#10B981" stroke-width="2.2" stroke-dasharray="6 4" stroke-linecap="round"/>
+  <path d="M 950 458 V 484 A 12 12 0 0 1 938 496 H 852" fill="none" stroke="#10B981" stroke-width="2.2" stroke-dasharray="6 4" stroke-linecap="round"/>
   <polygon points="844,496 856,490 856,502" fill="#10B981"/>
 </svg>
