@@ -26,7 +26,8 @@ for (const c of PROMPTS.cases) {
 assert.ok(kinds.size >= 8, `Benchmark must cover >= 8 diagram kinds, got ${kinds.size}`);
 
 // Run the real SpecDraw CLI evaluator if installed or provided via SPECDRAW_CLI_BIN.
-const cliBin = process.env.SPECDRAW_CLI_BIN || 'specdraw';
+const rawCliBin = process.env.SPECDRAW_CLI_BIN || 'specdraw';
+const cliBin = /[\\/]/.test(rawCliBin) ? path.resolve(rawCliBin) : rawCliBin;
 const probe = spawnSync(cliBin, ['--version'], { encoding: 'utf8' });
 if (!probe.error && probe.status === 0) {
   const out = execFileSync(
