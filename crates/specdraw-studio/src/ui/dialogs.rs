@@ -930,18 +930,26 @@ pub(crate) fn AboutDialog() -> Element {
                   height: "24",
                   view_box: "0 0 1024 1024",
                   fill: "none",
-                  rect { x: "32", y: "32", width: "960", height: "960", rx: "224", fill: "#0F172A" }
-                  path {
-                    d: "M 440 284 H 304 A 64 64 0 0 0 240 348 V 448 A 64 64 0 0 0 304 512 H 720 A 64 64 0 0 1 784 576 V 676 A 64 64 0 0 1 720 740 H 672",
+                  rect { x: "32", y: "32", width: "960", height: "960", rx: "224", fill: "#0B1220" }
+                  rect {
+                    x: "40",
+                    y: "40",
+                    width: "944",
+                    height: "944",
+                    rx: "216",
                     fill: "none",
-                    stroke: "#EA580C",
-                    stroke_width: "76",
-                    stroke_linecap: "butt",
-                    stroke_linejoin: "round",
+                    stroke: "#64748B",
+                    stroke_width: "22",
+                    stroke_opacity: "0.45",
                   }
-                  polygon { points: "598,740 676,684 676,796", fill: "#EA580C" }
-                  rect { x: "440", y: "196", width: "400", height: "176", rx: "44", fill: "#0284C7" }
-                  rect { x: "184", y: "652", width: "400", height: "176", rx: "44", fill: "#F8FAFC" }
+                  path {
+                    d: "M 752 224 H 344 L 272 296 V 416 L 344 488 H 652 L 556 392 H 368 V 320 H 752 Z",
+                    fill: "#BAE6FD",
+                  }
+                  path {
+                    d: "M 272 800 H 680 L 752 728 V 608 L 680 536 H 372 L 468 632 H 656 V 704 H 272 Z",
+                    fill: "#F97316",
+                  }
                 }
               }
               DialogTitle { class: "text-sm font-semibold", {locale.t("About SpecDraw", "关于 SpecDraw")} }

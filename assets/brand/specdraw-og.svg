@@ -13,19 +13,32 @@
       <stop offset="0%" stop-color="#EA580C" stop-opacity="0.14"/>
       <stop offset="100%" stop-color="#0B1222" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="og-icon-bg" x1="120" y1="48" x2="904" y2="976" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1E293B"/>
-      <stop offset="50%" stop-color="#0F172A"/>
-      <stop offset="100%" stop-color="#080D1A"/>
-    </linearGradient>
-    <linearGradient id="og-sky" x1="440" y1="196" x2="840" y2="372" gradientUnits="userSpaceOnUse">
+    <radialGradient id="og-icon-bg" cx="512" cy="380" r="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#17253D"/>
+      <stop offset="58%" stop-color="#0B1220"/>
+      <stop offset="100%" stop-color="#040812"/>
+    </radialGradient>
+    <linearGradient id="og-sky" x1="760" y1="220" x2="264" y2="520" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#0284C7"/>
+      <stop offset="48%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#F8FAFC"/>
     </linearGradient>
-    <linearGradient id="og-coral" x1="240" y1="284" x2="784" y2="740" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FB923C"/>
+    <linearGradient id="og-coral" x1="420" y1="490" x2="280" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDBA74"/>
+      <stop offset="42%" stop-color="#F97316"/>
       <stop offset="100%" stop-color="#EA580C"/>
     </linearGradient>
+    <radialGradient id="og-icon-glow-sky" cx="680" cy="280" r="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="og-icon-glow-coral" cx="344" cy="744" r="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F97316" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#F97316" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="og-icon-clip">
+      <rect x="32" y="32" width="960" height="960" rx="224"/>
+    </clipPath>
     <pattern id="og-dots" width="32" height="32" patternUnits="userSpaceOnUse">
       <circle cx="16" cy="16" r="1.2" fill="#94A3B8" opacity="0.18"/>
     </pattern>
@@ -43,24 +56,14 @@
   <!-- Left column: Flagship icon + Wordmark + Value proposition + Capability badges -->
   <g transform="translate(82, 108) scale(0.09765625)">
     <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#og-icon-bg)"/>
-    <rect x="37" y="37" width="950" height="950" rx="219" fill="none" stroke="#64748B" stroke-width="12" stroke-opacity="0.6"/>
-    <path
-      d="M 440 284 H 304 A 64 64 0 0 0 240 348 V 448 A 64 64 0 0 0 304 512 H 720 A 64 64 0 0 1 784 576 V 676 A 64 64 0 0 1 720 740 H 672"
-      fill="none"
-      stroke="url(#og-coral)"
-      stroke-width="72"
-      stroke-linecap="butt"
-      stroke-linejoin="round"
-    />
-    <polygon points="598,740 676,684 676,796" fill="#EA580C"/>
-    <rect x="440" y="196" width="400" height="176" rx="44" fill="url(#og-sky)"/>
-    <rect x="502" y="254" width="204" height="28" rx="14" fill="#F0F9FF"/>
-    <rect x="502" y="302" width="128" height="20" rx="10" fill="#BAE6FD" opacity="0.82"/>
-    <circle cx="440" cy="284" r="28" fill="#0F172A" stroke="#FB923C" stroke-width="14"/>
-    <rect x="184" y="652" width="400" height="176" rx="44" fill="#F8FAFC"/>
-    <rect x="242" y="710" width="196" height="28" rx="14" fill="#0F172A"/>
-    <rect x="242" y="758" width="132" height="20" rx="10" fill="#64748B" opacity="0.72"/>
-    <circle cx="516" cy="724" r="18" fill="#0EA5E9"/>
+    <g clip-path="url(#og-icon-clip)">
+      <circle cx="680" cy="280" r="280" fill="url(#og-icon-glow-sky)"/>
+      <circle cx="344" cy="744" r="280" fill="url(#og-icon-glow-coral)"/>
+      <circle cx="512" cy="512" r="416" fill="none" stroke="#38BDF8" stroke-opacity="0.18" stroke-width="4"/>
+    </g>
+    <rect x="37" y="37" width="950" height="950" rx="219" fill="none" stroke="#64748B" stroke-width="14" stroke-opacity="0.6"/>
+    <path d="M 752 224 H 344 L 272 296 V 416 L 344 488 H 652 L 556 392 H 368 V 320 H 752 Z" fill="url(#og-sky)"/>
+    <path d="M 272 800 H 680 L 752 728 V 608 L 680 536 H 372 L 468 632 H 656 V 704 H 272 Z" fill="url(#og-coral)"/>
   </g>
 
   <text x="202" y="168" font-family="Inter, sans-serif" font-size="60" font-weight="700" fill="#F8FAFC">Spec<tspan fill="#FB923C">Draw</tspan></text>

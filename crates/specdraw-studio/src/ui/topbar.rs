@@ -110,35 +110,36 @@ pub(crate) fn StudioTopbar() -> Element {
                 view_box: "0 0 1024 1024",
                 fill: "none",
                 defs {
-                  linearGradient {
+                  radialGradient {
                     id: "sd-topbar-bg",
-                    x1: "120",
-                    y1: "48",
-                    x2: "904",
-                    y2: "976",
+                    cx: "512",
+                    cy: "380",
+                    r: "640",
                     gradient_units: "userSpaceOnUse",
-                    stop { offset: "0%", stop_color: "#1E293B" }
-                    stop { offset: "48%", stop_color: "#0F172A" }
-                    stop { offset: "100%", stop_color: "#080D1A" }
+                    stop { offset: "0%", stop_color: "#17253D" }
+                    stop { offset: "58%", stop_color: "#0B1220" }
+                    stop { offset: "100%", stop_color: "#040812" }
                   }
                   linearGradient {
                     id: "sd-topbar-sky",
-                    x1: "440",
-                    y1: "196",
-                    x2: "840",
-                    y2: "372",
+                    x1: "760",
+                    y1: "220",
+                    x2: "264",
+                    y2: "520",
                     gradient_units: "userSpaceOnUse",
                     stop { offset: "0%", stop_color: "#38BDF8" }
-                    stop { offset: "100%", stop_color: "#0284C7" }
+                    stop { offset: "48%", stop_color: "#BAE6FD" }
+                    stop { offset: "100%", stop_color: "#F8FAFC" }
                   }
                   linearGradient {
                     id: "sd-topbar-coral",
-                    x1: "240",
-                    y1: "284",
-                    x2: "784",
-                    y2: "740",
+                    x1: "420",
+                    y1: "490",
+                    x2: "280",
+                    y2: "800",
                     gradient_units: "userSpaceOnUse",
-                    stop { offset: "0%", stop_color: "#FB923C" }
+                    stop { offset: "0%", stop_color: "#FDBA74" }
+                    stop { offset: "42%", stop_color: "#F97316" }
                     stop { offset: "100%", stop_color: "#EA580C" }
                   }
                 }
@@ -155,22 +156,13 @@ pub(crate) fn StudioTopbar() -> Element {
                   stroke_opacity: "0.45",
                 }
                 path {
-                  d: "M 440 284 H 304 A 64 64 0 0 0 240 348 V 448 A 64 64 0 0 0 304 512 H 720 A 64 64 0 0 1 784 576 V 676 A 64 64 0 0 1 720 740 H 672",
-                  fill: "none",
-                  stroke: "url(#sd-topbar-coral)",
-                  stroke_width: "76",
-                  stroke_linecap: "butt",
-                  stroke_linejoin: "round",
+                  d: "M 752 224 H 344 L 272 296 V 416 L 344 488 H 652 L 556 392 H 368 V 320 H 752 Z",
+                  fill: "url(#sd-topbar-sky)",
                 }
-                polygon { points: "598,740 676,684 676,796", fill: "#EA580C" }
-                rect { x: "440", y: "196", width: "400", height: "176", rx: "44", fill: "url(#sd-topbar-sky)" }
-                rect { x: "502", y: "254", width: "204", height: "28", rx: "14", fill: "#F0F9FF" }
-                rect { x: "502", y: "302", width: "128", height: "20", rx: "10", fill: "#BAE6FD", opacity: "0.8" }
-                circle { cx: "440", cy: "284", r: "28", fill: "#0F172A", stroke: "#FB923C", stroke_width: "14" }
-                rect { x: "184", y: "652", width: "400", height: "176", rx: "44", fill: "#F8FAFC" }
-                rect { x: "242", y: "710", width: "196", height: "28", rx: "14", fill: "#0F172A" }
-                rect { x: "242", y: "758", width: "132", height: "20", rx: "10", fill: "#64748B", opacity: "0.72" }
-                circle { cx: "516", cy: "724", r: "18", fill: "#0EA5E9" }
+                path {
+                  d: "M 272 800 H 680 L 752 728 V 608 L 680 536 H 372 L 468 632 H 656 V 704 H 272 Z",
+                  fill: "url(#sd-topbar-coral)",
+                }
               }
             }
             span { class: "studio-brand", "SpecDraw" }
