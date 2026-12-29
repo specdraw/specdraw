@@ -556,7 +556,7 @@
 
 ## Stage 25 — Git-Native 架构图谱纵深与自定义扩展护城河 (v0.14.0)
 
-- [ ] **S25.1**: 新增 Kubernetes Manifest 确定性导入器（`import --from k8s` → `arch` / `c4`）并打通 `specdraw diff --git`
+- [x] **S25.1** *(DONE)*: 新增 Kubernetes Manifest 确定性导入器（`import --from k8s` → `arch` / `c4`）并打通 `specdraw diff --git`（提交 `824e1d2`；零重依赖支持多文档 YAML / JSON / `List` 与 8 类资源按 `namespace` 分组、selector/Ingress/ConfigMap/PVC/DNS 连线推断与内置技术栈图标，黄金夹具 `fixtures/k8s/cloud-ai-platform.k8s.yaml` 双投影 0 错误/0 告警通过 `--strict`，新增 `augment_source_diff` 在 CLI/Git Diff/MCP 中自动标记删服务与改端口为 Breaking Change，同步接入 WASM/补全/Studio/VS Code/Playground，全仓 298+3 项 Rust 测试 + 双 `wasm32` + JS/TS 门禁全绿）
   - 零新增重依赖解析多文档 YAML（`Ingress` / `Service` / `Deployment` / `StatefulSet` / `DaemonSet` / `CronJob` / `ConfigMap` / `PVC`），按 `namespace` 分组、自动识别 selector/service 连线并匹配内置技术栈图标
   - 接入 `import --from auto`、`specdraw diff --git`（自动识别 K8s 清单变更并标记删服务/改端口为 Breaking Change）、MCP、WASM 与 VS Code/Studio 导入入口，补齐红→绿测试与 `--strict` 夹具
 - [ ] **S25.2**: 新增 Protobuf / GraphQL Schema 确定性导入器（`import --from proto|graphql` → `class` / `er` / `sequence`）并打通破坏性契约 Diff
