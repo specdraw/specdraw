@@ -565,7 +565,7 @@
 - [x] **S25.3** *(DONE)*: 支持团队自定义本地 SVG 图标目录（`--icon-dir` / `specdraw.toml` `icon_dir`）— 不膨胀 WASM 体积解锁私有架构图标（提交 `bccd803`；落地 `CustomIconRegistry` 安全 SVG 清洗器硬拒 `<script>`/`<foreignObject>`/外链与事件处理器并归一化至 24×24 自动适配 5 套主题、`specdraw.toml` `icon_dir`/`[icons].dir` 与 CLI 全子命令/MCP/Watch/Markdown `--icon-dir` 及四壳补全、Studio 双语设置项/后台导出缓存/自定义图标选择器与实时预览；全仓 309+3 项 Rust 测试 + 双 `wasm32` + `viewport_js_test.mjs` 全绿）
   - 在 `crates/specdraw-core` 实现安全受限的自定义 SVG 图标加载与 `<path>` 清洗提取（禁用 `<script>`/`<foreignObject>`/外链，统一归一化至 24×24 viewBox 并自动适配 5 套主题语义色）
   - 接入 `specdraw.toml`、`specdraw-cli` 全量渲染/校验子命令与 `specdraw-studio` 设置项及图标选择器，补齐非法 SVG 拒绝与主题切换单测
-- [ ] **S25.4**: 定向攻坚 S24.5 Dogfooding 与首批社区反馈暴露的高优先级引擎/排版瑕疵并打磨学术 Typst/LaTeX 导出体验
+- [x] **S25.4** *(DONE)*: 定向攻坚 S24.5 Dogfooding 与首批社区反馈暴露的高优先级引擎/排版瑕疵并打磨学术 Typst/LaTeX 导出体验（提交 `2a89db8`；落地 `flowchart.rs` 多层跨子图长跳边自动外走廊选择 `infer_auto_skip_corridors` 与 `routing.rs` 轴向选择性/画布内嵌外走廊路由，实测 `DF-02` 交叉 `4 -> 0`、`DF-03` 交叉 `3 -> 0` 且 2× PNG 目检通过；锁入 `fixtures/stress/{28,29}-*.specdraw.yaml` 与 29 份高压基线全绿及 `run-dogfood.mjs` 断言；新增 `docs/academic-export-guide.md` 覆盖 Typst/LaTeX + `pdffonts` 实测字体嵌入核验、DioxusPress 与 PR `.diff.svg` 产物预览；全仓 311+3 项 Rust 测试 + 双 `wasm32` + JS 门禁全绿）
   - 修复实测高密度复杂图的跨子图路由绕行、局部排版与学术图微调问题，每项修复均锁入 `fixtures/stress/` 确定性几何指标基线回归锁
   - 完善学术场景 PDF/SVG 嵌入指南（含 Typst / LaTeX / DioxusPress 最佳实践与字体嵌入核验）
 - [ ] **S25.5**: 完成 Stage 25 全仓 6 项强制门禁、WASM 重编、文档/Skill 同步与 `v0.14.0` 全自动化渠道（含 Homebrew Tap + 双插件市场）发版验收
