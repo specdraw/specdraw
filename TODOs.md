@@ -562,7 +562,7 @@
 - [x] **S25.2** *(DONE)*: 新增 Protobuf / GraphQL Schema 确定性导入器（`import --from proto|graphql` → `class` / `er` / `sequence`）并打通破坏性契约 Diff（提交 `cdb3a50`；零依赖解析 `.proto` 与 `.graphql`/`.gql` 并支持 `class`/`er`/`sequence` 三投影，黄金夹具 `fixtures/{proto/orders.proto,graphql/commerce.graphql}` 全投影通过 `--strict` 0 错误/0 告警；扩展 `augment_source_diff` 标记 Protobuf 删 RPC/删字段/改类型/改 wire tag、GraphQL 删字段/改类型/新增必填 input 字段并彻底关闭 `DF-01` OpenAPI 删端点 Breaking 检测；全端 CLI/Git Diff/MCP/WASM/补全/Studio/VS Code/Playground 同步，全仓 304+3 项 Rust 测试 + 双 `wasm32` + `run-dogfood.mjs` + JS/TS 全绿）
   - 零依赖解析 `.proto`（`package` / `service` / `rpc` / `message` / `enum` / 字段引用）与 `.graphql`（`type` / `interface` / `union` / `input` / `Query` / `Mutation` / `Subscription`）
   - 接入 `specdraw diff --git` 自动标记删除 RPC、删除字段或变更字段类型为 Breaking Change，补齐多场景夹具与全端 WASM/CLI/MCP 回归测试
-- [ ] **S25.3**: 支持团队自定义本地 SVG 图标目录（`--icon-dir` / `specdraw.toml` `icon_dir`）— 不膨胀 WASM 体积解锁私有架构图标
+- [x] **S25.3** *(DONE)*: 支持团队自定义本地 SVG 图标目录（`--icon-dir` / `specdraw.toml` `icon_dir`）— 不膨胀 WASM 体积解锁私有架构图标（提交 `bccd803`；落地 `CustomIconRegistry` 安全 SVG 清洗器硬拒 `<script>`/`<foreignObject>`/外链与事件处理器并归一化至 24×24 自动适配 5 套主题、`specdraw.toml` `icon_dir`/`[icons].dir` 与 CLI 全子命令/MCP/Watch/Markdown `--icon-dir` 及四壳补全、Studio 双语设置项/后台导出缓存/自定义图标选择器与实时预览；全仓 309+3 项 Rust 测试 + 双 `wasm32` + `viewport_js_test.mjs` 全绿）
   - 在 `crates/specdraw-core` 实现安全受限的自定义 SVG 图标加载与 `<path>` 清洗提取（禁用 `<script>`/`<foreignObject>`/外链，统一归一化至 24×24 viewBox 并自动适配 5 套主题语义色）
   - 接入 `specdraw.toml`、`specdraw-cli` 全量渲染/校验子命令与 `specdraw-studio` 设置项及图标选择器，补齐非法 SVG 拒绝与主题切换单测
 - [ ] **S25.4**: 定向攻坚 S24.5 Dogfooding 与首批社区反馈暴露的高优先级引擎/排版瑕疵并打磨学术 Typst/LaTeX 导出体验
