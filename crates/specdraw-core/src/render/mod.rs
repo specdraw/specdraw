@@ -2157,6 +2157,20 @@ diagram:
         1_266,
         799_680,
       ),
+      (
+        "28-flow-academic-multihead-skip.specdraw.yaml",
+        0,
+        28,
+        6_395,
+        935_712,
+      ),
+      (
+        "29-arch-k8s-mesh-control-plane.specdraw.yaml",
+        0,
+        24,
+        4_500,
+        973_440,
+      ),
     ];
 
     let check_budget = |name: &str,

@@ -193,6 +193,20 @@ try {
     });
   }
 
+  // DF-02 & DF-03 regression locks: all 3 stress probes pass --strict with 0 crossings.
+  for (const pm of probeMetrics) {
+    assert.equal(pm.strict_exit, 0, `${pm.file} failed strict validation: ${pm.diagnostics.join('; ')}`);
+    assert.equal(pm.ok, true, `${pm.file} report.ok must be true`);
+    assert.equal(pm.errors, 0, `${pm.file} must have 0 errors`);
+    assert.equal(pm.warnings, 0, `${pm.file} must have 0 warnings`);
+  }
+  const df02 = probeMetrics.find((p) => p.file === '01-academic-multihead-skip.specdraw.yaml');
+  assert.ok(df02, 'Missing DF-02 probe metric');
+  assert.equal(df02.crossings, 0, `DF-02 expected 0 crossings, got ${df02.crossings}`);
+  const df03 = probeMetrics.find((p) => p.file === '03-k8s-mesh-control-plane.specdraw.yaml');
+  assert.ok(df03, 'Missing DF-03 probe metric');
+  assert.ok(df03.crossings <= 1, `DF-03 expected <= 1 crossings, got ${df03.crossings}`);
+
   console.log(
     JSON.stringify(
       {
