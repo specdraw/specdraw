@@ -1703,7 +1703,7 @@ impl StudioWorkspace {
     }
   }
 
-  /// Sets or clears the optional built-in pure-SVG tech-stack icon on an `arch`,
+  /// Sets or clears the optional pure-SVG tech-stack or custom icon on an `arch`,
   /// `flowchart`, or `c4` node with single-step Undo.
   pub fn set_node_icon(&mut self, node_id: &str, icon: Option<&str>) -> Result<bool, String> {
     self.flush_pending_history();
@@ -1711,10 +1711,11 @@ impl StudioWorkspace {
     let normalized = match icon.map(str::trim).filter(|s| !s.is_empty()) {
       None => None,
       Some(raw) => {
-        let Some(found) = specdraw_core::render::icons::lookup_icon(raw) else {
-          return Err(format!("Unknown built-in icon '{raw}'."));
+        let Some(found) = specdraw_core::render::icons::resolve_icon(raw, self.engine.icons())
+        else {
+          return Err(format!("Unknown icon '{raw}'."));
         };
-        Some((found.id.to_owned(), found.label))
+        Some((found.id().to_owned(), found.label().to_owned()))
       }
     };
     let next_icon = normalized.as_ref().map(|(k, _)| k.clone());

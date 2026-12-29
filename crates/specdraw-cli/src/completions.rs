@@ -93,12 +93,12 @@ _specdraw_completions() {
       return 0
       ;;
     --from)
-      COMPREPLY=( $(compgen -W "auto mermaid sql cargo openapi compose prisma" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "auto mermaid sql cargo openapi compose prisma k8s proto graphql" -- "${cur}") )
       return 0
       ;;
     --to)
       if [[ "${cmd}" == "import" ]]; then
-        COMPREPLY=( $(compgen -W "auto arch c4 sequence er" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "auto arch c4 sequence er class" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -W "arch" -- "${cur}") )
       fi
@@ -108,7 +108,7 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "picture dioxuspress markdown" -- "${cur}") )
       return 0
       ;;
-    --out|-o|--out-dir|--render-svg|--render-svg-dir|--repo|--font-dir|--config)
+    --out|-o|--out-dir|--render-svg|--render-svg-dir|--repo|--font-dir|--icon-dir|--config)
       COMPREPLY=( $(compgen -f -- "${cur}") )
       return 0
       ;;
@@ -120,7 +120,7 @@ _specdraw_completions() {
       ;;
     import)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--from --to --format --out --title --slug --theme --font-dir --enhance --as-arch --json --strict --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--from --to --format --out --title --slug --theme --font-dir --icon-dir --enhance --as-arch --json --strict --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -141,28 +141,28 @@ _specdraw_completions() {
       ;;
     validate)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--font-dir --json --strict --fix --in-place --dry-run --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--font-dir --icon-dir --json --strict --fix --in-place --dry-run --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
       ;;
     render)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --font-dir --stdout --json --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --font-dir --icon-dir --stdout --json --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
       ;;
     md)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--out-dir --font-dir --themes --embed --write --check --strict --no-strict --json --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--out-dir --font-dir --icon-dir --themes --embed --write --check --strict --no-strict --json --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
       ;;
     watch)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--out-dir --font-dir --stem --formats --themes --scale --debounce-ms --strict --json --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--out-dir --font-dir --icon-dir --stem --formats --themes --scale --debounce-ms --strict --json --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -172,7 +172,7 @@ _specdraw_completions() {
       ;;
     diff)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--git --repo --from --to --render-svg --render-svg-dir --theme --font-dir --config --no-config --format --markdown --json --fail-on-breaking --fail-on-changes --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--git --repo --from --to --render-svg --render-svg-dir --theme --font-dir --icon-dir --config --no-config --format --markdown --json --fail-on-breaking --fail-on-changes --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -181,7 +181,7 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "${shells} --help" -- "${cur}") )
       ;;
     mcp)
-      COMPREPLY=( $(compgen -W "--font-dir --help" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "--font-dir --icon-dir --help" -- "${cur}") )
       ;;
   esac
 }
@@ -228,14 +228,15 @@ _specdraw() {
       ;;
     import)
       _arguments \
-        '--from[Source syntax]:format:(auto mermaid sql cargo openapi compose prisma)' \
-        '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
+        '--from[Source syntax]:format:(auto mermaid sql cargo openapi compose prisma k8s proto graphql)' \
+        '--to[Target diagram kind]:target:(auto arch c4 sequence er class)' \
         '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
         '(-o --out)'{-o,--out}'[Output file]:file:_files' \
         '--title[Document title]:title:' \
         '--slug[Document slug]:slug:' \
         '(-t --theme)'{-t,--theme}'[Theme preset]:theme:('${(j: :)theme_presets}')' \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
+        '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
         '--enhance[Auto-enhance semantic tones and main path]' \
         '--as-arch[Upgrade flowchart into layered arch]' \
         '--json[Emit JSON report]' \
@@ -266,6 +267,7 @@ _specdraw() {
     validate)
       _arguments \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
+        '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
         '--json[Emit JSON report]' \
         '--strict[Fail on warnings]' \
         '--fix[Apply safe deterministic auto-fixes]' \
@@ -278,12 +280,13 @@ _specdraw() {
       _arguments \
         '--git[Compare Git revision range (e.g. main..HEAD)]:range:' \
         '--repo[Git repository directory]:dir:_directories' \
-        '--from[External source syntax]:format:(auto mermaid sql cargo openapi compose prisma)' \
-        '--to[Target diagram kind]:target:(auto arch c4 sequence er)' \
+        '--from[External source syntax]:format:(auto mermaid sql cargo openapi compose prisma k8s proto graphql)' \
+        '--to[Target diagram kind]:target:(auto arch c4 sequence er class)' \
         '--render-svg[Write highlighted diff SVG]:file:_files' \
         '--render-svg-dir[Directory for multi-file diff SVGs]:dir:_directories' \
         '(-t --theme)'{-t,--theme}'[Theme preset]:theme:('${(j: :)theme_presets}')' \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
+        '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
         '--config[Explicit specdraw.toml config file]:file:_files' \
         '--no-config[Disable automatic specdraw.toml discovery]' \
         '(-f --format)'{-f,--format}'[Output format]:format:(text markdown json)' \
@@ -302,6 +305,7 @@ _specdraw() {
         '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
         '--scale[PNG raster scale 0.25..=8.0]:scale:(1 1.5 2 3)' \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
+        '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
         '--stdout[Write single SVG to stdout]' \
         '--json[Emit JSON manifest]' \
         '(-h --help)'{-h,--help}'[Print help]' \
@@ -311,6 +315,7 @@ _specdraw() {
       _arguments \
         '(-o --out-dir)'{-o,--out-dir}'[SVG output directory]:dir:_directories' \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
+        '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
         '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
         '--embed[Managed embed format]:embed:(picture dioxuspress markdown)' \
         '(-w --write)'{-w,--write}'[Insert or refresh managed embed blocks in Markdown]' \
@@ -325,6 +330,7 @@ _specdraw() {
       _arguments \
         '(-o --out-dir)'{-o,--out-dir}'[Output directory]:dir:_directories' \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
+        '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
         '--stem[Output file stem]:stem:' \
         '(-f --formats)'{-f,--formats}'[Output formats]:formats:('${(j: :)render_formats}')' \
         '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
@@ -347,6 +353,7 @@ _specdraw() {
     mcp)
       _arguments \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
+        '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
         '(-h --help)'{-h,--help}'[Print help]'
       ;;
   esac
@@ -377,8 +384,8 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a mcp 
 complete -c specdraw -n "__fish_seen_subcommand_from init schema" -s k -l kind -x -a "$specdraw_kinds"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt" -s f -l format -x -a "yaml json"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt schema" -s o -l out -r
-complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l from -x -a "auto mermaid sql cargo openapi compose prisma"
-complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l to -x -a "auto arch c4 sequence er"
+complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l from -x -a "auto mermaid sql cargo openapi compose prisma k8s proto graphql"
+complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l to -x -a "auto arch c4 sequence er class"
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -s t -l theme -x -a "$specdraw_theme_presets"
 complete -c specdraw -n "__fish_seen_subcommand_from diff" -l git -x -d "Compare Git revision range (e.g. main..HEAD)"
 complete -c specdraw -n "__fish_seen_subcommand_from diff" -l repo -r -d "Git repository directory"
@@ -397,6 +404,7 @@ complete -c specdraw -n "__fish_seen_subcommand_from validate" -l dry-run -d "Pr
 complete -c specdraw -n "__fish_seen_subcommand_from import convert validate md watch" -l strict -d "Fail on warnings"
 complete -c specdraw -n "__fish_seen_subcommand_from render md watch" -s o -l out-dir -r
 complete -c specdraw -n "__fish_seen_subcommand_from import validate diff render md watch mcp" -l font-dir -r -d "Custom .ttf/.otf/.ttc font directory"
+complete -c specdraw -n "__fish_seen_subcommand_from import validate diff render md watch mcp" -l icon-dir -r -d "Custom local .svg icon directory"
 complete -c specdraw -n "__fish_seen_subcommand_from import validate diff render md watch mcp" -l config -r -d "Explicit specdraw.toml config file"
 complete -c specdraw -n "__fish_seen_subcommand_from import validate diff render md watch mcp" -l no-config -d "Disable automatic specdraw.toml discovery"
 complete -c specdraw -n "__fish_seen_subcommand_from render watch" -s f -l formats -x -a "svg png pdf pptx svg,png svg,png,pdf svg,png,pdf,pptx"
@@ -432,23 +440,23 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     { $_ -in @('--themes', '-t') } { $themes; break }
     '--format' { @('yaml', 'json'); break }
     '--formats' { @('svg', 'png', 'pdf', 'pptx', 'svg,png', 'svg,png,pdf', 'svg,png,pdf,pptx'); break }
-    '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma'); break }
-    '--to' { if ($tokens[1] -eq 'import') { @('auto', 'arch', 'c4', 'sequence', 'er') } else { @('arch') }; break }
+    '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', 'k8s', 'proto', 'graphql'); break }
+    '--to' { if ($tokens[1] -eq 'import') { @('auto', 'arch', 'c4', 'sequence', 'er', 'class') } else { @('arch') }; break }
     '--embed' { @('picture', 'dioxuspress', 'markdown'); break }
     default {
       switch ($tokens[1]) {
         'init' { @('--kind', '--format', '--slug', '--out', '--help') }
-        'import' { @('--from', '--to', '--format', '--out', '--title', '--slug', '--theme', '--font-dir', '--enhance', '--as-arch', '--json', '--strict', '--help') }
+        'import' { @('--from', '--to', '--format', '--out', '--title', '--slug', '--theme', '--font-dir', '--icon-dir', '--enhance', '--as-arch', '--json', '--strict', '--help') }
         'convert' { @('--to', '--format', '--out', '--json', '--strict', '--help') }
         'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
-        'validate' { @('--font-dir', '--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
-        'diff' { @('--git', '--repo', '--from', '--to', '--render-svg', '--render-svg-dir', '--theme', '--font-dir', '--config', '--no-config', '--format', '--markdown', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
-        'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--font-dir', '--stdout', '--json', '--help') }
-        'md' { @('--out-dir', '--font-dir', '--themes', '--embed', '--write', '--check', '--strict', '--no-strict', '--json', '--help') }
-        'watch' { @('--out-dir', '--font-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
+        'validate' { @('--font-dir', '--icon-dir', '--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
+        'diff' { @('--git', '--repo', '--from', '--to', '--render-svg', '--render-svg-dir', '--theme', '--font-dir', '--icon-dir', '--config', '--no-config', '--format', '--markdown', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
+        'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--font-dir', '--icon-dir', '--stdout', '--json', '--help') }
+        'md' { @('--out-dir', '--font-dir', '--icon-dir', '--themes', '--embed', '--write', '--check', '--strict', '--no-strict', '--json', '--help') }
+        'watch' { @('--out-dir', '--font-dir', '--icon-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
         'schema' { @('--kind', '--out', '--help') }
         'completions' { $shells }
-        'mcp' { @('--font-dir', '--help') }
+        'mcp' { @('--font-dir', '--icon-dir', '--help') }
         default { @('--help', '--version') }
       }
     }

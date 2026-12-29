@@ -17,7 +17,7 @@ pub use diff_view::{DiffBaseSource, StudioDiffState};
 pub use export::{
   ExportJobFuture, export_bundle_with_engine, export_single_file_with_engine,
   render_clipboard_png_with_engine, render_clipboard_rgba_with_engine, run_in_export_thread,
-  run_in_export_thread_with_font_dir,
+  run_in_export_thread_with_dirs, run_in_export_thread_with_font_dir,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -826,6 +826,7 @@ pub struct StudioWorkspace {
   pending_history_before: Option<(Document, String)>,
   pub reload_count: usize,
   pub custom_font_dir: Option<PathBuf>,
+  pub custom_icon_dir: Option<PathBuf>,
   /// Optional repository-level `specdraw.toml` discovered when opening a file from disk.
   pub project_config: Option<LoadedProjectConfig>,
   /// Optional active read-only three-tone Visual Diff state (Disk or Git HEAD).
@@ -869,10 +870,16 @@ impl StudioWorkspace {
       .as_deref()
       .and_then(|p| ProjectConfig::discover(p).ok().flatten());
     let mut engine = match project_config.as_ref() {
-      Some(pcfg) => pcfg
-        .build_font_bundle(None)
-        .map(Engine::from_bundle)
-        .unwrap_or_else(|_| Engine::bundled()),
+      Some(pcfg) => {
+        let mut eng = pcfg
+          .build_font_bundle(None)
+          .map(Engine::from_bundle)
+          .unwrap_or_else(|_| Engine::bundled());
+        if let Ok(icons) = pcfg.build_icon_registry(None) {
+          eng.set_icons(icons);
+        }
+        eng
+      }
       None => Engine::bundled(),
     };
     let effective_doc = apply_project_config_clone(&doc, raw, project_config.as_ref());
@@ -903,6 +910,7 @@ impl StudioWorkspace {
       pending_history_before: None,
       reload_count: 0,
       custom_font_dir: None,
+      custom_icon_dir: None,
       project_config,
       active_diff: None,
     })
@@ -926,6 +934,23 @@ impl StudioWorkspace {
     })
   }
 
+  /// Returns the effective custom SVG icon directory (`Studio manual setting > specdraw.toml`).
+  #[must_use]
+  pub fn effective_icon_dir(&self) -> Option<PathBuf> {
+    self.custom_icon_dir.clone().or_else(|| {
+      self
+        .project_config
+        .as_ref()
+        .and_then(|c| c.resolved_icon_dir())
+    })
+  }
+
+  /// Returns the currently active custom SVG icon registry.
+  #[must_use]
+  pub fn icon_registry(&self) -> &specdraw_core::render::icons::CustomIconRegistry {
+    self.engine.icons()
+  }
+
   /// Applies or clears an external custom `.ttf`/`.otf`/`.ttc` font directory on the
   /// active diagram rendering engine, re-rendering the current document immediately.
   ///
@@ -947,7 +972,7 @@ impl StudioWorkspace {
         None => (specdraw_core::text::FontBundle::bundled(), 0, None),
       },
     };
-    let mut next_engine = Engine::from_bundle(bundle);
+    let mut next_engine = Engine::from_bundle(bundle).with_icons(self.engine.icons().clone());
     let effective_doc = self.effective_render_doc();
     let rendered = next_engine
       .render_with_target(&effective_doc, RenderTarget::BrowserOnly)
@@ -955,6 +980,48 @@ impl StudioWorkspace {
     self.engine = next_engine;
     self.rendered = rendered;
     self.custom_font_dir = next_dir;
+    Ok(loaded_count)
+  }
+
+  /// Applies or clears an external custom `.svg` icon directory on the active diagram
+  /// rendering engine, re-rendering the current document immediately.
+  ///
+  /// Fails fast without modifying the active engine if `dir` is invalid, empty, or contains
+  /// an unsafe/malformed SVG.
+  pub fn set_custom_icon_dir(&mut self, dir: Option<&Path>) -> Result<usize, String> {
+    let (next_icons, loaded_count, next_dir) = match dir {
+      Some(path) => {
+        let reg = specdraw_core::render::icons::CustomIconRegistry::load_dir(path)?;
+        let n = reg.len();
+        (reg, n, Some(path.to_path_buf()))
+      }
+      None => match self.project_config.as_ref() {
+        Some(pcfg) => {
+          let reg = pcfg.build_icon_registry(None).unwrap_or_default();
+          (reg, 0, None)
+        }
+        None => (
+          specdraw_core::render::icons::CustomIconRegistry::new(),
+          0,
+          None,
+        ),
+      },
+    };
+    let prev_icons = self.engine.icons().clone();
+    self.engine.set_icons(next_icons);
+    let effective_doc = self.effective_render_doc();
+    let rendered = match self
+      .engine
+      .render_with_target(&effective_doc, RenderTarget::BrowserOnly)
+    {
+      Ok(r) => r,
+      Err(err) => {
+        self.engine.set_icons(prev_icons);
+        return Err(err.to_string());
+      }
+    };
+    self.rendered = rendered;
+    self.custom_icon_dir = next_dir;
     Ok(loaded_count)
   }
 
@@ -983,14 +1050,25 @@ impl StudioWorkspace {
     let project_config = file_path
       .as_deref()
       .and_then(|p| ProjectConfig::discover(p).ok().flatten());
-    if self.custom_font_dir.is_none() && project_config != self.project_config {
-      self.engine = match project_config.as_ref() {
-        Some(pcfg) => pcfg
-          .build_font_bundle(None)
-          .map(Engine::from_bundle)
-          .unwrap_or_else(|_| Engine::bundled()),
-        None => Engine::bundled(),
-      };
+    if project_config != self.project_config {
+      if self.custom_font_dir.is_none() {
+        let prev_icons = self.engine.icons().clone();
+        self.engine = match project_config.as_ref() {
+          Some(pcfg) => pcfg
+            .build_font_bundle(None)
+            .map(Engine::from_bundle)
+            .unwrap_or_else(|_| Engine::bundled()),
+          None => Engine::bundled(),
+        }
+        .with_icons(prev_icons);
+      }
+      if self.custom_icon_dir.is_none() {
+        let next_icons = project_config
+          .as_ref()
+          .and_then(|pcfg| pcfg.build_icon_registry(None).ok())
+          .unwrap_or_default();
+        self.engine.set_icons(next_icons);
+      }
     }
     let effective_doc = apply_project_config_clone(&doc, raw, project_config.as_ref());
     let rendered = self

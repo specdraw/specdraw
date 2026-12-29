@@ -15,7 +15,7 @@ use dagre::{EdgeLabel, LayoutOptions, NodeLabel, RankDir, layout as dagre_layout
 
 use crate::geometry::{Rect, snap_to_grid};
 use crate::ir::{
-  DiagramKind, Document, FlowDirection, FlowGroup, FlowNode, FlowShape, FlowchartDiagram,
+  Corridor, DiagramKind, Document, FlowDirection, FlowGroup, FlowNode, FlowShape, FlowchartDiagram,
   ResolvedOverrides, Tone, deterministic_edge_key,
 };
 use crate::layout::layered::{GroupSepBox, separate_groups_and_foreign_nodes};
@@ -68,6 +68,7 @@ pub fn render_flowchart(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  custom_icons: &icons::CustomIconRegistry,
   target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
@@ -103,7 +104,11 @@ pub fn render_flowchart(
   let mut measured_nodes: Vec<(&FlowNode, f64, f64, ShapedText, Option<ShapedText>)> =
     Vec::with_capacity(flow.nodes.len());
   for node in &flow.nodes {
-    let has_icon = node.icon.as_deref().and_then(icons::lookup_icon).is_some();
+    let has_icon = node
+      .icon
+      .as_deref()
+      .and_then(|id| icons::resolve_icon(id, custom_icons))
+      .is_some();
     let (base_left, base_right) = flow_node_text_insets(node.shape, has_icon);
     let base_extra_w = base_left + base_right;
     let extra_h = match node.shape {
@@ -399,8 +404,22 @@ pub fn render_flowchart(
   }
 
   // 4a. Normalize pure semantic coordinates onto the base canvas.
-  let has_corridor = flow.edges.iter().any(|e| e.corridor.is_some());
-  let corridor_margin = if has_corridor { 44.0 } else { 20.0 };
+  let mut all_rects: Vec<Rect> = raw_nodes.iter().map(|n| n.rect).collect();
+  all_rects.extend(raw_groups.iter().map(|g| g.rect));
+  let bounds = Rect::union_all(&all_rects).unwrap_or(Rect::new(0.0, 0.0, 600.0, 400.0));
+
+  let auto_corridors = infer_auto_skip_corridors(flow, &edge_keys, overrides, &raw_nodes, bounds);
+  let has_side_corridor = flow
+    .edges
+    .iter()
+    .zip(&auto_corridors)
+    .any(|(e, ac)| matches!(e.corridor.or(*ac), Some(Corridor::Left | Corridor::Right)))
+    || flow.edges.iter().any(|e| e.corridor.is_some());
+  let has_top_corridor = auto_corridors
+    .iter()
+    .any(|ac| matches!(ac, Some(Corridor::Top)));
+  let corridor_margin = if has_side_corridor { 44.0 } else { 20.0 };
+  let top_corridor_pad = if has_top_corridor { 28.0 } else { 8.0 };
   let legend_reserve = if flow.legend.is_empty() { 0.0 } else { 44.0 };
   let legend_min_w = if flow.legend.is_empty() {
     0.0
@@ -412,10 +431,6 @@ pub fn render_flowchart(
     }
     total_w + padding * 2.0
   };
-
-  let mut all_rects: Vec<Rect> = raw_nodes.iter().map(|n| n.rect).collect();
-  all_rects.extend(raw_groups.iter().map(|g| g.rect));
-  let bounds = Rect::union_all(&all_rects).unwrap_or(Rect::new(0.0, 0.0, 600.0, 400.0));
 
   let min_canvas_w = (bounds.w + padding * 2.0 + corridor_margin * 2.0)
     .max(legend_min_w)
@@ -429,7 +444,7 @@ pub fn render_flowchart(
 
   let header_bottom =
     measure_header_height(&doc.meta, base_canvas_w_u32, padding, theme, text_engine);
-  let min_canvas_h = header_bottom + bounds.h + legend_reserve + padding + 24.0;
+  let min_canvas_h = header_bottom + top_corridor_pad + bounds.h + legend_reserve + padding + 24.0;
   let base_canvas_h_u32 = doc
     .canvas
     .height
@@ -438,7 +453,7 @@ pub fn render_flowchart(
   let base_canvas_h = f64::from(base_canvas_h_u32);
 
   let shift_x = snap_to_grid((base_canvas_w - bounds.w) * 0.5 - bounds.x);
-  let shift_y = snap_to_grid(header_bottom + 8.0 - bounds.y);
+  let shift_y = snap_to_grid(header_bottom + top_corridor_pad - bounds.y);
 
   for n in &mut raw_nodes {
     n.rect.x += shift_x;
@@ -627,7 +642,10 @@ pub fn render_flowchart(
       kind: edge.kind,
       from_side: edge_ov.and_then(|o| o.from_side).or(edge.from_side),
       to_side: edge_ov.and_then(|o| o.to_side).or(edge.to_side),
-      corridor: edge_ov.and_then(|o| o.corridor).or(edge.corridor),
+      corridor: edge_ov
+        .and_then(|o| o.corridor)
+        .or(edge.corridor)
+        .or(auto_corridors[i]),
       via_rect: None,
       waypoints: edge_ov
         .map(|o| {
@@ -699,6 +717,7 @@ pub fn render_flowchart(
     &raw_nodes,
     &raw_groups,
     &routing.edges,
+    custom_icons,
   );
 
   // 7. Emit requested SVG mode(s) (`BrowserClean` and/or `UsvgExact`).
@@ -715,6 +734,7 @@ pub fn render_flowchart(
       &edge_visuals,
       theme,
       text_engine,
+      custom_icons,
       TextRenderMode::BrowserClean,
     )
   } else {
@@ -733,6 +753,7 @@ pub fn render_flowchart(
       &edge_visuals,
       theme,
       text_engine,
+      custom_icons,
       TextRenderMode::UsvgExact,
     )
   } else {
@@ -762,6 +783,149 @@ fn enclose_nested_flow_groups(raw_groups: &mut [PlacedFlowGroup<'_>]) {
       }
     }
   }
+}
+
+/// Detects long forward skip edges spanning `>= 2` distinct intermediate node ranks
+/// (e.g., residual skip connections bypassing a parallel attention-head block + projection)
+/// and assigns the nearer outer corridor automatically when the user has not pinned a
+/// manual corridor, port side, or waypoint.
+fn infer_auto_skip_corridors(
+  flow: &FlowchartDiagram,
+  edge_keys: &[String],
+  overrides: &ResolvedOverrides,
+  raw_nodes: &[PlacedFlowNode<'_>],
+  bounds: Rect,
+) -> Vec<Option<Corridor>> {
+  let node_map: HashMap<&str, Rect> = raw_nodes
+    .iter()
+    .map(|n| (n.node.id.as_str(), n.rect))
+    .collect();
+  let vertical_flow = matches!(flow.direction, FlowDirection::Tb | FlowDirection::Bt);
+
+  flow
+    .edges
+    .iter()
+    .enumerate()
+    .map(|(i, edge)| {
+      if edge.from == edge.to {
+        return None;
+      }
+      let edge_ov = overrides.edges.get(&edge_keys[i]);
+      if edge_ov.and_then(|o| o.corridor).or(edge.corridor).is_some()
+        || edge_ov
+          .and_then(|o| o.from_side)
+          .or(edge.from_side)
+          .is_some()
+        || edge_ov.and_then(|o| o.to_side).or(edge.to_side).is_some()
+        || edge_ov.is_some_and(|o| !o.waypoints.is_empty())
+      {
+        return None;
+      }
+      let (&from_rect, &to_rect) = (
+        node_map.get(edge.from.as_str())?,
+        node_map.get(edge.to.as_str())?,
+      );
+
+      let (span_lo, span_hi, cross_lo, cross_hi) = match flow.direction {
+        FlowDirection::Tb if to_rect.y > from_rect.bottom() + 24.0 => (
+          from_rect.bottom(),
+          to_rect.y,
+          from_rect.center_x().min(to_rect.center_x()),
+          from_rect.center_x().max(to_rect.center_x()),
+        ),
+        FlowDirection::Bt if from_rect.y > to_rect.bottom() + 24.0 => (
+          to_rect.bottom(),
+          from_rect.y,
+          from_rect.center_x().min(to_rect.center_x()),
+          from_rect.center_x().max(to_rect.center_x()),
+        ),
+        FlowDirection::Lr if to_rect.x > from_rect.right() + 24.0 => (
+          from_rect.right(),
+          to_rect.x,
+          from_rect.center_y().min(to_rect.center_y()),
+          from_rect.center_y().max(to_rect.center_y()),
+        ),
+        FlowDirection::Rl if from_rect.x > to_rect.right() + 24.0 => (
+          to_rect.right(),
+          from_rect.x,
+          from_rect.center_y().min(to_rect.center_y()),
+          from_rect.center_y().max(to_rect.center_y()),
+        ),
+        _ => return None,
+      };
+
+      // Collect all other nodes whose primary-axis center lies strictly between endpoints.
+      let mut between: Vec<(f64, f64, f64, f64)> = Vec::new();
+      for n in raw_nodes {
+        if n.node.id == edge.from || n.node.id == edge.to {
+          continue;
+        }
+        let (p_lo, p_hi, p_mid, c_lo, c_hi) = if vertical_flow {
+          (
+            n.rect.y,
+            n.rect.bottom(),
+            n.rect.center_y(),
+            n.rect.x,
+            n.rect.right(),
+          )
+        } else {
+          (
+            n.rect.x,
+            n.rect.right(),
+            n.rect.center_x(),
+            n.rect.y,
+            n.rect.bottom(),
+          )
+        };
+        if p_mid > span_lo + 4.0 && p_mid < span_hi - 4.0 {
+          between.push((p_lo, p_hi, c_lo, c_hi));
+        }
+      }
+      if between.len() < 2 {
+        return None;
+      }
+
+      // Cluster intervening nodes into distinct primary-axis ranks.
+      between.sort_by(|a, b| a.0.total_cmp(&b.0));
+      let mut bands: Vec<(f64, f64, usize, bool)> = Vec::new();
+      for (p_lo, p_hi, c_lo, c_hi) in between {
+        let overlaps_band = c_hi >= cross_lo - 16.0 && c_lo <= cross_hi + 16.0;
+        if let Some(last) = bands.last_mut()
+          && p_lo <= last.1 + 8.0
+        {
+          last.1 = last.1.max(p_hi);
+          last.2 += 1;
+          last.3 |= overlaps_band;
+        } else {
+          bands.push((p_lo, p_hi, 1, overlaps_band));
+        }
+      }
+
+      let has_blocking_rank = bands
+        .iter()
+        .any(|&(_, _, count, overlaps)| overlaps && count >= 1);
+      let has_parallel_rank = bands.iter().any(|&(_, _, count, _)| count >= 2);
+      if bands.len() < 2 || (!has_blocking_rank && !has_parallel_rank) {
+        return None;
+      }
+
+      if vertical_flow {
+        let mid_x = (from_rect.center_x() + to_rect.center_x()) * 0.5;
+        Some(if mid_x < bounds.center_x() - 1.0 {
+          Corridor::Left
+        } else {
+          Corridor::Right
+        })
+      } else {
+        let mid_y = (from_rect.center_y() + to_rect.center_y()) * 0.5;
+        Some(if mid_y < bounds.center_y() - 1.0 {
+          Corridor::Top
+        } else {
+          Corridor::Bottom
+        })
+      }
+    })
+    .collect()
 }
 
 fn compute_group_depths<'a>(
@@ -811,6 +975,7 @@ fn resolve_flow_node_tone(node: &FlowNode, groups: &HashMap<&str, &FlowGroup>) -
   Tone::Blue
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_lint_scene(
   canvas_width: u32,
   canvas_height: u32,
@@ -819,6 +984,7 @@ fn build_lint_scene(
   nodes: &[PlacedFlowNode<'_>],
   groups: &[PlacedFlowGroup<'_>],
   routed_edges: &[RoutedEdge],
+  custom_icons: &icons::CustomIconRegistry,
 ) -> LintScene {
   let mut text_checks = Vec::with_capacity(nodes.len());
   let mut lint_nodes = Vec::with_capacity(nodes.len());
@@ -828,7 +994,7 @@ fn build_lint_scene(
       .node
       .icon
       .as_deref()
-      .and_then(icons::lookup_icon)
+      .and_then(|id| icons::resolve_icon(id, custom_icons))
       .is_some();
     let content_h =
       pn.label_shaped.total_height + pn.sub_shaped.as_ref().map_or(0.0, |s| 3.0 + s.total_height);
@@ -917,6 +1083,7 @@ fn emit_flowchart_svg(
   edge_visuals: &[EdgeVisual<'_>],
   theme: &ResolvedTheme,
   text_engine: &mut TextEngine,
+  custom_icons: &icons::CustomIconRegistry,
   mode: TextRenderMode,
 ) -> String {
   let mut canvas = SvgCanvas::new(
@@ -975,7 +1142,7 @@ fn emit_flowchart_svg(
   // 2. Semantic flowchart nodes.
   canvas.push_raw("  <g class=\"flow-nodes\">\n");
   for pn in nodes {
-    render_flow_node(&mut canvas, pn, theme, mode);
+    render_flow_node(&mut canvas, pn, theme, custom_icons, mode);
   }
   canvas.push_raw("  </g>\n");
 
@@ -995,13 +1162,18 @@ fn render_flow_node(
   canvas: &mut SvgCanvas,
   pn: &PlacedFlowNode<'_>,
   theme: &ResolvedTheme,
+  custom_icons: &icons::CustomIconRegistry,
   mode: TextRenderMode,
 ) {
   let pal = theme.tone(pn.tone);
   let shadow = theme.card_shadow_attr();
   let r = pn.rect;
   let id_attr = xml_escape(&pn.node.id);
-  let tech_icon = pn.node.icon.as_deref().and_then(icons::lookup_icon);
+  let tech_icon = pn
+    .node
+    .icon
+    .as_deref()
+    .and_then(|id| icons::resolve_icon(id, custom_icons));
   let has_icon = tech_icon.is_some();
   canvas.push_raw(&format!(r#"    <g data-node="{id_attr}">"#));
   canvas.push_raw("\n");
@@ -1211,7 +1383,7 @@ fn render_flow_node(
       FlowShape::Gateway => r.center_y() + 1.0,
       _ => r.center_y(),
     };
-    icons::render_icon_medallion(canvas, icon, cx, cy, 24.0, 15.0, pal);
+    icons::render_icon_ref_medallion(canvas, icon, cx, cy, 24.0, 15.0, pal);
   }
 
   let title_h = f64::from(pn.label_shaped.total_height);
@@ -1729,6 +1901,48 @@ diagram:
         .diagnostics
         .iter()
         .any(|d| d.code == DiagnosticCode::MissingGlyph)
+    );
+  }
+
+  #[test]
+  fn multi_rank_skip_edge_auto_selects_outer_corridor_with_zero_crossings() {
+    use crate::ir::Side;
+
+    let yaml = include_str!(
+      "../../../../benchmarks/dogfooding-s24-5/probes/01-academic-multihead-skip.specdraw.yaml"
+    );
+    let doc = Document::from_yaml(yaml).expect("parse multihead skip probe");
+    let mut engine = Engine::bundled();
+
+    // 1. Default auto outer-corridor routes residual skip outside the 6-head block with 0 crossings.
+    let rendered = engine.render(&doc).expect("render auto-corridor skip");
+    assert!(
+      rendered.report.ok && rendered.report.warning_count == 0,
+      "auto-corridor residual skip failed strict lint: {:?}",
+      rendered.report.diagnostics
+    );
+    assert_eq!(
+      rendered.report.metrics.crossings,
+      Some(0),
+      "expected 0 crossings with auto outer-corridor"
+    );
+
+    // 2. Reverse-verify: pinning manual bottom->top ports bypasses auto-corridor and reproduces crossings.
+    let mut forced = doc;
+    if let Diagram::Flowchart(ref mut fc) = forced.diagram
+      && let Some(skip) = fc
+        .edges
+        .iter_mut()
+        .find(|e| e.from == "ln1" && e.to == "add1")
+    {
+      skip.from_side = Some(Side::Bottom);
+      skip.to_side = Some(Side::Top);
+    }
+    let forced_rendered = engine.render(&forced).expect("render forced interior skip");
+    assert!(
+      forced_rendered.report.metrics.crossings.unwrap_or(0) >= 2,
+      "expected forced bottom->top skip to cross interior bus tracks, got {:?}",
+      forced_rendered.report.metrics.crossings
     );
   }
 }

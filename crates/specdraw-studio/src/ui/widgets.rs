@@ -8,7 +8,7 @@ use specdraw_core::ir::{
   Cardinality, ClassRelationKind, Corridor, DiagramKind, EdgeKind, EdgeLineStyle, EdgeMarker,
   ErKeyKind, MessageKind, Side, ThemePreset, Visibility,
 };
-use specdraw_core::render::icons::{PathPaint, TECH_ICONS, lookup_icon};
+use specdraw_core::render::icons::{CustomIcon, PathPaint, TECH_ICONS, lookup_icon};
 
 use crate::fonts::bundled_font_face_css;
 use crate::i18n::{self, UiLocale};
@@ -274,9 +274,77 @@ pub(crate) const fn line_style_svg_attrs(
   }
 }
 
-/// Inline pure-SVG `<path>` vector preview for a built-in `TechIcon`.
+/// Inline pure-SVG `<path>` vector preview for a custom or built-in tech icon.
 #[component]
-pub(crate) fn TechIconSvg(icon_id: String, #[props(default = 16)] size: u32) -> Element {
+pub(crate) fn TechIconSvg(
+  icon_id: String,
+  #[props(default = 16)] size: u32,
+  #[props(default)] custom_icon: Option<CustomIcon>,
+) -> Element {
+  if let Some(ci) = custom_icon {
+    let (tx, ty, sc) = ci.normalize_transform();
+    let tf = format!("translate({tx:.3} {ty:.3}) scale({sc:.5})");
+    let sw_main = format!("{:.3}", 1.8 / sc.max(1e-3));
+    let sw_thin = format!("{:.3}", 1.35 / sc.max(1e-3));
+    let sw_soft = format!("{:.3}", 1.6 / sc.max(1e-3));
+    return rsx! {
+      svg {
+        width: "{size}",
+        height: "{size}",
+        view_box: "0 0 24 24",
+        fill: "none",
+        "aria-hidden": "true",
+        g {
+          transform: "{tf}",
+          for (idx, p) in ci.paths.iter().enumerate() {
+            match p.paint {
+              PathPaint::Stroke => rsx! {
+                path {
+                  key: "custom-{ci.id}-{idx}",
+                  d: "{p.d}",
+                  fill: "none",
+                  stroke: "currentColor",
+                  stroke_width: "{sw_main}",
+                  stroke_linecap: "round",
+                  stroke_linejoin: "round",
+                }
+              },
+              PathPaint::StrokeThin => rsx! {
+                path {
+                  key: "custom-{ci.id}-{idx}",
+                  d: "{p.d}",
+                  fill: "none",
+                  stroke: "currentColor",
+                  stroke_width: "{sw_thin}",
+                  stroke_linecap: "round",
+                  stroke_linejoin: "round",
+                }
+              },
+              PathPaint::Fill => rsx! {
+                path {
+                  key: "custom-{ci.id}-{idx}",
+                  d: "{p.d}",
+                  fill: "currentColor",
+                }
+              },
+              PathPaint::SoftFillStroke => rsx! {
+                path {
+                  key: "custom-{ci.id}-{idx}",
+                  d: "{p.d}",
+                  fill: "currentColor",
+                  fill_opacity: "0.14",
+                  stroke: "currentColor",
+                  stroke_width: "{sw_soft}",
+                  stroke_linecap: "round",
+                  stroke_linejoin: "round",
+                }
+              },
+            }
+          }
+        }
+      }
+    };
+  }
   let Some(icon) = lookup_icon(&icon_id) else {
     return rsx! {};
   };
@@ -336,15 +404,19 @@ pub(crate) fn TechIconSvg(icon_id: String, #[props(default = 16)] size: u32) -> 
   }
 }
 
-/// Compact Inspector selector for choosing or clearing a built-in pure-SVG tech-stack icon.
+/// Compact Inspector selector for choosing or clearing a custom or built-in pure-SVG icon.
 #[component]
 pub(crate) fn TechIconPicker(
   locale: UiLocale,
   current: Option<String>,
+  #[props(default)] custom_icons: Vec<CustomIcon>,
   on_change: EventHandler<Option<String>>,
 ) -> Element {
   let current_val = current.clone().unwrap_or_default();
   let has_icon = !current_val.is_empty();
+  let active_custom = current
+    .as_deref()
+    .and_then(|id| custom_icons.iter().find(|c| c.id == id).cloned());
   rsx! {
     div {
       class: "flex flex-col gap-1",
@@ -367,7 +439,11 @@ pub(crate) fn TechIconPicker(
           class: "flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40 text-foreground",
           "data-testid": "node-icon-preview",
           if let Some(ref icon_id) = current {
-            TechIconSvg { icon_id: icon_id.clone(), size: 16 }
+            TechIconSvg {
+              icon_id: icon_id.clone(),
+              size: 16,
+              custom_icon: active_custom,
+            }
           } else {
             span { class: "text-[11px] text-muted-foreground", "—" }
           }
@@ -386,6 +462,14 @@ pub(crate) fn TechIconPicker(
               value: String::new(),
               selected: current_val.is_empty(),
               {locale.t("None (Default)", "无图标（默认）")}
+            }
+            for icon in &custom_icons {
+              NativeSelectOption {
+                key: "custom-icon-{icon.id}",
+                value: icon.id.clone(),
+                selected: current_val == icon.id,
+                "[{locale.t(\"Custom\", \"自定义\")}] {icon.label} ({icon.id})"
+              }
             }
             for icon in TECH_ICONS {
               NativeSelectOption {

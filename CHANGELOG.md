@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-29
+
+### Added
+- **Kubernetes Manifest Deterministic Importer (`import --from k8s` → `arch` / `c4`)**:
+  - Zero-dependency multi-document YAML / JSON / `List` parser covering `Ingress`, `Service`, `Deployment`, `StatefulSet`, `DaemonSet`, `CronJob`/`Job`, `ConfigMap`, and `PersistentVolumeClaim` (`PVC`), grouped by `namespace` (multi-namespace → 1 swimlane/boundary per namespace; single-namespace → 4 semantic tiers) with automatic selector, Ingress, ConfigMap/PVC, and env DNS edge inference plus built-in tech-stack icons.
+  - Integrated into `import --from auto`, `specdraw diff --git` (flagging removed `Service`s, removed/changed service ports, and service-type changes as `breaking: true`), MCP, WASM (`format_code: 7`), 4-shell completions, Desktop Studio, VS Code, and Playground.
+- **Protobuf & GraphQL Schema Deterministic Importers (`import --from proto|graphql` → `class` / `er` / `sequence`)**:
+  - Zero-dependency `.proto` (`syntax`, `package`, `service`/`rpc`, `message`, nested/`oneof`/`map`, `enum`) and `.graphql`/`.gql` (`type`, `interface`, `union`, `input`, `enum`, `extend`, `Query`/`Mutation`/`Subscription`) importers supporting `--to class` (default), `--to er`, and `--to sequence` (`ImportTargetKind::Class`, WASM `format_code: 8|9`).
+  - Contract-level breaking-change detection in `specdraw diff` / `specdraw diff --git` / MCP `specdraw_diff`: removed RPCs, removed/changed Protobuf fields/wire tags/enums, removed/changed GraphQL fields/types/enums/unions, newly added required GraphQL `input` fields, and removed OpenAPI `(METHOD, path)` endpoints (**closing `DF-01`**).
+- **Custom Local SVG Icon Directories (`--icon-dir` / `specdraw.toml` `icon_dir`)**:
+  - Added `CustomIconRegistry` in `specdraw-core` with strict pure-SVG sanitization (hard-rejects `<script>`, `<foreignObject>`, `<image>`, `<use>`, `<iframe>`/`<object>`/`<embed>`, external `http(s):`/`data:`/`javascript:` URIs, `href`/`xlink:href`, and inline `on*=` handlers), normalizing vector primitives onto a 24×24 grid and dynamically adapting colors across all 5 themes with zero WASM binary bloat.
+  - Wired across `specdraw.toml` (`icon_dir` / `[icons].dir`), all CLI subcommands (`validate`, `render`, `import`, `diff`, `md`, `watch`, `mcp`) & 4-shell completions, and Desktop Studio (`Settings ⌘,` bilingual directory selector, background export engine caching, and live custom icon previews in the Inspector picker).
+- **Academic Publishing & PR Visual Diff Guide (`docs/academic-export-guide.md`)**:
+  - Documented camera-ready Typst (`#image`), LaTeX/Overleaf (`\includegraphics` with vector PDF + `pdffonts` embedded CID TrueType verification), DioxusPress (`specdraw md --embed dioxuspress`), and GitHub PR `.diff.svg` artifact preview workflows (**closing `DF-04`**).
+
+### Fixed
+- **Automatic Outer-Corridor Bias & Axis-Selective Corridor Routing (`DF-02`, `DF-03`)**:
+  - Added `infer_auto_skip_corridors` in `flowchart.rs` to automatically route long forward skip edges spanning `>= 2` intermediate node ranks around wide parallel subgraphs (`01-academic-multihead-skip.specdraw.yaml` crossings **`4 -> 0`** without manual `corridor`).
+  - Upgraded `corridor_penalty` in `routing.rs` to be axis-selective and in-canvas bounded while raising perpendicular crossing avoidance for outer-corridor wires (`03-k8s-mesh-control-plane.specdraw.yaml` crossings **`3 -> 0`** at exact `1440×676`), locked alongside all 27 prior fixtures into a **29-fixture** geometric stress baseline (`fixtures/stress/`).
+
 ## [0.13.1] - 2026-12-29
 
 ### Added

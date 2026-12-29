@@ -13,7 +13,7 @@ use crate::ir::{
   SequenceDiagram, StateDiagram, StateKind, ViewportState, deterministic_edge_key,
   normalize_hex_color,
 };
-use crate::render::icons;
+use crate::render::icons::{self, CustomIconRegistry};
 
 /// Minimum allowed explicit `canvas.width` / `canvas.height` in SVG px.
 pub const MIN_CANVAS_DIM: u32 = 120;
@@ -51,6 +51,16 @@ struct EntityIndex {
 /// tokens, numeric bounds, and `overrides` orphan entries.
 #[must_use]
 pub fn validate_document(doc: &Document) -> ValidationReport {
+  validate_document_with_icons(doc, &CustomIconRegistry::default())
+}
+
+/// Validates a [`Document`] with an optional [`CustomIconRegistry`] so custom
+/// team SVG icon IDs loaded via `--icon-dir` / `specdraw.toml` pass icon validation.
+#[must_use]
+pub fn validate_document_with_icons(
+  doc: &Document,
+  custom_icons: &CustomIconRegistry,
+) -> ValidationReport {
   let mut diagnostics = Vec::new();
 
   if doc.version != IR_VERSION {
@@ -78,14 +88,14 @@ pub fn validate_document(doc: &Document) -> ValidationReport {
   validate_overrides_numerics(doc, &mut diagnostics);
 
   let (node_count, edge_count) = match &doc.diagram {
-    Diagram::Arch(arch) => validate_arch(arch, &mut diagnostics),
+    Diagram::Arch(arch) => validate_arch(arch, custom_icons, &mut diagnostics),
     Diagram::Mindmap(mindmap) => validate_mindmap(mindmap, &mut diagnostics),
     Diagram::Sequence(seq) => validate_sequence(seq, &mut diagnostics),
-    Diagram::Flowchart(flow) => validate_flowchart(flow, &mut diagnostics),
+    Diagram::Flowchart(flow) => validate_flowchart(flow, custom_icons, &mut diagnostics),
     Diagram::Class(class) => validate_class(class, &mut diagnostics),
     Diagram::Er(er) => validate_er(er, &mut diagnostics),
     Diagram::State(state) => validate_state(state, &mut diagnostics),
-    Diagram::C4(c4) => validate_c4(c4, &mut diagnostics),
+    Diagram::C4(c4) => validate_c4(c4, custom_icons, &mut diagnostics),
     Diagram::Gantt(gantt) => validate_gantt(gantt, &mut diagnostics),
   };
 
@@ -336,24 +346,25 @@ fn validate_optional_icon(
   target_id: Option<String>,
   field_path: &str,
   icon: Option<&str>,
+  custom_icons: &CustomIconRegistry,
   out: &mut Vec<Diagnostic>,
 ) {
   let Some(raw) = icon else {
     return;
   };
-  if icons::lookup_icon(raw).is_some() {
+  if icons::resolve_icon(raw, custom_icons).is_some() {
     return;
   }
-  let suggestion = match icons::suggest_icon(raw) {
+  let suggestion = match icons::suggest_icon_with_custom(raw, custom_icons) {
     Some(cand) => format!(
-      "Did you mean \"{cand}\"? Built-in icons include: rust, python, typescript, go, postgres, redis, kafka, kubernetes, docker, aws, gcp, nginx, envoy, api, auth, browser, mobile, llm, agent, vector, gpu, observability."
+      "Did you mean \"{cand}\"? Built-in icons include: rust, python, typescript, go, postgres, redis, kafka, kubernetes, docker, aws, gcp, nginx, envoy, api, auth, browser, mobile, llm, agent, vector, gpu, observability (or load custom SVG icons via `--icon-dir` / `specdraw.toml`)."
     ),
-    None => "Use a built-in lowercase icon name such as \"rust\", \"postgres\", \"redis\", \"kafka\", \"kubernetes\", \"docker\", \"aws\", \"nginx\", \"api\", \"auth\", \"llm\", or \"gpu\", or omit `icon`.".to_owned(),
+    None => "Use a built-in lowercase icon name such as \"rust\", \"postgres\", \"redis\", \"kafka\", \"kubernetes\", \"docker\", \"aws\", \"nginx\", \"api\", \"auth\", \"llm\", or \"gpu\", load a custom SVG via `--icon-dir` / `specdraw.toml`, or omit `icon`.".to_owned(),
   };
   let message = if raw.trim().is_empty() {
     format!("{field_path} must not be empty when specified")
   } else {
-    format!("{field_path} references unknown built-in icon '{raw}'")
+    format!("{field_path} references unknown icon '{raw}'")
   };
   out.push(
     Diagnostic::error(
@@ -366,7 +377,11 @@ fn validate_optional_icon(
   );
 }
 
-fn validate_arch(arch: &ArchDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+fn validate_arch(
+  arch: &ArchDiagram,
+  custom_icons: &CustomIconRegistry,
+  out: &mut Vec<Diagnostic>,
+) -> (usize, usize) {
   if arch.layers.is_empty() {
     out.push(Diagnostic::error(
       DiagnosticCode::EmptyDiagram,
@@ -485,6 +500,7 @@ fn validate_arch(arch: &ArchDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize
         Some(node.id.clone()),
         &format!("diagram.layers.{}.nodes.{}.icon", layer.id, node.id),
         node.icon.as_deref(),
+        custom_icons,
         out,
       );
     }
@@ -821,7 +837,11 @@ fn validate_seq_events<'a>(
   }
 }
 
-fn validate_flowchart(flow: &FlowchartDiagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+fn validate_flowchart(
+  flow: &FlowchartDiagram,
+  custom_icons: &CustomIconRegistry,
+  out: &mut Vec<Diagnostic>,
+) -> (usize, usize) {
   if flow.nodes.is_empty() {
     out.push(Diagnostic::error(
       DiagnosticCode::EmptyDiagram,
@@ -878,6 +898,7 @@ fn validate_flowchart(flow: &FlowchartDiagram, out: &mut Vec<Diagnostic>) -> (us
       Some(node.id.clone()),
       &format!("diagram.nodes.{}.icon", node.id),
       node.icon.as_deref(),
+      custom_icons,
       out,
     );
   }
@@ -1233,7 +1254,11 @@ fn validate_state(state: &StateDiagram, out: &mut Vec<Diagnostic>) -> (usize, us
   )
 }
 
-fn validate_c4(c4: &C4Diagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
+fn validate_c4(
+  c4: &C4Diagram,
+  custom_icons: &CustomIconRegistry,
+  out: &mut Vec<Diagnostic>,
+) -> (usize, usize) {
   let groups: Vec<(&str, Option<&str>)> = c4
     .boundaries
     .iter()
@@ -1254,6 +1279,7 @@ fn validate_c4(c4: &C4Diagram, out: &mut Vec<Diagnostic>) -> (usize, usize) {
       Some(el.id.clone()),
       &format!("diagram.elements.{}.icon", el.id),
       el.icon.as_deref(),
+      custom_icons,
       out,
     );
   }

@@ -1,0 +1,57 @@
+"""
+Commerce GraphQL API Schema
+"""
+interface Node {
+  id: ID!
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  CANCELLED
+}
+
+type Customer implements Node {
+  id: ID!
+  email: String!
+  name: String!
+  orders: [Order!]!
+}
+
+type Product implements Node {
+  id: ID!
+  sku: String!
+  title: String!
+  priceCents: Int!
+}
+
+type Order implements Node {
+  id: ID!
+  status: OrderStatus!
+  totalCents: Int!
+  customer: Customer!
+  items: [Product!]!
+}
+
+input CreateOrderInput {
+  customerId: ID!
+  productIds: [ID!]!
+  couponCode: String
+}
+
+union SearchResult = Customer | Product | Order
+
+type Query {
+  order(id: ID!): Order
+  customer(id: ID!): Customer
+  search(query: String!): [SearchResult!]!
+}
+
+type Mutation {
+  createOrder(input: CreateOrderInput!): Order!
+}
+
+type Subscription {
+  orderUpdated(orderId: ID!): Order!
+}

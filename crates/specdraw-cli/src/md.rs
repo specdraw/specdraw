@@ -47,6 +47,7 @@ struct MdConfig {
   inputs: Vec<String>,
   out_dir: Option<PathBuf>,
   font_dir: Option<PathBuf>,
+  icon_dir: Option<PathBuf>,
   config_path: Option<PathBuf>,
   no_config: bool,
   themes_arg: Option<String>,
@@ -140,7 +141,11 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
     .or_else(|| project_cfg.as_ref().and_then(|c| c.config.strict))
     .unwrap_or(cfg.check_only);
 
-  let mut engine = build_engine_with_config(cfg.font_dir.as_deref(), project_cfg.as_ref())?;
+  let mut engine = build_engine_with_config(
+    cfg.font_dir.as_deref(),
+    cfg.icon_dir.as_deref(),
+    project_cfg.as_ref(),
+  )?;
   let mut file_reports: Vec<Value> = Vec::with_capacity(md_files.len());
   let mut blocks_total = 0usize;
   let mut rendered_count = 0usize;
@@ -328,7 +333,7 @@ pub(crate) fn cmd_md(args: &[String]) -> Result<ExitCode, String> {
       let mut last_report: Option<ValidationReport> = None;
 
       if !svgs_fresh || effective_strict {
-        let ir_report = doc.validate();
+        let ir_report = doc.validate_with_icons(engine.icons());
         if !ir_report.ok || (effective_strict && ir_report.warning_count > 0) {
           file_ok = false;
           all_ok = false;
@@ -500,6 +505,7 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
   let mut inputs: Vec<String> = Vec::new();
   let mut out_dir: Option<PathBuf> = None;
   let mut font_dir: Option<PathBuf> = None;
+  let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
   let mut no_config = false;
   let mut themes_arg: Option<String> = None;
@@ -513,7 +519,7 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw md <PATH|DIR>... [--out-dir DIR] [--font-dir DIR] [--config PATH|--no-config] [--themes both|doc|light|dark|blueprint|academic|sketch|all] [--embed picture|dioxuspress|markdown] [--write] [--check] [--strict|--no-strict] [--json]"
+          "Usage: specdraw md <PATH|DIR>... [--out-dir DIR] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--themes both|doc|light|dark|blueprint|academic|sketch|all] [--embed picture|dioxuspress|markdown] [--write] [--check] [--strict|--no-strict] [--json]"
         );
         return Ok(None);
       }
@@ -527,6 +533,12 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
         i += 1;
         font_dir = Some(PathBuf::from(
           args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
+      }
+      "--icon-dir" => {
+        i += 1;
+        icon_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--icon-dir requires a directory path")?,
         ));
       }
       "--config" => {
@@ -576,6 +588,7 @@ fn parse_md_args(args: &[String]) -> Result<Option<MdConfig>, String> {
     inputs,
     out_dir,
     font_dir,
+    icon_dir,
     config_path,
     no_config,
     themes_arg,

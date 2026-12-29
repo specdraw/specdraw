@@ -29,7 +29,7 @@ use crate::state::{
   BuiltInSample, EntityKind, EntitySelection, ExportOptions, ExportThemeMode, FlowPreviewMode,
   NewEdgeStyle, NodeAlignKind, NodeDistributeAxis, NoticeLevel, ReloadOutcome, SingleExportFormat,
   SourceFormat, StudioNotice, StudioWorkspace, default_expanded_outline_ids,
-  export_bundle_with_engine, export_single_file_with_engine, run_in_export_thread_with_font_dir,
+  export_bundle_with_engine, export_single_file_with_engine, run_in_export_thread_with_dirs,
 };
 use crate::ui::widgets::{focus_connect_select, focus_entity_label_input, toggle_zen_panels};
 use crate::ui::{CanvasContextMenuState, PendingReplaceAction, StudioCtx};
@@ -111,6 +111,69 @@ impl StudioCtx {
       }
       (Err(err), _) | (_, Err(err)) => ctx.push_notice(
         loc.t("Custom Font Directory Error", "自定义字体目录无效"),
+        err,
+        NoticeLevel::Error,
+      ),
+    }
+  }
+
+  pub fn apply_custom_icon_dir(mut self, raw_dir: String) {
+    let mut ctx = self;
+    let mut workspace = ctx.workspace;
+    let mut editor_prefs = ctx.editor_prefs;
+    let loc = ctx.cur_locale();
+    let trimmed = raw_dir.trim();
+
+    if trimmed.is_empty() {
+      match workspace.write().set_custom_icon_dir(None) {
+        Ok(_) => {
+          let mut updated = editor_prefs.peek().clone();
+          updated.custom_icon_dir.clear();
+          ctx.apply_editor_prefs(updated);
+          ctx.push_notice(
+            loc.t("Custom Icons Cleared", "已清空自定义图标"),
+            loc
+              .t(
+                "Diagram icon lookup reverted to built-in tech-stack icons.",
+                "图表图标已恢复为内置技术栈图标库。",
+              )
+              .to_owned(),
+            NoticeLevel::Info,
+          );
+        }
+        Err(err) => ctx.push_notice(
+          loc.t("Icon Reset Error", "恢复图标失败"),
+          err,
+          NoticeLevel::Error,
+        ),
+      }
+      return;
+    }
+
+    let path = PathBuf::from(trimmed);
+    match workspace.write().set_custom_icon_dir(Some(&path)) {
+      Ok(loaded_count) => {
+        let mut updated = editor_prefs.peek().clone();
+        updated.custom_icon_dir = trimmed.to_owned();
+        ctx.apply_editor_prefs(updated);
+        ctx.push_notice(
+          loc.t("Custom Icons Loaded", "已加载自定义图标"),
+          if loc.is_zh() {
+            format!(
+              "已从 {} 安全加载 {loaded_count} 个自定义 SVG 图标并刷新画布。",
+              path.display()
+            )
+          } else {
+            format!(
+              "Sanitized and loaded {loaded_count} custom SVG icon(s) from {} and refreshed preview.",
+              path.display()
+            )
+          },
+          NoticeLevel::Success,
+        );
+      }
+      Err(err) => ctx.push_notice(
+        loc.t("Custom Icon Directory Error", "自定义图标目录无效"),
         err,
         NoticeLevel::Error,
       ),
@@ -2217,9 +2280,13 @@ impl StudioCtx {
       return;
     }
     let scale = *export_scale.peek();
-    let (doc, font_dir) = {
+    let (doc, font_dir, icon_dir) = {
       let ws = workspace.peek();
-      (ws.effective_render_doc(), ws.effective_font_dir())
+      (
+        ws.effective_render_doc(),
+        ws.effective_font_dir(),
+        ws.effective_icon_dir(),
+      )
     };
     let label = if loc.is_zh() {
       format!("正在拷贝 {scale:.0}× PNG…")
@@ -2230,12 +2297,12 @@ impl StudioCtx {
 
     spawn(async move {
       #[cfg(target_os = "macos")]
-      let res = run_in_export_thread_with_font_dir(font_dir, move |engine| {
+      let res = run_in_export_thread_with_dirs(font_dir, icon_dir, move |engine| {
         render_clipboard_png_with_engine(engine, &doc, scale)
       })
       .await;
       #[cfg(not(target_os = "macos"))]
-      let res = run_in_export_thread_with_font_dir(font_dir, move |engine| {
+      let res = run_in_export_thread_with_dirs(font_dir, icon_dir, move |engine| {
         render_clipboard_rgba_with_engine(engine, &doc, scale)
       })
       .await;
@@ -2432,12 +2499,17 @@ impl StudioCtx {
           format!("Exporting {}…", format.label())
         };
         export_in_progress.set(Some(label));
-        let (doc, cached_svg, font_dir) = {
+        let (doc, cached_svg, font_dir, icon_dir) = {
           let ws = workspace.peek();
           let svg = (format == SingleExportFormat::Svg).then(|| ws.rendered.svg.clone());
-          (ws.effective_render_doc(), svg, ws.effective_font_dir())
+          (
+            ws.effective_render_doc(),
+            svg,
+            ws.effective_font_dir(),
+            ws.effective_icon_dir(),
+          )
         };
-        let res = run_in_export_thread_with_font_dir(font_dir, move |engine| {
+        let res = run_in_export_thread_with_dirs(font_dir, icon_dir, move |engine| {
           export_single_file_with_engine(
             engine,
             &doc,
@@ -2511,16 +2583,20 @@ impl StudioCtx {
       png_scale: *export_scale.peek(),
       themes: *export_themes.peek(),
     };
-    let (doc, font_dir) = {
+    let (doc, font_dir, icon_dir) = {
       let ws = workspace.peek();
-      (ws.effective_render_doc(), ws.effective_font_dir())
+      (
+        ws.effective_render_doc(),
+        ws.effective_font_dir(),
+        ws.effective_icon_dir(),
+      )
     };
     let label = loc.t("Exporting bundle…", "正在后台批量导出…").to_owned();
     export_in_progress.set(Some(label));
 
     spawn(async move {
       let out_dir = opts.output_dir.clone();
-      let res = run_in_export_thread_with_font_dir(font_dir, move |engine| {
+      let res = run_in_export_thread_with_dirs(font_dir, icon_dir, move |engine| {
         export_bundle_with_engine(engine, &doc, &opts)
       })
       .await;
@@ -3101,7 +3177,10 @@ impl StudioCtx {
       | DroppedFileKind::Cargo
       | DroppedFileKind::OpenApi
       | DroppedFileKind::Compose
-      | DroppedFileKind::Prisma => {
+      | DroppedFileKind::Prisma
+      | DroppedFileKind::Kubernetes
+      | DroppedFileKind::Protobuf
+      | DroppedFileKind::GraphQl => {
         ctx.request_replace_action(PendingReplaceAction::ImportExternalPath(path));
       }
       DroppedFileKind::Unsupported => {
@@ -3110,12 +3189,12 @@ impl StudioCtx {
           loc.t("Unsupported File", "不支持的文件类型"),
           if loc.is_zh() {
             format!(
-              "请拖入 .specdraw.yaml / .json / .specdraw、.mmd、.sql、.prisma、compose.yaml、Cargo.toml 或 OpenAPI 文件（当前为 {}）。",
+              "请拖入 .specdraw.yaml / .json / .specdraw、.mmd、.sql、.prisma、compose.yaml、Kubernetes 清单、Cargo.toml 或 OpenAPI 文件（当前为 {}）。",
               format_recent_label(&path)
             )
           } else {
             format!(
-              "Drop a .specdraw.yaml/.json/.specdraw diagram or a .mmd, .sql, .prisma, compose.yaml, Cargo.toml, or OpenAPI file (got {}).",
+              "Drop a .specdraw.yaml/.json/.specdraw diagram or a .mmd, .sql, .prisma, compose.yaml, Kubernetes YAML/JSON, Cargo.toml, or OpenAPI file (got {}).",
               format_recent_label(&path)
             )
           },

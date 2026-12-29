@@ -111,6 +111,11 @@ try {
   const prDiffJson = JSON.parse(prDiffJsonRes.stdout);
   assert.equal(prDiffJson.has_breaking, true);
   assert.ok(prDiffJson.files.length >= 2, 'Expected multiple architecture sources in PR diff');
+  // DF-01 regression lock: deleting GET /v2/orders/{orderId} in openapi.yaml must flag breaking=true.
+  const oapiEntry = prDiffJson.files.find((f) => f.path === 'openapi.yaml');
+  assert.ok(oapiEntry, 'Expected openapi.yaml in simulated PR diff');
+  assert.equal(oapiEntry.has_breaking, true, 'DF-01: OpenAPI endpoint deletion must flag has_breaking=true');
+  assert.match(oapiEntry.summary_text, /openapi\.endpoint\.GET \/v2\/orders\/\{orderId\}/);
   const prSvgs = fs.readdirSync(prSvgDir).filter((f) => f.endsWith('.diff.svg'));
   assert.ok(prSvgs.length >= 2, 'Expected highlighted .diff.svg artifacts for changed files');
 
@@ -187,6 +192,20 @@ try {
       diagnostics: (rep.diagnostics || []).map((d) => `${d.code}: ${d.message}`),
     });
   }
+
+  // DF-02 & DF-03 regression locks: all 3 stress probes pass --strict with 0 crossings.
+  for (const pm of probeMetrics) {
+    assert.equal(pm.strict_exit, 0, `${pm.file} failed strict validation: ${pm.diagnostics.join('; ')}`);
+    assert.equal(pm.ok, true, `${pm.file} report.ok must be true`);
+    assert.equal(pm.errors, 0, `${pm.file} must have 0 errors`);
+    assert.equal(pm.warnings, 0, `${pm.file} must have 0 warnings`);
+  }
+  const df02 = probeMetrics.find((p) => p.file === '01-academic-multihead-skip.specdraw.yaml');
+  assert.ok(df02, 'Missing DF-02 probe metric');
+  assert.equal(df02.crossings, 0, `DF-02 expected 0 crossings, got ${df02.crossings}`);
+  const df03 = probeMetrics.find((p) => p.file === '03-k8s-mesh-control-plane.specdraw.yaml');
+  assert.ok(df03, 'Missing DF-03 probe metric');
+  assert.ok(df03.crossings <= 1, `DF-03 expected <= 1 crossings, got ${df03.crossings}`);
 
   console.log(
     JSON.stringify(

@@ -78,7 +78,7 @@
         <option value="marked" data-i18n="flowMarked">Flow: Marked</option>
         <option value="off" data-i18n="flowOff">Flow: Off</option>
       </select>
-      <button id="import-mmd-btn" type="button" data-i18n="importMermaid" title="Import Mermaid, SQL, Prisma, Docker Compose, Cargo, or OpenAPI">Import</button>
+      <button id="import-mmd-btn" type="button" data-i18n="importMermaid" title="Import Mermaid, K8s, Protobuf, GraphQL, SQL, Prisma, Compose, Cargo, or OpenAPI">Import</button>
       <button id="share-link-btn" type="button" data-i18n="shareLink">Share</button>
       <button id="export-btn" class="primary export-trigger" type="button" popovertarget="export-panel">
         <span data-i18n="exportMenu">Export</span>
@@ -244,7 +244,7 @@
 
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-card">
-      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .json, .mmd, .sql, .prisma, compose.yaml, Cargo.toml, or OpenAPI</h2>
+      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .mmd, K8s, .proto, .graphql, .sql, .prisma, compose.yaml, Cargo.toml, or OpenAPI</h2>
       <p data-i18n="dropHintDesc">Parsed locally in WebAssembly — zero files uploaded.</p>
     </div>
   </div>
@@ -267,6 +267,9 @@
         <button id="mmd-sample-sql" class="compact" type="button">SQL DDL</button>
         <button id="mmd-sample-prisma" class="compact" type="button">Prisma</button>
         <button id="mmd-sample-compose" class="compact" type="button">Compose</button>
+        <button id="mmd-sample-k8s" class="compact" type="button">K8s</button>
+        <button id="mmd-sample-proto" class="compact" type="button">Proto</button>
+        <button id="mmd-sample-graphql" class="compact" type="button">GraphQL</button>
         <button id="mmd-sample-cargo" class="compact" type="button">Cargo.toml</button>
         <button id="mmd-sample-openapi" class="compact" type="button">OpenAPI</button>
       </div>

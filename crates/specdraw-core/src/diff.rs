@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
+use crate::import::ImportSourceFormat;
 use crate::ir::{
   Diagram, DiagramKind, Document, MindmapNode, SeqEvent, ThemePreset, deterministic_edge_key,
 };
@@ -921,6 +922,307 @@ pub fn diff_removed_document(old_doc: &Document) -> DiagramDiff {
     edges,
     counts,
   }
+}
+
+/// Augments a topology [`DiagramDiff`] with source-level breaking-contract deltas
+/// that may be folded inside compact visual summaries (Kubernetes `Service` port
+/// changes, OpenAPI endpoint removals, Protobuf RPC/field/tag mutations, and
+/// GraphQL field/type/input-contract mutations).
+pub fn augment_source_diff(
+  source_format: ImportSourceFormat,
+  old_raw: &str,
+  new_raw: &str,
+  diff: &mut DiagramDiff,
+) {
+  match source_format {
+    ImportSourceFormat::Kubernetes => augment_k8s_source_diff(old_raw, new_raw, diff),
+    ImportSourceFormat::OpenApi => augment_openapi_source_diff(old_raw, new_raw, diff),
+    ImportSourceFormat::Protobuf => augment_proto_source_diff(old_raw, new_raw, diff),
+    ImportSourceFormat::GraphQl => augment_graphql_source_diff(old_raw, new_raw, diff),
+    _ => {}
+  }
+}
+
+fn augment_openapi_source_diff(old_raw: &str, new_raw: &str, diff: &mut DiagramDiff) {
+  let Ok(old_tags) = crate::import::openapi::extract_openapi_contracts(old_raw) else {
+    return;
+  };
+  let Ok(new_tags) = crate::import::openapi::extract_openapi_contracts(new_raw) else {
+    return;
+  };
+
+  let mut any_added = false;
+  let mut tag_ids: BTreeSet<&str> = BTreeSet::new();
+  for id in old_tags.keys() {
+    tag_ids.insert(id.as_str());
+  }
+  for id in new_tags.keys() {
+    tag_ids.insert(id.as_str());
+  }
+
+  for tag_id in tag_ids {
+    let old_tag = old_tags.get(tag_id);
+    let new_tag = new_tags.get(tag_id);
+    match (old_tag, new_tag) {
+      (Some(old_t), Some(new_t)) => {
+        let mut extra_changes = Vec::new();
+        let mut ep_keys: BTreeSet<&str> = BTreeSet::new();
+        for k in old_t.endpoints.keys() {
+          ep_keys.insert(k.as_str());
+        }
+        for k in new_t.endpoints.keys() {
+          ep_keys.insert(k.as_str());
+        }
+        for ep in ep_keys {
+          let before = old_t.endpoints.get(ep).map(String::as_str);
+          let after = new_t.endpoints.get(ep).map(String::as_str);
+          if before != after {
+            // Removing an existing `(METHOD, path)` endpoint is always breaking (DF-01).
+            let breaking = before.is_some() && after.is_none();
+            extra_changes.push(FieldChange {
+              field: format!("openapi.endpoint.{ep}"),
+              before: before.map(ToOwned::to_owned),
+              after: after.map(ToOwned::to_owned),
+              breaking,
+            });
+          }
+        }
+        if !extra_changes.is_empty() {
+          any_added = true;
+          upsert_node_field_changes(diff, tag_id, &new_t.label, extra_changes);
+        }
+      }
+      (Some(old_t), None) => {
+        // Entire tag domain deleted: already breaking in `nodes.removed` for `arch`,
+        // but under `--to sequence` the tag node might not exist; record explicit endpoint removals
+        // when the tag node isn't already in `nodes.removed`.
+        if !diff.nodes.removed.iter().any(|n| n.id == tag_id) && !old_t.endpoints.is_empty() {
+          let extra_changes: Vec<FieldChange> = old_t
+            .endpoints
+            .iter()
+            .map(|(ep, val)| FieldChange {
+              field: format!("openapi.endpoint.{ep}"),
+              before: Some(val.clone()),
+              after: None,
+              breaking: true,
+            })
+            .collect();
+          any_added = true;
+          upsert_node_field_changes(diff, tag_id, &old_t.label, extra_changes);
+        }
+      }
+      (None, Some(_)) | (None, None) => {}
+    }
+  }
+
+  if any_added {
+    recompute_diff_summary(diff);
+  }
+}
+
+fn augment_proto_source_diff(old_raw: &str, new_raw: &str, diff: &mut DiagramDiff) {
+  let Ok(old_map) = crate::import::proto::extract_proto_contracts(old_raw) else {
+    return;
+  };
+  let Ok(new_map) = crate::import::proto::extract_proto_contracts(new_raw) else {
+    return;
+  };
+
+  let mut any_added = false;
+  for (node_id, old_ent) in &old_map {
+    let Some(new_ent) = new_map.get(node_id) else {
+      continue;
+    };
+    let mut extra_changes = Vec::new();
+    let mut keys: BTreeSet<&str> = BTreeSet::new();
+    for k in old_ent.members.keys() {
+      keys.insert(k.as_str());
+    }
+    for k in new_ent.members.keys() {
+      keys.insert(k.as_str());
+    }
+    for key in keys {
+      let before = old_ent.members.get(key).map(String::as_str);
+      let after = new_ent.members.get(key).map(String::as_str);
+      if before != after {
+        // Removing or changing any existing RPC, field type/tag, or enum value is breaking.
+        let breaking = before.is_some();
+        extra_changes.push(FieldChange {
+          field: format!("proto.{}.{key}", old_ent.kind),
+          before: before.map(ToOwned::to_owned),
+          after: after.map(ToOwned::to_owned),
+          breaking,
+        });
+      }
+    }
+    if !extra_changes.is_empty() {
+      any_added = true;
+      upsert_node_field_changes(diff, node_id, &new_ent.label, extra_changes);
+    }
+  }
+
+  if any_added {
+    recompute_diff_summary(diff);
+  }
+}
+
+fn augment_graphql_source_diff(old_raw: &str, new_raw: &str, diff: &mut DiagramDiff) {
+  let Ok(old_map) = crate::import::graphql::extract_graphql_contracts(old_raw) else {
+    return;
+  };
+  let Ok(new_map) = crate::import::graphql::extract_graphql_contracts(new_raw) else {
+    return;
+  };
+
+  let mut any_added = false;
+  for (node_id, old_ent) in &old_map {
+    let Some(new_ent) = new_map.get(node_id) else {
+      continue;
+    };
+    let mut extra_changes = Vec::new();
+    let mut keys: BTreeSet<&str> = BTreeSet::new();
+    for k in old_ent.members.keys() {
+      keys.insert(k.as_str());
+    }
+    for k in new_ent.members.keys() {
+      keys.insert(k.as_str());
+    }
+    for key in keys {
+      let before = old_ent.members.get(key);
+      let after = new_ent.members.get(key);
+      if before.map(|(s, _)| s.as_str()) != after.map(|(s, _)| s.as_str()) {
+        // Removing/changing any existing field, enum value, or union member is breaking;
+        // adding a new required (non-null without default) field on an `input` is also breaking.
+        let breaking = before.is_some() || (new_ent.is_input && after.is_some_and(|(_, req)| *req));
+        extra_changes.push(FieldChange {
+          field: format!("graphql.{}.{key}", old_ent.kind),
+          before: before.map(|(s, _)| s.clone()),
+          after: after.map(|(s, _)| s.clone()),
+          breaking,
+        });
+      }
+    }
+    if !extra_changes.is_empty() {
+      any_added = true;
+      upsert_node_field_changes(diff, node_id, &new_ent.label, extra_changes);
+    }
+  }
+
+  if any_added {
+    recompute_diff_summary(diff);
+  }
+}
+
+fn augment_k8s_source_diff(old_raw: &str, new_raw: &str, diff: &mut DiagramDiff) {
+  let Ok(old_contracts) = crate::import::k8s::extract_k8s_service_contracts(old_raw) else {
+    return;
+  };
+  let Ok(new_contracts) = crate::import::k8s::extract_k8s_service_contracts(new_raw) else {
+    return;
+  };
+
+  let mut any_added = false;
+  for (node_id, old_svc) in &old_contracts {
+    let Some(new_svc) = new_contracts.get(node_id) else {
+      // Removed services are already counted as breaking in `diff.nodes.removed`.
+      continue;
+    };
+
+    let mut extra_changes: Vec<FieldChange> = Vec::new();
+    if old_svc.service_type != new_svc.service_type {
+      extra_changes.push(FieldChange {
+        field: "k8s.service.type".to_owned(),
+        before: Some(old_svc.service_type.clone()),
+        after: Some(new_svc.service_type.clone()),
+        breaking: true,
+      });
+    }
+
+    let mut port_keys: BTreeSet<&str> = BTreeSet::new();
+    for k in old_svc.ports.keys() {
+      port_keys.insert(k.as_str());
+    }
+    for k in new_svc.ports.keys() {
+      port_keys.insert(k.as_str());
+    }
+    for key in port_keys {
+      let before = old_svc.ports.get(key).map(String::as_str);
+      let after = new_svc.ports.get(key).map(String::as_str);
+      if before != after {
+        // Removing or changing any existing service port is breaking; purely adding a new port is not.
+        let breaking = before.is_some();
+        extra_changes.push(FieldChange {
+          field: format!("k8s.port.{key}"),
+          before: before.map(ToOwned::to_owned),
+          after: after.map(ToOwned::to_owned),
+          breaking,
+        });
+      }
+    }
+
+    if !extra_changes.is_empty() {
+      any_added = true;
+      upsert_node_field_changes(diff, node_id, &new_svc.label, extra_changes);
+    }
+  }
+
+  if any_added {
+    recompute_diff_summary(diff);
+  }
+}
+
+fn upsert_node_field_changes(
+  diff: &mut DiagramDiff,
+  node_id: &str,
+  label: &str,
+  extra: Vec<FieldChange>,
+) {
+  if let Some(existing) = diff.nodes.modified.iter_mut().find(|m| m.id == node_id) {
+    for ch in extra {
+      if !existing.changes.iter().any(|c| c.field == ch.field) {
+        existing.breaking |= ch.breaking;
+        existing.changes.push(ch);
+      }
+    }
+  } else {
+    let breaking = extra.iter().any(|c| c.breaking);
+    diff.nodes.modified.push(ModifiedEntity {
+      id: node_id.to_owned(),
+      label: label.to_owned(),
+      changes: extra,
+      breaking,
+    });
+    diff.nodes.modified.sort_by(|a, b| a.id.cmp(&b.id));
+  }
+}
+
+fn recompute_diff_summary(diff: &mut DiagramDiff) {
+  let mut breaking_changes = 0usize;
+  if diff.kind_changed {
+    breaking_changes += 1;
+  }
+  breaking_changes += diff.nodes.removed.len();
+  breaking_changes += diff.edges.removed.len();
+  breaking_changes += diff.nodes.modified.iter().filter(|m| m.breaking).count();
+  breaking_changes += diff.edges.modified.iter().filter(|m| m.breaking).count();
+
+  diff.counts.groups_added = diff.groups.added.len();
+  diff.counts.groups_removed = diff.groups.removed.len();
+  diff.counts.groups_modified = diff.groups.modified.len();
+  diff.counts.nodes_added = diff.nodes.added.len();
+  diff.counts.nodes_removed = diff.nodes.removed.len();
+  diff.counts.nodes_modified = diff.nodes.modified.len();
+  diff.counts.edges_added = diff.edges.added.len();
+  diff.counts.edges_removed = diff.edges.removed.len();
+  diff.counts.edges_modified = diff.edges.modified.len();
+  diff.counts.breaking_changes = breaking_changes;
+
+  diff.has_breaking = breaking_changes > 0;
+  diff.has_changes = diff.kind_changed
+    || !diff.meta_changes.is_empty()
+    || !diff.groups.is_empty()
+    || !diff.nodes.is_empty()
+    || !diff.edges.is_empty();
 }
 
 fn push_meta_change(

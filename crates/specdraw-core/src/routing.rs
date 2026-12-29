@@ -161,6 +161,8 @@ impl AStarScratch {
 struct Grid {
   min_x: f64,
   min_y: f64,
+  canvas_w: f64,
+  canvas_h: f64,
   step: f64,
   cols: i32,
   rows: i32,
@@ -177,6 +179,8 @@ impl Grid {
     Self {
       min_x: 0.0,
       min_y: 0.0,
+      canvas_w: 0.0,
+      canvas_h: 0.0,
       step: GRID_STEP,
       cols: 0,
       rows: 0,
@@ -255,6 +259,8 @@ impl Grid {
     let mut grid = Self {
       min_x,
       min_y,
+      canvas_w,
+      canvas_h,
       step,
       cols,
       rows,
@@ -1856,6 +1862,15 @@ fn astar_search(
   let own_from = from_rect.inflate(4.0);
   let own_to = to_rect.inflate(4.0);
 
+  let edge_gx_min = grid.to_gx(0.0);
+  let edge_gx_max = grid.to_gx(grid.canvas_w);
+  let edge_gy_min = grid.to_gy(0.0);
+  let edge_gy_max = grid.to_gy(grid.canvas_h);
+  let target_gx_min = grid.to_gx(32.0);
+  let target_gx_max = grid.to_gx((grid.canvas_w - 32.0).max(32.0));
+  let target_gy_min = grid.to_gy(32.0);
+  let target_gy_max = grid.to_gy((grid.canvas_h - 32.0).max(32.0));
+
   let mut goal_sid = None;
   let mut expansions = 0usize;
   let max_expansions = total_states.clamp(20_000, 400_000);
@@ -1908,27 +1923,41 @@ fn astar_search(
         step_cost += 16; // Clearance preference keeps wires centered in channels.
       }
 
-      // Parallel overlap & crossing avoidance.
+      // Parallel overlap & perpendicular crossing avoidance.
+      // Collinear overlap accumulates on every shared cell (`40/cell`), whereas a
+      // perpendicular crossing only touches a single cell. For outer-corridor edges,
+      // weight perpendicular crossings high enough (`140` per crossed track) that A*
+      // routes cleanly along the outer margin instead of slicing through interior traffic.
       let is_horiz = ndir <= 1;
+      let cross_unit = if corridor.is_some() { 160 } else { 16 };
       if is_horiz {
         if grid.used_h[cell_idx] > 0 {
           step_cost += 40;
         }
         if grid.used_v[cell_idx] > 0 {
-          step_cost += 16;
+          step_cost += cross_unit * i32::from(grid.used_v[cell_idx].min(4));
         }
       } else {
         if grid.used_v[cell_idx] > 0 {
           step_cost += 40;
         }
         if grid.used_h[cell_idx] > 0 {
-          step_cost += 16;
+          step_cost += cross_unit * i32::from(grid.used_h[cell_idx].min(4));
         }
       }
 
-      // Gentle corridor attraction when a corridor side is explicitly requested.
+      // Attract travel along the corridor's main axis toward the requested in-canvas
+      // outer margin without penalizing perpendicular approach/return segments or
+      // pulling wires outside canvas bounds / behind layer sidebars.
       if let Some(corr) = corridor {
-        step_cost += corridor_penalty(corr, nx, ny, grid.cols, grid.rows);
+        step_cost += corridor_penalty(
+          corr,
+          nx,
+          ny,
+          is_horiz,
+          (edge_gx_min, edge_gx_max, edge_gy_min, edge_gy_max),
+          (target_gx_min, target_gx_max, target_gy_min, target_gy_max),
+        );
       }
 
       let ng = cur.g_cost + step_cost;
@@ -1970,14 +1999,29 @@ fn astar_search(
   Some(rev_pts)
 }
 
-fn corridor_penalty(corridor: Corridor, gx: i32, gy: i32, cols: i32, rows: i32) -> i32 {
-  let dist = match corridor {
-    Corridor::Left => gx,
-    Corridor::Right => (cols - 1 - gx).max(0),
-    Corridor::Top => gy,
-    Corridor::Bottom => (rows - 1 - gy).max(0),
+fn corridor_penalty(
+  corridor: Corridor,
+  gx: i32,
+  gy: i32,
+  is_horiz: bool,
+  canvas_edges: (i32, i32, i32, i32),
+  targets: (i32, i32, i32, i32),
+) -> i32 {
+  let (ex_min, ex_max, ey_min, ey_max) = canvas_edges;
+  let (tx_min, tx_max, ty_min, ty_max) = targets;
+  let out_of_canvas = if gx < ex_min || gx > ex_max || gy < ey_min || gy > ey_max {
+    32
+  } else {
+    0
   };
-  (dist / 12).min(6)
+  let axis_cost = match corridor {
+    Corridor::Left if !is_horiz => ((gx - tx_min).max(0) / 5).min(10),
+    Corridor::Right if !is_horiz => ((tx_max - gx).max(0) / 5).min(10),
+    Corridor::Top if is_horiz => ((gy - ty_min).max(0) / 5).min(10),
+    Corridor::Bottom if is_horiz => ((ty_max - gy).max(0) / 5).min(10),
+    _ => 0,
+  };
+  out_of_canvas + axis_cost
 }
 
 fn stitch_port_path(
@@ -3944,5 +3988,116 @@ mod tests {
         );
       }
     }
+  }
+
+  #[test]
+  fn outer_corridor_edge_routes_around_interior_traffic_with_zero_crossings() {
+    // Models DF-03: an upper-center node (`envoy`) linking to a bottom-wide node (`otel`)
+    // via `corridor: Left` while 3 interior edges run between the middle layers.
+    let sidebar = Rect::new(32.0, 120.0, 128.0, 500.0);
+    let cf = Rect::new(224.0, 136.0, 336.0, 64.0);
+    let envoy = Rect::new(616.0, 136.0, 336.0, 64.0);
+    let api = Rect::new(224.0, 272.0, 336.0, 72.0);
+    let agent = Rect::new(616.0, 272.0, 336.0, 72.0);
+    let pg = Rect::new(504.0, 408.0, 288.0, 72.0);
+    let otel = Rect::new(336.0, 552.0, 896.0, 64.0);
+
+    let obstacles = vec![
+      Obstacle {
+        id: "__sidebar".into(),
+        rect: sidebar,
+        is_container: false,
+      },
+      Obstacle {
+        id: "cf".into(),
+        rect: cf,
+        is_container: false,
+      },
+      Obstacle {
+        id: "envoy".into(),
+        rect: envoy,
+        is_container: false,
+      },
+      Obstacle {
+        id: "api".into(),
+        rect: api,
+        is_container: false,
+      },
+      Obstacle {
+        id: "agent".into(),
+        rect: agent,
+        is_container: false,
+      },
+      Obstacle {
+        id: "pg".into(),
+        rect: pg,
+        is_container: false,
+      },
+      Obstacle {
+        id: "otel".into(),
+        rect: otel,
+        is_container: false,
+      },
+    ];
+    let mk_edge =
+      |from: &str, to: &str, fr: Rect, tr: Rect, kind: EdgeKind, corridor: Option<Corridor>| {
+        RouteRequest {
+          key: format!("{from}->{to}"),
+          from_id: from.into(),
+          to_id: to.into(),
+          from_rect: fr,
+          to_rect: tr,
+          kind,
+          from_side: None,
+          to_side: None,
+          corridor,
+          via_rect: None,
+          waypoints: Vec::new(),
+          label_size: None,
+          label_dx: 0.0,
+          label_dy: 0.0,
+          step: None,
+        }
+      };
+
+    let input = RouteInput {
+      canvas_width: 1440.0,
+      canvas_height: 676.0,
+      obstacles,
+      label_avoid_rects: Vec::new(),
+      edges: vec![
+        mk_edge("envoy", "api", envoy, api, EdgeKind::Main, None),
+        mk_edge("api", "agent", api, agent, EdgeKind::Main, None),
+        mk_edge("api", "pg", api, pg, EdgeKind::Normal, None),
+        mk_edge(
+          "envoy",
+          "otel",
+          envoy,
+          otel,
+          EdgeKind::Dashed,
+          Some(Corridor::Left),
+        ),
+      ],
+    };
+
+    let out = route_edges(&input);
+    assert_eq!(
+      out.crossings, 0,
+      "corridor: Left edge must detour through the clear left lane instead of slicing interior edges"
+    );
+    let corr_edge = out
+      .edges
+      .iter()
+      .find(|e| e.key == "envoy->otel")
+      .expect("envoy->otel edge");
+    assert!(!corr_edge.used_fallback);
+    assert!(
+      corr_edge
+        .points
+        .iter()
+        .all(|p| p.x >= sidebar.right() && p.x <= 1440.0),
+      "corridor edge must stay inside canvas and right of layer sidebar: {:?}",
+      corr_edge.points
+    );
   }
 }

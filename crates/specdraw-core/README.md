@@ -10,14 +10,14 @@ Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknow
 
 ```toml
 [dependencies]
-specdraw-core = "0.13"
+specdraw-core = "0.14"
 ```
 
 For minimal WASM or custom-font builds without PNG/PDF exporters, JSON Schema, or bundled fonts:
 
 ```toml
 [dependencies]
-specdraw-core = { version = "0.13", default-features = false }
+specdraw-core = { version = "0.14", default-features = false }
 ```
 
 ## Quick Example
@@ -62,20 +62,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Key Capabilities
 
 - **9 Diagram Kinds**: `arch`, `c4`, `gantt`, `mindmap`, `sequence`, `flowchart`, `class`, `er`, `state`
-- **33 Built-In Pure-SVG Tech-Stack Icons (`icon`)**: 24×24 zero-`<foreignObject>` `<path>` emblems across 7 categories (`rust`, `python`, `typescript`, `postgres`, `redis`, `kafka`, `kubernetes`, `docker`, `aws`, `envoy`, `llm`, `gpu`, `observability`, etc.) for `arch`, `flowchart`, and `c4` with `Did you mean` validation
+- **33 Built-In Pure-SVG Tech-Stack Icons (`icon`) + Sanitized Custom SVG Icon Directories (`CustomIconRegistry`)**: 24×24 zero-`<foreignObject>` `<path>` emblems across 7 categories (`rust`, `python`, `typescript`, `postgres`, `redis`, `kafka`, `kubernetes`, `docker`, `aws`, `envoy`, `llm`, `gpu`, `observability`, etc.) plus optional local `.svg` icon directory loading (`CustomIconRegistry::load_dir`, hard-rejecting `<script>`/`<foreignObject>`/external links with zero WASM bloat) for `arch`, `flowchart`, and `c4` with `Did you mean` validation
 - **Native Editable DrawingML `.pptx` Export (`export-pptx`)**: Maps pure-SVG shapes, connectors, native PowerPoint arrowheads / synthesized UML & Crow's-Foot markers, tech-stack icons, and grouped editable multi-line text boxes to 16:9 widescreen OOXML slides with deterministic PKZIP 2.0 packaging
 - **Cloud-Native Semantic Shapes**: Built-in `cloud`, `gateway`, `cache`, and `user` pure-SVG shapes across `arch` (10 explicit shapes) and `flowchart` (12 shapes), preserved 1:1 during `flowchart → arch` conversion
 - **5 WCAG-AA Themes**: `editorial-light`, `editorial-dark`, `blueprint`, `academic`, `sketch`
 - **Unified Edge Visual Styling**: Inline `line_style` (`solid` / `dashed` / `dotted` / `thick`), symmetric `start_marker` / `end_marker` (12 markers including UML & Crow's-Foot), custom `tone` / `#RRGGBB` `color`, and `override > inline > semantic default` resolution across connector-based kinds
 - **Spatial Stability & Conversion**: Backward-compatible absolute node pinning (`overrides.nodes.<id>.{x, y}`), deterministic Flowchart → Layered Architecture upgrade (`convert::convert_flowchart_to_arch`), and bounded IR numerics with cross-edge A\* scratch reuse
 - **On-Demand Rendering Targets**: `Engine::render_with_target` (`RenderTarget::{LintOnly, BrowserOnly, UsvgOnly, Dual}`) skips unused SVG serialization during `validate` and live interactive previews
-- **Deterministic Multi-Format Importers (`import::import_source`)**: Auto-detects (`--from auto`) and imports **Mermaid** (all 8 diagram kinds with `classDef`/`style`/`linkStyle`/v11 cloud shapes & `enhance`), **Docker Compose** (`docker-compose.yml` / `compose.yaml` → `arch` / `c4` with automatic tech-stack icon matching), **Prisma Schema** (`schema.prisma` → `er` with Crow's-Foot cardinality & implicit M:N tables), **SQL DDL** (PostgreSQL / MySQL / SQLite → `er` with Crow's-Foot cardinality & join-table inference), **Cargo** (`cargo metadata` JSON & `Cargo.toml` → `arch` / `c4` with external tail folding), and **OpenAPI 3.x** (YAML/JSON → `arch` / `sequence`)
-- **Semantic Architecture Diff (`diff::diff_documents`, `diff::diff_added_document`, `diff::diff_removed_document`, `diff::render_diff_svg`)**: Compares any two IR documents (or newly added/removed documents) ignoring formatting whitespace and visual `overrides`, classifies added/removed/modified groups, nodes, ER columns, UML members & edges with breaking-change detection, and renders three-tone (`+ NEW` emerald / `~ MOD` amber / `- Removed` crimson) highlighted pure-SVG diff diagrams
+- **Deterministic 9-Source Importers (`import::import_source`)**: Auto-detects (`--from auto`) and imports **Mermaid** (all 8 diagram kinds with `classDef`/`style`/`linkStyle`/v11 cloud shapes & `enhance`), **Kubernetes manifests** (multi-doc YAML/JSON/`List` → `arch` / `c4` grouped by namespace with auto icons), **Protobuf** (`.proto` → `class` / `er` / `sequence`), **GraphQL SDL** (`.graphql`/`.gql` → `class` / `er` / `sequence`), **Docker Compose** (`docker-compose.yml` / `compose.yaml` → `arch` / `c4` with automatic tech-stack icon matching), **Prisma Schema** (`schema.prisma` → `er` with Crow's-Foot cardinality & implicit M:N tables), **SQL DDL** (PostgreSQL / MySQL / SQLite → `er` with Crow's-Foot cardinality & join-table inference), **Cargo** (`cargo metadata` JSON & `Cargo.toml` → `arch` / `c4` with external tail folding), and **OpenAPI 3.x** (YAML/JSON → `arch` / `sequence`)
+- **Semantic & Contract-Level Architecture Diff (`diff::diff_documents`, `diff::augment_source_diff`, `diff::render_diff_svg`)**: Compares any two IR documents or external specs ignoring formatting whitespace and visual `overrides`, flags structural and contract-level breaking changes (removed K8s services/ports, OpenAPI endpoints, Protobuf RPCs/fields/tags, GraphQL fields/required inputs), and renders three-tone (`+ NEW` emerald / `~ MOD` amber / `- Removed` crimson) highlighted pure-SVG diff diagrams
 - **IR Validator 2.0 & Safe Auto-Fix**: Structured syntax diagnostics with exact `line`/`column`, `field_path`, and Damerau-Levenshtein `Did you mean` hints (`ir::syntax`), 6 AI semantic quality warnings (`DISCONNECTED_NODE`, `DUPLICATE_EDGE`, `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`, `PLACEHOLDER_TEXT`, `HIGH_EDGE_CROSSINGS`), compact topology `ValidationSummary`, and deterministic lossless `ir::fix_document`
 - **Inline Superscript / Subscript Typography (`^{sup}` / `_{sub}`)**: Zero-dependency inline script parsing rendered via exact `cosmic-text` scaled metrics and pure-SVG `<tspan>` baseline offsets (plus PowerPoint DrawingML `baseline="30000"` / `"-25000"`), with zero `<foreignObject>` and preserved backtick literals / `\^{` escapes
-- **Custom Font Directories & Project Config (`FontBundle::load_dir`, `config::ProjectConfig`)**: Deterministically load external `.ttf`/`.otf`/`.ttc` directories alongside or instead of bundled SIL OFL fonts, and discover `.git`-bounded `specdraw.toml` defaults with `CLI > IR > specdraw.toml > built-in defaults` precedence
-- **Congestion-Aware Orthogonal Bus / Trunk Routing**: High-fan-out (`>= 5`) and narrow-channel congested hubs automatically merge onto centered trunk rails with symmetric rounded branches, backed by deterministic geometric baseline locks across 27 stress fixtures
-- **WASM Bridge (`--features wasm`)**: Exposes `wasm_validate` (`RenderTarget::LintOnly`), `wasm_render`, `wasm_diff` (three-tone semantic diff SVG + JSON), `wasm_convert_format` (YAML ↔ JSON), `wasm_import_source` (auto-detect Mermaid/SQL/Cargo/OpenAPI/Compose/Prisma), `wasm_import_mermaid`, `wasm_import_mermaid_opts` (`enhance` / `as_arch`), and `wasm_convert_to_arch` with zero host imports and zero `'unsafe-eval'`
+- **Custom Font/Icon Directories & Project Config (`FontBundle::load_dir`, `CustomIconRegistry::load_dir`, `config::ProjectConfig`)**: Deterministically load external `.ttf`/`.otf`/`.ttc` fonts and sanitized `.svg` team icons, and discover `.git`-bounded `specdraw.toml` defaults (`font_dir`, `icon_dir`, theme/render/md policy) with `CLI > IR > specdraw.toml > built-in defaults` precedence
+- **Congestion-Aware Orthogonal Bus / Trunk & Outer-Corridor Routing**: High-fan-out (`>= 5`) and narrow-channel congested hubs automatically merge onto centered trunk rails, long multi-rank flowchart skip edges auto-select outer corridors, and axis-selective corridor attraction routes around interior traffic, backed by deterministic geometric baseline locks across 29 stress fixtures
+- **WASM Bridge (`--features wasm`)**: Exposes `wasm_validate` (`RenderTarget::LintOnly`), `wasm_render`, `wasm_diff` (three-tone semantic diff SVG + JSON), `wasm_convert_format` (YAML ↔ JSON), `wasm_import_source` (auto-detect Mermaid/SQL/Cargo/OpenAPI/Compose/Prisma/K8s/Protobuf/GraphQL), `wasm_import_mermaid`, `wasm_import_mermaid_opts` (`enhance` / `as_arch`), and `wasm_convert_to_arch` with zero host imports and zero `'unsafe-eval'`
 
 ## Bundled Fonts & License
 

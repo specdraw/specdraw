@@ -11,6 +11,7 @@ use super::*;
 
 struct BgExportCache {
   font_dir: Option<PathBuf>,
+  icon_dir: Option<PathBuf>,
   engine: Engine,
 }
 
@@ -63,6 +64,21 @@ where
   T: Send + 'static,
   F: FnOnce(&mut Engine) -> Result<T, String> + Send + 'static,
 {
+  run_in_export_thread_with_dirs(font_dir, None, job)
+}
+
+/// Runs a heavy export closure off the UI thread using bundled fonts plus optional
+/// custom font and custom SVG icon directories, caching the built [`Engine`] whenever
+/// both directories remain unchanged.
+pub fn run_in_export_thread_with_dirs<T, F>(
+  font_dir: Option<PathBuf>,
+  icon_dir: Option<PathBuf>,
+  job: F,
+) -> ExportJobFuture<T>
+where
+  T: Send + 'static,
+  F: FnOnce(&mut Engine) -> Result<T, String> + Send + 'static,
+{
   let state = Arc::new(Mutex::new(ExportJobState {
     result: None,
     waker: None,
@@ -75,23 +91,52 @@ where
         let engine_lock = BG_EXPORT_ENGINE.get_or_init(|| {
           Mutex::new(BgExportCache {
             font_dir: None,
+            icon_dir: None,
             engine: Engine::bundled(),
           })
         });
         match engine_lock.lock() {
           Ok(mut cache) => {
-            if cache.font_dir != font_dir {
-              let rebuilt = match font_dir.as_deref() {
-                Some(dir) => specdraw_core::text::FontBundle::bundled()
-                  .with_dir(dir)
-                  .map(Engine::from_bundle)
-                  .map_err(|e| format!("failed loading custom font directory: {e}")),
-                None => Ok(Engine::bundled()),
+            let font_changed = cache.font_dir != font_dir;
+            let icon_changed = cache.icon_dir != icon_dir;
+            if font_changed || icon_changed {
+              let icons_res = if icon_changed {
+                match icon_dir.as_deref() {
+                  Some(dir) => specdraw_core::render::icons::CustomIconRegistry::load_dir(dir)
+                    .map(Some)
+                    .map_err(|e| format!("failed loading custom icon directory: {e}")),
+                  None => Ok(Some(specdraw_core::render::icons::CustomIconRegistry::new())),
+                }
+              } else {
+                Ok(None)
               };
+              let rebuilt = icons_res.and_then(|maybe_icons| {
+                let maybe_engine = if font_changed {
+                  let engine = match font_dir.as_deref() {
+                    Some(dir) => specdraw_core::text::FontBundle::bundled()
+                      .with_dir(dir)
+                      .map(Engine::from_bundle)
+                      .map_err(|e| format!("failed loading custom font directory: {e}"))?,
+                    None => Engine::bundled(),
+                  };
+                  Some(engine)
+                } else {
+                  None
+                };
+                Ok((maybe_engine, maybe_icons))
+              });
               match rebuilt {
-                Ok(engine) => {
-                  cache.engine = engine;
-                  cache.font_dir = font_dir;
+                Ok((maybe_engine, maybe_icons)) => {
+                  if let Some(mut engine) = maybe_engine {
+                    let icons = maybe_icons.unwrap_or_else(|| cache.engine.icons().clone());
+                    engine.set_icons(icons);
+                    cache.engine = engine;
+                    cache.font_dir = font_dir;
+                    cache.icon_dir = icon_dir;
+                  } else if let Some(icons) = maybe_icons {
+                    cache.engine.set_icons(icons);
+                    cache.icon_dir = icon_dir;
+                  }
                   job(&mut cache.engine)
                 }
                 Err(err) => Err(err),

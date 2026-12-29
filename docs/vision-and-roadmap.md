@@ -47,7 +47,7 @@
 | **核心自研（开源资产）** | 8px 网格 A* 正交避障路由 / 跨线桥 / 胶囊标签放置 | 自研（从 Python 工程化迁移至 Rust） | 填补现有 Rust layout crate 缺乏工程级正交路由的空白 |
 | **核心自研（开源资产）** | 思维导图双向 Tidy Tree + UML 时序图 + 架构泳道布局 | 自研 | Rust 生态高质量专用布局稀缺，且视觉反差最大 |
 
-### 当前版本（v0.13.x）明确不做与可执行重估条件
+### 当前版本（v0.14.x）明确不做与可执行重估条件
 
 > 注：原列为延期项的 **Studio 界面中英文双语切换（`en` / `zh-CN`）与独立设置中心** 已在 Stage 11 (`v0.6.0`) 完整落地；**Mermaid 单向导入** 已覆盖 8 类主流语法并落地 `--enhance` 与 `--as-arch` 升格。当前仍坚持以下克制边界：
 
@@ -80,6 +80,7 @@
 | **Stage 22** | `v0.12.0` 高 ROI 自动化与出版级引擎护城河深水区 | 补齐官方复用 GitHub Actions 与一键 MCP 注册，深化纯 SVG 上下标排版、自定义字体目录、项目级 `specdraw.toml`、正交总线捆绑路由、27 份高压几何基线锁与 Studio 模块化/一键 Auto-Fix | 端口微折弯与子图顶栏通道修复、`.github/actions/{setup-specdraw,md-check}` 与 `--register-mcp`、零依赖 `^{sup}`/`_{sub}`（SVG/PNG/PDF/PPTX）、`--font-dir`、`specdraw.toml`、拥塞感知正交总线路由与 27 份几何回归锁、Studio `ops`/`inspector` 拆分与 Lint 单步 Undo Auto-Fix | 已交付（`v0.12.0`） |
 | **Stage 23** | `v0.13.0` Git-Native 视觉架构 Diff 全端闭环与分发破圈 | 将语义架构 Diff 贯通 WASM Playground、VS Code、CLI `--git`、PR 自动评论 Action 与桌面 Studio，并补齐 Homebrew / 插件市场条件化上架流水线 | `wasm_diff` + Playground 双栏 Diff 模式 + VS Code `diffWithGitHead`/`diffWithFile`、`specdraw diff --git <range>` 多源对象库对比引擎、`.github/actions/pr-diff` 幂等评论 Action、Studio 只读三色对比视图、Homebrew Formula/Cask 模板与 Secret 门控 Marketplace/Open VSX 上架 | 已交付（`v0.13.0`） |
 | **Stage 24** | `v0.13.1` 全球/中国区高速分发、Apple 公证与 `specdraw.dev` 官网首发 | 打通 Apple Developer ID 签名公证、Cloudflare R2 高速镜像、Cloudflare Pages 官网落地页、Homebrew Tap 与双插件市场全自动上架，并沉淀可复现 AI Benchmark 与真实仓 Dogfooding 实测 | macOS `.dmg`/CLI 公证流水线、R2 `dl.specdraw.dev` 同步与自动回退安装器、Modular Playground + `https://specdraw.dev` 双语官网、VS Marketplace OIDC & Open VSX、15 题 AI Benchmark（`benchmarks/ai-diagram-eval/`）与端到端 Dogfooding 套件（`benchmarks/dogfooding-s24-5/`） | 已交付（`v0.13.1`） |
+| **Stage 25** | `v0.14.0` Git-Native 架构图谱纵深与自定义扩展护城河 | 拓展 K8s / Protobuf / GraphQL 确定性导入与契约级破坏性 Diff、落地安全受限的团队自定义 SVG 图标目录，并定向清零 S24.5 Dogfooding 路由与学术发布待办 | `import --from k8s|proto|graphql` 与全契约破坏性 Diff（含 OpenAPI `DF-01` 闭环）、`CustomIconRegistry`（`--icon-dir` / `specdraw.toml` `icon_dir` / Studio 图标选择器，零 WASM 膨胀）、跨层跳边自动外走廊 + 轴向选择性走廊路由（`DF-02`/`DF-03` 交叉归零并锁入 29 份高压基线）与学术 Typst/LaTeX 指南 `docs/academic-export-guide.md` | 已交付（`v0.14.0`） |
 
 ---
 

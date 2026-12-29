@@ -62,6 +62,7 @@ pub fn render_arch(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  custom_icons: &icons::CustomIconRegistry,
   target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
@@ -158,7 +159,11 @@ pub fn render_arch(
         let w = ov.and_then(|o| o.width).unwrap_or(base_w).max(88.0);
         let x = base_x;
 
-        let has_icon = node.icon.as_deref().and_then(icons::lookup_icon).is_some();
+        let has_icon = node
+          .icon
+          .as_deref()
+          .and_then(|id| icons::resolve_icon(id, custom_icons))
+          .is_some();
         let (extra_left, extra_right) = arch_node_text_insets(node.shape, has_icon, is_container);
         let avail_text_w = (w - NODE_PAD_X * 2.0 - extra_left - extra_right).max(48.0) as f32;
         let title_shaped = text_engine.shape_balanced(&node.title, title_style, Some(avail_text_w));
@@ -328,7 +333,7 @@ pub fn render_arch(
           .node
           .icon
           .as_deref()
-          .and_then(icons::lookup_icon)
+          .and_then(|id| icons::resolve_icon(id, custom_icons))
           .is_some();
         let (extra_left, extra_right) =
           arch_node_text_insets(resolved_shape, has_icon, dn.is_container);
@@ -659,6 +664,7 @@ pub fn render_arch(
       &edge_visuals,
       theme,
       text_engine,
+      custom_icons,
       TextRenderMode::BrowserClean,
     )
   } else {
@@ -678,6 +684,7 @@ pub fn render_arch(
       &edge_visuals,
       theme,
       text_engine,
+      custom_icons,
       TextRenderMode::UsvgExact,
     )
   } else {
@@ -782,6 +789,7 @@ fn emit_arch_svg(
   edge_visuals: &[EdgeVisual<'_>],
   theme: &ResolvedTheme,
   text_engine: &mut TextEngine,
+  custom_icons: &icons::CustomIconRegistry,
   mode: TextRenderMode,
 ) -> String {
   let mut canvas = SvgCanvas::new(
@@ -843,14 +851,14 @@ fn emit_arch_svg(
   // 2. Container enclosures behind regular nodes.
   canvas.push_raw("  <g class=\"arch-containers\">\n");
   for pn in nodes.iter().filter(|n| n.is_container) {
-    render_arch_node(&mut canvas, pn, theme, mode);
+    render_arch_node(&mut canvas, pn, theme, custom_icons, mode);
   }
   canvas.push_raw("  </g>\n");
 
   // 3. Regular semantic nodes.
   canvas.push_raw("  <g class=\"arch-nodes\">\n");
   for pn in nodes.iter().filter(|n| !n.is_container) {
-    render_arch_node(&mut canvas, pn, theme, mode);
+    render_arch_node(&mut canvas, pn, theme, custom_icons, mode);
   }
   canvas.push_raw("  </g>\n");
 
@@ -867,6 +875,7 @@ fn render_arch_node(
   canvas: &mut SvgCanvas,
   pn: &PlacedNode<'_>,
   theme: &ResolvedTheme,
+  custom_icons: &icons::CustomIconRegistry,
   mode: TextRenderMode,
 ) {
   let palette = theme.tone(pn.tone);
@@ -896,7 +905,11 @@ fn render_arch_node(
     ""
   };
 
-  let tech_icon = pn.node.icon.as_deref().and_then(icons::lookup_icon);
+  let tech_icon = pn
+    .node
+    .icon
+    .as_deref()
+    .and_then(|id| icons::resolve_icon(id, custom_icons));
   let has_icon = tech_icon.is_some();
 
   canvas.push_raw(&format!(r#"    <g data-node="{id_attr}">"#));
@@ -1058,7 +1071,7 @@ fn render_arch_node(
 
   if let Some(icon) = tech_icon {
     if pn.is_container {
-      icons::render_icon_inline(
+      icons::render_icon_ref_inline(
         canvas,
         icon,
         r.x + NODE_PAD_X + 8.0,
@@ -1074,7 +1087,7 @@ fn render_arch_node(
         ArchShape::Gateway => r.center_y() + 1.0,
         _ => r.center_y(),
       };
-      icons::render_icon_medallion(canvas, icon, cx, cy, 26.0, 16.0, palette);
+      icons::render_icon_ref_medallion(canvas, icon, cx, cy, 26.0, 16.0, palette);
     }
   }
 

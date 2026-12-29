@@ -122,12 +122,12 @@ impl ServiceTier {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct ServiceProfile {
+pub(crate) struct ServiceProfile {
   tier: ServiceTier,
-  arch_shape: ArchShape,
-  c4_kind: C4ElementKind,
-  icon: &'static str,
-  tone: Tone,
+  pub(crate) arch_shape: ArchShape,
+  pub(crate) c4_kind: C4ElementKind,
+  pub(crate) icon: &'static str,
+  pub(crate) tone: Tone,
 }
 
 #[derive(Debug, Clone)]
@@ -518,9 +518,13 @@ fn short_dep_condition(raw: &str) -> String {
   }
 }
 
-/// Maps a Compose service's image, build path, and name onto a semantic tier,
+/// Maps a container workload's image, build path, and name onto a semantic tier,
 /// node shape, and guaranteed-valid built-in pure-SVG tech-stack icon ID.
-fn classify_service(raw_name: &str, image: Option<&str>, build: Option<&str>) -> ServiceProfile {
+pub(crate) fn classify_service(
+  raw_name: &str,
+  image: Option<&str>,
+  build: Option<&str>,
+) -> ServiceProfile {
   let image_repo = image
     .map(|img| {
       let without_digest = img.split('@').next().unwrap_or(img);

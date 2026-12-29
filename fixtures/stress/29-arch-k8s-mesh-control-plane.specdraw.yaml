@@ -1,0 +1,48 @@
+version: "0.1"
+meta:
+  slug: "dogfood-k8s-mesh-control-plane"
+  title: "Multi-Cluster Kubernetes Service Mesh & AI Telemetry Plane"
+  subtitle: "Dogfooding repro: 4-tier cloud mesh with cross-layer control-plane fan-out and external ingress"
+diagram:
+  kind: "arch"
+  layers:
+    - id: "ingress"
+      name: "Global Edge & Ingress"
+      tone: "blue"
+      nodes:
+        - { id: "cf", title: "Cloudflare Edge", subtitle: "WAF · Anycast TLS", shape: "cloud", icon: "cloudflare", col: 0.4, span: 3.4 }
+        - { id: "envoy", title: "Envoy Ingress Mesh", subtitle: "mTLS · Canary Split", shape: "gateway", icon: "envoy", col: 4.3, span: 3.4, featured: true }
+        - { id: "ctrl", title: "Mesh Control Plane", subtitle: "xDS · Cert Rotation", shape: "card", icon: "kubernetes", col: 8.2, span: 3.4 }
+    - id: "workloads"
+      name: "Kubernetes Workloads"
+      tone: "teal"
+      nodes:
+        - { id: "api", title: "Core API Pods", subtitle: "Rust Axum · HPA", shape: "card", icon: "rust", col: 0.4, span: 3.4, featured: true }
+        - { id: "agent", title: "AI Agent Workers", subtitle: "Python Tool Runner", shape: "card", icon: "agent", col: 4.3, span: 3.4, featured: true }
+        - { id: "vllm", title: "vLLM GPU Serving", subtitle: "Tensor-Parallel H100", shape: "kernel", icon: "gpu", col: 8.2, span: 3.4 }
+    - id: "stateful"
+      name: "Stateful Data Plane"
+      tone: "purple"
+      nodes:
+        - { id: "redis", title: "Redis Cluster", subtitle: "Rate Limit & Sessions", shape: "cache", icon: "redis", col: 0.4, span: 2.6 }
+        - { id: "pg", title: "PostgreSQL Primary", subtitle: "CNPG HA Operator", shape: "database", icon: "postgres", col: 3.3, span: 2.7 }
+        - { id: "qdrant", title: "Qdrant Vector Store", subtitle: "RAG Embeddings", shape: "database", icon: "vector", col: 6.3, span: 2.6 }
+        - { id: "kafka", title: "Kafka Event Bus", subtitle: "Audit & Metering", shape: "queue", icon: "kafka", col: 9.2, span: 2.4 }
+    - id: "obs"
+      name: "Observability & Audit"
+      tone: "slate"
+      nodes:
+        - { id: "otel", title: "OpenTelemetry Collector & Grafana Stack", subtitle: "Metrics · Distributed Traces · SLO Alerts", shape: "card", icon: "observability", col: 1.5, span: 9.0 }
+  edges:
+    - { from: "cf", to: "envoy", kind: "main", label: "HTTPS/3" }
+    - { from: "ctrl", to: "envoy", kind: "dashed", label: "xDS Push" }
+    - { from: "envoy", to: "api", kind: "main", label: "mTLS gRPC" }
+    - { from: "api", to: "agent", kind: "main", label: "Dispatch" }
+    - { from: "agent", to: "vllm", kind: "main", label: "Infer" }
+    - { from: "api", to: "redis", kind: "normal", label: "Quota" }
+    - { from: "api", to: "pg", kind: "normal", label: "SQL" }
+    - { from: "agent", to: "qdrant", kind: "normal", label: "Top-K" }
+    - { from: "agent", to: "kafka", kind: "dashed", label: "Events" }
+    - { from: "kafka", to: "otel", kind: "dashed", label: "Stream" }
+    - { from: "vllm", to: "otel", kind: "dashed", corridor: "right", label: "GPU Metrics" }
+    - { from: "envoy", to: "otel", kind: "dashed", corridor: "left", label: "Edge Traces" }

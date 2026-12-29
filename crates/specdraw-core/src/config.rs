@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::ir::{Document, ThemePreset, ThemeTokens, normalize_hex_color};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::render::icons::CustomIconRegistry;
 #[cfg(all(feature = "bundled-fonts", not(target_arch = "wasm32")))]
 use crate::text::FontBundle;
 
@@ -86,6 +88,8 @@ pub struct ProjectConfig {
   pub strict: Option<bool>,
   /// Custom external font directory and optional primary family overrides.
   pub fonts: FontsConfig,
+  /// Optional custom local SVG icon directory (relative to `specdraw.toml`).
+  pub icon_dir: Option<PathBuf>,
   /// Defaults for `specdraw render` and `specdraw watch`.
   pub render: RenderDefaultsConfig,
   /// Defaults for `specdraw md`.
@@ -120,6 +124,36 @@ impl LoadedProjectConfig {
       .dir
       .as_deref()
       .map(|p| self.resolve_path(p))
+  }
+
+  /// Returns the resolved custom SVG icon directory if configured in `specdraw.toml`.
+  #[must_use]
+  pub fn resolved_icon_dir(&self) -> Option<PathBuf> {
+    self
+      .config
+      .icon_dir
+      .as_deref()
+      .map(|p| self.resolve_path(p))
+  }
+
+  /// Builds a [`CustomIconRegistry`] honoring `CLI --icon-dir > specdraw.toml icon_dir`.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn build_icon_registry(
+    &self,
+    cli_icon_dir: Option<&Path>,
+  ) -> Result<CustomIconRegistry, String> {
+    if let Some(dir) = cli_icon_dir {
+      CustomIconRegistry::load_dir(dir).map_err(|e| format!("failed loading --icon-dir: {e}"))
+    } else if let Some(dir) = self.resolved_icon_dir() {
+      CustomIconRegistry::load_dir(&dir).map_err(|e| {
+        format!(
+          "failed loading icon_dir from '{}': {e}",
+          self.path.display()
+        )
+      })
+    } else {
+      Ok(CustomIconRegistry::default())
+    }
   }
 
   /// Returns the resolved render/watch output directory if configured.
@@ -197,13 +231,13 @@ impl ProjectConfig {
         let header = line[1..line.len() - 1].trim();
         if !matches!(
           header,
-          "theme" | "theme.tokens" | "fonts" | "render" | "md" | "lint"
+          "theme" | "theme.tokens" | "fonts" | "icons" | "render" | "md" | "lint"
         ) {
           return Err(ConfigError::Parse {
             path: source_label.to_owned(),
             line: line_no,
             message: format!(
-              "unknown section `[{header}]`; expected one of `[theme]`, `[theme.tokens]`, `[fonts]`, `[render]`, `[md]`, `[lint]`"
+              "unknown section `[{header}]`; expected one of `[theme]`, `[theme.tokens]`, `[fonts]`, `[icons]`, `[render]`, `[md]`, `[lint]`"
             ),
           });
         }
@@ -381,6 +415,12 @@ fn apply_kv(
       let s = parse_toml_string(raw_val, path, line)?;
       if !s.trim().is_empty() {
         cfg.fonts.dir = Some(PathBuf::from(s));
+      }
+    }
+    ("", "icon_dir") | ("icons", "dir") => {
+      let s = parse_toml_string(raw_val, path, line)?;
+      if !s.trim().is_empty() {
+        cfg.icon_dir = Some(PathBuf::from(s));
       }
     }
     ("fonts", "sans") => {
@@ -670,6 +710,7 @@ mod tests {
 theme = "academic"
 out_dir = "docs/out"
 font_dir = "assets/fonts"
+icon_dir = "assets/icons"
 strict = true
 
 [theme.tokens]
@@ -694,6 +735,7 @@ out_dir = "./diagrams"
     assert_eq!(cfg.theme, Some(ThemePreset::Academic));
     assert_eq!(cfg.out_dir, Some(PathBuf::from("docs/out")));
     assert_eq!(cfg.fonts.dir, Some(PathBuf::from("assets/fonts")));
+    assert_eq!(cfg.icon_dir, Some(PathBuf::from("assets/icons")));
     assert_eq!(cfg.fonts.sans.as_deref(), Some("Inter"));
     assert_eq!(cfg.fonts.mono.as_deref(), Some("JetBrains Mono"));
     assert_eq!(cfg.strict, Some(true));

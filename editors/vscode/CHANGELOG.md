@@ -4,6 +4,14 @@ All notable changes to the `specdraw` VS Code / Cursor extension are documented 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-29
+
+### Added
+- Upgraded bundled `specdraw_core.wasm` and `specdraw.schema.json` to `0.14.0`:
+  - **9-Source Zero-Backend Importer (`specdraw.importSource`)**: Added deterministic **Kubernetes manifest** (`.yaml`/`.yml` → `arch` / `c4`), **Protobuf** (`.proto` → `class` / `er` / `sequence`), and **GraphQL SDL** (`.graphql`/`.gql` → `class` / `er` / `sequence`) importers alongside Mermaid, SQL DDL, Prisma, Docker Compose, Cargo, and OpenAPI.
+  - **Contract-Level Breaking Diffs (`specdraw.diffWithGitHead` / `specdraw.diffWithFile`)**: Detects removed OpenAPI endpoints, removed/changed K8s service ports, removed Protobuf RPCs/tags, and breaking GraphQL schema changes automatically.
+  - **Improved Outer-Corridor Routing**: Automatic outer-corridor placement for multi-rank flowchart skip edges and zero-crossing axis-selective corridor routing.
+
 ## [0.13.1] - 2026-12-29
 
 ### Changed

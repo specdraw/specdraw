@@ -111,8 +111,12 @@ pub const WASM_IMPORT_FLAG_ENHANCE: u32 = 1 << 0;
 pub const WASM_IMPORT_FLAG_AS_ARCH: u32 = 1 << 1;
 /// Bitflag for [`wasm_import_source`]: project to `c4` (e.g. Cargo -> C4).
 pub const WASM_IMPORT_FLAG_AS_C4: u32 = 1 << 2;
-/// Bitflag for [`wasm_import_source`]: project to `sequence` (e.g. OpenAPI -> Sequence).
+/// Bitflag for [`wasm_import_source`]: project to `sequence` (e.g. OpenAPI/Proto/GraphQL -> Sequence).
 pub const WASM_IMPORT_FLAG_AS_SEQUENCE: u32 = 1 << 3;
+/// Bitflag for [`wasm_import_source`]: project to `class` (e.g. Protobuf/GraphQL -> Class).
+pub const WASM_IMPORT_FLAG_AS_CLASS: u32 = 1 << 4;
+/// Bitflag for [`wasm_import_source`]: project to `er` (e.g. Protobuf/GraphQL/SQL -> ER).
+pub const WASM_IMPORT_FLAG_AS_ER: u32 = 1 << 5;
 
 /// Allocates `len` bytes in WASM linear memory so JavaScript can copy input buffers in.
 #[unsafe(no_mangle)]
@@ -329,8 +333,8 @@ pub unsafe extern "C" fn wasm_convert_format(ptr: *const u8, len: usize, to_json
 
 /// Converts an external diagram/schema/code source into canonical `.specdraw.yaml` JSON.
 ///
-/// - `format_code`: `0` = `auto`, `1` = `mermaid`, `2` = `sql`, `3` = `cargo`, `4` = `openapi`, `5` = `compose`, `6` = `prisma`.
-/// - `flags`: bit 0 = `enhance`, bit 1 = `arch`, bit 2 = `c4`, bit 3 = `sequence`.
+/// - `format_code`: `0` = `auto`, `1` = `mermaid`, `2` = `sql`, `3` = `cargo`, `4` = `openapi`, `5` = `compose`, `6` = `prisma`, `7` = `k8s`, `8` = `proto`, `9` = `graphql`.
+/// - `flags`: bit 0 = `enhance`, bit 1 = `arch`, bit 2 = `c4`, bit 3 = `sequence`, bit 4 = `class`, bit 5 = `er`.
 ///
 /// # Safety
 /// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
@@ -430,6 +434,9 @@ pub fn import_source_json_payload(input: &str, format_code: u32, flags: u32) -> 
     4 => ImportFormat::OpenApi,
     5 => ImportFormat::Compose,
     6 => ImportFormat::Prisma,
+    7 => ImportFormat::Kubernetes,
+    8 => ImportFormat::Protobuf,
+    9 => ImportFormat::GraphQl,
     other => {
       let payload = WasmUnifiedImportResult {
         ok: false,
@@ -446,6 +453,10 @@ pub fn import_source_json_payload(input: &str, format_code: u32, flags: u32) -> 
     ImportTargetKind::C4
   } else if (flags & WASM_IMPORT_FLAG_AS_SEQUENCE) != 0 {
     ImportTargetKind::Sequence
+  } else if (flags & WASM_IMPORT_FLAG_AS_CLASS) != 0 {
+    ImportTargetKind::Class
+  } else if (flags & WASM_IMPORT_FLAG_AS_ER) != 0 {
+    ImportTargetKind::Er
   } else if (flags & WASM_IMPORT_FLAG_AS_ARCH) != 0 {
     ImportTargetKind::Arch
   } else {
@@ -1234,5 +1245,51 @@ mod tests {
     );
     assert!(!bad_theme_ok);
     assert!(bad_theme_json.contains("unsupported theme preset"));
+  }
+
+  #[test]
+  fn wasm_import_source_supports_k8s_format_code_and_auto() {
+    let k8s_yaml = include_str!("../../../fixtures/k8s/cloud-ai-platform.k8s.yaml");
+    for fmt_code in [0u32, 7u32] {
+      let (ok, payload) = import_source_json_payload(k8s_yaml, fmt_code, WASM_IMPORT_FLAG_ENHANCE);
+      assert!(ok, "k8s wasm import failed (code {fmt_code}): {payload}");
+      let val: serde_json::Value = serde_json::from_str(&payload).expect("valid json");
+      assert_eq!(val["source_format"], "k8s");
+      assert!(
+        val["yaml"]
+          .as_str()
+          .is_some_and(|y| y.contains("Namespace: app"))
+      );
+    }
+    let (ok_c4, payload_c4) = import_source_json_payload(k8s_yaml, 7, WASM_IMPORT_FLAG_AS_C4);
+    assert!(ok_c4, "k8s c4 wasm import failed: {payload_c4}");
+    let val_c4: serde_json::Value = serde_json::from_str(&payload_c4).expect("valid c4 json");
+    assert!(
+      val_c4["yaml"]
+        .as_str()
+        .is_some_and(|y| y.contains("kind: c4"))
+    );
+
+    let proto_src = include_str!("../../../fixtures/proto/orders.proto");
+    let (ok_p, payload_p) = import_source_json_payload(proto_src, 8, WASM_IMPORT_FLAG_AS_CLASS);
+    assert!(ok_p, "proto wasm import failed: {payload_p}");
+    let val_p: serde_json::Value = serde_json::from_str(&payload_p).expect("valid proto json");
+    assert_eq!(val_p["source_format"], "proto");
+    assert!(
+      val_p["yaml"]
+        .as_str()
+        .is_some_and(|y| y.contains("kind: class"))
+    );
+
+    let gql_src = include_str!("../../../fixtures/graphql/commerce.graphql");
+    let (ok_g, payload_g) = import_source_json_payload(gql_src, 9, WASM_IMPORT_FLAG_AS_ER);
+    assert!(ok_g, "graphql wasm import failed: {payload_g}");
+    let val_g: serde_json::Value = serde_json::from_str(&payload_g).expect("valid gql json");
+    assert_eq!(val_g["source_format"], "graphql");
+    assert!(
+      val_g["yaml"]
+        .as_str()
+        .is_some_and(|y| y.contains("kind: er"))
+    );
   }
 }
