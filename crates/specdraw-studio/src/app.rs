@@ -26,6 +26,7 @@ use dioxus_shadcn::{
 use specdraw_core::ir::{ErKeyKind, Visibility};
 
 use crate::i18n::{self, UiLocale};
+use crate::open_queue::OpenFileQueue;
 use crate::preferences::{
   LocalePreference, StudioPreferences, default_preferences_store_path, detect_system_locale,
   load_studio_preferences_from,
@@ -61,8 +62,23 @@ pub use crate::ui::{CanvasContextMenuState, StudioLaunchConfig};
 /// Root Desktop Studio Dioxus 0.7 component.
 #[component]
 pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
-  let initial_config = config.clone();
-  let mut workspace = use_signal(move || init_workspace(&initial_config));
+  let open_queue = try_use_context::<OpenFileQueue>();
+  let open_queue_for_cold_start = open_queue.clone();
+  let cfg_for_hook = config.clone();
+  let initial_config = use_hook(move || {
+    let mut cfg = cfg_for_hook;
+    if cfg.initial_file.is_none()
+      && cfg.initial_source.is_none()
+      && let Some(queued_path) = open_queue_for_cold_start
+        .as_ref()
+        .and_then(OpenFileQueue::try_pop)
+    {
+      cfg.initial_file = Some(queued_path);
+    }
+    cfg
+  });
+  let init_cfg_for_ws = initial_config.clone();
+  let mut workspace = use_signal(move || init_workspace(&init_cfg_for_ws));
 
   // Host OS locale probed once at mount (deterministic `En` in hermetic unit/SSR tests).
   let system_locale = use_hook(|| {
@@ -273,8 +289,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   } else {
     default_recent_store_path()
   };
-  let initial_recent_seed = config.initial_recent_files.clone();
-  let initial_file_for_recent = config.initial_file.clone();
+  let initial_recent_seed = initial_config.initial_recent_files.clone();
+  let initial_file_for_recent = workspace.peek().file_path.clone();
   let store_for_init = recent_store_path.clone();
   let recent_files = use_signal(move || {
     let mut list = if let Some(explicit) = initial_recent_seed {
@@ -578,6 +594,20 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
     watcher_task.set(Some(task));
   });
 
+  // Event-driven OS file-open listener (macOS Finder double-click / Dock drop via
+  // `tao::event::Event::Opened`; zero polling timers, 0.0% idle CPU).
+  let open_queue_for_effect = open_queue.clone();
+  use_effect(move || {
+    let Some(queue) = open_queue_for_effect.clone() else {
+      return;
+    };
+    spawn(async move {
+      while let Some(path) = queue.next_path().await {
+        ctx.handle_external_open_path(path);
+      }
+    });
+  });
+
   // Memoized minimal root shell metadata so unrelated workspace edits don't re-render the shell.
   let shell_meta = use_memo(move || {
     let ws = ctx.workspace.read();
@@ -747,8 +777,8 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
           div {
             class: "studio-drop-subtitle",
             {locale.t(
-              "Supports .specdraw.yaml / .specdraw.json (with live file watch) and .mmd / .mermaid (auto Mermaid import).",
-              "支持 .specdraw.yaml / .specdraw.json（自动开启实时热重载）与 .mmd / .mermaid（自动转译为规范 IR）。",
+              "Supports .specdraw / .specdraw.yaml / .specdraw.json (with live file watch) and Mermaid, SQL, Prisma, Compose, K8s, Protobuf, GraphQL, Cargo & OpenAPI (auto import).",
+              "支持 .specdraw / .specdraw.yaml / .specdraw.json（自动开启实时热重载），以及 Mermaid、SQL、Prisma、Compose、K8s、Protobuf、GraphQL、Cargo 与 OpenAPI 文件自动导入。",
             )}
           }
         }

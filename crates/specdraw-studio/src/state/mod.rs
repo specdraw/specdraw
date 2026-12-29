@@ -863,6 +863,27 @@ impl StudioWorkspace {
     Ok(ws)
   }
 
+  /// Imports an external diagram/schema file (Mermaid, SQL, Prisma, Compose,
+  /// Kubernetes, Cargo, OpenAPI, Protobuf, GraphQL) into a fresh workspace
+  /// without binding the external path as the writable IR destination.
+  pub fn from_external_file(path: impl AsRef<Path>) -> Result<Self, String> {
+    let path_ref = path.as_ref();
+    let raw = fs::read_to_string(path_ref)
+      .map_err(|e| format!("failed to read {}: {e}", path_ref.display()))?;
+    let opts = ImportOptions {
+      from: ImportFormat::Auto,
+      source_name: path_ref.to_str().map(ToOwned::to_owned),
+      title: None,
+      slug: None,
+      theme: ThemePreset::EditorialLight,
+      enhance: false,
+      target_kind: ImportTargetKind::Auto,
+    };
+    let imported = import_source(&raw, &opts).map_err(|e| e.to_string())?;
+    let serialized = serialize_doc(&imported.document, SourceFormat::Yaml)?;
+    Self::from_source_str(&serialized, None)
+  }
+
   /// Parses and renders an in-memory YAML/JSON IR string.
   pub fn from_source_str(raw: &str, file_path: Option<PathBuf>) -> Result<Self, String> {
     let doc = Document::parse(raw).map_err(|e| e.to_string())?;

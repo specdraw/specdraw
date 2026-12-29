@@ -2625,3 +2625,81 @@ fn s25_3_ssr_renders_custom_icon_dir_settings_and_picker_options_in_en_and_zh() 
 
   let _ = std::fs::remove_dir_all(&icon_dir);
 }
+
+#[test]
+fn ssr_cold_launch_open_queue_loads_specdraw_file_and_auto_imports_mermaid() {
+  use crate::open_queue::OpenFileQueue;
+
+  let dir = tempfile::tempdir().expect("tempdir");
+  let specdraw_path = dir.path().join("checkout-flow.specdraw");
+  std::fs::write(&specdraw_path, BuiltInSample::Sequence.source()).expect("write .specdraw");
+
+  // 1. Cold-launch OS file-open event queued before mount renders the `.specdraw`
+  //    file immediately on the first frame (not the default Arch sample).
+  #[component]
+  fn QueueRoot(queue: OpenFileQueue) -> Element {
+    use_context_provider(move || queue.clone());
+    rsx! {
+      StudioApp { config: StudioLaunchConfig::default() }
+    }
+  }
+
+  let queue = OpenFileQueue::new();
+  queue.push_path(specdraw_path.clone());
+  let mut dom = VirtualDom::new_with_props(
+    QueueRoot,
+    QueueRootProps {
+      queue: queue.clone(),
+    },
+  );
+  dom.rebuild_in_place();
+  let opened_html = dioxus_ssr::render(&dom);
+
+  assert!(
+    opened_html.contains("checkout-flow.specdraw"),
+    "cold-launch OpenFileQueue should display opened .specdraw filename"
+  );
+  assert!(
+    opened_html.contains("Sequence"),
+    "cold-launch OpenFileQueue should render Sequence diagram from .specdraw file"
+  );
+  assert_eq!(
+    queue.try_pop(),
+    None,
+    "cold-launch path should be drained from queue on mount"
+  );
+
+  // 2. Cold-launch external Mermaid file via `initial_file` auto-imports cleanly
+  //    without attaching the `.mmd` path as a writable IR file.
+  let mmd_path = dir.path().join("order-pipe.mmd");
+  std::fs::write(
+    &mmd_path,
+    "flowchart LR\n  start([Start]) --> worker[Order Worker]\n  worker --> done([Done])\n",
+  )
+  .expect("write .mmd");
+
+  let mmd_html = render_with_config(StudioLaunchConfig {
+    initial_file: Some(mmd_path),
+    initial_drop_overlay_open: true,
+    ..StudioLaunchConfig::default()
+  });
+  assert!(
+    mmd_html.contains("Order Worker"),
+    "cold-launch .mmd file should auto-import its Mermaid nodes"
+  );
+  assert!(
+    mmd_html.contains(".specdraw / .specdraw.yaml / .specdraw.json"),
+    "drop overlay subtitle should advertise .specdraw extension"
+  );
+
+  // 3. `.specdraw` save_as + open_file round-trip preserves canonical YAML/JSON IR.
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Er).expect("er sample");
+  let saved_specdraw = dir.path().join("billing.specdraw");
+  ws.save_as(&saved_specdraw).expect("save .specdraw");
+  let reopened = StudioWorkspace::from_file(&saved_specdraw).expect("reopen .specdraw");
+  assert_eq!(reopened.doc.diagram.kind(), DiagramKind::Er);
+  assert_eq!(
+    reopened.file_path.as_deref(),
+    Some(saved_specdraw.as_path())
+  );
+}

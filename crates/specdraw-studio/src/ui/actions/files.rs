@@ -266,12 +266,14 @@ impl StudioCtx {
         .set_file_name(&default_name);
       dialog = if is_json {
         dialog
-          .add_filter("SpecDraw JSON", &["json"])
-          .add_filter("SpecDraw YAML", &["yaml", "yml"])
+          .add_filter("SpecDraw JSON", &["json", "specdraw"])
+          .add_filter("SpecDraw Diagram", &["specdraw"])
+          .add_filter("SpecDraw YAML", &["yaml", "yml", "specdraw"])
       } else {
         dialog
-          .add_filter("SpecDraw YAML", &["yaml", "yml"])
-          .add_filter("SpecDraw JSON", &["json"])
+          .add_filter("SpecDraw YAML", &["yaml", "yml", "specdraw"])
+          .add_filter("SpecDraw Diagram", &["specdraw"])
+          .add_filter("SpecDraw JSON", &["json", "specdraw"])
       };
       if let Some(handle) = dialog.save_file().await {
         let target = handle.path().to_path_buf();
@@ -309,7 +311,7 @@ impl StudioCtx {
     spawn(async move {
       let picked = rfd::AsyncFileDialog::new()
         .set_title(loc.t("Open SpecDraw IR", "打开 SpecDraw IR 文件"))
-        .add_filter("SpecDraw IR", &["yaml", "yml", "json", "specdraw"])
+        .add_filter("SpecDraw IR", &["specdraw", "yaml", "yml", "json"])
         .pick_file()
         .await;
       if let Some(handle) = picked {
@@ -628,12 +630,14 @@ impl StudioCtx {
         .set_file_name(&default_name);
       dialog = if is_json {
         dialog
-          .add_filter("SpecDraw JSON", &["json"])
-          .add_filter("SpecDraw YAML", &["yaml", "yml"])
+          .add_filter("SpecDraw JSON", &["json", "specdraw"])
+          .add_filter("SpecDraw Diagram", &["specdraw"])
+          .add_filter("SpecDraw YAML", &["yaml", "yml", "specdraw"])
       } else {
         dialog
-          .add_filter("SpecDraw YAML", &["yaml", "yml"])
-          .add_filter("SpecDraw JSON", &["json"])
+          .add_filter("SpecDraw YAML", &["yaml", "yml", "specdraw"])
+          .add_filter("SpecDraw Diagram", &["specdraw"])
+          .add_filter("SpecDraw JSON", &["json", "specdraw"])
       };
       if let Some(handle) = dialog.save_file().await {
         let target = handle.path().to_path_buf();
@@ -833,18 +837,8 @@ impl StudioCtx {
     }
   }
 
-  pub fn handle_file_drop(mut self, event: DragEvent) {
+  pub fn handle_external_open_path(self, path: PathBuf) {
     let mut ctx = self;
-    let mut file_drop_active = ctx.file_drop_active;
-    let mut file_drag_depth = ctx.file_drag_depth;
-    event.prevent_default();
-    file_drag_depth.set(0);
-    file_drop_active.set(false);
-    let files = event.files();
-    let Some(first) = files.first() else {
-      return;
-    };
-    let path = first.path();
     if path.as_os_str().is_empty() {
       return;
     }
@@ -876,12 +870,12 @@ impl StudioCtx {
           loc.t("Unsupported File", "不支持的文件类型"),
           if loc.is_zh() {
             format!(
-              "请拖入 .specdraw.yaml / .json / .specdraw、.mmd、.sql、.prisma、compose.yaml、Kubernetes 清单、Cargo.toml 或 OpenAPI 文件（当前为 {}）。",
+              "请打开 .specdraw / .specdraw.yaml / .json，或 .mmd、.sql、.prisma、.proto、.graphql、compose.yaml、Kubernetes 清单、Cargo.toml 与 OpenAPI 文件（当前为 {}）。",
               format_recent_label(&path)
             )
           } else {
             format!(
-              "Drop a .specdraw.yaml/.json/.specdraw diagram or a .mmd, .sql, .prisma, compose.yaml, Kubernetes YAML/JSON, Cargo.toml, or OpenAPI file (got {}).",
+              "Open a .specdraw / .specdraw.yaml / .json diagram or a .mmd, .sql, .prisma, .proto, .graphql, compose.yaml, Kubernetes YAML/JSON, Cargo.toml, or OpenAPI file (got {}).",
               format_recent_label(&path)
             )
           },
@@ -889,5 +883,18 @@ impl StudioCtx {
         );
       }
     }
+  }
+
+  pub fn handle_file_drop(mut self, event: DragEvent) {
+    let mut file_drop_active = self.file_drop_active;
+    let mut file_drag_depth = self.file_drag_depth;
+    event.prevent_default();
+    file_drag_depth.set(0);
+    file_drop_active.set(false);
+    let files = event.files();
+    let Some(first) = files.first() else {
+      return;
+    };
+    self.handle_external_open_path(first.path());
   }
 }
