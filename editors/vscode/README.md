@@ -2,7 +2,7 @@
 
 Zero-backend, Pure-Rust WebAssembly extension for authoring, importing, validating, and previewing **[SpecDraw](https://github.com/specdraw/specdraw)** engineering diagrams directly inside VS Code and Cursor.
 
-- **Live WASM Playground**: <https://specdraw.github.io/specdraw/>
+- **Website & Live WASM Playground**: <https://specdraw.dev> · <https://specdraw.dev/playground/>
 - **Source & Issues**: <https://github.com/specdraw/specdraw>
 
 ## Features

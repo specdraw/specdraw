@@ -1,13 +1,15 @@
-name: Deploy WASM Playground to GitHub Pages
+name: Deploy Website & WASM Playground (Cloudflare Pages + GitHub Pages)
 
 on:
   push:
     branches: [main]
     paths:
+      - "site/**"
       - "playground/**"
+      - "docs/showcase/svg/**"
       - "crates/specdraw-core/**"
       - "fixtures/**"
-      - "assets/brand/specdraw-og.png"
+      - "assets/brand/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/pages.yml"
@@ -29,7 +31,7 @@ env:
 
 jobs:
   build:
-    name: Build Zero-Backend WASM Playground
+    name: Build specdraw.dev Site & Zero-Backend WASM Playground
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -37,6 +39,11 @@ jobs:
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
 
       - name: Install binaryen (wasm-opt)
         run: |
@@ -57,7 +64,7 @@ jobs:
       - name: Build WASM Playground
         run: ./playground/build-wasm.sh
 
-      - name: Verify WASM bundle size and Playground unit tests
+      - name: Verify WASM bundle size, Playground unit tests, and site assembly
         run: |
           WASM_SIZE=$(stat -c%s playground/dist/specdraw_core.wasm)
           GZIP_SIZE=$(gzip -9 -c playground/dist/specdraw_core.wasm | wc -c)
@@ -65,28 +72,64 @@ jobs:
           test "$WASM_SIZE" -lt 4194304
           node playground/share_test.mjs
           node playground/highlight_test.mjs
+          node site/site_test.mjs
 
       - name: Assemble static site bundle
         run: |
-          mkdir -p _site
-          cp playground/index.html playground/share.mjs playground/highlight.mjs playground/i18n.mjs _site/
-          cp -r playground/dist _site/dist
-          cp assets/brand/specdraw-og.png _site/specdraw-og.png
-          touch _site/.nojekyll
-          ls -la _site _site/dist
+          node site/build-site.mjs --out _site
+          ls -la _site _site/playground _site/playground/dist
+
+      - name: Upload static site artifact for Cloudflare Pages
+        uses: actions/upload-artifact@v7
+        with:
+          name: specdraw-site
+          path: _site
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
+  deploy-cloudflare-pages:
+    name: Deploy to Cloudflare Pages (specdraw.dev)
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Download assembled static site
+        uses: actions/download-artifact@v8
+        with:
+          name: specdraw-site
+          path: _site
+
+      - name: Deploy _site to Cloudflare Pages (secret-gated)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'specdraw-site' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_ACCOUNT_ID}" || -z "${CLOUDFLARE_API_TOKEN}" ]]; then
+            echo "::notice::Cloudflare Pages secrets are not configured — skipping Cloudflare Pages deploy."
+            exit 0
+          fi
+          npx --yes wrangler@latest pages deploy _site \
+            --project-name "${CF_PAGES_PROJECT}" \
+            --branch main \
+            --commit-dirty=true
+
   deploy:
-    name: Deploy to GitHub Pages
+    name: Deploy to GitHub Pages (Mirror)
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build]
     timeout-minutes: 10
     steps:
       - name: Deploy to GitHub Pages

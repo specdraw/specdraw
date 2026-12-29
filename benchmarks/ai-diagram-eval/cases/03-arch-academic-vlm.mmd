@@ -1,0 +1,27 @@
+flowchart TB
+  subgraph inputs["Multimodal Inputs"]
+    img_in["Image Tensor X_img<br/>R^(H×W×3) -> N Patches"]
+    txt_in["Prompt Tokens X_txt<br/>BPE Sequence T_1..L"]
+  end
+  subgraph encoders["Modality Encoders"]
+    vit[["Vision Backbone f_v<br/>ViT-L/14 · 24 Blocks"]]
+    lm_enc[["Text Encoder f_t<br/>Causal RoPE · LayerNorm"]]
+  end
+  subgraph fusion["Cross-Modal Fusion"]
+    proj_v["Visual Projector W_v<br/>MLP GeLU -> R^d"]
+    xattn{{"Cross-Attention Block<br/>softmax(Q K^T / sqrt(d_k)) V"}}
+    proj_t["Text Projector W_t<br/>Linear Norm -> R^d"]
+  end
+  subgraph objectives["Training Objectives"]
+    loss_align["Contrastive Loss L_align<br/>1 - u_i^T v_i / tau"]
+    loss_gen["Autoregressive Loss L_lm<br/>-Sum log P(y_t | y_<t, z_v)"]
+  end
+  img_in ==>|Patchify| vit
+  txt_in -->|Embed| lm_enc
+  vit ==>|h_v| proj_v
+  lm_enc -->|h_t| proj_t
+  proj_v ==>|K, V| xattn
+  proj_t -->|Q| xattn
+  proj_v -.->|u_i| loss_align
+  proj_t -.->|v_i| loss_align
+  xattn ==>|z_v| loss_gen

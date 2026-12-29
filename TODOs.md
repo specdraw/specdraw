@@ -523,3 +523,68 @@
 - [x] **S23.5** *(DONE)*: 完成 Stage 23 全仓门禁、文档/Skill 同步与 `v0.13.0` 发布准备（提交 `420dfff`；版本升至 `0.13.0`，重编 `specdraw_core.wasm` 实测 `3.24 MiB` / gzip `1.15 MiB` 零 `<foreignObject>`，同步 `CHANGELOG`/`vision-and-roadmap`/`README`/`SKILL.md`/`ir-quickref`，全仓 294 项 Rust 测试 + `wasm` 测试、`fmt`/`clippy -D warnings`/`rustdoc -D warnings`、双 `wasm32`、4 套 JS/脚本测试、VS Code 真机 6/6 测试、MIT `LICENSE`/`THIRD_PARTY_NOTICES.md` 打包校验与 `cargo publish --dry-run --locked -p specdraw-core` 全绿，待用户确认推送 PR、合入 `main` 并发布 `v0.13.0`）
   - 升级工作区与 `editors/vscode/package.json` 版本至 `0.13.0`，重编 WASM，同步更新 `CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/`
   - 全绿通过全仓 6 项强制门禁、JS / VS Code / Git Diff 集成测试、`cargo package --list` MIT 合规检查与 `cargo publish --dry-run --locked`，经用户确认后合入并发布 `v0.13.0`
+
+---
+
+## Stage 24 — 全球/中国区高速分发（Cloudflare Pages + R2）、Apple 公证、官网落地页与公开首发 (v0.13.1 / Launch)
+
+> 外部平台账号、Token、Cloudflare R2/Pages 与 Apple Developer ID 准备明细见 [docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)。
+
+- [x] **S24.1** *(DONE)*: `[人工准备]` 完成外部发布与签名凭据通电（Cloudflare Pages `specdraw.dev` + R2 `dl.specdraw.dev` + Apple Developer ID + Homebrew Tap + VS Code / Open VSX + GitHub 门面）（已完成：13 项 GitHub Secrets 全部录入并核验、Cloudflare R2 `specdraw-releases` + `dl.specdraw.dev` TLS 绿灯、`specdraw/homebrew-tap` 公开仓就绪、VS Marketplace `specdraw` 发布者与 GitHub OIDC Trusted Publishing `specdraw-release` 生效、Open VSX `specdraw` 命名空间生效、`specdraw/specdraw` 首页切换 `https://specdraw.dev` 并开启 Discussions；注：Cloudflare Pages `specdraw-site` 自定义域 `specdraw.dev` 将在 S24.3 上线前复核）
+  - 按 `docs/distribution-and-launch-guide.md` 创建 Cloudflare Pages 项目 `specdraw-site`（绑 `specdraw.dev`）与 R2 桶 `specdraw-releases`（绑 `dl.specdraw.dev`），录入 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`
+  - 使用 `GH_REPO="specdraw/specdraw" /Users/hal/.private_keys/setup-apple-signing-secrets.sh` 一键写入 7 项 Apple 签名与公证 Secrets（`APPLE_CERTIFICATE`/`APPLE_CERTIFICATE_PASSWORD`/`APPLE_SIGNING_IDENTITY`/`KEYCHAIN_PASSWORD`/`APPLE_API_KEY`/`APPLE_API_KEY_P8`/`APPLE_API_ISSUER`）
+  - 创建 `specdraw/homebrew-tap` 并单独生成其 PAT 录入 `HOMEBREW_TAP_TOKEN`（切勿运行硬编码 DataOmni 仓库的 `setup-homebrew-tap-token.sh`），注册 VS Code Marketplace 发布者 `specdraw`（可顺手用 `specdraw.dev` 验证蓝标）与 Open VSX 命名空间 `specdraw`，录入 `VSCE_PAT` / `OVSX_PAT`，并补齐 `specdraw/specdraw` Discussions / Topics / Social Preview
+- [x] **S24.2** *(DONE)*: 打通 Release 自动化高速分发与 macOS Apple 签名公证流水线（R2 镜像同步 + `codesign`/`notarytool`/`stapler` + `specdraw.dev` 全站链接升级）（提交 `3968720`；接入 Secret 门控的 macOS Hardened Runtime 签名 + `notarytool` 公证 + `stapler` 装订 + `spctl` 验签覆盖 `.dmg`/CLI、Cloudflare R2 `sync-r2-releases` 同步 `releases/<tag>/`/`releases/latest/`/`install.{sh,ps1}`、VS Marketplace OIDC Trusted Publishing + Open VSX 幂等命名空间检查、`install.{sh,ps1}` 与 Homebrew Formula/Cask 切换 `dl.specdraw.dev` 含 GitHub 回退与统一 Bundle ID `dev.specdraw.app`，全仓 6 项门禁、VS Code 6/6 与脚本测试全绿）
+  - 在 `scripts/package-studio-macos.sh` 与 `.github/workflows/release.yml` 接入 Secret 门控的 `Developer ID Application` Hardened Runtime 签名、`xcrun notarytool` 公证（对齐 DataOmni 7 项 `APPLE_*` + `KEYCHAIN_PASSWORD` Secret 命名）及 `xcrun stapler` 装订（覆盖 `.app`、`.dmg` 与 macOS CLI，统一 `CFBundleIdentifier` 为 `dev.specdraw.app`，缺 Secret 时优雅降级不阻断 Fork）
+  - 在 `.github/workflows/release.yml` 新增 `sync-r2-releases` Job，发版时自动将全部 Release 产物、`SHA256SUMS.txt` 与安装脚本同步至 R2 `releases/v<ver>/`、`releases/latest/` 及根路径 `install.{sh,ps1}`
+  - 升级 `scripts/install.sh`、`scripts/install.ps1` 与 `packaging/homebrew/*.tmpl` 默认走 `https://dl.specdraw.dev` 高速下载（保留 `SPECDRAW_MIRROR=github` / GitHub Releases 自动回退兜底），同步更新 `README` / `editors/vscode/package.json` / `docs` 主站链接至 `https://specdraw.dev` 并通过全套脚本测试
+- [x] **S24.3** *(DONE)*: 拆分 `playground/index.html` 单文件并升级 `https://specdraw.dev` 为「产品落地页 + 9 图种交互 Gallery + `/playground/`」双入口（部署至 Cloudflare Pages）（提交 `1e5d736`；将 3,182 行 `playground/index.html` 拆分为 `playground.css`/`theme-init.js`/`samples.mjs`/`app.mjs` 零内联脚本零 `unsafe-eval` 并修复 Diff 示例非法 `icon: "gateway"`，落地双语明暗官网 `site/` + 9 图种交互 Gallery + `dl.specdraw.dev` 下载区 + 历史 `#v=1&` 自动跳转，新增 `site/build-site.mjs` 与 `site/site_test.mjs` 并升级 `pages.yml` 为 Cloudflare Pages + GitHub Pages 双部署，通过全套单测与真实 Playwright 零报错验收）
+  - 将 3,182 行 `playground/index.html` 按真实变化边界抽离为独立 CSS/JS 模块，严守零后端、无 `'unsafe-eval'` CSP 与现有全部单测绿灯
+  - 在站点根路径新增双语（EN / 简体中文）+ Light/Dark 产品落地页：展示核心闭环价值、Mermaid vs SpecDraw 视觉对照、9 大图种交互 Gallery、直连 `dl.specdraw.dev` 的下载与一键安装命令区及直达 `/playground/` 入口（兼容现存 `#v=1&z=...` 分享链接向后跳转）
+  - 升级 `.github/workflows/pages.yml` 在 GitHub Actions 构建并通过测试后直推 Cloudflare Pages（`specdraw.dev`，同步保留 GitHub Pages 镜像），补齐 Playwright 首屏/无障碍/分享链接回归测试
+- [x] **S24.4** *(DONE)*: 构建可复现 AI Agent 制图质量 Benchmark（`benchmarks/ai-diagram-eval/`）— 量化对比原生 Mermaid 与 SpecDraw Skill + MCP 闭环（提交 `0a4214d`；落地 15 组工程/学术配对用例与自动化脚本 `run-eval.mjs`/`eval_test.mjs`，本机实测 `specdraw v0.13.0` vs `mmdc 12.2.0` 双方 15/15 合法下：SpecDraw 15/15 零告警纯 SVG（0 vs 396 `<foreignObject>`）、15/15 合理长宽比（vs 8/15）、SVG 中位耗时 33.9ms（快 21.3×）、体积 40.6KB（小 5.8×），输出报告 `docs/showcase/ai-benchmark.md` 并接入 `ci.yml`）
+  - 设计覆盖架构图、C4、流程图、时序图、ER、UML 类图与学术模型图的 15 组标准工程/论文 Prompt 及可复现评分脚本
+  - 量化采集一次性合法率、文字溢出/截断率、节点重叠数、连线交叉数与 2× PNG 视觉对比产物，输出客观评测报告至 `docs/showcase/ai-benchmark.md`
+- [x] **S24.5** *(DONE)*: 执行真实业务仓与学术论文集端到端 Dogfooding 实测 — 用真实复杂图与真实 PR 压测验证闭环并沉淀改进清单（提交 `6f522b6`；新增可复现端到端实测脚本 `benchmarks/dogfooding-s24-5/run-dogfood.mjs` 与 3 份压测夹具，实测 `specdraw diff --git v0.10.0..v0.13.0`、多服务破坏性 PR 门禁、学术 `specdraw md` 含 DioxusPress 嵌入与漂移拦截及 4 格式导出，输出 `docs/dogfooding-s24-5-report.md` 沉淀 `DF-01` OpenAPI 删端点 Breaking 检测与 `DF-02`/`DF-03` 跨层/端口路由优化项直接输入 Stage 25）
+  - 选取真实多服务仓库与学术论文文档，端到端实测 `specdraw md --write/--check`、`specdraw diff --git` 与 `.github/actions/pr-diff` 真实 PR 评论流
+  - 将暴露出的几何排版、路由、导入或交互瑕疵记录为可复现最小夹具（`fixtures/stress/` 候选）与量化优先级清单，直接输入 Stage 25
+- [ ] **S24.6**: 发布 `v0.13.1` 全链路通电验收（Apple 公证 + R2 加速 + Homebrew + 双插件市场 + `specdraw.dev`）并推进开源社区首发
+  - 经用户确认后合入 `main` 并打标 `v0.13.1`，实机核验 `dl.specdraw.dev` 下载速度、macOS `.dmg` `spctl --assess` 公证绿灯、`brew install --cask specdraw/tap/specdraw` 0 弹窗、VS Code / Cursor 插件商店自动更新与 `https://specdraw.dev` 首屏
+  - 整理中英文首发帖（`Show HN` / `r/rust` / V2EX / 掘金）与对比素材，`[人工提交]` 至官方 MCP 清单、Smithery、Glama、PulseMCP、`awesome-rust` 与 Dioxus Showcase
+
+---
+
+## Stage 25 — Git-Native 架构图谱纵深与自定义扩展护城河 (v0.14.0)
+
+- [ ] **S25.1**: 新增 Kubernetes Manifest 确定性导入器（`import --from k8s` → `arch` / `c4`）并打通 `specdraw diff --git`
+  - 零新增重依赖解析多文档 YAML（`Ingress` / `Service` / `Deployment` / `StatefulSet` / `DaemonSet` / `CronJob` / `ConfigMap` / `PVC`），按 `namespace` 分组、自动识别 selector/service 连线并匹配内置技术栈图标
+  - 接入 `import --from auto`、`specdraw diff --git`（自动识别 K8s 清单变更并标记删服务/改端口为 Breaking Change）、MCP、WASM 与 VS Code/Studio 导入入口，补齐红→绿测试与 `--strict` 夹具
+- [ ] **S25.2**: 新增 Protobuf / GraphQL Schema 确定性导入器（`import --from proto|graphql` → `class` / `er` / `sequence`）并打通破坏性契约 Diff
+  - 零依赖解析 `.proto`（`package` / `service` / `rpc` / `message` / `enum` / 字段引用）与 `.graphql`（`type` / `interface` / `union` / `input` / `Query` / `Mutation` / `Subscription`）
+  - 接入 `specdraw diff --git` 自动标记删除 RPC、删除字段或变更字段类型为 Breaking Change，补齐多场景夹具与全端 WASM/CLI/MCP 回归测试
+- [ ] **S25.3**: 支持团队自定义本地 SVG 图标目录（`--icon-dir` / `specdraw.toml` `icon_dir`）— 不膨胀 WASM 体积解锁私有架构图标
+  - 在 `crates/specdraw-core` 实现安全受限的自定义 SVG 图标加载与 `<path>` 清洗提取（禁用 `<script>`/`<foreignObject>`/外链，统一归一化至 24×24 viewBox 并自动适配 5 套主题语义色）
+  - 接入 `specdraw.toml`、`specdraw-cli` 全量渲染/校验子命令与 `specdraw-studio` 设置项及图标选择器，补齐非法 SVG 拒绝与主题切换单测
+- [ ] **S25.4**: 定向攻坚 S24.5 Dogfooding 与首批社区反馈暴露的高优先级引擎/排版瑕疵并打磨学术 Typst/LaTeX 导出体验
+  - 修复实测高密度复杂图的跨子图路由绕行、局部排版与学术图微调问题，每项修复均锁入 `fixtures/stress/` 确定性几何指标基线回归锁
+  - 完善学术场景 PDF/SVG 嵌入指南（含 Typst / LaTeX / DioxusPress 最佳实践与字体嵌入核验）
+- [ ] **S25.5**: 完成 Stage 25 全仓 6 项强制门禁、WASM 重编、文档/Skill 同步与 `v0.14.0` 全自动化渠道（含 Homebrew Tap + 双插件市场）发版验收
+  - 升级全仓与 `editors/vscode/package.json` 版本至 `0.14.0`，校验 WASM 体积预算与 `cargo publish --dry-run --locked`
+  - 经用户确认后合入 `main` 并打标签发布 `v0.14.0`，端到端核验 GitHub Release、Homebrew Tap 自动提交与 VS Code / Open VSX 自动上架全部绿灯
+
+---
+
+## Stage 26 — `v1.0.0` 稳定契约冻结与热点模块增量瘦身 (v1.0.0)
+
+- [ ] **S26.1**: 审计并冻结 `IR v1.0` 正式规范、诊断码表与向后兼容承诺
+  - 系统复核 `IR v0.1` 全部 9 大图种字段、21+ 项诊断码与 Draft 2020-12 JSON Schema，固化 `docs/ir-spec-v1.0.md` 与兼容性保证策略
+  - 若存在极少数历史字段收敛，提供幂等 `specdraw migrate` 升级命令并建立跨版本夹具向后兼容回归测试集
+- [ ] **S26.2**: 收敛并文档化 `specdraw-core` Public Rust API（面向外部 Rust 生态库集成）
+  - 审计 `specdraw-core` 导出符号与 feature gate 边界，隐藏内部布局/路由实现细节，补齐关键类型 Rustdoc 示例并通过 `RUSTDOCFLAGS="-D warnings" cargo doc`
+  - 建立 `cargo semver-checks` 基线门禁，确保 `1.x` 演进期间公共 API 零意外破坏
+- [ ] **S26.3**: 沿真实改动边界增量拆解热点单文件（严禁引入纯转发抽象壳层）
+  - 针对高维护摩擦文件（如 `crates/specdraw-core/src/routing.rs`、`crates/specdraw-core/src/ir/validate.rs`、`crates/specdraw-studio/src/ui/actions.rs`）按职责边界整理为高内聚子模块，保持 0 行为变化与全量基线锁完全一致
+- [ ] **S26.4**: 完成 `v1.0.0` 正式稳定版全仓门禁、文档总览更新与全平台发布验收
+  - 更新中英文 `README`、`CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/` 至 `1.0.0`
+  - 全绿通过全仓 6 项门禁、JS / VS Code / Playwright / Benchmark 回归验证后，经用户确认发布 `v1.0.0` 里程碑
+

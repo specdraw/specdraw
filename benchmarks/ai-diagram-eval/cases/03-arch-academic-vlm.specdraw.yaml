@@ -1,0 +1,53 @@
+version: "0.1"
+meta:
+  slug: "academic-vlm-transformer"
+  title: "Multimodal Vision-Language Alignment Architecture (VLM-Align)"
+  subtitle: "Dual-Tower Patch & Token Encoders · Cross-Attention Q K^{T} / √d_{k} · Contrastive Loss L_{align}"
+  domain: "Machine Learning Research"
+  stack: "ViT / Transformer / InfoNCE"
+theme:
+  preset: "academic"
+canvas:
+  width: 1320
+diagram:
+  kind: "arch"
+  layers:
+    - id: "inputs"
+      name: "Multimodal Inputs"
+      tone: "slate"
+      nodes:
+        - { id: "img_in", title: "Image Tensor X_{img}", subtitle: "R^{H×W×3} → N Patches", shape: "card", col: 0.5, span: 5.0 }
+        - { id: "txt_in", title: "Prompt Tokens X_{txt}", subtitle: "BPE Sequence T_{1..L}", shape: "card", col: 6.5, span: 5.0 }
+    - id: "encoders"
+      name: "Modality Encoders"
+      tone: "blue"
+      nodes:
+        - { id: "vit", title: "Vision Backbone f_{v}", subtitle: "ViT-L/14 · 24 Transformer Blocks", shape: "macro", col: 0.5, span: 5.0, featured: true }
+        - { id: "lm_enc", title: "Text Encoder f_{t}", subtitle: "Causal RoPE · LayerNorm", shape: "macro", col: 6.5, span: 5.0, featured: true }
+    - id: "fusion"
+      name: "Cross-Modal Fusion"
+      tone: "teal"
+      nodes:
+        - { id: "proj_v", title: "Visual Projector W_{v}", subtitle: "MLP GeLU → R^{d}", shape: "card", col: 0.5, span: 3.3 }
+        - { id: "xattn", title: "Cross-Attention Block", subtitle: "softmax(Q K^{T} / √d_{k}) V", shape: "kernel", col: 4.2, span: 3.6, featured: true }
+        - { id: "proj_t", title: "Text Projector W_{t}", subtitle: "Linear Norm → R^{d}", shape: "card", col: 8.2, span: 3.3 }
+    - id: "objectives"
+      name: "Training Objectives"
+      tone: "amber"
+      nodes:
+        - { id: "loss_align", title: "Contrastive Loss L_{align}", subtitle: "1 - u_{i}^{T} v_{i} / τ", shape: "card", col: 1.0, span: 4.5, featured: true }
+        - { id: "loss_gen", title: "Autoregressive Loss L_{lm}", subtitle: "-Σ log P(y_{t} | y_{<t}, z_{v})", shape: "card", col: 6.5, span: 4.5 }
+  edges:
+    - { from: "img_in", to: "vit", kind: "main", label: "Patchify" }
+    - { from: "txt_in", to: "lm_enc", kind: "normal", label: "Embed" }
+    - { from: "vit", to: "proj_v", kind: "main", label: "h_{v} ∈ R^{N×D}" }
+    - { from: "lm_enc", to: "proj_t", kind: "normal", label: "h_{t} ∈ R^{L×D}" }
+    - { from: "proj_v", to: "xattn", kind: "main", label: "K, V" }
+    - { from: "proj_t", to: "xattn", kind: "normal", label: "Q" }
+    - { from: "proj_v", to: "loss_align", kind: "dashed", label: "u_{i}" }
+    - { from: "proj_t", to: "loss_align", kind: "dashed", label: "v_{i}" }
+    - { from: "xattn", to: "loss_gen", kind: "main", label: "z_{v}" }
+  legend:
+    - { kind: "main", label: "Visual-to-LM Forward Path" }
+    - { kind: "normal", label: "Text Query Path" }
+    - { kind: "dashed", label: "Dual-Tower Alignment" }

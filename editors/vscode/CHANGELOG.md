@@ -4,6 +4,12 @@ All notable changes to the `specdraw` VS Code / Cursor extension are documented 
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-29
+
+### Changed
+- Updated homepage & documentation links to `https://specdraw.dev` and `https://specdraw.dev/playground/`.
+- Switched Visual Studio Marketplace CI publishing to GitHub OIDC Trusted Publishing (`--oidc`) alongside automated Open VSX (`specdraw/specdraw`) releases.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added

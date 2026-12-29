@@ -38,7 +38,7 @@ test('manifest, TextMate grammar, and exported JSON Schema are valid and aligned
   const pkg = JSON.parse(fs.readFileSync(path.join(extDir, 'package.json'), 'utf-8'));
   assert.equal(pkg.name, 'specdraw');
   assert.equal(pkg.license, 'MIT');
-  assert.equal(pkg.homepage, 'https://specdraw.github.io/specdraw/');
+  assert.equal(pkg.homepage, 'https://specdraw.dev');
   assert.equal(pkg.main, './out/extension.js');
   assert.equal(pkg.icon, 'media/icon.png');
   assert.ok(fs.existsSync(path.join(extDir, 'LICENSE')), 'editors/vscode/LICENSE must exist');

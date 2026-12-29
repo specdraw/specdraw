@@ -1,0 +1,119 @@
+version: "0.1"
+meta:
+  slug: oauth2-pkce
+  title: OAuth2 PKCE 授权与令牌签发时序图
+  subtitle: Imported from Mermaid sequenceDiagram
+theme:
+  preset: editorial-light
+canvas: {}
+diagram:
+  kind: sequence
+  autonumber: true
+  participants:
+  - id: U
+    label: 终端用户
+    kind: actor
+    tone: amber
+  - id: Client
+    label: Web 客户端
+    subtitle: SPA + PKCE
+    tone: blue
+  - id: Auth
+    label: 统一认证服务
+    tone: green
+  - id: DB
+    label: 身份主库
+    kind: database
+    tone: purple
+  - id: Audit
+    label: 审计队列
+    kind: queue
+    tone: teal
+  events:
+  - type: message
+    from: U
+    to: Client
+    label: 点击登录
+    activate: true
+  - type: message
+    from: Client
+    to: Auth
+    label: GET /authorize (code_challenge)
+  - type: message
+    from: Auth
+    to: Client
+    label: 302 跳转至认证页
+    kind: return
+  - type: group
+    kind: loop
+    label: 最多 3 次身份核验
+    events:
+    - type: message
+      from: U
+      to: Auth
+      label: 提交口令与 MFA 验证码
+      activate: true
+    - type: message
+      from: Auth
+      to: DB
+      label: 查询用户凭证与锁定状态
+    - type: group
+      kind: alt
+      label: 核验通过
+      events:
+      - type: message
+        from: DB
+        to: Auth
+        label: 返回用户实体
+        kind: return
+      - type: message
+        from: Auth
+        to: Auth
+        label: 生成一次性 Authorization Code
+      - type: message
+        from: Auth
+        to: Client
+        label: 302 /callback?code=...
+        kind: return
+        deactivate: true
+      else_branches:
+      - label: 口令错误
+        events:
+        - type: message
+          from: DB
+          to: Auth
+          label: 记录失败次数
+          kind: error
+        - type: message
+          from: Auth
+          to: U
+          label: 401 提示重新输入
+          kind: error
+  - type: divider
+    label: 令牌兑换与会话建立
+  - type: message
+    from: Client
+    to: Auth
+    label: POST /oauth/token (code + verifier)
+    activate: true
+  - type: note
+    over:
+    - Client
+    - Auth
+    text: 校验 SHA-256(verifier) == challenge
+  - type: message
+    from: Auth
+    to: Audit
+    label: 异步投递 LoginSucceeded 事件
+    kind: async
+  - type: message
+    from: Auth
+    to: Client
+    label: 200 Access Token + Refresh Token
+    kind: return
+    deactivate: true
+  - type: note
+    over:
+    - U
+    position: right
+    text: 登录成功，进入工作台

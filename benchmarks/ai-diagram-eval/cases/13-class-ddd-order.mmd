@@ -1,0 +1,56 @@
+---
+title: 订单与支付领域模型 (Mermaid Class)
+---
+classDiagram
+  direction TB
+
+  namespace domain_order {
+    class OrderOrchestrator {
+      <<service>>
+      -gateway: Arc~PaymentGateway~
+      +place_order(cmd: PlaceOrder) OrderId
+      +cancel(id: OrderId) Result~Unit~
+    }
+    class Order {
+      +id: OrderId
+      -status: OrderStatus
+      -total_cents: i64
+      +add_item(item: OrderItem)
+      +mark_paid(tx_id: String)
+    }
+    class OrderItem {
+      <<struct>>
+      +sku: String
+      +qty: u32
+      +unit_cents: i64
+      +subtotal() i64
+    }
+    class OrderStatus {
+      <<enumeration>>
+      +Pending
+      +Paid
+      +Fulfilled
+      +Cancelled
+    }
+  }
+
+  namespace infra_payment {
+    class PaymentGateway {
+      <<interface>>
+      +charge(req: ChargeReq) Receipt
+      +refund(tx_id: String) Result~Unit~
+    }
+    class StripeAdapter {
+      <<struct>>
+      -api_key: SecretString
+      -timeout_ms: u64
+      +charge(req: ChargeReq) Receipt
+      +refund(tx_id: String) Result~Unit~
+    }
+  }
+
+  PaymentGateway <|.. StripeAdapter : implements
+  OrderOrchestrator ..> PaymentGateway : invokes
+  OrderOrchestrator "1" --> "0..*" Order : manages
+  Order "1" *-- "1..*" OrderItem : owns
+  Order "1" o-- "1" OrderStatus : tracks

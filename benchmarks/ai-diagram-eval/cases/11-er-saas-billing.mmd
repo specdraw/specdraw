@@ -1,0 +1,46 @@
+---
+title: 多租户 SaaS 计费核心 ER 图 (Mermaid ER)
+---
+erDiagram
+  direction TB
+
+  ORGANIZATIONS["租户主表"] {
+    uuid id PK
+    varchar(64) slug UK
+    varchar(128) name
+    timestamptz created_at
+  }
+
+  PLANS["定价套餐"] {
+    uuid id PK
+    varchar(32) code UK
+    bigint price_cents
+    varchar(16) interval
+  }
+
+  SUBSCRIPTIONS["生效订阅"] {
+    uuid id PK
+    uuid org_id FK
+    uuid plan_id FK
+    varchar(24) status
+    timestamptz renew_at "nullable"
+  }
+
+  INVOICES["周期账单"] {
+    uuid id PK
+    uuid sub_id FK
+    bigint amount_cents
+    timestamptz due_at
+  }
+
+  PAYMENTS["支付流水"] {
+    uuid id PK
+    uuid invoice_id FK
+    varchar(96) provider_ref UK
+    timestamptz paid_at "nullable"
+  }
+
+  ORGANIZATIONS ||--o{ SUBSCRIPTIONS : owns
+  PLANS ||--o{ SUBSCRIPTIONS : defines
+  SUBSCRIPTIONS ||--o{ INVOICES : generates
+  INVOICES ||..o{ PAYMENTS : "settled by"

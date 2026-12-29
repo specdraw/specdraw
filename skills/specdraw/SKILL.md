@@ -35,10 +35,10 @@ If missing, install the single zero-dependency Rust binary (no Node.js / Chromiu
 # Option A: Prebuilt binary via Homebrew Tap, cargo-binstall, or SHA-256 verified installers
 brew install specdraw/tap/specdraw
 # Or cargo-binstall: cargo binstall specdraw-cli
-# macOS (arm64/x86_64) & Linux (x86_64/arm64):
-# curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# macOS (arm64/x86_64) & Linux (x86_64/arm64) (Cloudflare R2 mirror + GitHub Releases fallback):
+# curl -fsSL https://dl.specdraw.dev/install.sh | sh
 # Windows (PowerShell):
-# irm https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.ps1 | iex
+# irm https://dl.specdraw.dev/install.ps1 | iex
 
 # Option B: Compile from crates.io (Rust 1.89+)
 cargo install specdraw-cli

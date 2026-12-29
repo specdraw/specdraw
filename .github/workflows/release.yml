@@ -164,6 +164,72 @@ jobs:
           lipo -archs "$BIN_ARM64" | grep -qx "arm64"
           ls -lh "$BIN_X64" "$BIN_ARM64" /tmp/release-smoke-out
 
+      - name: Sign and notarize macOS CLI binaries (secret-gated)
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APPLE_CERTIFICATE}" || -z "${APPLE_CERTIFICATE_PASSWORD}" || -z "${APPLE_SIGNING_IDENTITY}" || -z "${KEYCHAIN_PASSWORD}" ]]; then
+            echo "::notice::Apple signing secrets are not configured — packaging unsigned macOS CLI binaries."
+            exit 0
+          fi
+
+          KEYCHAIN_PATH="${RUNNER_TEMP}/specdraw-cli-signing.keychain-db"
+          CERT_PATH="${RUNNER_TEMP}/specdraw-cli-cert.p12"
+          printf '%s' "${APPLE_CERTIFICATE}" | tr -d '\r\n ' | base64 --decode > "${CERT_PATH}"
+          chmod 600 "${CERT_PATH}"
+
+          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security import "${CERT_PATH}" -k "${KEYCHAIN_PATH}" -P "${APPLE_CERTIFICATE_PASSWORD}" -T /usr/bin/codesign -T /usr/bin/security
+          security list-keychains -d user -s "${KEYCHAIN_PATH}" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+
+          for target in x86_64-apple-darwin aarch64-apple-darwin; do
+            BIN="target/${target}/release/specdraw"
+            codesign --force --options runtime --timestamp \
+              --keychain "${KEYCHAIN_PATH}" \
+              --sign "${APPLE_SIGNING_IDENTITY}" \
+              "${BIN}"
+            codesign --verify --strict --verbose=2 "${BIN}"
+          done
+
+          if [[ -n "${APPLE_API_KEY}" && -n "${APPLE_API_KEY_P8}" && -n "${APPLE_API_ISSUER}" ]]; then
+            API_KEY_PATH="${RUNNER_TEMP}/AuthKey_${APPLE_API_KEY}.p8"
+            printf '%s' "${APPLE_API_KEY_P8}" | tr -d '\r\n ' | base64 --decode > "${API_KEY_PATH}"
+            chmod 600 "${API_KEY_PATH}"
+            for target in x86_64-apple-darwin aarch64-apple-darwin; do
+              BIN="target/${target}/release/specdraw"
+              ZIP_PATH="${RUNNER_TEMP}/specdraw-cli-${target}.zip"
+              rm -f "${ZIP_PATH}"
+              ditto -c -k "${BIN}" "${ZIP_PATH}"
+              xcrun notarytool submit "${ZIP_PATH}" \
+                --key "${API_KEY_PATH}" \
+                --key-id "${APPLE_API_KEY}" \
+                --issuer "${APPLE_API_ISSUER}" \
+                --wait \
+                --timeout 20m
+              rm -f "${ZIP_PATH}"
+            done
+          else
+            echo "::notice::Apple notarization API secrets are not configured — signed CLI binaries without notarization."
+          fi
+
+      - name: Clean up temporary macOS signing credentials
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/specdraw-cli-cert.p12" "${RUNNER_TEMP}"/AuthKey_*.p8 "${RUNNER_TEMP}"/specdraw-cli-*.zip
+          if [[ -f "${RUNNER_TEMP}/specdraw-cli-signing.keychain-db" ]]; then
+            security delete-keychain "${RUNNER_TEMP}/specdraw-cli-signing.keychain-db" || true
+          fi
+
       - name: Package macOS CLI archives
         run: |
           for target in x86_64-apple-darwin aarch64-apple-darwin; do
@@ -224,9 +290,10 @@ jobs:
         run: |
           rm -rf dist/playground-pkg
           mkdir -p dist/playground-pkg
-          cp playground/index.html playground/share.mjs playground/highlight.mjs playground/i18n.mjs playground/README.md LICENSE THIRD_PARTY_NOTICES.md dist/playground-pkg/
+          cp playground/index.html playground/playground.css playground/theme-init.js playground/app.mjs playground/samples.mjs playground/share.mjs playground/highlight.mjs playground/i18n.mjs playground/README.md LICENSE THIRD_PARTY_NOTICES.md dist/playground-pkg/
+          cp assets/brand/specdraw-og.png dist/playground-pkg/specdraw-og.png
           cp -r playground/dist dist/playground-pkg/dist
-          tar -czf dist/specdraw-playground.tar.gz -C dist/playground-pkg index.html share.mjs highlight.mjs i18n.mjs README.md LICENSE THIRD_PARTY_NOTICES.md dist
+          tar -czf dist/specdraw-playground.tar.gz -C dist/playground-pkg index.html playground.css theme-init.js app.mjs samples.mjs share.mjs highlight.mjs i18n.mjs specdraw-og.png README.md LICENSE THIRD_PARTY_NOTICES.md dist
           tar -czf dist/specdraw-skill.tar.gz -C skills specdraw
 
       - name: Upload Playground and Skill artifacts
@@ -378,13 +445,50 @@ jobs:
         with:
           key: release-studio-macos-dual
 
-      - name: Build and package macOS x86_64 & arm64 .dmg bundles
+      - name: Import Apple Developer ID certificate (secret-gated)
+        id: apple-sign
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
+          set -euo pipefail
+          if [[ -z "${APPLE_CERTIFICATE}" || -z "${APPLE_CERTIFICATE_PASSWORD}" || -z "${APPLE_SIGNING_IDENTITY}" || -z "${KEYCHAIN_PASSWORD}" ]]; then
+            echo "::notice::Apple signing secrets are not configured — falling back to ad-hoc macOS signing."
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          KEYCHAIN_PATH="${RUNNER_TEMP}/specdraw-studio-signing.keychain-db"
+          CERT_PATH="${RUNNER_TEMP}/specdraw-studio-cert.p12"
+          printf '%s' "${APPLE_CERTIFICATE}" | tr -d '\r\n ' | base64 --decode > "${CERT_PATH}"
+          chmod 600 "${CERT_PATH}"
+          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security import "${CERT_PATH}" -k "${KEYCHAIN_PATH}" -P "${APPLE_CERTIFICATE_PASSWORD}" -T /usr/bin/codesign -T /usr/bin/security
+          security list-keychains -d user -s "${KEYCHAIN_PATH}" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          echo "enabled=true" >> "${GITHUB_OUTPUT}"
+          echo "keychain_path=${KEYCHAIN_PATH}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build and package macOS x86_64 & arm64 .dmg bundles
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_KEYCHAIN_PATH: ${{ steps.apple-sign.outputs.keychain_path }}
+        run: |
+          set -euo pipefail
+          SIGN_ARGS=()
+          if [[ "${{ steps.apple-sign.outputs.enabled }}" == "true" ]]; then
+            SIGN_ARGS=(--sign-identity "${APPLE_SIGNING_IDENTITY}" --keychain "${APPLE_KEYCHAIN_PATH}")
+          fi
+
           cargo build --release --locked -p specdraw-studio --target x86_64-apple-darwin
           bash scripts/package-studio-macos.sh \
             --binary "target/x86_64-apple-darwin/release/specdraw-studio" \
             --target x86_64-apple-darwin \
-            --out-dir dist
+            --out-dir dist \
+            "${SIGN_ARGS[@]}"
 
           cargo build --release --locked -p specdraw-studio --target aarch64-apple-darwin
           BIN_ARM64="target/aarch64-apple-darwin/release/specdraw-studio"
@@ -393,8 +497,45 @@ jobs:
           bash scripts/package-studio-macos.sh \
             --binary "$BIN_ARM64" \
             --target aarch64-apple-darwin \
-            --out-dir dist
+            --out-dir dist \
+            "${SIGN_ARGS[@]}"
           ls -lh dist/SpecDraw-*-apple-darwin.dmg
+
+      - name: Notarize, staple, and assess macOS .dmg bundles (secret-gated)
+        if: steps.apple-sign.outputs.enabled == 'true'
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APPLE_API_KEY}" || -z "${APPLE_API_KEY_P8}" || -z "${APPLE_API_ISSUER}" ]]; then
+            echo "::notice::Apple notarization API secrets are not configured — skipping notarytool."
+            exit 0
+          fi
+          API_KEY_PATH="${RUNNER_TEMP}/AuthKey_${APPLE_API_KEY}.p8"
+          printf '%s' "${APPLE_API_KEY_P8}" | tr -d '\r\n ' | base64 --decode > "${API_KEY_PATH}"
+          chmod 600 "${API_KEY_PATH}"
+
+          for dmg in dist/SpecDraw-x86_64-apple-darwin.dmg dist/SpecDraw-aarch64-apple-darwin.dmg; do
+            xcrun notarytool submit "${dmg}" \
+              --key "${API_KEY_PATH}" \
+              --key-id "${APPLE_API_KEY}" \
+              --issuer "${APPLE_API_ISSUER}" \
+              --wait \
+              --timeout 30m
+            xcrun stapler staple "${dmg}"
+            xcrun stapler validate "${dmg}"
+            spctl --assess --type open --context context:primary-signature --verbose=4 "${dmg}"
+          done
+
+      - name: Clean up temporary macOS signing credentials
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/specdraw-studio-cert.p12" "${RUNNER_TEMP}"/AuthKey_*.p8
+          if [[ -f "${RUNNER_TEMP}/specdraw-studio-signing.keychain-db" ]]; then
+            security delete-keychain "${RUNNER_TEMP}/specdraw-studio-signing.keychain-db" || true
+          fi
 
       - name: Upload macOS Desktop artifacts
         uses: actions/upload-artifact@v7
@@ -434,12 +575,84 @@ jobs:
           generate_release_notes: true
           files: release-assets/*
 
+  sync-r2-releases:
+    name: Mirror Release Artifacts to Cloudflare R2 (dl.specdraw.dev)
+    needs: [publish-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt and latest version marker
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          printf '%s\n' "${TAG_NAME}" > version.txt
+
+      - name: Sync release assets and installers to Cloudflare R2 (secret-gated)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: "true"
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_BUCKET: ${{ vars.R2_BUCKET || 'specdraw-releases' }}
+          R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL || 'https://dl.specdraw.dev' }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_ACCOUNT_ID}" || -z "${AWS_ACCESS_KEY_ID}" || -z "${AWS_SECRET_ACCESS_KEY}" ]]; then
+            echo "::notice::Cloudflare R2 secrets are not configured — skipping R2 mirror sync."
+            exit 0
+          fi
+          ENDPOINT="https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+          aws s3 sync release-assets/ "s3://${R2_BUCKET}/releases/${TAG_NAME}/" \
+            --endpoint-url "${ENDPOINT}" \
+            --cache-control "public, max-age=31536000, immutable"
+
+          aws s3 sync release-assets/ "s3://${R2_BUCKET}/releases/latest/" \
+            --endpoint-url "${ENDPOINT}" \
+            --delete \
+            --cache-control "public, max-age=300"
+
+          aws s3 cp version.txt "s3://${R2_BUCKET}/releases/latest/version.txt" \
+            --endpoint-url "${ENDPOINT}" \
+            --content-type "text/plain; charset=utf-8" \
+            --cache-control "public, max-age=300"
+
+          aws s3 cp scripts/install.sh "s3://${R2_BUCKET}/install.sh" \
+            --endpoint-url "${ENDPOINT}" \
+            --content-type "text/x-shellscript; charset=utf-8" \
+            --cache-control "public, max-age=300"
+
+          aws s3 cp scripts/install.ps1 "s3://${R2_BUCKET}/install.ps1" \
+            --endpoint-url "${ENDPOINT}" \
+            --content-type "text/plain; charset=utf-8" \
+            --cache-control "public, max-age=300"
+
+          echo "Synced ${TAG_NAME} release mirror to ${R2_PUBLIC_BASE_URL}/releases/${TAG_NAME}/"
+
   publish-vscode-extensions:
     name: Publish VS Code Extension (Marketplace & Open VSX)
     needs: [publish-release, build-vscode-vsix]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -452,18 +665,22 @@ jobs:
           name: vscode-extension
           path: dist
 
-      - name: Publish to Visual Studio Marketplace (secret-gated)
+      - name: Publish to Visual Studio Marketplace (OIDC Trusted Publishing or PAT)
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          VSCE_TRUSTED_PUBLISHING: ${{ vars.VSCE_TRUSTED_PUBLISHING || '' }}
+          REPO_FULL: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [[ -z "${VSCE_PAT}" ]]; then
-            echo "::notice::VSCE_PAT secret is not configured — skipping Visual Studio Marketplace publish."
-            exit 0
-          fi
           VSIX="$(ls dist/specdraw-*.vsix | head -n 1)"
           test -f "${VSIX}"
-          npx --yes @vscode/vsce publish --packagePath "${VSIX}" --pat "${VSCE_PAT}"
+          if [[ -n "${VSCE_PAT}" ]]; then
+            npx --yes @vscode/vsce@latest publish --packagePath "${VSIX}" --pat "${VSCE_PAT}"
+          elif [[ "${REPO_FULL}" == "specdraw/specdraw" || "${VSCE_TRUSTED_PUBLISHING}" == "true" ]]; then
+            npx --yes @vscode/vsce@latest publish --oidc --packagePath "${VSIX}"
+          else
+            echo "::notice::Neither VSCE_PAT nor Trusted Publishing is configured — skipping Visual Studio Marketplace publish."
+          fi
 
       - name: Publish to Open VSX Registry (secret-gated)
         env:
@@ -476,11 +693,15 @@ jobs:
           fi
           VSIX="$(ls dist/specdraw-*.vsix | head -n 1)"
           test -f "${VSIX}"
+          NS_STATUS="$(curl -s -o /dev/null -w "%{http_code}" https://open-vsx.org/api/specdraw/details || echo "000")"
+          if [[ "${NS_STATUS}" == "404" ]]; then
+            npx --yes ovsx create-namespace specdraw --pat "${OVSX_PAT}" || true
+          fi
           npx --yes ovsx publish "${VSIX}" --pat "${OVSX_PAT}"
 
   update-homebrew-tap:
     name: Render & Sync Homebrew Tap (Formula + Cask)
-    needs: [publish-release]
+    needs: [publish-release, sync-r2-releases]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -501,6 +722,7 @@ jobs:
       - name: Render and syntax-check Homebrew Formula & Cask
         env:
           TAG_NAME: ${{ github.ref_name }}
+          R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL || 'https://dl.specdraw.dev' }}
         run: |
           set -euo pipefail
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
@@ -508,6 +730,7 @@ jobs:
           node scripts/render-homebrew.mjs \
             --version "${VERSION}" \
             --checksums release-assets/SHA256SUMS.txt \
+            --download-base-url "${R2_PUBLIC_BASE_URL%/}/releases/v${VERSION}" \
             --out-dir dist/homebrew
           ruby -c dist/homebrew/Formula/specdraw.rb
           ruby -c dist/homebrew/Casks/specdraw.rb

@@ -11,6 +11,8 @@ BINARY_PATH=""
 TARGET_TRIPLE=""
 VERSION=""
 OUT_DIR="${ROOT_DIR}/dist"
+SIGN_IDENTITY="${APPLE_SIGNING_IDENTITY:-}"
+KEYCHAIN_PATH="${APPLE_KEYCHAIN_PATH:-}"
 SKIP_DMG=0
 
 while [[ $# -gt 0 ]]; do
@@ -31,13 +33,21 @@ while [[ $# -gt 0 ]]; do
       OUT_DIR="$2"
       shift 2
       ;;
+    --sign-identity)
+      SIGN_IDENTITY="$2"
+      shift 2
+      ;;
+    --keychain)
+      KEYCHAIN_PATH="$2"
+      shift 2
+      ;;
     --skip-dmg)
       SKIP_DMG=1
       shift
       ;;
     *)
       echo "Unknown argument: $1" >&2
-      echo "Usage: $0 [--binary PATH] [--target TRIPLE] [--version VER] [--out-dir DIR] [--skip-dmg]" >&2
+      echo "Usage: $0 [--binary PATH] [--target TRIPLE] [--version VER] [--out-dir DIR] [--sign-identity ID] [--keychain PATH] [--skip-dmg]" >&2
       exit 2
       ;;
   esac
@@ -184,7 +194,19 @@ EOF
 plutil -lint "${APP_DIR}/Contents/Info.plist"
 
 if command -v codesign >/dev/null 2>&1; then
-  codesign --force --deep --sign - "${APP_DIR}"
+  if [[ -n "${SIGN_IDENTITY}" && "${SIGN_IDENTITY}" != "-" ]]; then
+    CODESIGN_ARGS=(--force --options runtime --timestamp --sign "${SIGN_IDENTITY}")
+    if [[ -n "${KEYCHAIN_PATH}" ]]; then
+      CODESIGN_ARGS+=(--keychain "${KEYCHAIN_PATH}")
+    fi
+    codesign "${CODESIGN_ARGS[@]}" "${APP_DIR}/Contents/MacOS/SpecDraw"
+    codesign "${CODESIGN_ARGS[@]}" "${APP_DIR}"
+    codesign --verify --deep --strict --verbose=2 "${APP_DIR}"
+    echo "Signed macOS bundle with Developer ID + Hardened Runtime: ${APP_DIR}"
+  else
+    codesign --force --deep --sign - "${APP_DIR}"
+    echo "Signed macOS bundle ad-hoc: ${APP_DIR}"
+  fi
 fi
 
 echo "Assembled macOS bundle: ${APP_DIR}"
@@ -207,6 +229,16 @@ if [[ "${SKIP_DMG}" -eq 0 ]]; then
     -ov \
     -format UDZO \
     "${DMG_PATH}"
+
+  if command -v codesign >/dev/null 2>&1 && [[ -n "${SIGN_IDENTITY}" && "${SIGN_IDENTITY}" != "-" ]]; then
+    DMG_SIGN_ARGS=(--force --timestamp --sign "${SIGN_IDENTITY}")
+    if [[ -n "${KEYCHAIN_PATH}" ]]; then
+      DMG_SIGN_ARGS+=(--keychain "${KEYCHAIN_PATH}")
+    fi
+    codesign "${DMG_SIGN_ARGS[@]}" "${DMG_PATH}"
+    codesign --verify --verbose=2 "${DMG_PATH}"
+    echo "Signed macOS DMG with Developer ID: ${DMG_PATH}"
+  fi
 
   ls -lh "${DMG_PATH}"
 fi

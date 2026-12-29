@@ -1,15 +1,18 @@
 #!/usr/bin/env sh
-# Install prebuilt single-binary `specdraw` CLI from GitHub Releases with SHA-256 verification.
+# Install prebuilt single-binary `specdraw` CLI from Cloudflare R2 (`https://dl.specdraw.dev`)
+# with automatic fallback to GitHub Releases and SHA-256 verification.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
-#   sh scripts/install.sh [--version v0.11.2] [--install-dir ~/.local/bin] [--no-verify] [--dry-run]
+#   curl -fsSL https://dl.specdraw.dev/install.sh | sh
+#   sh scripts/install.sh [--version v0.13.1] [--install-dir ~/.local/bin] [--mirror r2|github] [--no-verify] [--dry-run]
 
 set -eu
 
 REPO="${SPECDRAW_REPO:-specdraw/specdraw}"
 VERSION="${SPECDRAW_VERSION:-latest}"
 INSTALL_DIR="${SPECDRAW_INSTALL_DIR:-$HOME/.local/bin}"
+MIRROR="${SPECDRAW_MIRROR:-}"
+R2_BASE_URL="${SPECDRAW_BASE_URL:-https://dl.specdraw.dev}"
 VERIFY_CHECKSUM=1
 DRY_RUN=0
 
@@ -21,8 +24,9 @@ USAGE:
   install.sh [OPTIONS]
 
 OPTIONS:
-  --version <TAG>        Release tag to install (e.g. v0.11.2 or 0.11.2; default: latest)
+  --version <TAG>        Release tag to install (e.g. v0.13.1 or 0.13.1; default: latest)
   --install-dir <DIR>    Target directory for `specdraw` binary (default: ~/.local/bin)
+  --mirror <r2|github>   Download source: `r2` (https://dl.specdraw.dev, default) or `github`
   --no-verify            Skip SHA-256 checksum verification against SHA256SUMS.txt
   --dry-run              Print resolved target and URLs without downloading or installing
   -h, --help             Print this help message
@@ -51,6 +55,14 @@ while [ "$#" -gt 0 ]; do
       INSTALL_DIR="$2"
       shift 2
       ;;
+    --mirror)
+      if [ "$#" -lt 2 ]; then
+        echo "error: --mirror requires 'r2' or 'github'" >&2
+        exit 1
+      fi
+      MIRROR="$2"
+      shift 2
+      ;;
     --no-verify)
       VERIFY_CHECKSUM=0
       shift
@@ -65,6 +77,22 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+if [ -z "$MIRROR" ]; then
+  if [ "$REPO" = "specdraw/specdraw" ]; then
+    MIRROR="r2"
+  else
+    MIRROR="github"
+  fi
+fi
+
+case "$MIRROR" in
+  r2|github) ;;
+  *)
+    echo "error: unsupported mirror '$MIRROR' (expected 'r2' or 'github')" >&2
+    exit 1
+    ;;
+esac
 
 detect_target() {
   os="${SPECDRAW_TEST_OS:-$(uname -s)}"
@@ -125,35 +153,56 @@ compute_sha256() {
 
 TARGET="$(detect_target)"
 ARCHIVE="specdraw-cli-${TARGET}.tar.gz"
+R2_BASE_TRIMMED="${R2_BASE_URL%/}"
 
 if [ "$VERSION" = "latest" ]; then
-  BASE_URL="https://github.com/${REPO}/releases/latest/download"
+  GITHUB_BASE_URL="https://github.com/${REPO}/releases/latest/download"
+  R2_RELEASE_BASE_URL="${R2_BASE_TRIMMED}/releases/latest"
 else
   case "$VERSION" in
     v*) TAG="$VERSION" ;;
     *)  TAG="v${VERSION}" ;;
   esac
-  BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+  GITHUB_BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+  R2_RELEASE_BASE_URL="${R2_BASE_TRIMMED}/releases/${TAG}"
 fi
 
-ARCHIVE_URL="${BASE_URL}/${ARCHIVE}"
-CHECKSUM_URL="${BASE_URL}/SHA256SUMS.txt"
+if [ "$MIRROR" = "r2" ]; then
+  PRIMARY_BASE_URL="${R2_RELEASE_BASE_URL}"
+  FALLBACK_BASE_URL="${GITHUB_BASE_URL}"
+else
+  PRIMARY_BASE_URL="${GITHUB_BASE_URL}"
+  FALLBACK_BASE_URL="${GITHUB_BASE_URL}"
+fi
+
+ARCHIVE_URL="${PRIMARY_BASE_URL}/${ARCHIVE}"
+FALLBACK_ARCHIVE_URL="${FALLBACK_BASE_URL}/${ARCHIVE}"
+CHECKSUM_URL="${PRIMARY_BASE_URL}/SHA256SUMS.txt"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-  printf 'target=%s\narchive=%s\narchive_url=%s\nchecksum_url=%s\ninstall_dir=%s\nverify_checksum=%s\n' \
-    "$TARGET" "$ARCHIVE" "$ARCHIVE_URL" "$CHECKSUM_URL" "$INSTALL_DIR" "$VERIFY_CHECKSUM"
+  printf 'target=%s\nmirror=%s\narchive=%s\narchive_url=%s\nfallback_archive_url=%s\nchecksum_url=%s\ninstall_dir=%s\nverify_checksum=%s\n' \
+    "$TARGET" "$MIRROR" "$ARCHIVE" "$ARCHIVE_URL" "$FALLBACK_ARCHIVE_URL" "$CHECKSUM_URL" "$INSTALL_DIR" "$VERIFY_CHECKSUM"
   exit 0
 fi
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
-echo "Downloading ${ARCHIVE} (${TARGET})..."
-download_file "$ARCHIVE_URL" "${TMP_DIR}/${ARCHIVE}"
+ACTIVE_BASE_URL="$PRIMARY_BASE_URL"
+echo "Downloading ${ARCHIVE} (${TARGET}) from ${ACTIVE_BASE_URL}..."
+if ! download_file "${ACTIVE_BASE_URL}/${ARCHIVE}" "${TMP_DIR}/${ARCHIVE}"; then
+  if [ "$FALLBACK_BASE_URL" != "$ACTIVE_BASE_URL" ]; then
+    echo "Warning: primary mirror download failed; falling back to GitHub Releases (${FALLBACK_BASE_URL})..." >&2
+    ACTIVE_BASE_URL="$FALLBACK_BASE_URL"
+    download_file "${ACTIVE_BASE_URL}/${ARCHIVE}" "${TMP_DIR}/${ARCHIVE}"
+  else
+    exit 1
+  fi
+fi
 
 if [ "$VERIFY_CHECKSUM" -eq 1 ]; then
   echo "Verifying SHA-256 checksum..."
-  download_file "$CHECKSUM_URL" "${TMP_DIR}/SHA256SUMS.txt"
+  download_file "${ACTIVE_BASE_URL}/SHA256SUMS.txt" "${TMP_DIR}/SHA256SUMS.txt"
   EXPECTED="$(awk -v name="$ARCHIVE" '$2 == name || $2 == ("*" name) { print $1; exit }' "${TMP_DIR}/SHA256SUMS.txt")"
   if [ -z "$EXPECTED" ]; then
     echo "error: checksum entry for '${ARCHIVE}' not found in SHA256SUMS.txt" >&2

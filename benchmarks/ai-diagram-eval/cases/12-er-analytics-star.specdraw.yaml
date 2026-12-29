@@ -1,0 +1,60 @@
+version: "0.1"
+meta:
+  slug: "stress-20-er-lr-star-schema"
+  title: "SaaS Revenue Analytics Snowflake Schema (LR ER)"
+  subtitle: "Horizontal star/snowflake analytical warehouse model with central fact table"
+diagram:
+  kind: "er"
+  direction: "lr"
+  entities:
+    - id: "fact_rev"
+      name: "fact_revenue_events"
+      subtitle: "Partitioned Daily Fact"
+      tone: "purple"
+      columns:
+        - { name: "event_id", data_type: "bigint", key: "pk" }
+        - { name: "date_key", data_type: "integer", key: "fk" }
+        - { name: "org_key", data_type: "integer", key: "fk" }
+        - { name: "plan_key", data_type: "integer", key: "fk" }
+        - { name: "region_key", data_type: "integer", key: "fk" }
+        - { name: "mrr_delta_cents", data_type: "bigint" }
+    - id: "dim_date"
+      name: "dim_calendar"
+      tone: "blue"
+      columns:
+        - { name: "date_key", data_type: "integer", key: "pk" }
+        - { name: "iso_date", data_type: "date", key: "uk" }
+        - { name: "fiscal_quarter", data_type: "varchar(8)" }
+    - id: "dim_org"
+      name: "dim_organizations"
+      tone: "teal"
+      columns:
+        - { name: "org_key", data_type: "integer", key: "pk" }
+        - { name: "industry_key", data_type: "integer", key: "fk" }
+        - { name: "org_name", data_type: "varchar(120)" }
+    - id: "dim_industry"
+      name: "dim_industry"
+      tone: "slate"
+      columns:
+        - { name: "industry_key", data_type: "integer", key: "pk" }
+        - { name: "sector_name", data_type: "varchar(64)" }
+    - id: "dim_plan"
+      name: "dim_subscription_plans"
+      tone: "green"
+      columns:
+        - { name: "plan_key", data_type: "integer", key: "pk" }
+        - { name: "plan_code", data_type: "varchar(32)", key: "uk" }
+        - { name: "seat_price_cents", data_type: "integer" }
+    - id: "dim_region"
+      name: "dim_geo_regions"
+      tone: "amber"
+      columns:
+        - { name: "region_key", data_type: "integer", key: "pk" }
+        - { name: "country_iso", data_type: "char(2)", key: "uk" }
+        - { name: "currency_code", data_type: "char(3)" }
+  relations:
+    - { from: "dim_date", to: "fact_rev", from_card: "one", to_card: "zero_or_more", label: "on_date" }
+    - { from: "dim_org", to: "fact_rev", from_card: "one", to_card: "zero_or_more", label: "billed_to" }
+    - { from: "dim_industry", to: "dim_org", from_card: "one", to_card: "zero_or_more", label: "classifies" }
+    - { from: "dim_plan", to: "fact_rev", from_card: "one", to_card: "zero_or_more", label: "priced_by" }
+    - { from: "dim_region", to: "fact_rev", from_card: "one", to_card: "zero_or_more", label: "booked_in" }

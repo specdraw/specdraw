@@ -1,0 +1,124 @@
+version: "0.1"
+meta:
+  slug: mermaid-flowchart
+  title: 订单履行与风控支付流程图
+  subtitle: Imported from Mermaid flowchart
+theme:
+  preset: editorial-light
+canvas: {}
+diagram:
+  kind: flowchart
+  groups:
+  - id: sg_pay
+    title: 风控与聚合支付
+    tone: blue
+  - id: sg_fulfill
+    title: 事务落库与异步履约
+    tone: teal
+  nodes:
+  - id: start
+    label: 开始：提交订单
+    shape: start
+    tone: green
+  - id: gateway
+    label: API 网关鉴权
+    tone: blue
+  - id: risk
+    label: 实时风控评分
+    shape: decision
+    group: sg_pay
+    tone: amber
+  - id: finish
+    label: 结束：返回回执
+    shape: end
+    group: sg_pay
+    tone: slate
+  - id: pay_exec
+    label: 发起聚合支付
+    shape: subroutine
+    group: sg_pay
+    tone: purple
+  - id: review
+    label: 人工风控复核
+    shape: io
+    group: sg_pay
+    tone: blue
+  - id: pay_cb
+    label: 支付回调检查
+    shape: decision
+    group: sg_pay
+    tone: amber
+  - id: retry
+    label: 幂等切换渠道
+    group: sg_pay
+  - id: order_db
+    label: 订单主库 PG
+    subtitle: 强一致事务
+    shape: database
+    group: sg_fulfill
+    tone: purple
+  - id: mq
+    label: OrderPaid 事件队列
+    shape: queue
+    group: sg_fulfill
+    tone: teal
+  - id: warehouse
+    label: 智能仓储拣货
+    group: sg_fulfill
+  - id: notify
+    label: 微信/短信通知
+    group: sg_fulfill
+  edges:
+  - from: start
+    to: gateway
+    kind: main
+    animated: true
+  - from: gateway
+    to: risk
+    label: 通过
+  - from: gateway
+    to: finish
+    label: 鉴权拒绝
+    kind: error
+    line_style: solid
+    end_marker: cross
+  - from: risk
+    to: pay_exec
+    label: 低风险
+  - from: risk
+    to: review
+    label: 高风险
+    kind: dashed
+  - from: review
+    to: pay_exec
+    label: 放行
+  - from: review
+    to: finish
+    label: 拦截
+    kind: error
+    line_style: solid
+    end_marker: cross
+  - from: pay_exec
+    to: pay_cb
+  - from: pay_cb
+    to: retry
+    label: 超时失败
+  - from: retry
+    to: pay_exec
+    label: 重试 <= 3 次
+    kind: dashed
+  - from: pay_cb
+    to: order_db
+    label: 支付成功
+    kind: main
+    animated: true
+  - from: order_db
+    to: mq
+  - from: mq
+    to: warehouse
+  - from: mq
+    to: notify
+  - from: warehouse
+    to: finish
+  - from: notify
+    to: finish
