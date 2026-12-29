@@ -568,7 +568,7 @@
 - [x] **S25.4** *(DONE)*: 定向攻坚 S24.5 Dogfooding 与首批社区反馈暴露的高优先级引擎/排版瑕疵并打磨学术 Typst/LaTeX 导出体验（提交 `2a89db8`；落地 `flowchart.rs` 多层跨子图长跳边自动外走廊选择 `infer_auto_skip_corridors` 与 `routing.rs` 轴向选择性/画布内嵌外走廊路由，实测 `DF-02` 交叉 `4 -> 0`、`DF-03` 交叉 `3 -> 0` 且 2× PNG 目检通过；锁入 `fixtures/stress/{28,29}-*.specdraw.yaml` 与 29 份高压基线全绿及 `run-dogfood.mjs` 断言；新增 `docs/academic-export-guide.md` 覆盖 Typst/LaTeX + `pdffonts` 实测字体嵌入核验、DioxusPress 与 PR `.diff.svg` 产物预览；全仓 311+3 项 Rust 测试 + 双 `wasm32` + JS 门禁全绿）
   - 修复实测高密度复杂图的跨子图路由绕行、局部排版与学术图微调问题，每项修复均锁入 `fixtures/stress/` 确定性几何指标基线回归锁
   - 完善学术场景 PDF/SVG 嵌入指南（含 Typst / LaTeX / DioxusPress 最佳实践与字体嵌入核验）
-- [ ] **S25.5**: 完成 Stage 25 全仓 6 项强制门禁、WASM 重编、文档/Skill 同步与 `v0.14.0` 全自动化渠道（含 Homebrew Tap + 双插件市场）发版验收
+- [x] **S25.5** *(DONE)*: 完成 Stage 25 全仓 6 项强制门禁、WASM 重编、文档/Skill 同步与 `v0.14.0` 全自动化渠道（含 Homebrew Tap + 双插件市场）发版验收（PR #22 合入 `main` @ `caee2ab` 并打标 `v0.14.0`；`specdraw-core`/`specdraw-cli` `0.14.0` 已发布 crates.io；Release Run `#52482804951` 全 12 Job 56m12s 与 Pages Run `#52482398499` 全 3 Job 2m22s 100% 绿灯；实机核验 `https://specdraw.dev` & `/playground/` HTTP 200、`https://dl.specdraw.dev/releases/latest/version.txt`=`v0.14.0` 与 12 项 `SHA256SUMS.txt`、Apple Developer ID 签名公证 `.dmg`/CLI、`specdraw/homebrew-tap` Formula & Cask 自动同步 `0.14.0`、VS Marketplace OIDC `specdraw.specdraw v0.14.0` HTTP 200 及 Open VSX 推送成功）
   - 升级全仓与 `editors/vscode/package.json` 版本至 `0.14.0`，校验 WASM 体积预算与 `cargo publish --dry-run --locked`
   - 经用户确认后合入 `main` 并打标签发布 `v0.14.0`，端到端核验 GitHub Release、Homebrew Tap 自动提交与 VS Code / Open VSX 自动上架全部绿灯
 
