@@ -54,6 +54,7 @@ pub fn render_c4(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  custom_icons: &icons::CustomIconRegistry,
   target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
@@ -103,7 +104,11 @@ pub fn render_c4(
     } else {
       0.0
     };
-    let has_icon = el.icon.as_deref().and_then(icons::lookup_icon).is_some();
+    let has_icon = el
+      .icon
+      .as_deref()
+      .and_then(|id| icons::resolve_icon(id, custom_icons))
+      .is_some();
     let icon_extra = if has_icon { C4_TECH_ICON_EXTRA_H } else { 0.0 };
     let top_inset = match el.kind {
       C4ElementKind::Person | C4ElementKind::ExternalPerson => CARD_PAD_Y + PERSON_ICON_H + 4.0,
@@ -256,6 +261,7 @@ pub fn render_c4(
       theme,
       overrides,
       text_engine,
+      custom_icons,
       TextRenderMode::BrowserClean,
     )
   } else {
@@ -272,6 +278,7 @@ pub fn render_c4(
       theme,
       overrides,
       text_engine,
+      custom_icons,
       TextRenderMode::UsvgExact,
     )
   } else {
@@ -292,6 +299,7 @@ fn render_c4_svg(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  custom_icons: &icons::CustomIconRegistry,
   mode: TextRenderMode,
 ) -> String {
   let mut canvas = SvgCanvas::new(
@@ -355,7 +363,7 @@ fn render_c4_svg(
       continue;
     };
     let pal = theme.tone(me.tone);
-    render_c4_element(&mut canvas, me, rect, pal, theme, mode);
+    render_c4_element(&mut canvas, me, rect, pal, theme, custom_icons, mode);
   }
   canvas.push_raw("  </g>\n");
 
@@ -400,6 +408,7 @@ fn render_c4_element(
   rect: Rect,
   pal: &crate::theme::TonePalette,
   theme: &ResolvedTheme,
+  custom_icons: &icons::CustomIconRegistry,
   mode: TextRenderMode,
 ) {
   let id_esc = xml_escape(&me.el.id);
@@ -411,7 +420,11 @@ fn render_c4_element(
     ""
   };
   let fill = if is_ext { &pal.lane_bg } else { &theme.surface };
-  let tech_icon = me.el.icon.as_deref().and_then(icons::lookup_icon);
+  let tech_icon = me
+    .el
+    .icon
+    .as_deref()
+    .and_then(|id| icons::resolve_icon(id, custom_icons));
 
   canvas.push_raw(&format!(r#"    <g data-node="{id_esc}"{shadow}>"#));
   canvas.push_raw("\n");
@@ -580,7 +593,7 @@ fn render_c4_element(
       C4ElementKind::Queue => rect.y + 24.0,
       _ => rect.y + 25.0,
     };
-    icons::render_icon_medallion(canvas, icon, icon_cx, icon_cy, 28.0, 17.0, pal);
+    icons::render_icon_ref_medallion(canvas, icon, icon_cx, icon_cy, 28.0, 17.0, pal);
   }
 
   // Render centered text stack: Name -> [Kind: Tech] -> optional Description.

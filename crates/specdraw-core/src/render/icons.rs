@@ -5,6 +5,12 @@
 //! glyphs — guaranteeing 100% deterministic parity across browsers, `WKWebView`,
 //! `resvg` PNG, and `svg2pdf` PDF across all 5 themes and 8 semantic `Tone` palettes.
 
+use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
+
 use crate::ir::syntax::suggest_closest;
 use crate::render::svg::SvgCanvas;
 use crate::theme::TonePalette;
@@ -744,6 +750,878 @@ const ICON_ALIAS_MAP: &[(&str, &str)] = &[
   ("monitor", "observability"),
 ];
 
+/// Maximum accepted byte size for a single custom SVG icon file (`256 KiB`).
+pub const MAX_CUSTOM_ICON_BYTES: usize = 256 * 1024;
+
+/// One sanitized pure-SVG `<path>` primitive extracted from a custom local `.svg` icon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomIconPath {
+  pub d: String,
+  pub paint: PathPaint,
+}
+
+/// Sanitized custom vector icon loaded from a team's local SVG directory (`--icon-dir` / `specdraw.toml`).
+///
+/// Normalized uniformly into SpecDraw's `24×24` viewBox and re-colored dynamically
+/// across all 5 theme presets (`EditorialLight`, `EditorialDark`, `Blueprint`, `Academic`, `Sketch`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CustomIcon {
+  pub id: String,
+  pub label: String,
+  /// Original `(min_x, min_y, width, height)` viewBox normalized into `0..=24` at render time.
+  pub view_box: (f64, f64, f64, f64),
+  pub paths: Vec<CustomIconPath>,
+}
+
+impl CustomIcon {
+  /// Returns `(translate_x, translate_y, scale)` mapping `self.view_box` centered into `0..=24`.
+  #[must_use]
+  pub fn normalize_transform(&self) -> (f64, f64, f64) {
+    let (vx, vy, vw, vh) = self.view_box;
+    let max_dim = vw.max(vh).max(1e-3);
+    let scale = 24.0 / max_dim;
+    let tx = (24.0 - vw * scale) * 0.5 - vx * scale;
+    let ty = (24.0 - vh * scale) * 0.5 - vy * scale;
+    (tx, ty, scale)
+  }
+}
+
+/// Registry of sanitized custom SVG icons loaded from a local directory.
+///
+/// Empty by default so WASM bundles incur zero extra binary size.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CustomIconRegistry {
+  icons: BTreeMap<String, CustomIcon>,
+}
+
+impl CustomIconRegistry {
+  /// Creates an empty registry.
+  #[must_use]
+  pub fn new() -> Self {
+    Self::default()
+  }
+
+  /// Returns `true` when no custom icons are loaded.
+  #[must_use]
+  pub fn is_empty(&self) -> bool {
+    self.icons.is_empty()
+  }
+
+  /// Returns the number of loaded custom icons.
+  #[must_use]
+  pub fn len(&self) -> usize {
+    self.icons.len()
+  }
+
+  /// Looks up a custom icon by exact canonical lowercase identifier.
+  #[must_use]
+  pub fn get(&self, id: &str) -> Option<&CustomIcon> {
+    self.icons.get(id)
+  }
+
+  /// Iterates all loaded custom icons in deterministic sorted ID order.
+  pub fn iter(&self) -> impl Iterator<Item = &CustomIcon> {
+    self.icons.values()
+  }
+
+  /// Parses, sanitizes, and inserts a single SVG icon under `id`.
+  pub fn insert_svg(&mut self, id: &str, svg_source: &str) -> Result<&CustomIcon, String> {
+    let icon = parse_svg_icon(id, svg_source)?;
+    let key = icon.id.clone();
+    self.icons.insert(key.clone(), icon);
+    self
+      .icons
+      .get(&key)
+      .ok_or_else(|| format!("internal icon registry error for '{key}'"))
+  }
+
+  /// Loads and sanitizes every `*.svg` file inside `dir` (fail-fast on security
+  /// violations, malformed SVGs, or an empty/missing directory).
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn load_dir(dir: &Path) -> Result<Self, String> {
+    if !dir.exists() {
+      return Err(format!("icon directory '{}' does not exist", dir.display()));
+    }
+    if !dir.is_dir() {
+      return Err(format!("icon path '{}' is not a directory", dir.display()));
+    }
+    let read_dir = fs::read_dir(dir)
+      .map_err(|e| format!("failed reading icon directory '{}': {e}", dir.display()))?;
+    let mut svg_paths = Vec::new();
+    for entry in read_dir {
+      let entry =
+        entry.map_err(|e| format!("failed listing icon directory '{}': {e}", dir.display()))?;
+      let path = entry.path();
+      if path.is_file()
+        && path
+          .extension()
+          .and_then(|e| e.to_str())
+          .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+      {
+        svg_paths.push(path);
+      }
+    }
+    svg_paths.sort();
+
+    if svg_paths.is_empty() {
+      return Err(format!(
+        "icon directory '{}' contains no .svg files",
+        dir.display()
+      ));
+    }
+
+    let mut reg = Self::new();
+    for path in svg_paths {
+      let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| format!("invalid UTF-8 icon filename '{}'", path.display()))?;
+      let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("failed reading icon '{}': {e}", path.display()))?;
+      let icon = parse_svg_icon(stem, &raw)
+        .map_err(|e| format!("invalid custom SVG icon '{}': {e}", path.display()))?;
+      reg.icons.insert(icon.id.clone(), icon);
+    }
+    Ok(reg)
+  }
+}
+
+/// Borrowed reference to either a built-in [`TechIcon`] or a loaded [`CustomIcon`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum IconRef<'a> {
+  BuiltIn(&'static TechIcon),
+  Custom(&'a CustomIcon),
+}
+
+impl<'a> IconRef<'a> {
+  #[must_use]
+  pub fn id(self) -> &'a str {
+    match self {
+      Self::BuiltIn(i) => i.id,
+      Self::Custom(i) => i.id.as_str(),
+    }
+  }
+
+  #[must_use]
+  pub fn label(self) -> &'a str {
+    match self {
+      Self::BuiltIn(i) => i.label,
+      Self::Custom(i) => i.label.as_str(),
+    }
+  }
+}
+
+/// Looks up `id` across custom loaded icons first, then built-in [`TECH_ICONS`].
+#[must_use]
+pub fn resolve_icon<'a>(id: &str, custom: &'a CustomIconRegistry) -> Option<IconRef<'a>> {
+  if let Some(c) = custom.get(id) {
+    return Some(IconRef::Custom(c));
+  }
+  lookup_icon(id).map(IconRef::BuiltIn)
+}
+
+/// Suggests the closest valid icon ID across both custom loaded icons and built-in icons.
+#[must_use]
+pub fn suggest_icon_with_custom(raw: &str, custom: &CustomIconRegistry) -> Option<String> {
+  let trimmed = raw.trim();
+  if trimmed.is_empty() {
+    return None;
+  }
+  let lowered = trimmed.to_ascii_lowercase().replace('-', "_");
+  if custom.get(&lowered).is_some() {
+    return Some(lowered);
+  }
+  if let Some(builtin) = suggest_icon(raw) {
+    return Some(builtin.to_owned());
+  }
+  let custom_ids: Vec<&str> = custom.iter().map(|c| c.id.as_str()).collect();
+  suggest_closest(&lowered, &custom_ids).map(ToOwned::to_owned)
+}
+
+/// Sanitizes and parses a local SVG icon file into pure `<path>` primitives normalized
+/// for SpecDraw's `24×24` icon grid and 5-theme semantic palette.
+///
+/// Hard-rejects `<script>`, `<foreignObject>`, `<image>`, `<use>`, `<iframe>`, `<object>`,
+/// `<embed>`, external URLs (`http://`, `https://`, `data:`, `javascript:`, `vbscript:`),
+/// `href`/`xlink:href`, and inline event handlers (`on*=`).
+pub fn parse_svg_icon(raw_id: &str, svg_source: &str) -> Result<CustomIcon, String> {
+  if svg_source.len() > MAX_CUSTOM_ICON_BYTES {
+    return Err(format!(
+      "SVG exceeds maximum allowed size ({MAX_CUSTOM_ICON_BYTES} bytes)"
+    ));
+  }
+  let id = normalize_custom_icon_id(raw_id)?;
+  let lower = svg_source.to_ascii_lowercase();
+
+  const FORBIDDEN_PATTERNS: &[(&str, &str)] = &[
+    ("<script", "<script> elements are forbidden in custom icons"),
+    (
+      "</script",
+      "<script> elements are forbidden in custom icons",
+    ),
+    (
+      "<foreignobject",
+      "<foreignObject> elements are forbidden in custom icons",
+    ),
+    ("<iframe", "<iframe> elements are forbidden in custom icons"),
+    ("<object", "<object> elements are forbidden in custom icons"),
+    ("<embed", "<embed> elements are forbidden in custom icons"),
+    (
+      "<image",
+      "<image> elements are forbidden in custom icons (pure vector paths only)",
+    ),
+    (
+      "<use",
+      "<use> external/indirect references are forbidden in custom icons",
+    ),
+    (
+      "javascript:",
+      "javascript: URIs are forbidden in custom icons",
+    ),
+    ("vbscript:", "vbscript: URIs are forbidden in custom icons"),
+    (
+      "http://",
+      "external http:// references are forbidden in custom icons",
+    ),
+    (
+      "https://",
+      "external https:// references are forbidden in custom icons",
+    ),
+    ("data:", "embedded data: URIs are forbidden in custom icons"),
+    (
+      "xlink:href",
+      "xlink:href references are forbidden in custom icons",
+    ),
+  ];
+  for &(needle, reason) in FORBIDDEN_PATTERNS {
+    // Allow standard XML namespace declarations `xmlns="http://www.w3.org/2000/svg"` only.
+    if needle == "http://" || needle == "https://" {
+      if has_non_xmlns_url(&lower, needle) {
+        return Err(reason.to_owned());
+      }
+      continue;
+    }
+    if lower.contains(needle) {
+      return Err(reason.to_owned());
+    }
+  }
+  if has_forbidden_href_or_event_handler(&lower) {
+    return Err(
+      "inline event handlers (on*=) and href attributes are forbidden in custom icons".to_owned(),
+    );
+  }
+
+  let stripped = strip_xml_comments(svg_source);
+  let tags = extract_svg_tags(&stripped);
+  let Some(svg_root) = tags.iter().find(|(name, _)| name == "svg") else {
+    return Err("missing root `<svg>` element".to_owned());
+  };
+
+  let view_box = parse_svg_viewbox(&svg_root.1)?;
+  let root_fill = extract_attr(&svg_root.1, "fill");
+  let root_stroke = extract_attr(&svg_root.1, "stroke");
+
+  let mut paths = Vec::new();
+  for (tag, attrs) in &tags {
+    let elem_fill = extract_attr(attrs, "fill");
+    let elem_stroke = extract_attr(attrs, "stroke");
+    let paint = classify_svg_paint(
+      elem_fill.as_deref().or(root_fill.as_deref()),
+      elem_stroke.as_deref().or(root_stroke.as_deref()),
+      tag == "line" || tag == "polyline",
+    );
+
+    match tag.as_str() {
+      "path" => {
+        if let Some(d_raw) = extract_attr(attrs, "d") {
+          let d = sanitize_path_d(&d_raw)?;
+          if !d.is_empty() {
+            paths.push(CustomIconPath { d, paint });
+          }
+        }
+      }
+      "circle" => {
+        let cx = parse_attr_f64(attrs, "cx").unwrap_or(0.0);
+        let cy = parse_attr_f64(attrs, "cy").unwrap_or(0.0);
+        if let Some(r) = parse_attr_f64(attrs, "r").filter(|&v| v > 0.0) {
+          let d = format!(
+            "M {:.3} {:.3} A {r:.3} {r:.3} 0 1 0 {:.3} {:.3} A {r:.3} {r:.3} 0 1 0 {:.3} {:.3} Z",
+            cx - r,
+            cy,
+            cx + r,
+            cy,
+            cx - r,
+            cy
+          );
+          paths.push(CustomIconPath { d, paint });
+        }
+      }
+      "ellipse" => {
+        let cx = parse_attr_f64(attrs, "cx").unwrap_or(0.0);
+        let cy = parse_attr_f64(attrs, "cy").unwrap_or(0.0);
+        if let (Some(rx), Some(ry)) = (
+          parse_attr_f64(attrs, "rx").filter(|&v| v > 0.0),
+          parse_attr_f64(attrs, "ry").filter(|&v| v > 0.0),
+        ) {
+          let d = format!(
+            "M {:.3} {:.3} A {rx:.3} {ry:.3} 0 1 0 {:.3} {:.3} A {rx:.3} {ry:.3} 0 1 0 {:.3} {:.3} Z",
+            cx - rx,
+            cy,
+            cx + rx,
+            cy,
+            cx - rx,
+            cy
+          );
+          paths.push(CustomIconPath { d, paint });
+        }
+      }
+      "rect" => {
+        let x = parse_attr_f64(attrs, "x").unwrap_or(0.0);
+        let y = parse_attr_f64(attrs, "y").unwrap_or(0.0);
+        if let (Some(w), Some(h)) = (
+          parse_attr_f64(attrs, "width").filter(|&v| v > 0.0),
+          parse_attr_f64(attrs, "height").filter(|&v| v > 0.0),
+        ) {
+          let rx = parse_attr_f64(attrs, "rx")
+            .or_else(|| parse_attr_f64(attrs, "ry"))
+            .unwrap_or(0.0)
+            .clamp(0.0, (w * 0.5).min(h * 0.5));
+          let d = if rx > 0.05 {
+            format!(
+              "M {:.3} {:.3} H {:.3} Q {:.3} {:.3} {:.3} {:.3} V {:.3} Q {:.3} {:.3} {:.3} {:.3} H {:.3} Q {:.3} {:.3} {:.3} {:.3} V {:.3} Q {:.3} {:.3} {:.3} {:.3} Z",
+              x + rx,
+              y,
+              x + w - rx,
+              x + w,
+              y,
+              x + w,
+              y + rx,
+              y + h - rx,
+              x + w,
+              y + h,
+              x + w - rx,
+              y + h,
+              x + rx,
+              x,
+              y + h,
+              x,
+              y + h - rx,
+              y + rx,
+              x,
+              y,
+              x + rx,
+              y
+            )
+          } else {
+            format!("M {x:.3} {y:.3} H {:.3} V {:.3} H {x:.3} Z", x + w, y + h)
+          };
+          paths.push(CustomIconPath { d, paint });
+        }
+      }
+      "line" => {
+        let x1 = parse_attr_f64(attrs, "x1").unwrap_or(0.0);
+        let y1 = parse_attr_f64(attrs, "y1").unwrap_or(0.0);
+        let x2 = parse_attr_f64(attrs, "x2").unwrap_or(0.0);
+        let y2 = parse_attr_f64(attrs, "y2").unwrap_or(0.0);
+        paths.push(CustomIconPath {
+          d: format!("M {x1:.3} {y1:.3} L {x2:.3} {y2:.3}"),
+          paint,
+        });
+      }
+      "polyline" | "polygon" => {
+        if let Some(pts_raw) = extract_attr(attrs, "points")
+          && let Some(d) = points_to_path_d(&pts_raw, tag == "polygon")
+        {
+          paths.push(CustomIconPath { d, paint });
+        }
+      }
+      _ => {}
+    }
+  }
+
+  if paths.is_empty() {
+    return Err(
+      "SVG contains no extractable vector geometry (`<path>`, `<circle>`, `<rect>`, `<line>`, `<polyline>`, or `<polygon>`)"
+        .to_owned(),
+    );
+  }
+
+  let label = humanize_icon_label(&id);
+  Ok(CustomIcon {
+    id,
+    label,
+    view_box,
+    paths,
+  })
+}
+
+fn normalize_custom_icon_id(raw: &str) -> Result<String, String> {
+  let trimmed = raw.trim();
+  if trimmed.is_empty() {
+    return Err("icon identifier must not be empty".to_owned());
+  }
+  let mut out = String::with_capacity(trimmed.len());
+  let mut prev_us = false;
+  for ch in trimmed.chars() {
+    if ch.is_ascii_alphanumeric() {
+      out.push(ch.to_ascii_lowercase());
+      prev_us = false;
+    } else if (ch == '_' || ch == '-' || ch == ' ') && !prev_us && !out.is_empty() {
+      out.push('_');
+      prev_us = true;
+    } else if ch != '_' && ch != '-' && ch != ' ' {
+      return Err(format!(
+        "icon filename stem '{raw}' contains unsupported character '{ch}' (use ASCII letters, digits, '-' or '_')"
+      ));
+    }
+  }
+  while out.ends_with('_') {
+    out.pop();
+  }
+  if out.is_empty() {
+    return Err(format!(
+      "icon identifier '{raw}' normalized to empty string"
+    ));
+  }
+  Ok(out)
+}
+
+fn humanize_icon_label(id: &str) -> String {
+  id.split('_')
+    .filter(|p| !p.is_empty())
+    .map(|word| {
+      let mut chars = word.chars();
+      match chars.next() {
+        Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+        None => String::new(),
+      }
+    })
+    .collect::<Vec<_>>()
+    .join(" ")
+}
+
+fn has_non_xmlns_url(lower_svg: &str, scheme: &str) -> bool {
+  let mut search_from = 0usize;
+  while let Some(rel) = lower_svg[search_from..].find(scheme) {
+    let pos = search_from + rel;
+    let before = &lower_svg[..pos];
+    let is_xmlns = before
+      .trim_end_matches(['"', '\'', ' ', '\t'])
+      .trim_end_matches('=')
+      .trim_end()
+      .ends_with("xmlns")
+      || before.rsplit_once('=').is_some_and(|(lhs, _)| {
+        lhs
+          .trim_end()
+          .rsplit_once(char::is_whitespace)
+          .is_some_and(|(_, attr)| attr.starts_with("xmlns:"))
+      });
+    if !is_xmlns {
+      return true;
+    }
+    search_from = pos + scheme.len();
+  }
+  false
+}
+
+fn has_forbidden_href_or_event_handler(lower_svg: &str) -> bool {
+  let bytes = lower_svg.as_bytes();
+  let mut i = 0usize;
+  while i < bytes.len() {
+    if bytes[i] == b'<' {
+      // Scan inside tag for `href=` or `on[a-z]+=` attributes.
+      i += 1;
+      let mut in_quote: Option<u8> = None;
+      while i < bytes.len() && bytes[i] != b'>' {
+        let b = bytes[i];
+        if let Some(q) = in_quote {
+          if b == q {
+            in_quote = None;
+          }
+          i += 1;
+          continue;
+        }
+        if b == b'"' || b == b'\'' {
+          in_quote = Some(b);
+          i += 1;
+          continue;
+        }
+        let prev_is_ws = i > 0 && bytes[i - 1].is_ascii_whitespace();
+        if prev_is_ws {
+          let rem = &lower_svg[i..];
+          if rem.starts_with("href") && rem["href".len()..].trim_start().starts_with('=') {
+            return true;
+          }
+          if rem.starts_with("on") {
+            let name_len = rem.bytes().take_while(|c| c.is_ascii_alphabetic()).count();
+            if name_len >= 4 && rem[name_len..].trim_start().starts_with('=') {
+              return true;
+            }
+          }
+        }
+        i += 1;
+      }
+    }
+    i += 1;
+  }
+  false
+}
+
+fn strip_xml_comments(src: &str) -> String {
+  let mut out = String::with_capacity(src.len());
+  let mut rem = src;
+  while let Some(start) = rem.find("<!--") {
+    out.push_str(&rem[..start]);
+    if let Some(end) = rem[start + 4..].find("-->") {
+      rem = &rem[start + 4 + end + 3..];
+    } else {
+      return out;
+    }
+  }
+  out.push_str(rem);
+  out
+}
+
+fn extract_svg_tags(src: &str) -> Vec<(String, String)> {
+  let bytes = src.as_bytes();
+  let mut out = Vec::new();
+  let mut i = 0usize;
+  while i < bytes.len() {
+    if bytes[i] != b'<' {
+      i += 1;
+      continue;
+    }
+    i += 1;
+    if i >= bytes.len() || matches!(bytes[i], b'/' | b'?' | b'!') {
+      while i < bytes.len() && bytes[i] != b'>' {
+        i += 1;
+      }
+      i += 1;
+      continue;
+    }
+    let name_start = i;
+    while i < bytes.len()
+      && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b'-' | b':'))
+    {
+      i += 1;
+    }
+    let tag_name = src[name_start..i].to_ascii_lowercase();
+    let attrs_start = i;
+    let mut in_quote: Option<u8> = None;
+    while i < bytes.len() {
+      let b = bytes[i];
+      if let Some(q) = in_quote {
+        if b == q {
+          in_quote = None;
+        }
+        i += 1;
+        continue;
+      }
+      if b == b'"' || b == b'\'' {
+        in_quote = Some(b);
+        i += 1;
+        continue;
+      }
+      if b == b'>' {
+        let attrs = src[attrs_start..i].trim_end_matches('/').trim().to_owned();
+        out.push((tag_name, attrs));
+        i += 1;
+        break;
+      }
+      i += 1;
+    }
+  }
+  out
+}
+
+fn extract_attr(attrs: &str, name: &str) -> Option<String> {
+  let lower = attrs.to_ascii_lowercase();
+  let target = name.to_ascii_lowercase();
+  let bytes = lower.as_bytes();
+  let mut i = 0usize;
+  while i < bytes.len() {
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+      i += 1;
+    }
+    let k_start = i;
+    while i < bytes.len()
+      && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'-' | b'_' | b':'))
+    {
+      i += 1;
+    }
+    let key = &lower[k_start..i];
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+      i += 1;
+    }
+    if i >= bytes.len() || bytes[i] != b'=' {
+      continue;
+    }
+    i += 1;
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+      i += 1;
+    }
+    if i >= bytes.len() {
+      break;
+    }
+    let val = if bytes[i] == b'"' || bytes[i] == b'\'' {
+      let quote = bytes[i];
+      i += 1;
+      let v_start = i;
+      while i < bytes.len() && bytes[i] != quote {
+        i += 1;
+      }
+      let slice = &attrs[v_start..i];
+      if i < bytes.len() {
+        i += 1;
+      }
+      slice
+    } else {
+      let v_start = i;
+      while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+        i += 1;
+      }
+      &attrs[v_start..i]
+    };
+    if key == target {
+      return Some(val.trim().to_owned());
+    }
+  }
+  None
+}
+
+fn parse_attr_f64(attrs: &str, name: &str) -> Option<f64> {
+  let raw = extract_attr(attrs, name)?;
+  let cleaned = raw
+    .trim()
+    .trim_end_matches("px")
+    .trim_end_matches("pt")
+    .trim();
+  cleaned.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+fn parse_svg_viewbox(attrs: &str) -> Result<(f64, f64, f64, f64), String> {
+  if let Some(vb_raw) = extract_attr(attrs, "viewBox") {
+    let nums: Vec<f64> = vb_raw
+      .split(|c: char| c.is_ascii_whitespace() || c == ',')
+      .filter(|s| !s.is_empty())
+      .map(str::parse::<f64>)
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|_| format!("invalid SVG viewBox '{vb_raw}'"))?;
+    if nums.len() != 4 || nums.iter().any(|v| !v.is_finite()) || nums[2] <= 0.0 || nums[3] <= 0.0 {
+      return Err(format!(
+        "SVG viewBox '{vb_raw}' must have 4 finite numbers with width > 0 and height > 0"
+      ));
+    }
+    return Ok((nums[0], nums[1], nums[2], nums[3]));
+  }
+  if let (Some(w), Some(h)) = (
+    parse_attr_f64(attrs, "width"),
+    parse_attr_f64(attrs, "height"),
+  ) && w > 0.0
+    && h > 0.0
+  {
+    return Ok((0.0, 0.0, w, h));
+  }
+  Ok((0.0, 0.0, 24.0, 24.0))
+}
+
+fn classify_svg_paint(
+  fill_attr: Option<&str>,
+  stroke_attr: Option<&str>,
+  stroke_default: bool,
+) -> PathPaint {
+  let has_fill = fill_attr
+    .map(|s| !s.trim().is_empty() && !s.trim().eq_ignore_ascii_case("none"))
+    .unwrap_or(!stroke_default);
+  let has_stroke = stroke_attr
+    .map(|s| !s.trim().is_empty() && !s.trim().eq_ignore_ascii_case("none"))
+    .unwrap_or(stroke_default);
+  match (has_fill, has_stroke) {
+    (false, true) => PathPaint::Stroke,
+    (true, true) => PathPaint::SoftFillStroke,
+    (true, false) => PathPaint::Fill,
+    (false, false) => PathPaint::Stroke,
+  }
+}
+
+fn sanitize_path_d(raw: &str) -> Result<String, String> {
+  let trimmed = raw.trim();
+  if trimmed.is_empty() {
+    return Ok(String::new());
+  }
+  for ch in trimmed.chars() {
+    let ok = ch.is_ascii_digit()
+      || matches!(
+        ch,
+        'M'
+          | 'm'
+          | 'L'
+          | 'l'
+          | 'H'
+          | 'h'
+          | 'V'
+          | 'v'
+          | 'C'
+          | 'c'
+          | 'S'
+          | 's'
+          | 'Q'
+          | 'q'
+          | 'T'
+          | 't'
+          | 'A'
+          | 'a'
+          | 'Z'
+          | 'z'
+          | 'e'
+          | 'E'
+          | '.'
+          | ','
+          | '-'
+          | '+'
+          | ' '
+          | '\t'
+          | '\n'
+          | '\r'
+      );
+    if !ok {
+      return Err(format!(
+        "disallowed character '{ch}' in SVG path `d` attribute"
+      ));
+    }
+  }
+  Ok(trimmed.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+fn points_to_path_d(raw: &str, close: bool) -> Option<String> {
+  let nums: Vec<f64> = raw
+    .split(|c: char| c.is_ascii_whitespace() || c == ',')
+    .filter(|s| !s.is_empty())
+    .map(|s| s.parse::<f64>().ok().filter(|v| v.is_finite()))
+    .collect::<Option<Vec<_>>>()?;
+  if nums.len() < 4 || nums.len() % 2 != 0 {
+    return None;
+  }
+  let mut d = format!("M {:.3} {:.3}", nums[0], nums[1]);
+  for &[x, y] in nums[2..].as_chunks::<2>().0 {
+    d.push_str(&format!(" L {x:.3} {y:.3}"));
+  }
+  if close {
+    d.push_str(" Z");
+  }
+  Some(d)
+}
+
+/// Renders either a built-in or custom icon inside a rounded medallion badge.
+pub fn render_icon_ref_medallion(
+  canvas: &mut SvgCanvas,
+  icon: IconRef<'_>,
+  cx: f64,
+  cy: f64,
+  badge_size: f64,
+  icon_size: f64,
+  pal: &TonePalette,
+) {
+  match icon {
+    IconRef::BuiltIn(b) => render_icon_medallion(canvas, b, cx, cy, badge_size, icon_size, pal),
+    IconRef::Custom(c) => {
+      let bx = cx - badge_size * 0.5;
+      let by = cy - badge_size * 0.5;
+      let rx = (badge_size * 0.27).clamp(5.0, 8.0);
+      let ix = cx - icon_size * 0.5;
+      let iy = cy - icon_size * 0.5;
+      let scale = icon_size / 24.0;
+      let (tx, ty, norm_s) = c.normalize_transform();
+
+      let mut out = String::with_capacity(512);
+      out.push_str(&format!(
+        r#"      <g data-icon="{id}">
+        <rect x="{bx:.1}" y="{by:.1}" width="{badge_size:.1}" height="{badge_size:.1}" rx="{rx:.1}" fill="{hbg}" stroke="{bd}" stroke-width="0.95"/>
+        <g transform="translate({ix:.2} {iy:.2}) scale({scale:.4}) translate({tx:.3} {ty:.3}) scale({norm_s:.4})">
+"#,
+        id = c.id,
+        hbg = pal.header_bg,
+        bd = pal.border,
+      ));
+      append_custom_icon_paths(&mut out, c, norm_s, &pal.accent, &pal.fill, "          ");
+      out.push_str("        </g>\n      </g>\n");
+      canvas.push_raw(&out);
+    }
+  }
+}
+
+/// Renders either a built-in or custom unframed compact icon centered at `(cx, cy)`.
+pub fn render_icon_ref_inline(
+  canvas: &mut SvgCanvas,
+  icon: IconRef<'_>,
+  cx: f64,
+  cy: f64,
+  icon_size: f64,
+  pal: &TonePalette,
+) {
+  match icon {
+    IconRef::BuiltIn(b) => render_icon_inline(canvas, b, cx, cy, icon_size, pal),
+    IconRef::Custom(c) => {
+      let ix = cx - icon_size * 0.5;
+      let iy = cy - icon_size * 0.5;
+      let scale = icon_size / 24.0;
+      let (tx, ty, norm_s) = c.normalize_transform();
+      let mut out = String::with_capacity(384);
+      out.push_str(&format!(
+        r#"      <g data-icon="{id}" transform="translate({ix:.2} {iy:.2}) scale({scale:.4}) translate({tx:.3} {ty:.3}) scale({norm_s:.4})">
+"#,
+        id = c.id,
+      ));
+      append_custom_icon_paths(&mut out, c, norm_s, &pal.accent, &pal.fill, "        ");
+      out.push_str("      </g>\n");
+      canvas.push_raw(&out);
+    }
+  }
+}
+
+fn append_custom_icon_paths(
+  out: &mut String,
+  icon: &CustomIcon,
+  norm_scale: f64,
+  accent: &str,
+  soft_fill: &str,
+  indent: &str,
+) {
+  let inv = 1.0 / norm_scale.max(1e-3);
+  let sw_main = 1.8 * inv;
+  let sw_thin = 1.35 * inv;
+  let sw_soft = 1.6 * inv;
+  for p in &icon.paths {
+    match p.paint {
+      PathPaint::Stroke => {
+        out.push_str(&format!(
+          r#"{indent}<path d="{d}" fill="none" stroke="{accent}" stroke-width="{sw_main:.3}" stroke-linecap="round" stroke-linejoin="round"/>"#,
+          d = p.d,
+        ));
+      }
+      PathPaint::StrokeThin => {
+        out.push_str(&format!(
+          r#"{indent}<path d="{d}" fill="none" stroke="{accent}" stroke-width="{sw_thin:.3}" stroke-linecap="round" stroke-linejoin="round"/>"#,
+          d = p.d,
+        ));
+      }
+      PathPaint::Fill => {
+        out.push_str(&format!(
+          r#"{indent}<path d="{d}" fill="{accent}"/>"#,
+          d = p.d,
+        ));
+      }
+      PathPaint::SoftFillStroke => {
+        out.push_str(&format!(
+          r#"{indent}<path d="{d}" fill="{soft_fill}" stroke="{accent}" stroke-width="{sw_soft:.3}" stroke-linecap="round" stroke-linejoin="round"/>"#,
+          d = p.d,
+        ));
+      }
+    }
+    out.push('\n');
+  }
+}
+
 /// Looks up a built-in [`TechIcon`] by exact canonical lowercase identifier.
 #[must_use]
 pub fn lookup_icon(id: &str) -> Option<&'static TechIcon> {
@@ -1053,5 +1931,111 @@ diagram:
         assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
       }
     }
+  }
+
+  #[test]
+  fn custom_svg_icon_sanitizer_accepts_clean_svgs_and_rejects_unsafe_payloads() {
+    // 1. Clean Lucide-style stroke SVG (viewBox 0 0 24 24) + basic shapes + non-24 viewBox.
+    let stroke_svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 12h16M12 4v16"/><circle cx="12" cy="12" r="8"/></svg>"#;
+    let parsed = parse_svg_icon("acme-pay", stroke_svg).expect("parse clean stroke svg");
+    assert_eq!(parsed.id, "acme_pay");
+    assert_eq!(parsed.label, "Acme Pay");
+    assert_eq!(parsed.view_box, (0.0, 0.0, 24.0, 24.0));
+    assert_eq!(parsed.paths.len(), 2);
+    assert_eq!(parsed.paths[0].paint, PathPaint::Stroke);
+
+    // Non-square / 100×100 viewBox normalizes centered into 24×24.
+    let big_svg = r##"<svg viewBox="0 0 100 50"><rect x="10" y="5" width="80" height="40" rx="8" fill="#000"/></svg>"##;
+    let parsed_big = parse_svg_icon("brand_box", big_svg).expect("parse 100x50 svg");
+    let (tx, ty, scale) = parsed_big.normalize_transform();
+    assert!((scale - 0.24).abs() < 1e-4);
+    assert!(tx.abs() < 1e-4);
+    assert!((ty - 6.0).abs() < 1e-4);
+
+    // 2. Hard security rejections (script, foreignObject, onload, external href/image/use/URL).
+    let malicious = [
+      r#"<svg viewBox="0 0 24 24"><script>alert(1)</script><path d="M0 0h24"/></svg>"#,
+      r#"<svg viewBox="0 0 24 24"><foreignObject><div>x</div></foreignObject><path d="M0 0h24"/></svg>"#,
+      r#"<svg viewBox="0 0 24 24" onload="evil()"><path d="M0 0h24"/></svg>"#,
+      r#"<svg viewBox="0 0 24 24"><image href="https://evil.example/x.png"/></svg>"#,
+      r#"<svg viewBox="0 0 24 24"><use xlink:href="https://evil.example/sprite.svg#a"/></svg>"#,
+      r#"<svg viewBox="0 0 24 24"><path d="M0 0h24" onclick="alert(1)"/></svg>"#,
+      r#"<svg viewBox="0 0 24 24"><path d="M0 0; alert(1)"/></svg>"#,
+      r#"<svg viewBox="0 0 24 24"></svg>"#,
+    ];
+    for bad in malicious {
+      assert!(
+        parse_svg_icon("bad_icon", bad).is_err(),
+        "malicious or empty SVG must be rejected: {bad}"
+      );
+    }
+  }
+
+  #[cfg(all(feature = "bundled-fonts", not(target_arch = "wasm32")))]
+  #[test]
+  fn custom_icon_directory_renders_across_all_five_themes_with_zero_lint() {
+    use crate::ir::{Document, ThemePreset};
+    use crate::render::Engine;
+
+    let unique = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_nanos())
+      .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("specdraw-custom-icons-{unique}"));
+    fs::create_dir_all(&dir).expect("mkdir icons");
+    fs::write(
+      dir.join("acme-vault.svg"),
+      r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="currentColor"><rect x="4" y="6" width="24" height="20" rx="4"/><circle cx="16" cy="16" r="4"/></svg>"#,
+    )
+    .expect("write custom icon");
+
+    let mut engine = Engine::bundled()
+      .with_icon_dir(&dir)
+      .expect("load custom icon dir");
+    assert_eq!(engine.icons().len(), 1);
+    assert!(engine.icons().get("acme_vault").is_some());
+
+    let yaml = r#"
+version: "0.1"
+meta:
+  slug: "custom-icon-demo"
+  title: "Private Team Architecture"
+canvas:
+  width: 880
+diagram:
+  kind: "arch"
+  layers:
+    - id: "edge"
+      name: "API Layer"
+      tone: "blue"
+      nodes:
+        - { id: "api", title: "Rust Gateway", icon: "rust" }
+    - id: "core"
+      name: "Core Platform"
+      tone: "purple"
+      nodes:
+        - { id: "vault", title: "Acme Vault", subtitle: "Custom Team Icon", icon: "acme_vault" }
+  edges:
+    - { from: "api", to: "vault", kind: "main", label: "KMS" }
+"#;
+    let mut doc = Document::from_yaml(yaml).expect("parse doc");
+    // Without custom icons loaded, default validation must reject unknown `acme_vault`.
+    assert!(!doc.validate().ok);
+    // With custom icon dir loaded on Engine, validation & all 5 themes must pass cleanly.
+    assert!(engine.validate(&doc).ok);
+    for preset in ThemePreset::ALL {
+      doc.theme.preset = preset;
+      let rendered = engine.render(&doc).expect("render with custom icon");
+      assert!(
+        rendered.report.ok && rendered.report.warning_count == 0,
+        "custom icon failed under {:?}: {:?}",
+        preset,
+        rendered.report.diagnostics
+      );
+      assert!(rendered.svg.contains(r#"data-icon="acme_vault""#));
+      assert!(!rendered.svg.contains("<foreignObject"));
+    }
+
+    let _ = fs::remove_dir_all(&dir);
   }
 }

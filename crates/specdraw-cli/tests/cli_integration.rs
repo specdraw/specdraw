@@ -1610,3 +1610,123 @@ axum = "0.8"
 
   let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cli_icon_dir_and_specdraw_toml_render_custom_svg_icons_and_reject_unsafe_svgs() {
+  let tmp = std::env::temp_dir().join(format!("specdraw-cli-icon-dir-{}", std::process::id()));
+  let _ = fs::remove_dir_all(&tmp);
+  let repo = tmp.join("repo");
+  let icons_dir = repo.join("icons");
+  let bad_dir = tmp.join("bad-icons");
+  let out_dir = tmp.join("out");
+  fs::create_dir_all(&icons_dir).expect("mkdir icons");
+  fs::create_dir_all(&bad_dir).expect("mkdir bad icons");
+  fs::create_dir_all(repo.join(".git")).expect("mkdir .git");
+
+  fs::write(
+    icons_dir.join("acme-kms.svg"),
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>"#,
+  )
+  .expect("write clean custom icon");
+  fs::write(
+    bad_dir.join("evil.svg"),
+    r#"<svg viewBox="0 0 24 24"><script>alert(1)</script><path d="M0 0h24"/></svg>"#,
+  )
+  .expect("write malicious svg");
+
+  let diag_path = repo.join("platform.specdraw.yaml");
+  fs::write(
+    &diag_path,
+    r#"version: "0.1"
+meta:
+  slug: "team-kms"
+  title: "Team KMS Architecture"
+canvas:
+  width: 880
+diagram:
+  kind: "arch"
+  layers:
+    - id: "edge"
+      name: "Edge API"
+      tone: "blue"
+      nodes:
+        - { id: "gw", title: "API Gateway", icon: "rust" }
+    - id: "sec"
+      name: "Security"
+      tone: "purple"
+      nodes:
+        - { id: "kms", title: "Acme KMS", subtitle: "Hardware HSM", icon: "acme_kms" }
+  edges:
+    - { from: "gw", to: "kms", kind: "main", label: "mTLS" }
+"#,
+  )
+  .expect("write diag");
+
+  // 1. Without --icon-dir or specdraw.toml, unknown custom icon fails validation.
+  let no_icons = Command::new(BIN)
+    .args(["validate", &diag_path.display().to_string(), "--no-config"])
+    .output()
+    .expect("run validate without icons");
+  assert!(!no_icons.status.success());
+
+  // 2. Malicious SVG directory fails fast with security error.
+  let evil = Command::new(BIN)
+    .args([
+      "validate",
+      &diag_path.display().to_string(),
+      "--icon-dir",
+      &bad_dir.display().to_string(),
+      "--no-config",
+    ])
+    .output()
+    .expect("run validate evil icons");
+  assert!(!evil.status.success());
+  assert!(String::from_utf8_lossy(&evil.stderr).contains("<script>"));
+
+  // 3. Explicit --icon-dir passes --strict validate and renders SVG + PNG across themes.
+  let ok_val = Command::new(BIN)
+    .args([
+      "validate",
+      &diag_path.display().to_string(),
+      "--icon-dir",
+      &icons_dir.display().to_string(),
+      "--strict",
+      "--no-config",
+    ])
+    .output()
+    .expect("run validate with --icon-dir");
+  assert!(
+    ok_val.status.success(),
+    "validate --icon-dir failed: stdout={} stderr={}",
+    String::from_utf8_lossy(&ok_val.stdout),
+    String::from_utf8_lossy(&ok_val.stderr)
+  );
+
+  // 4. Auto-discovered `specdraw.toml` `icon_dir = "icons"` works without CLI flag.
+  fs::write(repo.join("specdraw.toml"), "icon_dir = \"icons\"\n").expect("write specdraw.toml");
+  let ok_render = Command::new(BIN)
+    .args([
+      "render",
+      &diag_path.display().to_string(),
+      "--out-dir",
+      &out_dir.display().to_string(),
+      "--formats",
+      "svg,png",
+      "--themes",
+      "all",
+    ])
+    .output()
+    .expect("run render via specdraw.toml icon_dir");
+  assert!(
+    ok_render.status.success(),
+    "render with specdraw.toml icon_dir failed: stdout={} stderr={}",
+    String::from_utf8_lossy(&ok_render.stdout),
+    String::from_utf8_lossy(&ok_render.stderr)
+  );
+  let dark_svg = fs::read_to_string(out_dir.join("team-kms.dark.svg")).expect("read dark svg");
+  assert!(dark_svg.contains(r#"data-icon="acme_kms""#));
+  assert!(!dark_svg.contains("<foreignObject"));
+  assert!(out_dir.join("team-kms.light.png").exists());
+
+  let _ = fs::remove_dir_all(&tmp);
+}

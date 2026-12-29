@@ -3004,3 +3004,100 @@ fn s18_1_studio_sets_and_undoes_tech_icons_across_arch_flow_c4() {
   assert!(ws_c4.undo().expect("undo c4 icon").is_some());
   assert!(!ws_c4.rendered.svg.contains(r#"data-icon="postgres""#));
 }
+
+#[test]
+fn s25_3_studio_loads_custom_svg_icon_dir_rejects_unsafe_and_supports_specdraw_toml() {
+  let nanos = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .expect("clock")
+    .as_nanos();
+  let root = std::env::temp_dir().join(format!("specdraw-studio-icons-{nanos}"));
+  let good_dir = root.join("icons");
+  let bad_dir = root.join("bad-icons");
+  fs::create_dir_all(&good_dir).expect("mkdir icons");
+  fs::create_dir_all(&bad_dir).expect("mkdir bad-icons");
+
+  fs::write(
+    good_dir.join("acme-bus.svg"),
+    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="4" y="6" width="24" height="20" rx="3" fill="none" stroke="#111" stroke-width="2"/><circle cx="16" cy="16" r="4" fill="#111"/></svg>"##,
+  )
+  .expect("write clean svg");
+  fs::write(
+    bad_dir.join("evil.svg"),
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><script>alert(1)</script><path d="M2 2 L22 22"/></svg>"#,
+  )
+  .expect("write evil svg");
+
+  // 1. Load clean custom icon directory, assign icon to Arch node, switch themes, and Undo.
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+  let count = ws
+    .set_custom_icon_dir(Some(&good_dir))
+    .expect("load custom icon dir");
+  assert_eq!(count, 1);
+  assert_eq!(ws.icon_registry().len(), 1);
+  let first_id = match &ws.doc.diagram {
+    Diagram::Arch(a) => a.layers[0].nodes[0].id.clone(),
+    _ => panic!("expected arch"),
+  };
+  assert!(
+    ws.set_node_icon(&first_id, Some("acme_bus"))
+      .expect("set custom icon")
+  );
+  assert!(ws.rendered.svg.contains(r#"data-icon="acme_bus""#));
+  assert!(ws.rendered.svg.contains("scale(0.7500)"));
+  assert!(!ws.rendered.svg.contains("<foreignObject"));
+  for preset in ThemePreset::ALL {
+    ws.set_theme_preset(preset).expect("switch theme");
+    assert!(ws.rendered.svg.contains(r#"data-icon="acme_bus""#));
+  }
+
+  // 2. Rejecting an unsafe SVG directory must preserve the previously loaded valid icons.
+  let bad_err = ws
+    .set_custom_icon_dir(Some(&bad_dir))
+    .expect_err("unsafe svg dir must fail");
+  assert!(bad_err.contains("<script>"), "unexpected err: {bad_err}");
+  assert_eq!(ws.icon_registry().len(), 1);
+  assert_eq!(ws.effective_icon_dir().as_deref(), Some(good_dir.as_path()));
+
+  assert!(ws.undo().expect("undo theme").is_some());
+
+  // 3. Auto-load `icon_dir` via `specdraw.toml` when opening a diagram file from disk.
+  fs::write(root.join("specdraw.toml"), "icon_dir = \"icons\"\n").expect("write specdraw.toml");
+  let yaml_path = root.join("custom-icon.specdraw.yaml");
+  fs::write(
+    &yaml_path,
+    r#"version: "0.1"
+meta:
+  slug: "studio-custom-icons"
+  title: "Studio Custom Icons"
+canvas:
+  width: 880
+diagram:
+  kind: "arch"
+  layers:
+    - id: "ingress"
+      name: "Ingress"
+      tone: "blue"
+      nodes:
+        - { id: "bus", title: "Acme Bus", shape: "card", icon: "acme_bus" }
+    - id: "data"
+      name: "Storage"
+      tone: "purple"
+      nodes:
+        - { id: "db", title: "Primary DB", shape: "card", icon: "postgres" }
+  edges:
+    - { from: "bus", to: "db", label: "persist", kind: "main" }
+"#,
+  )
+  .expect("write yaml");
+  let ws_file = StudioWorkspace::from_file(&yaml_path).expect("open file with specdraw.toml");
+  assert_eq!(ws_file.icon_registry().len(), 1);
+  assert!(
+    ws_file.rendered.report.ok,
+    "unexpected lint report: {:?}",
+    ws_file.rendered.report
+  );
+  assert!(ws_file.rendered.svg.contains(r#"data-icon="acme_bus""#));
+
+  let _ = fs::remove_dir_all(&root);
+}

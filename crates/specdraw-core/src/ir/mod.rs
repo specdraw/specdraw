@@ -25,7 +25,9 @@ pub use syntax::{
   syntax_error_diagnostic, syntax_error_from_message, syntax_error_report,
   syntax_error_report_from_message,
 };
-pub use validate::{ResolvedOverrides, resolve_overrides, validate_document};
+pub use validate::{
+  ResolvedOverrides, resolve_overrides, validate_document, validate_document_with_icons,
+};
 
 /// Errors produced while parsing, serializing, or exporting IR documents.
 #[derive(Debug, Error)]
@@ -116,6 +118,15 @@ impl Document {
   #[must_use]
   pub fn validate(&self) -> ValidationReport {
     validate_document(self)
+  }
+
+  /// Runs full structural validation against both built-in and custom loaded SVG icons.
+  #[must_use]
+  pub fn validate_with_icons(
+    &self,
+    custom_icons: &crate::render::icons::CustomIconRegistry,
+  ) -> ValidationReport {
+    validate_document_with_icons(self, custom_icons)
   }
 
   /// Resolves active overrides against the current diagram topology and emits

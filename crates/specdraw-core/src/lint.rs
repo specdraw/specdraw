@@ -11,7 +11,8 @@ use std::collections::{HashMap, HashSet};
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use crate::geometry::{Point, Rect, segment_intersects_rect_interior, segments_properly_cross};
 use crate::ir::validate::collect_rendered_texts;
-use crate::ir::{Document, validate_document};
+use crate::ir::{Document, validate_document_with_icons};
+use crate::render::icons::CustomIconRegistry;
 use crate::text::TextEngine;
 
 /// Text measurement check for Gate 1 (`TEXT_OVERFLOW`).
@@ -89,19 +90,20 @@ pub struct LintScene {
 /// Runs IR structural validation + all 8 deterministic geometric quality gates.
 #[must_use]
 pub fn lint_scene(doc: &Document, scene: &LintScene) -> ValidationReport {
-  lint_scene_with_extra(doc, scene, Vec::new())
+  lint_scene_with_extra_and_icons(doc, scene, Vec::new(), &CustomIconRegistry::default())
 }
 
 /// Runs IR validation, all geometric lint gates, and appends engine-level diagnostics
-/// such as [`DiagnosticCode::MissingGlyph`].
+/// such as [`DiagnosticCode::MissingGlyph`], recognizing custom SVG icons loaded in `custom_icons`.
 #[must_use]
-pub(crate) fn lint_scene_with_extra(
+pub(crate) fn lint_scene_with_extra_and_icons(
   doc: &Document,
   scene: &LintScene,
   extra: Vec<Diagnostic>,
+  custom_icons: &CustomIconRegistry,
 ) -> ValidationReport {
   // Start with IR structural checks (includes Gate 6 FORBIDDEN_TOKEN & ORPHAN_OVERRIDE).
-  let mut report = validate_document(doc);
+  let mut report = validate_document_with_icons(doc, custom_icons);
   let summary = report.summary.take();
   let mut diagnostics = report.diagnostics;
   diagnostics.extend(extra);

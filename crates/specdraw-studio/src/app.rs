@@ -97,6 +97,9 @@ pub fn StudioApp(#[props(default)] config: StudioLaunchConfig) -> Element {
   });
   let prefs_store_sig = use_signal(move || prefs_store_path);
   let custom_font_css = use_signal(move || {
+    if let Some(icon_dir) = editor_prefs.peek().custom_icon_dir_path() {
+      let _ = workspace.write().set_custom_icon_dir(Some(&icon_dir));
+    }
     if let Some(font_dir) = editor_prefs.peek().custom_font_dir_path()
       && workspace
         .write()

@@ -46,16 +46,25 @@ use crate::templates::starter_content;
 pub(crate) const MIN_EXPORT_SCALE: f32 = 0.25;
 pub(crate) const MAX_EXPORT_SCALE: f32 = 8.0;
 
-pub(crate) fn build_engine(font_dir: Option<&Path>) -> Result<Engine, String> {
-  match font_dir {
-    None => Ok(Engine::bundled()),
+pub(crate) fn build_engine(
+  font_dir: Option<&Path>,
+  icon_dir: Option<&Path>,
+) -> Result<Engine, String> {
+  let mut engine = match font_dir {
+    None => Engine::bundled(),
     Some(dir) => {
       let bundle = FontBundle::bundled()
         .with_dir(dir)
         .map_err(|e| format!("failed loading --font-dir: {e}"))?;
-      Ok(Engine::from_bundle(bundle))
+      Engine::from_bundle(bundle)
     }
+  };
+  if let Some(idir) = icon_dir {
+    engine = engine
+      .with_icon_dir(idir)
+      .map_err(|e| format!("failed loading --icon-dir: {e}"))?;
   }
+  Ok(engine)
 }
 
 pub(crate) fn load_project_config(
@@ -83,13 +92,15 @@ pub(crate) fn load_project_config(
 
 pub(crate) fn build_engine_with_config(
   cli_font_dir: Option<&Path>,
+  cli_icon_dir: Option<&Path>,
   loaded: Option<&LoadedProjectConfig>,
 ) -> Result<Engine, String> {
   if let Some(cfg) = loaded {
     let bundle = cfg.build_font_bundle(cli_font_dir)?;
-    Ok(Engine::from_bundle(bundle))
+    let icons = cfg.build_icon_registry(cli_icon_dir)?;
+    Ok(Engine::from_bundle(bundle).with_icons(icons))
   } else {
-    build_engine(cli_font_dir)
+    build_engine(cli_font_dir, cli_icon_dir)
   }
 }
 
@@ -259,6 +270,7 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   let mut enhance = false;
   let mut as_arch = false;
   let mut font_dir: Option<PathBuf> = None;
+  let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
   let mut no_config = false;
 
@@ -267,7 +279,7 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql] [--to auto|arch|c4|sequence|er|class] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
+          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql] [--to auto|arch|c4|sequence|er|class] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -329,6 +341,12 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
           args.get(i).ok_or("--font-dir requires a directory path")?,
         ));
       }
+      "--icon-dir" => {
+        i += 1;
+        icon_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--icon-dir requires a directory path")?,
+        ));
+      }
       "--config" => {
         i += 1;
         config_path = Some(PathBuf::from(
@@ -382,7 +400,11 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   };
   let imported = import_source(&raw, &opts).map_err(|e| e.to_string())?;
 
-  let mut engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
+  let mut engine = build_engine_with_config(
+    font_dir.as_deref(),
+    icon_dir.as_deref(),
+    project_cfg.as_ref(),
+  )?;
   let report = engine.validate(&imported.document);
 
   let serialized = if as_json {
@@ -661,6 +683,7 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   let mut in_place = false;
   let mut dry_run = false;
   let mut font_dir: Option<PathBuf> = None;
+  let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
   let mut no_config = false;
 
@@ -669,7 +692,7 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw validate <INPUT.specdraw.yaml|->... [--font-dir DIR] [--config PATH|--no-config] [--json] [--strict|--no-strict] [--fix [--in-place|-i | --dry-run]]"
+          "Usage: specdraw validate <INPUT.specdraw.yaml|->... [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--json] [--strict|--no-strict] [--fix [--in-place|-i | --dry-run]]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -677,6 +700,12 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
         font_dir = Some(PathBuf::from(
           args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
+      }
+      "--icon-dir" => {
+        i += 1;
+        icon_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--icon-dir requires a directory path")?,
         ));
       }
       "--config" => {
@@ -724,7 +753,11 @@ fn cmd_validate(args: &[String]) -> Result<ExitCode, String> {
   let strict = strict
     .or_else(|| project_cfg.as_ref().and_then(|c| c.config.strict))
     .unwrap_or(false);
-  let mut engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
+  let mut engine = build_engine_with_config(
+    font_dir.as_deref(),
+    icon_dir.as_deref(),
+    project_cfg.as_ref(),
+  )?;
 
   if inputs.len() == 1 {
     let input_arg = &inputs[0];
@@ -906,6 +939,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   let mut scale: Option<f32> = None;
   let mut to_stdout = false;
   let mut font_dir: Option<PathBuf> = None;
+  let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
   let mut no_config = false;
 
@@ -914,7 +948,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--font-dir DIR] [--config PATH|--no-config] [--stdout]"
+          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--stdout]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -922,6 +956,12 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
         font_dir = Some(PathBuf::from(
           args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
+      }
+      "--icon-dir" => {
+        i += 1;
+        icon_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--icon-dir requires a directory path")?,
         ));
       }
       "--config" => {
@@ -1034,7 +1074,11 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
   }
 
-  let mut engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
+  let mut engine = build_engine_with_config(
+    font_dir.as_deref(),
+    icon_dir.as_deref(),
+    project_cfg.as_ref(),
+  )?;
   let target = RenderTarget::from_outputs(want_svg || want_pptx, want_png || want_pdf);
 
   if inputs.len() == 1 {
@@ -1056,7 +1100,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
       cfg.config.apply_to_document(&mut doc, Some(&raw));
     }
 
-    let ir_report = doc.validate();
+    let ir_report = doc.validate_with_icons(engine.icons());
     if !ir_report.ok {
       let encoded = serde_json::to_string_pretty(&ir_report).map_err(|e| e.to_string())?;
       if to_stdout {
@@ -1149,7 +1193,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     if let Some(cfg) = project_cfg.as_ref() {
       cfg.config.apply_to_document(&mut doc, Some(&raw));
     }
-    let ir_report = doc.validate();
+    let ir_report = doc.validate_with_icons(engine.icons());
     if !ir_report.ok {
       all_ok = false;
       file_entries.push(json!({
@@ -1467,19 +1511,28 @@ fn read_input(path_arg: &str) -> Result<String, String> {
 
 fn cmd_mcp(args: &[String]) -> Result<ExitCode, String> {
   let mut font_dir: Option<PathBuf> = None;
+  let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
   let mut no_config = false;
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
-        println!("Usage: specdraw mcp [--font-dir DIR] [--config PATH|--no-config]");
+        println!(
+          "Usage: specdraw mcp [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config]"
+        );
         return Ok(ExitCode::SUCCESS);
       }
       "--font-dir" => {
         i += 1;
         font_dir = Some(PathBuf::from(
           args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
+      }
+      "--icon-dir" => {
+        i += 1;
+        icon_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--icon-dir requires a directory path")?,
         ));
       }
       "--config" => {
@@ -1495,7 +1548,11 @@ fn cmd_mcp(args: &[String]) -> Result<ExitCode, String> {
   }
 
   let project_cfg = load_project_config(config_path.as_deref(), no_config, None)?;
-  let engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
+  let engine = build_engine_with_config(
+    font_dir.as_deref(),
+    icon_dir.as_deref(),
+    project_cfg.as_ref(),
+  )?;
   let stdin = io::stdin();
   let stdout = io::stdout();
   mcp::serve_stdio_with_engine(stdin.lock(), stdout.lock(), engine)?;
@@ -1539,6 +1596,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
   let mut render_svg_dir: Option<PathBuf> = None;
   let mut theme_override: Option<ThemePreset> = None;
   let mut font_dir: Option<PathBuf> = None;
+  let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
   let mut no_config = false;
   let mut out_format = DiffOutputFormat::Text;
@@ -1550,7 +1608,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql] [--to auto|arch|c4|sequence|er|class] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
+          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql] [--to auto|arch|c4|sequence|er|class] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1575,6 +1633,12 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
         font_dir = Some(PathBuf::from(
           args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
+      }
+      "--icon-dir" => {
+        i += 1;
+        icon_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--icon-dir requires a directory path")?,
         ));
       }
       "--config" => {
@@ -1667,7 +1731,11 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
       theme: effective_theme,
     };
     let report = run_git_diff(&git_opts, || {
-      build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())
+      build_engine_with_config(
+        font_dir.as_deref(),
+        icon_dir.as_deref(),
+        project_cfg.as_ref(),
+      )
     })?;
 
     match out_format {
@@ -1722,7 +1790,11 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
 
   let mut svg_meta: Option<serde_json::Value> = None;
   if let Some(svg_path) = &render_svg_path {
-    let mut engine = build_engine_with_config(font_dir.as_deref(), project_cfg.as_ref())?;
+    let mut engine = build_engine_with_config(
+      font_dir.as_deref(),
+      icon_dir.as_deref(),
+      project_cfg.as_ref(),
+    )?;
     let rendered = render_diff_svg(&mut engine, &new_doc, &diff, effective_theme)
       .map_err(|e| format!("failed rendering diff SVG: {e}"))?;
     if let Some(parent) = svg_path.parent()

@@ -224,6 +224,8 @@ pub struct StudioPreferences {
   pub mermaid_auto_enhance: bool,
   /// Optional external `.ttf` / `.otf` / `.ttc` font directory for diagram text fallback.
   pub custom_font_dir: String,
+  /// Optional external `.svg` icon directory for team/brand architecture icons.
+  pub custom_icon_dir: String,
 
   // Export defaults
   pub default_png_scale: u8,
@@ -243,6 +245,7 @@ impl Default for StudioPreferences {
       default_flow_mode: FlowPreviewMode::Hover,
       mermaid_auto_enhance: false,
       custom_font_dir: String::new(),
+      custom_icon_dir: String::new(),
       default_png_scale: DEFAULT_PNG_SCALE,
       default_export_themes: ExportThemeMode::Both,
     }
@@ -258,6 +261,7 @@ impl StudioPreferences {
       .clamp(MIN_CODE_FONT_SIZE_PX, MAX_CODE_FONT_SIZE_PX);
     self.custom_font_family = sanitize_custom_font_input(&self.custom_font_family);
     self.custom_font_dir = self.custom_font_dir.trim().to_owned();
+    self.custom_icon_dir = self.custom_icon_dir.trim().to_owned();
     self.default_png_scale = self.default_png_scale.clamp(MIN_PNG_SCALE, MAX_PNG_SCALE);
     self
   }
@@ -266,6 +270,17 @@ impl StudioPreferences {
   #[must_use]
   pub fn custom_font_dir_path(&self) -> Option<PathBuf> {
     let trimmed = self.custom_font_dir.trim();
+    if trimmed.is_empty() {
+      None
+    } else {
+      Some(PathBuf::from(trimmed))
+    }
+  }
+
+  /// Returns the trimmed custom SVG icon directory path when configured.
+  #[must_use]
+  pub fn custom_icon_dir_path(&self) -> Option<PathBuf> {
+    let trimmed = self.custom_icon_dir.trim();
     if trimmed.is_empty() {
       None
     } else {
@@ -697,6 +712,7 @@ mod tests {
       default_flow_mode: FlowPreviewMode::Auto,
       mermaid_auto_enhance: true,
       custom_font_dir: "/opt/fonts".to_owned(),
+      custom_icon_dir: "/opt/icons".to_owned(),
       default_png_scale: 3,
       default_export_themes: ExportThemeMode::All,
     };

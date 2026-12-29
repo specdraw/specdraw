@@ -41,6 +41,7 @@ struct WatchConfig {
   inputs: Vec<String>,
   out_dir: Option<PathBuf>,
   font_dir: Option<PathBuf>,
+  icon_dir: Option<PathBuf>,
   config_path: Option<PathBuf>,
   no_config: bool,
   stem_override: Option<String>,
@@ -112,7 +113,11 @@ pub(crate) fn cmd_watch(args: &[String]) -> Result<ExitCode, String> {
     .or_else(|| project_cfg.as_ref().and_then(|c| c.config.strict))
     .unwrap_or(false);
 
-  let mut engine = build_engine_with_config(raw_cfg.font_dir.as_deref(), project_cfg.as_ref())?;
+  let mut engine = build_engine_with_config(
+    raw_cfg.font_dir.as_deref(),
+    raw_cfg.icon_dir.as_deref(),
+    project_cfg.as_ref(),
+  )?;
   let cfg = ResolvedWatchConfig {
     input_count: raw_cfg.inputs.len(),
     out_dir,
@@ -242,6 +247,7 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
   let mut inputs: Vec<String> = Vec::new();
   let mut out_dir: Option<PathBuf> = None;
   let mut font_dir: Option<PathBuf> = None;
+  let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
   let mut no_config = false;
   let mut stem_override: Option<String> = None;
@@ -257,7 +263,7 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw watch <INPUT>... [--out-dir DIR] [--font-dir DIR] [--config PATH|--no-config] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--debounce-ms 10..=10000] [--strict|--no-strict] [--json]"
+          "Usage: specdraw watch <INPUT>... [--out-dir DIR] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--debounce-ms 10..=10000] [--strict|--no-strict] [--json]"
         );
         return Ok(None);
       }
@@ -271,6 +277,12 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
         i += 1;
         font_dir = Some(PathBuf::from(
           args.get(i).ok_or("--font-dir requires a directory path")?,
+        ));
+      }
+      "--icon-dir" => {
+        i += 1;
+        icon_dir = Some(PathBuf::from(
+          args.get(i).ok_or("--icon-dir requires a directory path")?,
         ));
       }
       "--config" => {
@@ -345,6 +357,7 @@ fn parse_watch_args(args: &[String]) -> Result<Option<WatchConfig>, String> {
     inputs,
     out_dir,
     font_dir,
+    icon_dir,
     config_path,
     no_config,
     stem_override,
@@ -470,7 +483,7 @@ fn render_watched_target(
     pcfg.config.apply_to_document(&mut doc, Some(&raw));
   }
 
-  let ir_report = doc.validate();
+  let ir_report = doc.validate_with_icons(engine.icons());
   if !ir_report.ok || (cfg.strict && ir_report.warning_count > 0) {
     return json!({
       "event": "render",

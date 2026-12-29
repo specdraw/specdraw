@@ -1002,7 +1002,7 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     }
   };
 
-  let ir_report = doc.validate();
+  let ir_report = doc.validate_with_icons(engine.icons());
   if !ir_report.ok {
     let text = serde_json::to_string_pretty(&ir_report).unwrap_or_else(|_| "{}".into());
     return tool_text(id, text, true);

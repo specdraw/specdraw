@@ -2552,3 +2552,74 @@ diagram:
     "ZH command palette must match cmd:diff-disk and cmd:diff-git-head"
   );
 }
+
+#[test]
+fn s25_3_ssr_renders_custom_icon_dir_settings_and_picker_options_in_en_and_zh() {
+  let nanos = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .expect("clock")
+    .as_nanos();
+  let icon_dir = std::env::temp_dir().join(format!("specdraw-studio-ssr-icons-{nanos}"));
+  std::fs::create_dir_all(&icon_dir).expect("mkdir icon_dir");
+  std::fs::write(
+    icon_dir.join("acme-bus.svg"),
+    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 6 H20 V18 H4 Z" fill="none" stroke="#111"/></svg>"##,
+  )
+  .expect("write svg");
+
+  let arch_ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("arch");
+  let first_node = match &arch_ws.doc.diagram {
+    specdraw_core::ir::Diagram::Arch(a) => a.layers[0].nodes[0].id.clone(),
+    _ => panic!("expected arch"),
+  };
+
+  let en_html = render_with_config(StudioLaunchConfig {
+    initial_sample: BuiltInSample::Arch,
+    initial_selected: Some(EntitySelection {
+      id: first_node.clone(),
+      kind: EntityKind::Node,
+    }),
+    initial_settings_open: true,
+    initial_editor_prefs: Some(StudioPreferences {
+      locale: LocalePreference::En,
+      custom_icon_dir: icon_dir.to_string_lossy().into_owned(),
+      ..StudioPreferences::default()
+    }),
+    ..StudioLaunchConfig::default()
+  });
+  for token in [
+    r#"data-testid="input-settings-icon-dir""#,
+    r#"data-testid="btn-settings-apply-icon-dir""#,
+    r#"data-testid="btn-settings-clear-icon-dir""#,
+    "Custom SVG Icon Directory",
+    "[Custom] Acme Bus (acme_bus)",
+  ] {
+    assert!(
+      en_html.contains(token),
+      "EN SSR missing custom icon token `{token}`"
+    );
+  }
+
+  let zh_html = render_with_config(StudioLaunchConfig {
+    initial_sample: BuiltInSample::Arch,
+    initial_selected: Some(EntitySelection {
+      id: first_node,
+      kind: EntityKind::Node,
+    }),
+    initial_settings_open: true,
+    initial_editor_prefs: Some(StudioPreferences {
+      locale: LocalePreference::ZhCn,
+      custom_icon_dir: icon_dir.to_string_lossy().into_owned(),
+      ..StudioPreferences::default()
+    }),
+    ..StudioLaunchConfig::default()
+  });
+  for token in ["自定义 SVG 图标目录", "[自定义] Acme Bus (acme_bus)"] {
+    assert!(
+      zh_html.contains(token),
+      "ZH SSR missing custom icon token `{token}`"
+    );
+  }
+
+  let _ = std::fs::remove_dir_all(&icon_dir);
+}

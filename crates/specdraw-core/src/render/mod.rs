@@ -16,9 +16,10 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use crate::diagnostics::ValidationReport;
-use crate::ir::{Diagram, Document, validate_document};
+use crate::ir::{Diagram, Document, validate_document_with_icons};
 use crate::layout;
-use crate::lint::{LintScene, check_missing_glyphs, lint_scene_with_extra};
+use crate::lint::{LintScene, check_missing_glyphs, lint_scene_with_extra_and_icons};
+use crate::render::icons::CustomIconRegistry;
 use crate::text::{FontBundle, TextEngine};
 use crate::theme::ResolvedTheme;
 
@@ -97,6 +98,7 @@ pub struct RenderedDiagram {
 pub struct Engine {
   bundle: FontBundle,
   text: TextEngine,
+  icons: CustomIconRegistry,
   #[cfg(any(feature = "export-raster", feature = "export-pdf"))]
   usvg_fontdb: Arc<resvg::usvg::fontdb::Database>,
 }
@@ -118,9 +120,35 @@ impl Engine {
     Self {
       bundle,
       text,
+      icons: CustomIconRegistry::default(),
       #[cfg(any(feature = "export-raster", feature = "export-pdf"))]
       usvg_fontdb,
     }
+  }
+
+  /// Attaches a sanitized [`CustomIconRegistry`] to this engine.
+  #[must_use]
+  pub fn with_icons(mut self, icons: CustomIconRegistry) -> Self {
+    self.icons = icons;
+    self
+  }
+
+  /// Replaces the active [`CustomIconRegistry`] in place.
+  pub fn set_icons(&mut self, icons: CustomIconRegistry) {
+    self.icons = icons;
+  }
+
+  /// Loads sanitized custom `.svg` icons from `dir` into this engine.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn with_icon_dir(mut self, dir: &std::path::Path) -> Result<Self, String> {
+    self.icons = CustomIconRegistry::load_dir(dir)?;
+    Ok(self)
+  }
+
+  /// Returns the active [`CustomIconRegistry`].
+  #[must_use]
+  pub fn icons(&self) -> &CustomIconRegistry {
+    &self.icons
   }
 
   /// Returns the underlying [`FontBundle`].
@@ -134,7 +162,7 @@ impl Engine {
   /// Skips SVG serialization (`RenderTarget::LintOnly`) for minimal latency.
   #[must_use]
   pub fn validate(&mut self, doc: &Document) -> ValidationReport {
-    let mut ir_report = validate_document(doc);
+    let mut ir_report = validate_document_with_icons(doc, &self.icons);
     if !ir_report.ok {
       let missing = check_missing_glyphs(doc, &mut self.text);
       if !missing.is_empty() {
@@ -170,18 +198,30 @@ impl Engine {
     let overrides = doc.resolve_overrides();
 
     let (svg, svg_usvg, scene) = match &doc.diagram {
-      Diagram::Arch(arch) => {
-        layout::arch::render_arch(doc, arch, &theme, &overrides, &mut self.text, target)
-      }
+      Diagram::Arch(arch) => layout::arch::render_arch(
+        doc,
+        arch,
+        &theme,
+        &overrides,
+        &mut self.text,
+        &self.icons,
+        target,
+      ),
       Diagram::Mindmap(mindmap) => {
         layout::mindmap::render_mindmap(doc, mindmap, &theme, &overrides, &mut self.text, target)
       }
       Diagram::Sequence(seq) => {
         layout::sequence::render_sequence(doc, seq, &theme, &overrides, &mut self.text, target)
       }
-      Diagram::Flowchart(flow) => {
-        layout::flowchart::render_flowchart(doc, flow, &theme, &overrides, &mut self.text, target)
-      }
+      Diagram::Flowchart(flow) => layout::flowchart::render_flowchart(
+        doc,
+        flow,
+        &theme,
+        &overrides,
+        &mut self.text,
+        &self.icons,
+        target,
+      ),
       Diagram::Class(class_diag) => {
         layout::class::render_class(doc, class_diag, &theme, &overrides, &mut self.text, target)
       }
@@ -189,9 +229,15 @@ impl Engine {
       Diagram::State(state_diag) => {
         layout::state::render_state(doc, state_diag, &theme, &overrides, &mut self.text, target)
       }
-      Diagram::C4(c4_diag) => {
-        layout::c4::render_c4(doc, c4_diag, &theme, &overrides, &mut self.text, target)
-      }
+      Diagram::C4(c4_diag) => layout::c4::render_c4(
+        doc,
+        c4_diag,
+        &theme,
+        &overrides,
+        &mut self.text,
+        &self.icons,
+        target,
+      ),
       Diagram::Gantt(gantt_diag) => {
         layout::gantt::render_gantt(doc, gantt_diag, &theme, &overrides, &mut self.text, target)
       }
@@ -200,7 +246,7 @@ impl Engine {
     let width = scene.canvas_width;
     let height = scene.canvas_height;
     let missing_glyphs = check_missing_glyphs(doc, &mut self.text);
-    let report = lint_scene_with_extra(doc, &scene, missing_glyphs);
+    let report = lint_scene_with_extra_and_icons(doc, &scene, missing_glyphs, &self.icons);
 
     Ok(RenderedDiagram {
       svg,

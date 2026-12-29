@@ -68,6 +68,7 @@ pub fn render_flowchart(
   theme: &ResolvedTheme,
   overrides: &ResolvedOverrides,
   text_engine: &mut TextEngine,
+  custom_icons: &icons::CustomIconRegistry,
   target: RenderTarget,
 ) -> (String, String, LintScene) {
   let padding = f64::from(doc.canvas.padding);
@@ -103,7 +104,11 @@ pub fn render_flowchart(
   let mut measured_nodes: Vec<(&FlowNode, f64, f64, ShapedText, Option<ShapedText>)> =
     Vec::with_capacity(flow.nodes.len());
   for node in &flow.nodes {
-    let has_icon = node.icon.as_deref().and_then(icons::lookup_icon).is_some();
+    let has_icon = node
+      .icon
+      .as_deref()
+      .and_then(|id| icons::resolve_icon(id, custom_icons))
+      .is_some();
     let (base_left, base_right) = flow_node_text_insets(node.shape, has_icon);
     let base_extra_w = base_left + base_right;
     let extra_h = match node.shape {
@@ -699,6 +704,7 @@ pub fn render_flowchart(
     &raw_nodes,
     &raw_groups,
     &routing.edges,
+    custom_icons,
   );
 
   // 7. Emit requested SVG mode(s) (`BrowserClean` and/or `UsvgExact`).
@@ -715,6 +721,7 @@ pub fn render_flowchart(
       &edge_visuals,
       theme,
       text_engine,
+      custom_icons,
       TextRenderMode::BrowserClean,
     )
   } else {
@@ -733,6 +740,7 @@ pub fn render_flowchart(
       &edge_visuals,
       theme,
       text_engine,
+      custom_icons,
       TextRenderMode::UsvgExact,
     )
   } else {
@@ -811,6 +819,7 @@ fn resolve_flow_node_tone(node: &FlowNode, groups: &HashMap<&str, &FlowGroup>) -
   Tone::Blue
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_lint_scene(
   canvas_width: u32,
   canvas_height: u32,
@@ -819,6 +828,7 @@ fn build_lint_scene(
   nodes: &[PlacedFlowNode<'_>],
   groups: &[PlacedFlowGroup<'_>],
   routed_edges: &[RoutedEdge],
+  custom_icons: &icons::CustomIconRegistry,
 ) -> LintScene {
   let mut text_checks = Vec::with_capacity(nodes.len());
   let mut lint_nodes = Vec::with_capacity(nodes.len());
@@ -828,7 +838,7 @@ fn build_lint_scene(
       .node
       .icon
       .as_deref()
-      .and_then(icons::lookup_icon)
+      .and_then(|id| icons::resolve_icon(id, custom_icons))
       .is_some();
     let content_h =
       pn.label_shaped.total_height + pn.sub_shaped.as_ref().map_or(0.0, |s| 3.0 + s.total_height);
@@ -917,6 +927,7 @@ fn emit_flowchart_svg(
   edge_visuals: &[EdgeVisual<'_>],
   theme: &ResolvedTheme,
   text_engine: &mut TextEngine,
+  custom_icons: &icons::CustomIconRegistry,
   mode: TextRenderMode,
 ) -> String {
   let mut canvas = SvgCanvas::new(
@@ -975,7 +986,7 @@ fn emit_flowchart_svg(
   // 2. Semantic flowchart nodes.
   canvas.push_raw("  <g class=\"flow-nodes\">\n");
   for pn in nodes {
-    render_flow_node(&mut canvas, pn, theme, mode);
+    render_flow_node(&mut canvas, pn, theme, custom_icons, mode);
   }
   canvas.push_raw("  </g>\n");
 
@@ -995,13 +1006,18 @@ fn render_flow_node(
   canvas: &mut SvgCanvas,
   pn: &PlacedFlowNode<'_>,
   theme: &ResolvedTheme,
+  custom_icons: &icons::CustomIconRegistry,
   mode: TextRenderMode,
 ) {
   let pal = theme.tone(pn.tone);
   let shadow = theme.card_shadow_attr();
   let r = pn.rect;
   let id_attr = xml_escape(&pn.node.id);
-  let tech_icon = pn.node.icon.as_deref().and_then(icons::lookup_icon);
+  let tech_icon = pn
+    .node
+    .icon
+    .as_deref()
+    .and_then(|id| icons::resolve_icon(id, custom_icons));
   let has_icon = tech_icon.is_some();
   canvas.push_raw(&format!(r#"    <g data-node="{id_attr}">"#));
   canvas.push_raw("\n");
@@ -1211,7 +1227,7 @@ fn render_flow_node(
       FlowShape::Gateway => r.center_y() + 1.0,
       _ => r.center_y(),
     };
-    icons::render_icon_medallion(canvas, icon, cx, cy, 24.0, 15.0, pal);
+    icons::render_icon_ref_medallion(canvas, icon, cx, cy, 24.0, 15.0, pal);
   }
 
   let title_h = f64::from(pn.label_shaped.total_height);

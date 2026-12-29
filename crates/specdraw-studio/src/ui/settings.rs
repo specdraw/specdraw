@@ -63,6 +63,8 @@ pub(crate) fn SettingsDialog() -> Element {
   let cur_editor_prefs = (ctx.editor_prefs)();
   let initial_font_dir = cur_editor_prefs.custom_font_dir.clone();
   let mut font_dir_draft = use_signal(move || initial_font_dir);
+  let initial_icon_dir = cur_editor_prefs.custom_icon_dir.clone();
+  let mut icon_dir_draft = use_signal(move || initial_icon_dir);
   let locale = cur_editor_prefs.effective_locale_with_system(ctx.system_locale);
   let recent_snapshot = (ctx.recent_files)();
   let prefs_path_display = ctx
@@ -473,6 +475,52 @@ pub(crate) fn SettingsDialog() -> Element {
                   }
                 }
               }
+              div {
+                class: "flex flex-col gap-1.5 pt-1",
+                label {
+                  class: "studio-settings-row-title",
+                  r#for: "settings-custom-icon-dir-input",
+                  {locale.t("Custom SVG Icon Directory", "自定义 SVG 图标目录")}
+                }
+                span {
+                  class: "studio-settings-row-desc",
+                  {locale.t("Optional folder containing sanitized .svg team/brand icons (normalized to 24×24 and theme-colored across all 5 themes; scripts/external links rejected).", "可选填写包含私有 .svg 图标的本地目录（自动安全清洗、归一化至 24×24 并适配全 5 套主题配色；拒绝脚本与外链）。")}
+                }
+                div {
+                  class: "flex items-center gap-1.5",
+                  Input {
+                    id: "settings-custom-icon-dir-input",
+                    value: icon_dir_draft(),
+                    placeholder: locale.t("/path/to/icons", "/path/to/icons").to_owned(),
+                    size: InputSize::Sm,
+                    "data-testid": "input-settings-icon-dir",
+                    "aria-label": locale.t("Custom SVG Icon Directory", "自定义 SVG 图标目录"),
+                    on_value_change: move |v: String| icon_dir_draft.set(v),
+                  }
+                  Button {
+                    variant: ButtonVariant::Outline,
+                    size: ButtonSize::Xs,
+                    "data-testid": "btn-settings-apply-icon-dir",
+                    onclick: move |_| {
+                      let next_dir = icon_dir_draft.peek().clone();
+                      ctx.apply_custom_icon_dir(next_dir);
+                    },
+                    {locale.t("Apply", "应用")}
+                  }
+                  if !cur_editor_prefs.custom_icon_dir.is_empty() {
+                    Button {
+                      variant: ButtonVariant::Ghost,
+                      size: ButtonSize::Xs,
+                      "data-testid": "btn-settings-clear-icon-dir",
+                      onclick: move |_| {
+                        icon_dir_draft.set(String::new());
+                        ctx.apply_custom_icon_dir(String::new());
+                      },
+                      {locale.t("Clear", "清空")}
+                    }
+                  }
+                }
+              }
             }
 
             // Group 4: Export & Data
@@ -606,6 +654,10 @@ pub(crate) fn SettingsDialog() -> Element {
                     if !cur_editor_prefs.custom_font_dir.is_empty() {
                       font_dir_draft.set(String::new());
                       ctx.apply_custom_font_dir(String::new());
+                    }
+                    if !cur_editor_prefs.custom_icon_dir.is_empty() {
+                      icon_dir_draft.set(String::new());
+                      ctx.apply_custom_icon_dir(String::new());
                     }
                     ctx.apply_editor_prefs(defaults.clone());
                     show_grid.set(defaults.show_grid);

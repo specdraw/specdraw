@@ -57,6 +57,8 @@ pub(super) fn NodeInspectorSection() -> Element {
     .cloned()
     .unwrap_or_default();
   let selected_node_semantics = ws_read.node_semantics(&sel.id);
+  let custom_icons: Vec<specdraw_core::render::icons::CustomIcon> =
+    ws_read.icon_registry().iter().cloned().collect();
   let connectable_nodes = ws_read.connectable_node_options();
   let selected_incident_edges = ws_read.incident_edges(&sel.id);
   drop(ws_read);
@@ -114,6 +116,7 @@ pub(super) fn NodeInspectorSection() -> Element {
                                           TechIconPicker {
                                             locale,
                                             current: icon,
+                                            custom_icons: custom_icons.clone(),
                                             on_change: move |next_icon: Option<String>| {
                                               if workspace
                                                 .write()
@@ -159,6 +162,7 @@ pub(super) fn NodeInspectorSection() -> Element {
                                           TechIconPicker {
                                             locale,
                                             current: icon,
+                                            custom_icons: custom_icons.clone(),
                                             on_change: move |next_icon: Option<String>| {
                                               if workspace
                                                 .write()
@@ -393,6 +397,7 @@ pub(super) fn NodeInspectorSection() -> Element {
                                           TechIconPicker {
                                             locale,
                                             current: icon,
+                                            custom_icons: custom_icons.clone(),
                                             on_change: move |next_icon: Option<String>| {
                                               if workspace
                                                 .write()
