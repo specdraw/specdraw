@@ -10,14 +10,14 @@ Designed with **zero GUI / Dioxus dependencies** and full `wasm32-unknown-unknow
 
 ```toml
 [dependencies]
-specdraw-core = "0.14"
+specdraw-core = "1.0"
 ```
 
 For minimal WASM or custom-font builds without PNG/PDF exporters, JSON Schema, or bundled fonts:
 
 ```toml
 [dependencies]
-specdraw-core = { version = "0.14", default-features = false }
+specdraw-core = { version = "1.0", default-features = false }
 ```
 
 ## Quick Example
@@ -71,7 +71,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **On-Demand Rendering Targets**: `Engine::render_with_target` (`RenderTarget::{LintOnly, BrowserOnly, UsvgOnly, Dual}`) skips unused SVG serialization during `validate` and live interactive previews
 - **Deterministic 9-Source Importers (`import::import_source`)**: Auto-detects (`--from auto`) and imports **Mermaid** (all 8 diagram kinds with `classDef`/`style`/`linkStyle`/v11 cloud shapes & `enhance`), **Kubernetes manifests** (multi-doc YAML/JSON/`List` → `arch` / `c4` grouped by namespace with auto icons), **Protobuf** (`.proto` → `class` / `er` / `sequence`), **GraphQL SDL** (`.graphql`/`.gql` → `class` / `er` / `sequence`), **Docker Compose** (`docker-compose.yml` / `compose.yaml` → `arch` / `c4` with automatic tech-stack icon matching), **Prisma Schema** (`schema.prisma` → `er` with Crow's-Foot cardinality & implicit M:N tables), **SQL DDL** (PostgreSQL / MySQL / SQLite → `er` with Crow's-Foot cardinality & join-table inference), **Cargo** (`cargo metadata` JSON & `Cargo.toml` → `arch` / `c4` with external tail folding), and **OpenAPI 3.x** (YAML/JSON → `arch` / `sequence`)
 - **Semantic & Contract-Level Architecture Diff (`diff::diff_documents`, `diff::augment_source_diff`, `diff::render_diff_svg`)**: Compares any two IR documents or external specs ignoring formatting whitespace and visual `overrides`, flags structural and contract-level breaking changes (removed K8s services/ports, OpenAPI endpoints, Protobuf RPCs/fields/tags, GraphQL fields/required inputs), and renders three-tone (`+ NEW` emerald / `~ MOD` amber / `- Removed` crimson) highlighted pure-SVG diff diagrams
-- **IR Validator 2.0 & Safe Auto-Fix**: Structured syntax diagnostics with exact `line`/`column`, `field_path`, and Damerau-Levenshtein `Did you mean` hints (`ir::syntax`), 6 AI semantic quality warnings (`DISCONNECTED_NODE`, `DUPLICATE_EDGE`, `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`, `PLACEHOLDER_TEXT`, `HIGH_EDGE_CROSSINGS`), compact topology `ValidationSummary`, and deterministic lossless `ir::fix_document`
+- **IR v1.0 Stable Contract & Idempotent Migration (`ir::migrate_document`, `ir::migrate_source`)**: Freezes all 9 diagram kinds and 21 `DiagnosticCode` wire names under `IR_VERSION = "1.0"`, preserves 100% zero-warning backward compatibility for legacy `0.1` documents throughout `1.x`, and keeps internal layout/routing/`usvg` details private (`pub(crate)`) for clean `1.x` SemVer guarantees
+- **IR Validator 2.0 & Safe Auto-Fix**: Structured syntax diagnostics with exact `line`/`column`, `field_path`, and Damerau-Levenshtein `Did you mean` hints (`ir::syntax_error_diagnostic`), 6 AI semantic quality warnings (`DISCONNECTED_NODE`, `DUPLICATE_EDGE`, `INCOMPLETE_DECISION`, `UNUSED_PARTICIPANT`, `PLACEHOLDER_TEXT`, `HIGH_EDGE_CROSSINGS`), compact topology `ValidationSummary`, and deterministic lossless `ir::fix_document`
 - **Inline Superscript / Subscript Typography (`^{sup}` / `_{sub}`)**: Zero-dependency inline script parsing rendered via exact `cosmic-text` scaled metrics and pure-SVG `<tspan>` baseline offsets (plus PowerPoint DrawingML `baseline="30000"` / `"-25000"`), with zero `<foreignObject>` and preserved backtick literals / `\^{` escapes
 - **Custom Font/Icon Directories & Project Config (`FontBundle::load_dir`, `CustomIconRegistry::load_dir`, `config::ProjectConfig`)**: Deterministically load external `.ttf`/`.otf`/`.ttc` fonts and sanitized `.svg` team icons, and discover `.git`-bounded `specdraw.toml` defaults (`font_dir`, `icon_dir`, theme/render/md policy) with `CLI > IR > specdraw.toml > built-in defaults` precedence
 - **Congestion-Aware Orthogonal Bus / Trunk & Outer-Corridor Routing**: High-fan-out (`>= 5`) and narrow-channel congested hubs automatically merge onto centered trunk rails, long multi-rank flowchart skip edges auto-select outer corridors, and axis-selective corridor attraction routes around interior traffic, backed by deterministic geometric baseline locks across 29 stress fixtures
@@ -82,4 +83,4 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - Crate source code is released under the [MIT License](LICENSE).
 - Optional bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC` GB2312 subset) are distributed under the SIL Open Font License 1.1 (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `assets/fonts/README.md`).
 
-Full documentation, IR v0.1 specification, AI Agent Skill, and Desktop Studio live at [github.com/specdraw/specdraw](https://github.com/specdraw/specdraw).
+Full documentation, frozen IR v1.0 specification, AI Agent Skill, and Desktop Studio live at [github.com/specdraw/specdraw](https://github.com/specdraw/specdraw).

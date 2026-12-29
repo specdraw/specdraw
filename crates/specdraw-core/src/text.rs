@@ -256,7 +256,7 @@ impl FontBundle {
 
 /// Font weight supported by the editorial typography scale.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum FontWeight {
+pub(crate) enum FontWeight {
   #[default]
   Regular,
   Bold,
@@ -274,7 +274,7 @@ impl FontWeight {
 
 /// Horizontal text alignment within a target box.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum TextAlign {
+pub(crate) enum TextAlign {
   #[default]
   Left,
   Center,
@@ -283,7 +283,7 @@ pub enum TextAlign {
 
 /// SVG `<tspan>` emission mode established by Spike 01.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum TextRenderMode {
+pub(crate) enum TextRenderMode {
   /// Public SVG & Desktop `WKWebView`: splits font runs into `<tspan font-family>`
   /// without hardcoded per-span `x` so browser fallback & text selection remain clean.
   #[default]
@@ -296,7 +296,7 @@ pub enum TextRenderMode {
 
 /// Style parameters for shaping a piece of text.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TextStyle {
+pub(crate) struct TextStyle {
   pub font_size: f32,
   pub line_height: f32,
   pub weight: FontWeight,
@@ -331,13 +331,13 @@ impl TextStyle {
 }
 
 /// Scale factor applied to inline superscript (`^{...}`) and subscript (`_{...}`) runs.
-pub const SCRIPT_FONT_SCALE: f32 = 0.72;
+pub(crate) const SCRIPT_FONT_SCALE: f32 = 0.72;
 /// Minimum rendered font size (px) for superscript/subscript runs to preserve legibility.
-pub const SCRIPT_MIN_FONT_SIZE: f32 = 7.5;
+pub(crate) const SCRIPT_MIN_FONT_SIZE: f32 = 7.5;
 /// Vertical baseline shift ratio (fraction of parent font size) for superscripts.
-pub const SUP_BASELINE_SHIFT_RATIO: f32 = -0.36;
+pub(crate) const SUP_BASELINE_SHIFT_RATIO: f32 = -0.36;
 /// Vertical baseline shift ratio (fraction of parent font size) for subscripts.
-pub const SUB_BASELINE_SHIFT_RATIO: f32 = 0.22;
+pub(crate) const SUB_BASELINE_SHIFT_RATIO: f32 = 0.22;
 
 const META_SCRIPT_NORMAL: usize = 0;
 const META_SCRIPT_SUP: usize = 1;
@@ -346,7 +346,7 @@ const META_MONO_BIT: usize = 4;
 
 /// Inline typographic script style for a shaped text run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum ScriptStyle {
+pub(crate) enum ScriptStyle {
   #[default]
   Normal,
   Sup,
@@ -363,6 +363,7 @@ impl ScriptStyle {
     }
   }
 
+  #[cfg(feature = "export-pptx")]
   #[must_use]
   pub fn parse_svg_attr(raw: &str) -> Self {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -394,7 +395,7 @@ impl ScriptStyle {
 
 /// Computes the scaled font size for an inline superscript or subscript run.
 #[must_use]
-pub fn script_font_size(base_font_size: f32) -> f32 {
+pub(crate) fn script_font_size(base_font_size: f32) -> f32 {
   (base_font_size * SCRIPT_FONT_SCALE)
     .max(SCRIPT_MIN_FONT_SIZE)
     .min(base_font_size)
@@ -403,7 +404,7 @@ pub fn script_font_size(base_font_size: f32) -> f32 {
 /// A contiguous text segment within one shaped line sharing a single resolved font family
 /// and inline script style.
 #[derive(Debug, Clone, PartialEq)]
-pub struct FontRun {
+pub(crate) struct FontRun {
   pub family: String,
   pub text: String,
   pub start_x: f32,
@@ -413,7 +414,7 @@ pub struct FontRun {
 
 /// A single laid-out visual line after wrapping and shaping.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ShapedLine {
+pub(crate) struct ShapedLine {
   pub text: String,
   pub runs: Vec<FontRun>,
   pub width: f32,
@@ -424,7 +425,7 @@ pub struct ShapedLine {
 
 /// Exact shaping result for a text block, used identically by layout, lint, and SVG renderers.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ShapedText {
+pub(crate) struct ShapedText {
   pub style: TextStyle,
   pub lines: Vec<ShapedLine>,
   pub max_line_width: f32,
@@ -433,12 +434,14 @@ pub struct ShapedText {
 
 impl ShapedText {
   /// Returns `true` if every laid-out line fits inside `max_width` (with 0.5px float tolerance).
+  #[cfg(test)]
   #[must_use]
   pub fn fits_width(&self, max_width: f32) -> bool {
     self.max_line_width <= max_width + 0.5
   }
 
   /// Returns positive horizontal overflow in pixels (`0.0` when fitting).
+  #[cfg(test)]
   #[must_use]
   pub fn overflow_px(&self, max_width: f32) -> f32 {
     (self.max_line_width - max_width).max(0.0)
@@ -532,7 +535,7 @@ impl ShapedText {
 }
 
 /// Stateful `cosmic-text` text measurement and shaping engine.
-pub struct TextEngine {
+pub(crate) struct TextEngine {
   font_system: FontSystem,
   face_family_map: HashMap<fontdb::ID, String>,
   sans_latin_family: String,
@@ -605,7 +608,7 @@ impl TextEngine {
   }
 
   /// Builds a `TextEngine` preloaded with the bundled SIL OFL 1.1 fonts.
-  #[cfg(feature = "bundled-fonts")]
+  #[cfg(all(test, feature = "bundled-fonts"))]
   #[must_use]
   pub fn bundled() -> Self {
     Self::from_bundle(&FontBundle::bundled())
@@ -1067,7 +1070,7 @@ fn push_font_run(
 /// Inline text span supporting backtick monospace (`` `code` ``) and
 /// curly-braced superscript/subscript (`^{sup}` / `_{sub}`) formatting.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StyledSpan<'a> {
+pub(crate) struct StyledSpan<'a> {
   pub text: Cow<'a, str>,
   pub is_mono: bool,
   pub script: ScriptStyle,
@@ -1100,7 +1103,7 @@ fn push_plain_styled<'a>(out: &mut Vec<StyledSpan<'a>>, slice: &'a str) {
 /// - `\^{` and `\_{` escape literal `^{` / `_{`; other backslashes remain untouched.
 /// - Empty `^{}` / `_{}`, unclosed braces, or braces crossing `\n` / `` ` `` stay literal.
 #[must_use]
-pub fn parse_inline_spans(input: &str) -> Vec<StyledSpan<'_>> {
+pub(crate) fn parse_inline_spans(input: &str) -> Vec<StyledSpan<'_>> {
   let mut spans = Vec::new();
   let bytes = input.as_bytes();
   let len = bytes.len();
@@ -1179,8 +1182,9 @@ pub fn parse_inline_spans(input: &str) -> Vec<StyledSpan<'_>> {
 }
 
 /// Inline text span parsed from markdown-style backticks (`` `code` ``).
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InlineSpan<'a> {
+pub(crate) struct InlineSpan<'a> {
   pub text: &'a str,
   pub is_mono: bool,
 }
@@ -1188,8 +1192,9 @@ pub struct InlineSpan<'a> {
 /// Splits text into alternating plain and inline-monospace segments delimited by `` `...` ``.
 ///
 /// Unmatched stray backticks or empty `` `` `` pairs are kept as plain text.
+#[cfg(test)]
 #[must_use]
-pub fn parse_inline_code_spans(input: &str) -> Vec<InlineSpan<'_>> {
+pub(crate) fn parse_inline_code_spans(input: &str) -> Vec<InlineSpan<'_>> {
   let mut spans = Vec::new();
   let mut rest = input;
 
@@ -1384,7 +1389,7 @@ fn is_supported_font_file(path: &Path) -> bool {
 
 /// Escapes XML special characters for safe SVG text and attribute interpolation.
 #[must_use]
-pub fn xml_escape(s: &str) -> String {
+pub(crate) fn xml_escape(s: &str) -> String {
   let mut out = String::with_capacity(s.len());
   for ch in s.chars() {
     match ch {

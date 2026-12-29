@@ -2,7 +2,7 @@
 //!
 //! Every diagram layout engine populates a [`LintScene`] describing its computed
 //! text boxes, node rectangles, routed edge polylines, pill labels, and subgraph
-//! containers. [`lint_scene`] checks all 8 geometric gates defined by `ir-spec-v0.1`
+//! containers. [`lint_scene`] checks all 8 geometric gates defined by `ir-spec-v1.0`
 //! section 4 and returns a machine-readable [`ValidationReport`] with actionable
 //! repair suggestions for AI agents and humans.
 
@@ -155,7 +155,7 @@ pub(crate) fn lint_scene_with_extra_and_icons(
 /// Scans every visible text field in `doc` against `text`'s loaded fonts and emits
 /// `MISSING_GLYPH` errors for any character that resolves to `.notdef` (tofu box).
 #[must_use]
-pub fn check_missing_glyphs(doc: &Document, text: &mut TextEngine) -> Vec<Diagnostic> {
+pub(crate) fn check_missing_glyphs(doc: &Document, text: &mut TextEngine) -> Vec<Diagnostic> {
   let rendered_texts = collect_rendered_texts(doc);
   let mut per_target: HashMap<Option<String>, Vec<char>> = HashMap::new();
   let mut target_order: Vec<Option<String>> = Vec::new();

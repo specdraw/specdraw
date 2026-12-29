@@ -61,7 +61,7 @@ impl StudioWorkspace {
       .filter(|s| !s.is_empty())
       .map(str::to_owned);
     if let Some(d) = next_today.as_deref()
-      && specdraw_core::ir::gantt_time::CivilDate::parse_iso(d).is_none()
+      && specdraw_core::ir::CivilDate::parse_iso(d).is_none()
     {
       return Err(format!("Invalid today date '{d}'; expected YYYY-MM-DD."));
     }

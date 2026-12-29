@@ -5,11 +5,12 @@
 //! - `import`      Convert external syntax (`--from mermaid`) into canonical IR + auto-lint
 //! - `convert`     Transform canonical IR diagrams (e.g. `flowchart` -> `arch`)
 //! - `fmt`         Canonicalize YAML/JSON formatting and optionally prune orphan overrides
+//! - `migrate`     Idempotently upgrade legacy IR v0.1 documents to canonical IR v1.0
 //! - `validate`    Validate one or more IR documents through layout, A* routing & 8 lint gates
 //! - `render`      Render SVG / PNG / PDF / PPTX artifacts (supports batch files & `--stdout`)
 //! - `md`          Render & CI-check ```` ```specdraw ```` fenced blocks inside Markdown docs
 //! - `watch`       Watch diagram file(s) and re-render on save reusing one bundled engine
-//! - `schema`      Export Draft 2020-12 JSON Schema for the IR v0.1 contract
+//! - `schema`      Export Draft 2020-12 JSON Schema for the IR v1.0 contract
 //! - `completions` Emit shell completion scripts (`bash`, `zsh`, `fish`, `powershell`)
 //! - `mcp`         Start the stdio JSON-RPC 2.0 MCP server for AI Agents
 
@@ -34,7 +35,7 @@ use specdraw_core::diff::{diff_documents, render_diff_svg};
 use specdraw_core::import::{ImportFormat, ImportOptions, ImportTargetKind, import_source};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
-  fix_document, syntax_error_report, syntax_error_report_from_message,
+  fix_document, migrate_source, syntax_error_report, syntax_error_report_from_message,
 };
 use specdraw_core::render::{Engine, RenderTarget};
 use specdraw_core::text::FontBundle;
@@ -147,6 +148,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     "import" => cmd_import(&args[1..]),
     "convert" => cmd_convert(&args[1..]),
     "fmt" => cmd_fmt(&args[1..]),
+    "migrate" => cmd_migrate(&args[1..]),
     "validate" => cmd_validate(&args[1..]),
     "diff" => cmd_diff(&args[1..]),
     "render" => cmd_render(&args[1..]),
@@ -173,12 +175,13 @@ SUBCOMMANDS:
   import       Convert Mermaid, SQL, Cargo, OpenAPI, Compose, or Prisma (--from auto|...) into IR + lint
   convert      Upgrade canonical IR diagrams (e.g. --to arch for flowcharts) + auto-lint
   fmt          Canonicalize YAML/JSON formatting and optionally --prune-overrides
+  migrate      Idempotently upgrade legacy IR v0.1 documents to canonical IR v1.0 (--in-place, --check)
   validate     Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
   diff         Compute semantic architecture diff and optional highlighted SVG (--render-svg, --fail-on-breaking)
   render       Render SVG / PNG / PDF / PPTX artifacts (--formats, --themes, --scale, --stdout, batch files)
   md           Render & CI-check ```specdraw fenced blocks in Markdown (--write, --check, --embed)
   watch        Watch one or more diagram files and re-render on save (reuses single engine)
-  schema       Export canonical IR v0.1 JSON Schema (--kind optional)
+  schema       Export canonical IR v1.0 JSON Schema (--kind optional)
   completions  Generate shell completions (bash | zsh | fish | powershell)
   mcp          Start stdio JSON-RPC 2.0 MCP server for AI agents
 
@@ -665,6 +668,153 @@ fn cmd_fmt(args: &[String]) -> Result<ExitCode, String> {
   if in_place || out_path.is_some() || json_report {
     let payload = json!({
       "ok": true,
+      "files": summaries,
+    });
+    println!(
+      "{}",
+      serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+    );
+  }
+
+  Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_migrate(args: &[String]) -> Result<ExitCode, String> {
+  let mut inputs: Vec<String> = Vec::new();
+  let mut in_place = false;
+  let mut check_only = false;
+  let mut out_path: Option<PathBuf> = None;
+  let mut json_report = false;
+
+  let mut i = 0;
+  while i < args.len() {
+    match args[i].as_str() {
+      "-h" | "--help" => {
+        println!(
+          "Usage: specdraw migrate <INPUT|->... [--in-place|-i] [--check] [--out PATH] [--json]"
+        );
+        return Ok(ExitCode::SUCCESS);
+      }
+      "--in-place" | "-i" => in_place = true,
+      "--check" => check_only = true,
+      "--out" | "-o" => {
+        i += 1;
+        out_path = Some(PathBuf::from(args.get(i).ok_or("--out requires a path")?));
+      }
+      "--json" => json_report = true,
+      val if val.starts_with('-') && val != "-" => {
+        return Err(format!("unknown option '{val}' in `migrate`"));
+      }
+      val => inputs.push(val.to_owned()),
+    }
+    i += 1;
+  }
+
+  if inputs.is_empty() {
+    return Err("missing input path (use `-` to read from stdin)".into());
+  }
+  if in_place && out_path.is_some() {
+    return Err("cannot combine --in-place and --out in `migrate`".into());
+  }
+  if check_only && (in_place || out_path.is_some()) {
+    return Err("cannot combine --check with --in-place or --out in `migrate`".into());
+  }
+  if inputs.len() > 1 && !in_place && !check_only {
+    return Err("multiple inputs in `migrate` require --in-place or --check".into());
+  }
+  if in_place && inputs.iter().any(|p| p == "-") {
+    return Err("cannot use --in-place with stdin (`-`)".into());
+  }
+
+  let mut summaries = Vec::with_capacity(inputs.len());
+  let mut pending_migrations = 0usize;
+
+  for input_arg in &inputs {
+    let raw = read_input(input_arg)?;
+    let (migrated, res) = migrate_source(&raw).map_err(|e| format!("{input_arg}: {e}"))?;
+    if res.changed {
+      pending_migrations += 1;
+    }
+
+    if check_only {
+      summaries.push(json!({
+        "path": input_arg,
+        "from_version": res.from_version,
+        "to_version": res.to_version,
+        "needs_migration": res.changed,
+        "notes": res.notes,
+      }));
+    } else if in_place {
+      if res.changed {
+        fs::write(input_arg, &migrated)
+          .map_err(|e| format!("failed writing '{input_arg}': {e}"))?;
+      }
+      summaries.push(json!({
+        "path": input_arg,
+        "from_version": res.from_version,
+        "to_version": res.to_version,
+        "changed": res.changed,
+        "notes": res.notes,
+      }));
+    } else if let Some(path) = &out_path {
+      write_file_creating_parents(path, migrated.as_bytes())?;
+      summaries.push(json!({
+        "path": path.display().to_string(),
+        "from_version": res.from_version,
+        "to_version": res.to_version,
+        "changed": res.changed,
+        "notes": res.notes,
+      }));
+    } else if json_report {
+      summaries.push(json!({
+        "input": input_arg,
+        "from_version": res.from_version,
+        "to_version": res.to_version,
+        "changed": res.changed,
+        "notes": res.notes,
+        "output": migrated,
+      }));
+    } else {
+      print!("{migrated}");
+    }
+  }
+
+  if check_only {
+    let ok = pending_migrations == 0;
+    if json_report {
+      let payload = json!({
+        "ok": ok,
+        "target_version": specdraw_core::IR_VERSION,
+        "pending_migrations": pending_migrations,
+        "files": summaries,
+      });
+      println!(
+        "{}",
+        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+      );
+    } else if ok {
+      println!(
+        "All {} file(s) already use canonical IR v{}.",
+        inputs.len(),
+        specdraw_core::IR_VERSION
+      );
+    } else {
+      eprintln!(
+        "{pending_migrations} of {} file(s) still use legacy IR version(s); run `specdraw migrate --in-place`.",
+        inputs.len()
+      );
+    }
+    return Ok(if ok {
+      ExitCode::SUCCESS
+    } else {
+      ExitCode::FAILURE
+    });
+  }
+
+  if in_place || out_path.is_some() || json_report {
+    let payload = json!({
+      "ok": true,
+      "target_version": specdraw_core::IR_VERSION,
       "files": summaries,
     });
     println!(

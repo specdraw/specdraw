@@ -15,7 +15,7 @@ use crate::text::{FONT_MONO, FONT_SANS_LATIN, FontBundle};
 /// Builds a reusable `usvg::fontdb::Database` from the supplied [`FontBundle`].
 #[cfg(any(feature = "export-raster", feature = "export-pdf"))]
 #[must_use]
-pub fn build_usvg_fontdb(bundle: &FontBundle) -> Arc<usvg::fontdb::Database> {
+pub(crate) fn build_usvg_fontdb(bundle: &FontBundle) -> Arc<usvg::fontdb::Database> {
   let mut fontdb = usvg::fontdb::Database::new();
   for face in bundle.faces() {
     fontdb.load_font_data(face.as_ref().to_vec());
@@ -28,7 +28,7 @@ pub fn build_usvg_fontdb(bundle: &FontBundle) -> Arc<usvg::fontdb::Database> {
 /// Builds a `usvg::Tree` from a `TextRenderMode::UsvgExact` SVG string using a
 /// cached `usvg::fontdb::Database` (deterministic across platforms).
 #[cfg(any(feature = "export-raster", feature = "export-pdf"))]
-pub fn parse_usvg_tree(
+pub(crate) fn parse_usvg_tree(
   svg_usvg: &str,
   fontdb: Arc<usvg::fontdb::Database>,
 ) -> Result<usvg::Tree, RenderError> {
@@ -80,7 +80,7 @@ fn tree_to_pixmap(tree: &usvg::Tree, scale: f32) -> Result<resvg::tiny_skia::Pix
 /// straight un-premultiplied RGBA bytes.
 #[cfg(feature = "export-raster")]
 #[must_use]
-pub fn unpremultiply_rgba(premul: &[u8]) -> Vec<u8> {
+pub(crate) fn unpremultiply_rgba(premul: &[u8]) -> Vec<u8> {
   let mut out = Vec::with_capacity(premul.len());
   let (pixels, _) = premul.as_chunks::<4>();
   for &[r, g, b, a] in pixels {
@@ -102,7 +102,7 @@ pub fn unpremultiply_rgba(premul: &[u8]) -> Vec<u8> {
 
 /// Rasterizes a parsed `usvg::Tree` to an RGBA PNG buffer at `scale` (e.g. `2.0` for Retina).
 #[cfg(feature = "export-raster")]
-pub fn tree_to_png(tree: &usvg::Tree, scale: f32) -> Result<Vec<u8>, RenderError> {
+pub(crate) fn tree_to_png(tree: &usvg::Tree, scale: f32) -> Result<Vec<u8>, RenderError> {
   let pixmap = tree_to_pixmap(tree, scale)?;
   pixmap
     .encode_png()
@@ -111,7 +111,7 @@ pub fn tree_to_png(tree: &usvg::Tree, scale: f32) -> Result<Vec<u8>, RenderError
 
 /// Rasterizes a parsed `usvg::Tree` to straight un-premultiplied RGBA pixels at `scale`.
 #[cfg(feature = "export-raster")]
-pub fn tree_to_rgba(tree: &usvg::Tree, scale: f32) -> Result<RgbaImage, RenderError> {
+pub(crate) fn tree_to_rgba(tree: &usvg::Tree, scale: f32) -> Result<RgbaImage, RenderError> {
   let pixmap = tree_to_pixmap(tree, scale)?;
   let width = pixmap.width();
   let height = pixmap.height();
@@ -125,11 +125,85 @@ pub fn tree_to_rgba(tree: &usvg::Tree, scale: f32) -> Result<RgbaImage, RenderEr
 
 /// Converts a parsed `usvg::Tree` to a crisp vector PDF with auto-subsetted embedded fonts.
 #[cfg(feature = "export-pdf")]
-pub fn tree_to_pdf(tree: &usvg::Tree) -> Result<Vec<u8>, RenderError> {
+pub(crate) fn tree_to_pdf(tree: &usvg::Tree) -> Result<Vec<u8>, RenderError> {
   svg2pdf::to_pdf(
     tree,
     svg2pdf::ConversionOptions::default(),
     svg2pdf::PageOptions::default(),
   )
   .map_err(|e| RenderError::Pdf(format!("{e:?}")))
+}
+
+/// Rasterizes an arbitrary standalone SVG string into an RGBA PNG buffer at `scale`.
+///
+/// Useful for rasterizing brand marks, icons, or previously generated SVGs without
+/// exposing internal `usvg` types in the public API.
+#[cfg(feature = "export-raster")]
+pub fn rasterize_svg_to_png(
+  svg: &str,
+  bundle: &FontBundle,
+  scale: f32,
+) -> Result<Vec<u8>, RenderError> {
+  let fontdb = build_usvg_fontdb(bundle);
+  let tree = parse_usvg_tree(svg, fontdb)?;
+  tree_to_png(&tree, scale)
+}
+
+/// Rasterizes an arbitrary standalone SVG string into an RGBA PNG scaled to `target_width_px`.
+#[cfg(feature = "export-raster")]
+pub fn rasterize_svg_to_png_at_width(
+  svg: &str,
+  bundle: &FontBundle,
+  target_width_px: f32,
+) -> Result<Vec<u8>, RenderError> {
+  if !target_width_px.is_finite() || target_width_px <= 0.0 {
+    return Err(RenderError::Raster(format!(
+      "invalid target width {target_width_px}; expected a finite positive value"
+    )));
+  }
+  let fontdb = build_usvg_fontdb(bundle);
+  let tree = parse_usvg_tree(svg, fontdb)?;
+  let width = tree.size().width();
+  if !width.is_finite() || width <= 0.0 {
+    return Err(RenderError::SvgParse(
+      "SVG has non-positive width and cannot be scaled to target width".into(),
+    ));
+  }
+  tree_to_png(&tree, target_width_px / width)
+}
+
+/// Rasterizes an arbitrary standalone SVG string into straight un-premultiplied RGBA pixels at `scale`.
+#[cfg(feature = "export-raster")]
+pub fn rasterize_svg_to_rgba(
+  svg: &str,
+  bundle: &FontBundle,
+  scale: f32,
+) -> Result<RgbaImage, RenderError> {
+  let fontdb = build_usvg_fontdb(bundle);
+  let tree = parse_usvg_tree(svg, fontdb)?;
+  tree_to_rgba(&tree, scale)
+}
+
+/// Rasterizes an arbitrary standalone SVG string into straight un-premultiplied RGBA pixels
+/// scaled to `target_width_px`.
+#[cfg(feature = "export-raster")]
+pub fn rasterize_svg_to_rgba_at_width(
+  svg: &str,
+  bundle: &FontBundle,
+  target_width_px: f32,
+) -> Result<RgbaImage, RenderError> {
+  if !target_width_px.is_finite() || target_width_px <= 0.0 {
+    return Err(RenderError::Raster(format!(
+      "invalid target width {target_width_px}; expected a finite positive value"
+    )));
+  }
+  let fontdb = build_usvg_fontdb(bundle);
+  let tree = parse_usvg_tree(svg, fontdb)?;
+  let width = tree.size().width();
+  if !width.is_finite() || width <= 0.0 {
+    return Err(RenderError::SvgParse(
+      "SVG has non-positive width and cannot be scaled to target width".into(),
+    ));
+  }
+  tree_to_rgba(&tree, target_width_px / width)
 }

@@ -81,13 +81,14 @@
 | **Stage 23** | `v0.13.0` Git-Native 视觉架构 Diff 全端闭环与分发破圈 | 将语义架构 Diff 贯通 WASM Playground、VS Code、CLI `--git`、PR 自动评论 Action 与桌面 Studio，并补齐 Homebrew / 插件市场条件化上架流水线 | `wasm_diff` + Playground 双栏 Diff 模式 + VS Code `diffWithGitHead`/`diffWithFile`、`specdraw diff --git <range>` 多源对象库对比引擎、`.github/actions/pr-diff` 幂等评论 Action、Studio 只读三色对比视图、Homebrew Formula/Cask 模板与 Secret 门控 Marketplace/Open VSX 上架 | 已交付（`v0.13.0`） |
 | **Stage 24** | `v0.13.1` 全球/中国区高速分发、Apple 公证与 `specdraw.dev` 官网首发 | 打通 Apple Developer ID 签名公证、Cloudflare R2 高速镜像、Cloudflare Pages 官网落地页、Homebrew Tap 与双插件市场全自动上架，并沉淀可复现 AI Benchmark 与真实仓 Dogfooding 实测 | macOS `.dmg`/CLI 公证流水线、R2 `dl.specdraw.dev` 同步与自动回退安装器、Modular Playground + `https://specdraw.dev` 双语官网、VS Marketplace OIDC & Open VSX、15 题 AI Benchmark（`benchmarks/ai-diagram-eval/`）与端到端 Dogfooding 套件（`benchmarks/dogfooding-s24-5/`） | 已交付（`v0.13.1`） |
 | **Stage 25** | `v0.14.0` Git-Native 架构图谱纵深与自定义扩展护城河 | 拓展 K8s / Protobuf / GraphQL 确定性导入与契约级破坏性 Diff、落地安全受限的团队自定义 SVG 图标目录，并定向清零 S24.5 Dogfooding 路由与学术发布待办 | `import --from k8s|proto|graphql` 与全契约破坏性 Diff（含 OpenAPI `DF-01` 闭环）、`CustomIconRegistry`（`--icon-dir` / `specdraw.toml` `icon_dir` / Studio 图标选择器，零 WASM 膨胀）、跨层跳边自动外走廊 + 轴向选择性走廊路由（`DF-02`/`DF-03` 交叉归零并锁入 29 份高压基线）与学术 Typst/LaTeX 指南 `docs/academic-export-guide.md` | 已交付（`v0.14.0`） |
+| **Stage 26** | `v1.0.0` 稳定契约冻结与热点模块增量瘦身 | 冻结 `IR v1.0` 正式规范与 `0.1` 零警告兼容承诺、收敛 `specdraw-core` `1.x` Public Rust API 与 SemVer 门禁、沿真实职责边界拆解三大热点单文件并完成 `1.0.0` 全仓稳定版验收 | `docs/ir-spec-v1.0.md` + 幂等 `specdraw migrate` + `fixtures/compat/` 回归锁、`specdraw-core` 零 `usvg` 泄漏公共 API + Rustdoc 示例 + `scripts/check-semver.sh`、`routing`/`ir/validate`/`ui/actions` 模块化拆解与 `v1.0.0` 正式里程碑 | 已完成准备（`v1.0.0`） |
 
 ---
 
 ## 4. 全仓 MIT 开源协议边界与第三方字体声明
 
 - **全部自研产出统一采用 [MIT License](../LICENSE)**：
-  - `specdraw-core` 引擎 crate、统一声明式 IR v0.1 规范、多源确定性导入器、语义 Diff 与可编辑 PPTX 导出
+  - `specdraw-core` 引擎 crate、统一声明式 IR v1.0 规范（`1.x` 全周期兼容 v0.1）、多源确定性导入器、语义 Diff 与可编辑 PPTX 导出
   - `specdraw-cli` 单文件 CLI 与 8 工具 stdio MCP Server
   - `specdraw-studio` 原生双语桌面工作台（含多选批量对齐分布与全量导出）
   - 零后端 WASM 在线 Playground、VS Code / Cursor 扩展（`.vsix`）与开源 AI Agent Skill（`skills/specdraw/`）

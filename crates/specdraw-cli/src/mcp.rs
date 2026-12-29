@@ -1,7 +1,7 @@
 //! Minimal zero-dependency stdio JSON-RPC 2.0 MCP Server (`specdraw mcp`).
 //!
 //! Exposes 7 tools reusing a single long-lived [`Engine`]:
-//! - `specdraw_schema`: export IR v0.1 JSON Schema (full document or specific diagram kind)
+//! - `specdraw_schema`: export IR v1.0 JSON Schema (full document or specific diagram kind)
 //! - `specdraw_init`: generate a valid 0-lint starter `.specdraw.yaml` / `.specdraw.json`
 //! - `specdraw_import`: convert external syntax (e.g., Mermaid) into canonical IR + auto-lint
 //! - `specdraw_convert`: upgrade canonical IR diagrams (e.g., `flowchart` -> `arch`) + auto-lint
@@ -162,7 +162,7 @@ fn tool_definitions() -> Value {
   json!([
     {
       "name": "specdraw_schema",
-      "description": "Export the canonical IR v0.1 JSON Schema (full Document or specific diagram kind: arch, mindmap, sequence, flowchart, class, er, state, c4, gantt).",
+      "description": "Export the canonical IR v1.0 JSON Schema (full Document or specific diagram kind: arch, mindmap, sequence, flowchart, class, er, state, c4, gantt).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -215,7 +215,7 @@ fn tool_definitions() -> Value {
           },
           "document": {
             "type": "object",
-            "description": "Structured IR v0.1 Document JSON object (alternative to `path`/`source`)."
+            "description": "Structured IR v1.0 Document JSON object (alternative to `path`/`source`)."
           },
           "strict": {
             "type": "boolean",
@@ -238,7 +238,7 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_render",
-      "description": "Render an IR v0.1 diagram from `path`, `source`, or `document` to SVG, PNG, PDF, and/or native editable DrawingML PPTX across themes, returning validation metrics, file paths, optional inline SVG, and optional Base64 PNG `image` content blocks for multimodal visual self-checking.",
+      "description": "Render an IR v1.0 diagram from `path`, `source`, or `document` to SVG, PNG, PDF, and/or native editable DrawingML PPTX across themes, returning validation metrics, file paths, optional inline SVG, and optional Base64 PNG `image` content blocks for multimodal visual self-checking.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -252,7 +252,7 @@ fn tool_definitions() -> Value {
           },
           "document": {
             "type": "object",
-            "description": "Structured IR v0.1 Document JSON object (alternative to `path`/`source`)."
+            "description": "Structured IR v1.0 Document JSON object (alternative to `path`/`source`)."
           },
           "out_dir": {
             "type": "string",
@@ -293,7 +293,7 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, or GraphQL SDL from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v0.1 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
+      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, or GraphQL SDL from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v1.0 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -341,7 +341,7 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_convert",
-      "description": "Transform a canonical IR v0.1 diagram (e.g. upgrade `flowchart` to a 12-column layered `arch` diagram) and immediately validate through all 8 geometric lint gates.",
+      "description": "Transform a canonical IR v1.0 diagram (e.g. upgrade `flowchart` to a 12-column layered `arch` diagram) and immediately validate through all 8 geometric lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -355,7 +355,7 @@ fn tool_definitions() -> Value {
           },
           "document": {
             "type": "object",
-            "description": "Structured IR v0.1 Document JSON object."
+            "description": "Structured IR v1.0 Document JSON object."
           },
           "to": {
             "type": "string",
@@ -392,7 +392,7 @@ fn tool_definitions() -> Value {
           },
           "document": {
             "type": "object",
-            "description": "Structured IR v0.1 Document JSON object."
+            "description": "Structured IR v1.0 Document JSON object."
           },
           "format": {
             "type": "string",

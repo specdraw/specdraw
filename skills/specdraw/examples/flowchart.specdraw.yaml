@@ -1,4 +1,4 @@
-version: "0.1"
+version: "1.0"
 meta:
   slug: "ecommerce-order-flow"
   title: "电商订单履行与聚合支付流程图"

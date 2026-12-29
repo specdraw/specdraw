@@ -1,0 +1,44 @@
+{
+  "version": "0.1",
+  "meta": {
+    "slug": "compat-v0-1-er",
+    "title": "Legacy IR v0.1 JSON ER Compatibility Fixture"
+  },
+  "theme": {
+    "preset": "academic"
+  },
+  "diagram": {
+    "kind": "er",
+    "direction": "tb",
+    "entities": [
+      {
+        "id": "accounts",
+        "name": "accounts",
+        "tone": "blue",
+        "columns": [
+          { "name": "id", "data_type": "UUID", "key": "pk" },
+          { "name": "email", "data_type": "TEXT", "key": "uk" }
+        ]
+      },
+      {
+        "id": "invoices",
+        "name": "invoices",
+        "tone": "green",
+        "columns": [
+          { "name": "id", "data_type": "UUID", "key": "pk" },
+          { "name": "account_id", "data_type": "UUID", "key": "fk" },
+          { "name": "amount_cents", "data_type": "BIGINT" }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "from": "accounts",
+        "to": "invoices",
+        "from_card": "one",
+        "to_card": "zero_or_more",
+        "label": "billed_to"
+      }
+    ]
+  }
+}

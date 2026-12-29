@@ -34,7 +34,7 @@
 
 ## 核心特性
 
-- **单一真相源（IR v0.1）**：YAML（`.specdraw.yaml`）与 JSON（`.specdraw.json`）无损双编码，全量启用 `deny_unknown_fields` 与 Draft 2020-12 JSON Schema 导出（`schemars`）；语义拓扑层（`diagram`）与交互微调层（`overrides`）物理分离。
+- **单一真相源（正式冻结 IR v1.0，100% 兼容 v0.1）**：YAML（`.specdraw.yaml`）与 JSON（`.specdraw.json`）无损双编码，全量启用 `deny_unknown_fields` 与 Draft 2020-12 JSON Schema 导出（`schemars`），提供保留注释的幂等 `specdraw migrate` 升级命令；语义拓扑层（`diagram`）与交互微调层（`overrides`）物理分离。
 - **9 大高频工程图种**：
   - `arch` — 12 列水平分层架构泳道，支持 10 类语义形状（`card` / `queue` / `macro` / `kernel` / `database` / `container` / `cloud` / `gateway` / `cache` / `user`）与主链路高亮
   - `c4` — C4 软件架构模型（Context / Container / Component），内置人物、内外部系统、容器、数据库、队列形态、虚线系统边界、技术栈标签与协议标注连线
@@ -206,8 +206,8 @@ python3 -m http.server 8080 --directory playground
 
 | Crate / 目录 | 职责 | 架构硬边界 |
 | :--- | :--- | :--- |
-| `crates/specdraw-core` | IR v0.1、6 类确定性导入器（Mermaid/SQL/Prisma/Compose/Cargo/OpenAPI）、`cosmic-text` 排版、9 图种布局、33 枚纯 SVG 图标、8px A* 路由与拐点、语义 Diff、21 项质检、5 套主题、SVG/PNG/PDF/PPTX/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；保持 `wasm32-unknown-unknown` 绿灯 |
-| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`validate`/`diff`/`render`/`md`/`watch`/`schema`/`completions`）与 8 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
+| `crates/specdraw-core` | 冻结 IR v1.0（兼容 v0.1 + `migrate`）、9 类确定性导入器（Mermaid/K8s/Protobuf/GraphQL/SQL/Prisma/Compose/Cargo/OpenAPI）、`cosmic-text` 排版、9 图种布局、33 枚纯 SVG 与自定义本地图标、8px A* 总线路由、语义 Diff、21 项质检、5 套主题、SVG/PNG/PDF/PPTX/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；`1.x` 稳定公共 API + SemVer 门禁；`wasm32-unknown-unknown` 绿灯 |
+| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`migrate`/`validate`/`diff`/`render`/`md`/`watch`/`schema`/`completions`）与 8 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
 | `crates/specdraw-studio` | 原生中英双语 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，含 `设置 ⌘,`、文件热重载、后台非阻塞导出与零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
 | `editors/vscode` | 零外部后端 VS Code / Cursor TypeScript 扩展，复用 `specdraw_core.wasm` 与 JSON Schema 提供补全、行列波浪线诊断与侧边实时预览 | 零外部守护进程依赖 |
 | `skills/specdraw` | 开源 AI Agent Skill（`SKILL.md`、字段速查表、9 类零告警样例与 `PostToolUse`/CI 强制校验 Hook 模板） | 与 `specdraw-core` Schema 严格同步 |
@@ -219,7 +219,8 @@ python3 -m http.server 8080 --directory playground
 
 - 愿景与演进路线：[docs/vision-and-roadmap.md](docs/vision-and-roadmap.md)
 - 系统架构与阶段规划：[docs/architecture-and-phases.md](docs/architecture-and-phases.md)
-- 统一声明式 IR v0.1 规格：[docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md)
+- 统一声明式 IR v1.0 正式冻结规范：[docs/ir-spec-v1.0.md](docs/ir-spec-v1.0.md)（替代归档的 [docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md)）
+- 学术出版（Typst / LaTeX）与 PR 视觉 Diff 指南：[docs/academic-export-guide.md](docs/academic-export-guide.md)
 - 发布平台配置与开源首发指南：[docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
 - Markdown (`specdraw md`) 与 DioxusPress 集成指南：[docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
 - VS Code / Cursor 扩展说明：[editors/vscode/README.md](editors/vscode/README.md)

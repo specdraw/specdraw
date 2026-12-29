@@ -1,0 +1,30 @@
+# Frozen IR v0.1 flowchart fixture exercising legend, icon, subgraphs, and inline edge styling.
+version: "0.1"
+meta:
+  slug: "compat-v0-1-flowchart"
+  title: "Legacy IR v0.1 Flowchart Compatibility Fixture"
+  subtitle: "Subgraphs + cloud shapes + icons + legend + inline styling"
+
+theme:
+  preset: "editorial-dark"
+
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  groups:
+    - { id: "g_exec", title: "Execution Pipeline", tone: "blue" }
+  nodes:
+    - { id: "start", label: "Receive Request", shape: "start" }
+    - { id: "check", label: "Auth Valid?", shape: "decision", group: "g_exec" }
+    - { id: "worker", label: "Run Worker", shape: "process", icon: "rust", group: "g_exec" }
+    - { id: "reject", label: "Reject 401", shape: "process", tone: "red" }
+    - { id: "done", label: "Return Response", shape: "end" }
+  edges:
+    - { from: "start", to: "check", kind: "main", animated: true }
+    - { from: "check", to: "worker", label: "Valid", kind: "main", end_marker: "arrow" }
+    - { from: "check", to: "reject", label: "Invalid", kind: "error", line_style: "dashed" }
+    - { from: "worker", to: "done", label: "200 OK", kind: "main" }
+    - { from: "reject", to: "done", kind: "error" }
+  legend:
+    - { kind: "main", label: "Authorized Path" }
+    - { kind: "error", label: "Rejection Path" }

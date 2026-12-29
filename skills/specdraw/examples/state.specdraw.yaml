@@ -1,4 +1,4 @@
-version: "0.1"
+version: "1.0"
 meta:
   slug: "state-order-lifecycle"
   title: "订单履约有限状态机 (UML State)"

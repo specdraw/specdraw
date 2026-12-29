@@ -5,8 +5,7 @@ use std::path::PathBuf;
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
-use specdraw_core::render::RgbaImage;
-use specdraw_core::render::export::{build_usvg_fontdb, parse_usvg_tree, tree_to_rgba};
+use specdraw_core::render::{RgbaImage, rasterize_svg_to_rgba_at_width};
 use specdraw_core::text::FontBundle;
 use specdraw_studio::BuiltInSample;
 use specdraw_studio::app::{StudioApp, StudioLaunchConfig};
@@ -51,14 +50,7 @@ fn desktop_root() -> Element {
 /// Rasterizes the embedded Pure-SVG brand mark into straight RGBA pixels via
 /// `specdraw-core`'s pure-Rust `resvg` pipeline (zero `ImageIO` / C codecs).
 fn rasterize_brand_icon_rgba(target_px: f32) -> Option<RgbaImage> {
-  let fontdb = build_usvg_fontdb(&FontBundle::empty());
-  let tree = parse_usvg_tree(APP_ICON_SVG, fontdb).ok()?;
-  let width = tree.size().width();
-  if !width.is_finite() || width <= 0.0 {
-    return None;
-  }
-  let scale = target_px / width;
-  tree_to_rgba(&tree, scale).ok()
+  rasterize_svg_to_rgba_at_width(APP_ICON_SVG, &FontBundle::empty(), target_px).ok()
 }
 
 /// Builds a macOS `NSImage` directly from straight RGBA pixels via

@@ -167,7 +167,12 @@ pub fn snap_to_grid(v: f64) -> f64 {
 /// Uses Liang-Barsky clipping so segments merely touching a border do not trigger false
 /// positives while any segment slicing through the box interior returns `true`.
 #[must_use]
-pub fn segment_intersects_rect_interior(a: Point, b: Point, rect: Rect, margin: f64) -> bool {
+pub(crate) fn segment_intersects_rect_interior(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  margin: f64,
+) -> bool {
   let shrunk = rect.inflate(-margin);
   if shrunk.w <= 0.5 || shrunk.h <= 0.5 {
     return false;
@@ -216,7 +221,12 @@ pub fn segment_intersects_rect_interior(a: Point, b: Point, rect: Rect, margin: 
 /// Returns the exact crossing point if one segment is horizontal and the other is vertical
 /// and they cross strictly inside both segment spans (excluding shared endpoints).
 #[must_use]
-pub fn proper_orthogonal_crossing(a1: Point, a2: Point, b1: Point, b2: Point) -> Option<Point> {
+pub(crate) fn proper_orthogonal_crossing(
+  a1: Point,
+  a2: Point,
+  b1: Point,
+  b2: Point,
+) -> Option<Point> {
   const EPS: f64 = 1.0;
   let a_horiz = (a1.y - a2.y).abs() < 0.5 && (a1.x - a2.x).abs() > EPS;
   let a_vert = (a1.x - a2.x).abs() < 0.5 && (a1.y - a2.y).abs() > EPS;
@@ -248,7 +258,7 @@ pub fn proper_orthogonal_crossing(a1: Point, a2: Point, b1: Point, b2: Point) ->
 
 /// General strict segment intersection test (excludes shared endpoints and collinear touches).
 #[must_use]
-pub fn segments_properly_cross(a1: Point, a2: Point, b1: Point, b2: Point) -> bool {
+pub(crate) fn segments_properly_cross(a1: Point, a2: Point, b1: Point, b2: Point) -> bool {
   const EPS: f64 = 1e-4;
   if a1.distance(b1) < 1.0
     || a1.distance(b2) < 1.0

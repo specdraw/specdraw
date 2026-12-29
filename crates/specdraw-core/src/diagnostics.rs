@@ -11,8 +11,7 @@ pub enum Severity {
   Warning,
 }
 
-/// Canonical diagnostic codes defined by `ir-spec-v0.1` section 4 plus Stage 16
-/// AI semantic quality lint checks.
+/// Canonical diagnostic codes frozen by `ir-spec-v1.0` section 4 (all 21 codes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]

@@ -1,14 +1,15 @@
-//! Unified declarative Intermediate Representation (IR v0.1).
+//! Unified declarative Intermediate Representation (IR v1.0, backward-compatible with v0.1).
 //!
 //! Supports lossless dual encoding in YAML (`.specdraw.yaml`) and JSON (`.specdraw.json`),
 //! strict unknown-field rejection, JSON Schema export via `schemars`, structural
-//! validation, and clean separation between semantic topology (`diagram`) and
-//! interactive visual tweaks (`overrides`).
+//! validation, idempotent version migration, and clean separation between semantic
+//! topology (`diagram`) and interactive visual tweaks (`overrides`).
 
-pub mod fix;
-pub mod gantt_time;
-pub mod syntax;
-pub mod validate;
+pub(crate) mod fix;
+pub(crate) mod gantt_time;
+pub(crate) mod migrate;
+pub(crate) mod syntax;
+pub(crate) mod validate;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -21,15 +22,17 @@ use crate::IR_VERSION;
 use crate::diagnostics::{Diagnostic, ValidationReport};
 
 pub use fix::{FixAction, FixResult, fix_document};
+pub use gantt_time::{CivilDate, parse_duration_days};
+pub use migrate::{MigrateResult, migrate_document, migrate_source};
 pub use syntax::{
-  syntax_error_diagnostic, syntax_error_from_message, syntax_error_report,
-  syntax_error_report_from_message,
+  extract_location_from_message, syntax_error_diagnostic, syntax_error_from_message,
+  syntax_error_report, syntax_error_report_from_message,
 };
 pub use validate::{
   ResolvedOverrides, resolve_overrides, validate_document, validate_document_with_icons,
 };
 
-/// Errors produced while parsing, serializing, or exporting IR documents.
+/// Errors produced while parsing, serializing, migrating, or exporting IR documents.
 #[derive(Debug, Error)]
 pub enum IrError {
   #[error("YAML parse error: {0}")]
@@ -38,14 +41,29 @@ pub enum IrError {
   YamlSerialize(String),
   #[error("JSON parse error: {0}")]
   JsonParse(#[from] serde_json::Error),
+  #[error("Unsupported IR version '{0}'; expected '1.0' (or legacy '0.1')")]
+  UnsupportedVersion(String),
 }
 
-/// Top-level declarative diagram document envelope (`ir-spec-v0.1` section 2).
+/// Top-level declarative diagram document envelope (`ir-spec-v1.0` section 2).
+///
+/// # Example
+///
+/// ```
+/// use specdraw_core::ir::{DiagramKind, Document};
+/// use specdraw_core::templates::starter_yaml;
+///
+/// let yaml = starter_yaml(DiagramKind::Er, "billing");
+/// let doc = Document::parse(&yaml).expect("parse YAML");
+/// let json = doc.to_json_pretty().expect("serialize JSON");
+/// assert_eq!(Document::parse(&json).expect("parse JSON"), doc);
+/// assert!(doc.validate().ok);
+/// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Document {
-  /// IR schema version. Must equal `"0.1"`.
+  /// IR schema version. Canonical value is `"1.0"` (legacy `"0.1"` is accepted throughout `1.x`).
   pub version: String,
   /// Document metadata and publication attributes.
   pub meta: Meta,
@@ -268,14 +286,14 @@ impl Document {
   }
 }
 
-/// Returns the canonical JSON Schema (Draft 2020-12) for a full IR v0.1 `Document`.
+/// Returns the canonical JSON Schema (Draft 2020-12) for a full IR v1.0 `Document`.
 #[cfg(feature = "schema")]
 #[must_use]
 pub fn document_json_schema() -> Schema {
   schema_for!(Document)
 }
 
-/// Returns a pretty-printed JSON Schema string for a full IR v0.1 `Document`.
+/// Returns a pretty-printed JSON Schema string for a full IR v1.0 `Document`.
 #[cfg(feature = "schema")]
 pub fn document_json_schema_pretty() -> Result<String, IrError> {
   Ok(serde_json::to_string_pretty(&document_json_schema())?)
@@ -296,6 +314,12 @@ pub fn diagram_kind_schema(kind: DiagramKind) -> Schema {
     DiagramKind::C4 => schema_for!(C4Diagram),
     DiagramKind::Gantt => schema_for!(GanttDiagram),
   }
+}
+
+/// Returns a pretty-printed Draft 2020-12 JSON Schema string for a single [`DiagramKind`].
+#[cfg(feature = "schema")]
+pub fn diagram_kind_schema_pretty(kind: DiagramKind) -> Result<String, IrError> {
+  Ok(serde_json::to_string_pretty(&diagram_kind_schema(kind))?)
 }
 
 /// Computes the deterministic lookup key used in `overrides.edges`.
@@ -320,7 +344,7 @@ pub fn deterministic_edge_key(
   }
 }
 
-/// Returns `"0.1"` as the default IR version string when constructing programmatically.
+/// Returns `"1.0"` as the default IR version string when constructing programmatically.
 #[must_use]
 pub fn default_ir_version() -> String {
   IR_VERSION.to_owned()
@@ -479,7 +503,7 @@ impl ThemePreset {
   }
 }
 
-/// Whitelisted visual token overrides (`ir-spec-v0.1` section 2).
+/// Whitelisted visual token overrides (`ir-spec-v1.0` section 2).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]

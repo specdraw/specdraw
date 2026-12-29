@@ -1,4 +1,4 @@
-version: "0.1"
+version: "1.0"
 meta:
   slug: "c4-saas-containers"
   title: "SaaS 订单平台 C4 容器架构图"

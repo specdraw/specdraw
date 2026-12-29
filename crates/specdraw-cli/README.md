@@ -48,6 +48,10 @@ specdraw convert flow.specdraw.yaml --to arch --out arch.specdraw.yaml --strict
 # 4. Canonicalize YAML/JSON formatting and prune orphan overrides in place
 specdraw fmt order.specdraw.yaml --prune-overrides --in-place
 
+# 4b. Idempotently upgrade legacy IR v0.1 files to canonical IR v1.0 (preserving YAML comments)
+specdraw migrate diagrams/*.specdraw.yaml --in-place
+specdraw migrate diagrams/*.specdraw.yaml --check
+
 # 5. Batch-validate one or more files (IR + AI semantic lint + 8 geometric gates + topology summary) and optionally apply safe auto-fixes
 specdraw validate order.specdraw.yaml flow.specdraw.yaml --strict
 specdraw validate order.specdraw.yaml --fix --in-place --strict
@@ -69,7 +73,7 @@ specdraw md docs/ README.md --check
 # 9. Watch files for instant debounced re-renders on save (reuses one bundled engine)
 specdraw watch order.specdraw.yaml --out-dir ./exports --formats svg --themes both
 
-# 10. Export Draft 2020-12 JSON Schema for the canonical IR v0.1 contract
+# 10. Export Draft 2020-12 JSON Schema for the canonical IR v1.0 contract
 specdraw schema --kind flowchart
 
 # 11. Generate shell completions (bash | zsh | fish | powershell)
@@ -92,7 +96,7 @@ Register `specdraw` as a zero-dependency stdio MCP server (compatible with Claud
 ```
 
 Exposed MCP tools (8 tools, supporting token-saving local `path` inputs in addition to inline `source`):
-- `specdraw_schema` — export canonical IR v0.1 JSON Schema (full document or per diagram kind)
+- `specdraw_schema` — export canonical IR v1.0 JSON Schema (full document or per diagram kind)
 - `specdraw_init` — generate a valid zero-lint starter `.specdraw.yaml` / `.specdraw.json`
 - `specdraw_import` — auto-detect and convert Mermaid, Kubernetes manifests (→ `arch`/`c4`), Protobuf (→ `class`/`er`/`sequence`), GraphQL SDL (→ `class`/`er`/`sequence`), Docker Compose (→ `arch`/`c4` with auto icons), Prisma Schema (→ `er`), SQL DDL (→ `er`), `Cargo.toml`/`cargo metadata` (→ `arch`/`c4`), or OpenAPI 3.x YAML/JSON (→ `arch`/`sequence`) from `source` or `path` with optional `enhance`, `theme`, `target_kind`, and automatic 8-gate lint
 - `specdraw_validate` — validate IR (inline `source`, `path`, or `document`) through syntax `line`/`column`/`Did you mean` checks, 6 AI semantic rules, layout, A\* routing, and 8 geometric lint gates with `strict`, `include_summary`, and deterministic `fix` options

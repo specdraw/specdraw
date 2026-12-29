@@ -1,0 +1,74 @@
+# Frozen IR v0.1 compatibility fixture — MUST remain at version "0.1" forever in 1.x.
+version: "0.1"
+meta:
+  slug: "compat-v0-1-arch"
+  title: "Legacy IR v0.1 Architecture Compatibility Fixture"
+  subtitle: "Verifies zero-warning backward compatibility across 1.x releases"
+  stack: "Rust"
+
+theme:
+  preset: "editorial-light"
+
+canvas:
+  width: 1280
+  height: 720
+
+diagram:
+  kind: "arch"
+  layers:
+    - id: "edge"
+      name: "Edge"
+      tone: "blue"
+      nodes:
+        - id: "gw"
+          title: "API Gateway"
+          subtitle: "TLS · Rate Limit"
+          shape: "gateway"
+          icon: "nginx"
+          col: 3.5
+          span: 5.0
+          featured: true
+    - id: "core"
+      name: "Core"
+      tone: "green"
+      nodes:
+        - id: "svc"
+          title: "Order Service"
+          subtitle: "Idempotent Core"
+          icon: "rust"
+          col: 1.5
+          span: 4.2
+        - id: "cache"
+          title: "Session Cache"
+          subtitle: "TTL 15m"
+          shape: "cache"
+          icon: "redis"
+          col: 6.3
+          span: 4.2
+    - id: "data"
+      name: "Storage"
+      tone: "purple"
+      nodes:
+        - id: "pg"
+          title: "Primary DB"
+          subtitle: "PostgreSQL 17"
+          shape: "database"
+          icon: "postgres"
+          col: 3.5
+          span: 5.0
+  edges:
+    - { id: "e_in", from: "gw", to: "svc", label: "gRPC", kind: "main", step: 1 }
+    - { id: "e_cache", from: "svc", to: "cache", label: "Lookup", kind: "dashed" }
+    - { id: "e_db", from: "svc", to: "pg", label: "Commit", kind: "main", step: 2 }
+  legend:
+    - { kind: "main", label: "Synchronous Path" }
+    - { kind: "dashed", label: "Cache Sidecar" }
+
+overrides:
+  nodes:
+    cache:
+      dx: 0.0
+      dy: 0.0
+  edges:
+    e_cache:
+      line_style: "dashed"
