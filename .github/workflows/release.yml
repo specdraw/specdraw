@@ -290,9 +290,10 @@ jobs:
         run: |
           rm -rf dist/playground-pkg
           mkdir -p dist/playground-pkg
-          cp playground/index.html playground/share.mjs playground/highlight.mjs playground/i18n.mjs playground/README.md LICENSE THIRD_PARTY_NOTICES.md dist/playground-pkg/
+          cp playground/index.html playground/playground.css playground/theme-init.js playground/app.mjs playground/samples.mjs playground/share.mjs playground/highlight.mjs playground/i18n.mjs playground/README.md LICENSE THIRD_PARTY_NOTICES.md dist/playground-pkg/
+          cp assets/brand/specdraw-og.png dist/playground-pkg/specdraw-og.png
           cp -r playground/dist dist/playground-pkg/dist
-          tar -czf dist/specdraw-playground.tar.gz -C dist/playground-pkg index.html share.mjs highlight.mjs i18n.mjs README.md LICENSE THIRD_PARTY_NOTICES.md dist
+          tar -czf dist/specdraw-playground.tar.gz -C dist/playground-pkg index.html playground.css theme-init.js app.mjs samples.mjs share.mjs highlight.mjs i18n.mjs specdraw-og.png README.md LICENSE THIRD_PARTY_NOTICES.md dist
           tar -czf dist/specdraw-skill.tar.gz -C skills specdraw
 
       - name: Upload Playground and Skill artifacts

@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <script src="./theme-init.js"></script>
+  <script src="./hash-redirect.js"></script>
+  <meta name="description" content="SpecDraw — AI-native Pure-Rust declarative engineering diagram engine: 9 diagram kinds, 33 built-in tech-stack icons, 8px A* orthogonal routing, 8 geometric lint gates, 5 WCAG-AA themes, Desktop Studio, MCP server, and zero-backend WASM Playground." />
+  <meta property="og:title" content="SpecDraw — AI-Native Pure-Rust Engineering Diagram Engine" />
+  <meta property="og:description" content="Compile declarative .specdraw.yaml into publication-grade SVG, 2× PNG, vector PDF, and editable PPTX with zero <foreignObject> and 8-gate geometric self-checking." />
+  <meta property="og:image" content="./specdraw-og.png" />
+  <meta property="og:url" content="https://specdraw.dev/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <title>SpecDraw — AI-Native Declarative Engineering Diagram Engine</title>
+  <link rel="icon" type="image/svg+xml" href="./specdraw-icon.svg" />
+  <link rel="stylesheet" href="./landing.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-link" href="./">
+        <img class="brand-mark" src="./specdraw-icon.svg" width="30" height="30" alt="" aria-hidden="true" />
+        <span>Spec<span class="accent">Draw</span></span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#gallery" data-i18n="navGallery">Gallery</a>
+        <a href="#compare" data-i18n="navCompare">Why SpecDraw</a>
+        <a href="#ai-workflow" data-i18n="navAi">AI &amp; Git Diff</a>
+        <a href="#install" data-i18n="navInstall">Install</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="lang-btn" class="btn btn-ghost" type="button" aria-label="Switch language">中文</button>
+        <button id="theme-btn" class="btn btn-ghost btn-icon" type="button" aria-label="Toggle color theme" title="Toggle color theme">
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="btn btn-ghost" href="https://github.com/specdraw/specdraw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="btn btn-primary" href="./playground/" data-i18n="navPlayground">Open Playground →</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- Above-the-fold Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="kicker" data-i18n="heroKicker">Pure Rust · 9 Diagram Kinds · Zero &lt;foreignObject&gt; · MIT</div>
+          <h1 data-i18n="heroTitle">Declarative Engineering Diagrams, Built for AI Agents &amp; Humans.</h1>
+          <p class="hero-lead" data-i18n="heroLead">
+            Write semantic topology once in .specdraw.yaml. SpecDraw compiles it in milliseconds with exact cosmic-text typography, 8px A* orthogonal routing, 33 built-in tech-stack icons, 8 deterministic lint gates, and 5 WCAG-AA themes — across SVG, 2× PNG, vector PDF, editable PPTX, Desktop Studio, and zero-backend WASM.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="./playground/" data-i18n="ctaPlayground">Launch WASM Playground</a>
+            <a class="btn btn-lg" href="./playground/?mode=diff" data-i18n="ctaDiff">Try Visual Arch Diff</a>
+            <a class="btn btn-lg" href="#install" data-i18n="ctaInstall">Install CLI &amp; App</a>
+          </div>
+          <div class="hero-metrics">
+            <div>
+              <div class="metric-val">&le; 1.06px</div>
+              <div class="metric-label" data-i18n="metricParity">Cross-OS Text Parity</div>
+            </div>
+            <div>
+              <div class="metric-val">1.6–14 ms</div>
+              <div class="metric-label" data-i18n="metricSpeed">Pure-Rust SVG Compile</div>
+            </div>
+            <div>
+              <div class="metric-val">33</div>
+              <div class="metric-label" data-i18n="metricIcons">Built-In SVG Tech Icons</div>
+            </div>
+            <div>
+              <div class="metric-val">0</div>
+              <div class="metric-label" data-i18n="metricDeps">Node.js / Chromium Deps</div>
+            </div>
+          </div>
+        </div>
+
+        <figure class="hero-stage" style="margin:0">
+          <div class="hero-stage-bar">
+            <span>arch-cloud-ai-icons.specdraw.yaml</span>
+            <span class="stage-status" data-i18n="heroStageStatus">PASS · 0 errors · 0 crossings</span>
+          </div>
+          <div class="hero-stage-body">
+            <img
+              class="hero-diagram-light"
+              src="./showcase/arch-cloud-ai-icons.light.svg"
+              alt="SpecDraw Cloud and AI Architecture Diagram (Light theme)"
+              fetchpriority="high"
+            />
+            <img
+              class="hero-diagram-dark"
+              src="./showcase/arch-cloud-ai-icons.dark.svg"
+              alt="SpecDraw Cloud and AI Architecture Diagram (Dark theme)"
+              fetchpriority="high"
+            />
+          </div>
+          <figcaption class="hero-stage-foot">
+            <span data-i18n="heroStageCaption">Cloud &amp; AI Architecture · Auto Light/Dark Pure SVG</span>
+            <a href="./playground/?preset=arch-cloud-ai-icons.specdraw.yaml" data-i18n="heroStageEdit">Edit this diagram in WASM Playground →</a>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 9-Kind Interactive Gallery -->
+    <section id="gallery" class="section section-deferred" data-tabs-root>
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow" data-i18n="galleryEyebrow">9 Engineering Diagram Kinds</div>
+            <h2 data-i18n="galleryTitle">One Semantic IR. Every Engineering Diagram.</h2>
+            <p class="section-sub" data-i18n="gallerySub">
+              Switch between all 9 built-in diagram engines below — every SVG is pre-rendered with zero &lt;foreignObject&gt; and opens directly inside the zero-backend WASM Playground.
+            </p>
+          </div>
+        </div>
+
+        <div class="tablist" role="tablist" aria-label="Engineering diagram kinds">
+          <button id="g-tab-arch" class="tab-btn" type="button" role="tab" aria-selected="true" tabindex="0">Architecture (arch)</button>
+          <button id="g-tab-c4" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">C4 Model (c4)</button>
+          <button id="g-tab-flow" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">Flowchart (flowchart)</button>
+          <button id="g-tab-seq" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">Sequence (sequence)</button>
+          <button id="g-tab-er" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">ER Schema (er)</button>
+          <button id="g-tab-class" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">UML Class (class)</button>
+          <button id="g-tab-state" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">State Machine (state)</button>
+          <button id="g-tab-mindmap" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">Mindmap (mindmap)</button>
+          <button id="g-tab-gantt" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">Gantt Roadmap (gantt)</button>
+        </div>
+
+        <!-- 1. Arch -->
+        <div role="tabpanel" aria-labelledby="g-tab-arch">
+          <div class="gallery-panel-card">
+            <div class="gallery-preview is-dark-svg">
+              <img src="./showcase/arch-engine.blueprint.svg" alt="Layered architecture diagram in Blueprint theme" decoding="async" />
+            </div>
+            <div class="gallery-meta">
+              <h3>Layered Architecture (`kind: "arch"`)</h3>
+              <p>12-column horizontal swimlanes, 10 semantic shapes (`card`, `queue`, `database`, `cloud`, `gateway`, `cache`, `user`), 33 built-in pure-SVG tech icons, hot-path highlights, and 8px A* orthogonal bus routing.</p>
+              <div class="pill-row">
+                <span class="pill">Blueprint Theme</span>
+                <span class="pill">0 crossings</span>
+                <span class="pill">2.72 ms SVG</span>
+              </div>
+              <pre class="code-snippet"><code>diagram:
+  kind: "arch"
+  layers:
+    - id: "edge"
+      name: "Edge &amp; Gateway"
+      nodes:
+        - { id: "gw", title: "Envoy Gateway", icon: "envoy" }
+  edges:
+    - { from: "gw", to: "core", kind: "main", label: "gRPC" }</code></pre>
+              <a class="btn btn-primary" href="./playground/?preset=arch-engine.specdraw.yaml&amp;theme=3" data-i18n="openInPlayground">Open in WASM Playground →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. C4 -->
+        <div role="tabpanel" aria-labelledby="g-tab-c4" hidden="until-found">
+          <div class="gallery-panel-card">
+            <div class="gallery-preview">
+              <img src="./showcase/c4-ecommerce-containers.light.svg" alt="C4 Container Architecture diagram" loading="lazy" decoding="async" />
+            </div>
+            <div class="gallery-meta">
+              <h3>C4 Software Architecture (`kind: "c4"`)</h3>
+              <p>Context, Container, and Component models with person silhouettes, external systems, dashed system boundaries, technology badges, and protocol-labeled relationships.</p>
+              <div class="pill-row">
+                <span class="pill">Editorial Light</span>
+                <span class="pill">0 crossings</span>
+                <span class="pill">3.98 ms SVG</span>
+              </div>
+              <pre class="code-snippet"><code>diagram:
+  kind: "c4"
+  level: "container"
+  boundaries:
+    - { id: "b_platform", title: "Commerce Platform", kind: "system" }
+  elements:
+    - { id: "api", name: "API Gateway", kind: "container", technology: "Rust / Axum" }</code></pre>
+              <a class="btn btn-primary" href="./playground/?preset=c4-ecommerce-containers.specdraw.yaml" data-i18n="openInPlayground">Open in WASM Playground →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Flowchart -->
+        <div role="tabpanel" aria-labelledby="g-tab-flow" hidden="until-found">
+          <div class="gallery-panel-card">
+            <div class="gallery-preview">
+              <img src="./showcase/flowchart-ecommerce.light.svg" alt="Nested Flowchart diagram" loading="lazy" decoding="async" />
+            </div>
+            <div class="gallery-meta">
+              <h3>Nested Flowcharts (`kind: "flowchart"`)</h3>
+              <p>Compound multi-level subgraphs, retry cycles, 12 semantic node shapes, congestion-aware orthogonal bus routing, and 1-click deterministic upgrade to 12-column layered `arch`.</p>
+              <div class="pill-row">
+                <span class="pill">Editorial Light</span>
+                <span class="pill">0 crossings</span>
+                <span class="pill">13.93 ms SVG</span>
+              </div>
+              <pre class="code-snippet"><code>diagram:
+  kind: "flowchart"
+  direction: "tb"
+  nodes:
+    - { id: "risk", label: "Fraud Check", shape: "decision" }
+  edges:
+    - { from: "risk", to: "pay", kind: "main", label: "Pass" }</code></pre>
+              <a class="btn btn-primary" href="./playground/?preset=flowchart-ecommerce.specdraw.yaml" data-i18n="openInPlayground">Open in WASM Playground →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Sequence -->
+        <div role="tabpanel" aria-labelledby="g-tab-seq" hidden="until-found">
+          <div class="gallery-panel-card">
+            <div class="gallery-preview">
+              <img src="./showcase/sequence-self-heal.light.svg" alt="UML Sequence diagram" loading="lazy" decoding="async" />
+            </div>
+            <div class="gallery-meta">
+              <h3>UML Sequence Diagrams (`kind: "sequence"`)</h3>
+              <p>Lifelines, activation bars, self-calls, nested `alt`/`opt`/`loop`/`par`/`critical`/`break` fragments, phase dividers, and non-overlapping notes.</p>
+              <div class="pill-row">
+                <span class="pill">Editorial Light</span>
+                <span class="pill">0 crossings</span>
+                <span class="pill">1.59 ms SVG</span>
+              </div>
+              <pre class="code-snippet"><code>diagram:
+  kind: "sequence"
+  participants:
+    - { id: "agent", label: "AI Agent", kind: "actor" }
+    - { id: "mcp", label: "specdraw mcp", kind: "service" }
+  events:
+    - { kind: "message", from: "agent", to: "mcp", label: "specdraw_validate()" }</code></pre>
+              <a class="btn btn-primary" href="./playground/?preset=sequence-self-heal.specdraw.yaml" data-i18n="openInPlayground">Open in WASM Playground →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. ER -->
+        <div role="tabpanel" aria-labelledby="g-tab-er" hidden="until-found">
+          <div class="gallery-panel-card">
+            <div class="gallery-preview">
+              <img src="./showcase/er-saas-billing.light.svg" alt="ER Schema diagram" loading="lazy" decoding="async" />
+            </div>
+            <div class="gallery-meta">
+              <h3>Entity-Relationship Schemas (`kind: "er"`)</h3>
+              <p>Database table cards with `PK`/`FK`/`UK` badges, zebra rows, Crow's-Foot cardinality markers, and deterministic zero-dependency importers from SQL DDL &amp; Prisma Schema.</p>
+              <div class="pill-row">
+                <span class="pill">SQL &amp; Prisma Import</span>
+                <span class="pill">0 crossings</span>
+                <span class="pill">2.90 ms SVG</span>
+              </div>
+              <pre class="code-snippet"><code>diagram:
+  kind: "er"
+  entities:
+    - id: "orders"
+      label: "orders"
+      columns:
+        - { name: "id", data_type: "uuid", key: "pk" }
+  relations:
+    - { from: "orgs", to: "orders", from_card: "one", to_card: "zero_or_many" }</code></pre>
+              <a class="btn btn-primary" href="./playground/?preset=er-saas-billing.specdraw.yaml" data-i18n="openInPlayground">Open in WASM Playground →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. Class -->
+        <div role="tabpanel" aria-labelledby="g-tab-class" hidden="until-found">
+          <div class="gallery-panel-card">
+            <div class="gallery-preview">
+              <img src="./showcase/class-order-domain.academic.svg" alt="UML Class diagram in Academic theme" loading="lazy" decoding="async" />
+            </div>
+            <div class="gallery-meta">
+              <h3>UML Class &amp; Domain Models (`kind: "class"`)</h3>
+              <p>Compartmentalized class/trait/interface/enum cards, tabbed packages, authentic hollow/filled UML relationship arrowheads, and crisp Academic paper typography.</p>
+              <div class="pill-row">
+                <span class="pill">Academic Theme</span>
+                <span class="pill">0 crossings</span>
+                <span class="pill">3.72 ms SVG</span>
+              </div>
+              <pre class="code-snippet"><code>diagram:
+  kind: "class"
+  classes:
+    - id: "order"
+      name: "Order"
+      stereotype: "struct"
+      fields: ["+id: OrderId", "-total_cents: i64"]
+  relations:
+    - { from: "order", to: "item", kind: "composition", label: "owns" }</code></pre>
+              <a class="btn btn-primary" href="./playground/?preset=class-order-domain.specdraw.yaml&amp;theme=4" data-i18n="openInPlayground">Open in WASM Playground →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 7. State -->
+        <div role="tabpanel" aria-labelledby="g-tab-state" hidden="until-found">
+          <div class="gallery-panel-card">
+            <div class="gallery-preview">
+              <img src="./showcase/state-order-lifecycle.light.svg" alt="Finite State Machine diagram" loading="lazy" decoding="async" />
+            </div>
+            <div class="gallery-meta">
+              <h3>Finite State Machines (`kind: "state"`)</h3>
+              <p>Initial dots (`●`), final bullseyes (`◉`), choice diamonds (`◇`), nested composite regions, guard/action transition labels, and clean perpendicular self-loops.</p>
+              <div class="pill-row">
+                <span class="pill">Editorial Light</span>
+                <span class="pill">0 crossings</span>
+                <span class="pill">3.68 ms SVG</span>
+              </div>
+              <pre class="code-snippet"><code>diagram:
+  kind: "state"
+  states:
+    - { id: "init", kind: "initial" }
+    - { id: "paid", label: "Paid", tone: "green" }
+  transitions:
+    - { from: "init", to: "paid", event: "confirm_pay" }</code></pre>
+              <a class="btn btn-primary" href="./playground/?preset=state-order-lifecycle.specdraw.yaml" data-i18n="openInPlayground">Open in WASM Playground →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 8. Mindmap -->
+        <div role="tabpanel" aria-labelledby="g-tab-mindmap" hidden="until-found">
+          <div class="gallery-panel-card">
+            <div class="gallery-preview">
+              <img src="./showcase/mindmap-roadmap.sketch.svg" alt="Mindmap diagram in Sketch theme" loading="lazy" decoding="async" />
+            </div>
+            <div class="gallery-meta">
+              <h3>Balanced Mindmaps (`kind: "mindmap"`)</h3>
+              <p>Bi-directional Tidy Tree layout, organic tapered Bezier ribbons, `+N` collapse badges, cross-branch A* links, and expressive Sketch / Editorial themes.</p>
+              <div class="pill-row">
+                <span class="pill">Sketch Theme</span>
+                <span class="pill">0 crossings</span>
+                <span class="pill">4.05 ms SVG</span>
+              </div>
+              <pre class="code-snippet"><code>diagram:
+  kind: "mindmap"
+  layout: "balanced"
+  root:
+    id: "root"
+    title: "SpecDraw"
+    children:
+      - { id: "ir", title: "Declarative IR", tone: "blue" }</code></pre>
+              <a class="btn btn-primary" href="./playground/?preset=mindmap-roadmap.specdraw.yaml&amp;theme=5" data-i18n="openInPlayground">Open in WASM Playground →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- 9. Gantt -->
+        <div role="tabpanel" aria-labelledby="g-tab-gantt" hidden="until-found">
+          <div class="gallery-panel-card">
+            <div class="gallery-preview">
+              <img src="./showcase/gantt-release-roadmap.light.svg" alt="Gantt release roadmap diagram" loading="lazy" decoding="async" />
+            </div>
+            <div class="gallery-meta">
+              <h3>Gantt &amp; Release Roadmaps (`kind: "gantt"`)</h3>
+              <p>Zero-dependency Gregorian calendar engine with grouped swimlanes, progress fills, diamond milestones, orthogonal dependency arrows, and today markers.</p>
+              <div class="pill-row">
+                <span class="pill">Editorial Light</span>
+                <span class="pill">0 errors / 0 warn</span>
+                <span class="pill">2.04 ms SVG</span>
+              </div>
+              <pre class="code-snippet"><code>diagram:
+  kind: "gantt"
+  sections:
+    - id: "core"
+      name: "Core Engine"
+      tasks:
+        - { id: "rfc", label: "IR Spec Freeze", start: "2026-02-02", duration: "14d", progress: 100 }</code></pre>
+              <a class="btn btn-primary" href="./playground/?preset=gantt-release-roadmap.specdraw.yaml" data-i18n="openInPlayground">Open in WASM Playground →</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mermaid vs SpecDraw -->
+    <section id="compare" class="section section-deferred">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow" data-i18n="compareEyebrow">Mermaid vs SpecDraw</div>
+            <h2 data-i18n="compareTitle">Migrate Existing Mermaid in One Command. Eliminate Broken Layouts.</h2>
+            <p class="section-sub" data-i18n="compareSub">
+              Keep your existing Mermaid diagrams and import all 8 dialects deterministically (`specdraw import --enhance --strict`) with 8-gate geometric self-checking and lossless human/AI separation.
+            </p>
+          </div>
+        </div>
+
+        <div class="compare-grid">
+          <article class="card">
+            <h3 data-i18n="compareFlowTitle">Nested Flowchart + Retry Loop (Mermaid Import)</h3>
+            <p data-i18n="compareFlowDesc">Imported from fixtures/mermaid/order-flow.mmd with zero node collisions, orthogonal rounded routes, and collision-free pill labels.</p>
+            <img class="showcase-thumb" src="./showcase/mermaid-imported-flow.light.svg" alt="Mermaid imported flowchart rendered by SpecDraw" loading="lazy" decoding="async" />
+          </article>
+          <article class="card">
+            <h3 data-i18n="compareSeqTitle">OAuth2 PKCE Sequence (Dark Theme Import)</h3>
+            <p data-i18n="compareSeqDesc">Imported from fixtures/mermaid/oauth-sequence.mmd with nested alt/loop fragments, WCAG-AA dark palette, and crisp role badges.</p>
+            <img class="showcase-thumb is-dark" src="./showcase/mermaid-imported-sequence.dark.svg" alt="Mermaid imported sequence diagram rendered in Editorial Dark theme" loading="lazy" decoding="async" />
+          </article>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="thDimension">Dimension</th>
+                <th scope="col" data-i18n="thMermaid">Traditional Mermaid (mmdc / Browser)</th>
+                <th scope="col" data-i18n="thSpecdraw">SpecDraw (Pure Rust)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="rowText">Typography &amp; Parity</td>
+                <td data-i18n="rowTextM">Relies on &lt;foreignObject&gt; &amp; browser fonts; CJK wrapping clips across OS / headless PDF.</td>
+                <td data-i18n="rowTextS">Zero &lt;foreignObject&gt;; 5 bundled SIL OFL fonts + cosmic-text achieve &le; 1.06px parity across SVG, PNG, PDF &amp; WKWebView.</td>
+              </tr>
+              <tr>
+                <td data-i18n="rowRouting">Routing &amp; Labels</td>
+                <td data-i18n="rowRoutingM">Curves frequently cross nodes or collide with edge labels in dense graphs.</td>
+                <td data-i18n="rowRoutingS">8px-grid A* orthogonal bus router with rounded bends, line-jump bridges &amp; obstacle-free pill labels.</td>
+              </tr>
+              <tr>
+                <td data-i18n="rowAi">AI Self-Healing Loop</td>
+                <td data-i18n="rowAiM">Syntax errors only; blind to overlapping text, broken aspect ratios &amp; crossed boxes.</td>
+                <td data-i18n="rowAiS">IR Validator 2.0 + 8 geometric lint gates return exact line/column &amp; target_id so Agents heal to 0 errors in 1–2 turns.</td>
+              </tr>
+              <tr>
+                <td data-i18n="rowCollab">Human + AI Editing</td>
+                <td data-i18n="rowCollabM">Manual visual tweaks are lost on code edits, or locked inside binary canvas files.</td>
+                <td data-i18n="rowCollabS">Physical split between semantic `diagram` and visual `overrides`; Desktop Studio tweaks survive AI topology edits.</td>
+              </tr>
+              <tr>
+                <td data-i18n="rowRuntime">Runtime &amp; Exports</td>
+                <td data-i18n="rowRuntimeM">Requires Node.js + Puppeteer + hundreds of MB of Headless Chromium.</td>
+                <td data-i18n="rowRuntimeS">Single ~15 MB Rust binary outputting SVG, 2× PNG, vector PDF &amp; native editable DrawingML .pptx.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- AI Agent & Git-Native Workflow -->
+    <section id="ai-workflow" class="section section-deferred">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow" data-i18n="aiEyebrow">AI-Native &amp; Git-Native</div>
+            <h2 data-i18n="aiTitle">Closed-Loop Architecture Diagrams Inside Your Agent &amp; Pull Requests.</h2>
+            <p class="section-sub" data-i18n="aiSub">
+              SpecDraw runs natively as a stdio MCP server, Git diff analyzer, VS Code / Cursor extension, and Markdown CI guard.
+            </p>
+          </div>
+        </div>
+
+        <div class="cards-3">
+          <article class="card">
+            <span class="card-badge" data-i18n="cardMcpTag">8-Tool Stdio MCP + Skill</span>
+            <h3 data-i18n="cardMcpTitle">Self-Healing AI Agent Loop</h3>
+            <p data-i18n="cardMcpDesc">Register `specdraw mcp` in Claude Code, Cursor, Antigravity, or Codex. Agents generate IR, run 8-gate lint + optional Base64 PNG visual self-check, and converge to 0 overlaps.</p>
+            <div class="cmd-block">
+              <code>{"mcpServers":{"specdraw":{"command":"specdraw","args":["mcp"]}}}</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text='{"mcpServers":{"specdraw":{"command":"specdraw","args":["mcp"]}}}'>Copy</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="card-badge" data-i18n="cardDiffTag">Git-Native Architecture Diff</span>
+            <h3 data-i18n="cardDiffTitle">Visual PR Reviews &amp; Breaking Alerts</h3>
+            <p data-i18n="cardDiffDesc">Run `specdraw diff --git main...HEAD` or `.github/actions/pr-diff` across .specdraw.yaml, SQL, Prisma, Compose, Cargo &amp; OpenAPI to render 3-tone diff SVGs and catch breaking deletions.</p>
+            <div class="cmd-block">
+              <code>specdraw diff --git main...HEAD --markdown --fail-on-breaking</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text="specdraw diff --git main...HEAD --markdown --fail-on-breaking">Copy</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="card-badge" data-i18n="cardMdTag">Markdown &amp; Docs CI</span>
+            <h3 data-i18n="cardMdTitle">Zero-Drift Fenced Diagrams</h3>
+            <p data-i18n="cardMdDesc">Author ```specdraw blocks directly inside README or DioxusPress docs. `specdraw md --write` updates dual-theme SVGs incrementally and `--check` guards CI.</p>
+            <div class="cmd-block">
+              <code>specdraw md docs/ README.md --write --strict</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text="specdraw md docs/ README.md --write --strict">Copy</button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install & Download Center (dl.specdraw.dev R2 Mirror) -->
+    <section id="install" class="section section-deferred" data-tabs-root>
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow" data-i18n="installEyebrow">Global &amp; China-Friendly Mirror</div>
+            <h2 data-i18n="installTitle">Install CLI, Desktop Studio &amp; Editor Extensions.</h2>
+            <p class="section-sub" data-i18n="installSub">
+              Primary downloads are served from Cloudflare R2 (dl.specdraw.dev) with automatic GitHub Releases fallback and SHA-256 verification. macOS builds are Apple Developer ID signed &amp; notarized.
+            </p>
+          </div>
+        </div>
+
+        <div class="tablist" role="tablist" aria-label="Installation methods">
+          <button id="i-tab-unix" class="tab-btn" type="button" role="tab" aria-selected="true" tabindex="0">macOS / Linux</button>
+          <button id="i-tab-brew" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">Homebrew</button>
+          <button id="i-tab-win" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">Windows</button>
+          <button id="i-tab-desktop" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">Desktop Studio</button>
+          <button id="i-tab-vscode" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">VS Code / Cursor</button>
+          <button id="i-tab-cargo" class="tab-btn" type="button" role="tab" aria-selected="false" tabindex="-1">Cargo / Rust</button>
+        </div>
+
+        <div role="tabpanel" aria-labelledby="i-tab-unix">
+          <div class="install-card">
+            <strong>macOS (arm64 / x86_64) &amp; Linux (x86_64 / arm64) — SHA-256 Verified</strong>
+            <div class="cmd-block">
+              <code>curl -fsSL https://dl.specdraw.dev/install.sh | sh</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text="curl -fsSL https://dl.specdraw.dev/install.sh | sh">Copy</button>
+            </div>
+            <p class="mirror-note" data-i18n="installMirrorNote">Prefer GitHub Releases directly? Pass SPECDRAW_MIRROR=github or browse immutable archives &amp; SHA256SUMS.txt on GitHub Releases.</p>
+          </div>
+        </div>
+
+        <div role="tabpanel" aria-labelledby="i-tab-brew" hidden="until-found">
+          <div class="install-card">
+            <strong>Homebrew Tap (CLI + Shell Completions &amp; macOS Desktop App)</strong>
+            <div class="cmd-block">
+              <code>brew install specdraw/tap/specdraw</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text="brew install specdraw/tap/specdraw">Copy</button>
+            </div>
+            <div class="cmd-block">
+              <code>brew install --cask specdraw/tap/specdraw</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text="brew install --cask specdraw/tap/specdraw">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div role="tabpanel" aria-labelledby="i-tab-win" hidden="until-found">
+          <div class="install-card">
+            <strong>Windows PowerShell (x86_64) — SHA-256 Verified</strong>
+            <div class="cmd-block">
+              <code>irm https://dl.specdraw.dev/install.ps1 | iex</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text="irm https://dl.specdraw.dev/install.ps1 | iex">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div role="tabpanel" aria-labelledby="i-tab-desktop" hidden="until-found">
+          <div class="install-card">
+            <strong>Direct Desktop App Bundles (Cloudflare R2 Mirror · Latest Release)</strong>
+            <div class="dl-grid">
+              <a class="dl-link" href="https://dl.specdraw.dev/releases/latest/SpecDraw-aarch64-apple-darwin.dmg">
+                <strong>macOS Apple Silicon (.dmg)</strong>
+                <span>aarch64-apple-darwin · Apple Notarized</span>
+              </a>
+              <a class="dl-link" href="https://dl.specdraw.dev/releases/latest/SpecDraw-x86_64-apple-darwin.dmg">
+                <strong>macOS Intel (.dmg)</strong>
+                <span>x86_64-apple-darwin · Apple Notarized</span>
+              </a>
+              <a class="dl-link" href="https://dl.specdraw.dev/releases/latest/SpecDraw-x86_64-unknown-linux-gnu.tar.gz">
+                <strong>Linux x86_64 (.tar.gz)</strong>
+                <span>x86_64-unknown-linux-gnu + .desktop</span>
+              </a>
+              <a class="dl-link" href="https://dl.specdraw.dev/releases/latest/SpecDraw-x86_64-pc-windows-msvc.zip">
+                <strong>Windows x86_64 (.zip)</strong>
+                <span>x86_64-pc-windows-msvc · SpecDraw.exe</span>
+              </a>
+            </div>
+            <p class="mirror-note">
+              Checksums: <a href="https://dl.specdraw.dev/releases/latest/SHA256SUMS.txt">SHA256SUMS.txt</a> ·
+              Immutable archive: <a href="https://github.com/specdraw/specdraw/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+            </p>
+          </div>
+        </div>
+
+        <div role="tabpanel" aria-labelledby="i-tab-vscode" hidden="until-found">
+          <div class="install-card">
+            <strong>Zero-Backend VS Code &amp; Cursor Extension (`specdraw.specdraw`)</strong>
+            <div class="cmd-block">
+              <code>code --install-extension specdraw.specdraw</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text="code --install-extension specdraw.specdraw">Copy</button>
+            </div>
+            <p class="mirror-note">
+              <a href="https://marketplace.visualstudio.com/items?itemName=specdraw.specdraw" target="_blank" rel="noopener noreferrer">Visual Studio Marketplace</a> ·
+              <a href="https://open-vsx.org/extension/specdraw/specdraw" target="_blank" rel="noopener noreferrer">Open VSX (Cursor / Windsurf / VSCodium)</a>
+            </p>
+          </div>
+        </div>
+
+        <div role="tabpanel" aria-labelledby="i-tab-cargo" hidden="until-found">
+          <div class="install-card">
+            <strong>crates.io &amp; cargo-binstall (Rust 1.89+)</strong>
+            <div class="cmd-block">
+              <code>cargo binstall specdraw-cli</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text="cargo binstall specdraw-cli">Copy</button>
+            </div>
+            <div class="cmd-block">
+              <code>cargo install specdraw-cli</code>
+              <button class="copy-btn" type="button" data-i18n="copyBtn" data-copy-text="cargo install specdraw-cli">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div data-i18n="footerNote">MIT License · Bundled SIL OFL 1.1 Fonts · Zero Telemetry · Zero Backend</div>
+      <div class="footer-links">
+        <a href="./playground/">Playground</a>
+        <a href="https://github.com/specdraw/specdraw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/specdraw/specdraw/discussions" target="_blank" rel="noopener noreferrer">Discussions</a>
+        <a href="https://github.com/specdraw/specdraw/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://crates.io/crates/specdraw-core" target="_blank" rel="noopener noreferrer">crates.io</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="live-toast" class="live-toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./landing.mjs"></script>
+</body>
+</html>

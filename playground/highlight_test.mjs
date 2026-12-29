@@ -247,9 +247,21 @@ function stripHtmlTags(html) {
   assert.equal(t('en', 'passBadge', { warn: 0 }), 'PASS · 0 errors (0 warn)');
 }
 
-// 7. Playground HTML includes cloud/AI icons showcase preset and multi-source import controls.
+// 7. Modularized Playground HTML, CSS, and JS modules maintain CSP and feature contracts.
 {
   const html = fs.readFileSync(path.join(repoRoot, 'playground', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(repoRoot, 'playground', 'playground.css'), 'utf8');
+  const appJs = fs.readFileSync(path.join(repoRoot, 'playground', 'app.mjs'), 'utf8');
+  const samplesJs = fs.readFileSync(path.join(repoRoot, 'playground', 'samples.mjs'), 'utf8');
+  assert.ok(
+    html.split('\n').length < 400,
+    'playground/index.html must stay modularized (< 400 lines)',
+  );
+  assert.ok(html.includes('href="./playground.css"'), 'HTML must link external playground.css');
+  assert.ok(html.includes('src="./theme-init.js"'), 'HTML must load external theme-init.js');
+  assert.ok(html.includes('src="./app.mjs"'), 'HTML must load external ES module app.mjs');
+  assert.ok(!html.includes('<style>'), 'HTML must not inline monolithic CSS');
+  assert.ok(!appJs.includes('eval(') && !appJs.includes('new Function('), 'zero unsafe-eval');
   assert.ok(
     html.includes('value="arch-cloud-ai-icons.specdraw.yaml"'),
     'Playground preset selector must expose arch-cloud-ai-icons.specdraw.yaml',
@@ -265,14 +277,16 @@ function stripHtmlTags(html) {
     'Import dialog must expose Sequence target radio',
   );
   assert.ok(
-    html.includes('overscroll-behavior: contain'),
-    'Modal dialog must include overscroll containment',
+    css.includes('overscroll-behavior: contain'),
+    'Modal dialog CSS must include overscroll containment',
   );
   assert.ok(html.includes('id="tab-diff"'), 'Playground must expose accessible Diff mode tab');
   assert.ok(html.includes('id="panel-diff"'), 'Playground must expose Diff tabpanel');
   assert.ok(html.includes('id="diff-old-input"'), 'Playground Diff mode must include Base IR editor');
   assert.ok(html.includes('id="diff-new-input"'), 'Playground Diff mode must include Target IR editor');
-  assert.ok(html.includes('wasm.wasm_diff('), 'Playground Diff mode must call zero-backend wasm_diff');
+  assert.ok(appJs.includes('wasm.wasm_diff('), 'Playground Diff mode must call zero-backend wasm_diff');
+  assert.ok(appJs.includes('applyInitialQueryParams'), 'Playground must support ?preset/&mode deep links');
+  assert.ok(samplesJs.includes('export const DIFF_DEMO_OLD'), 'samples.mjs must export DIFF_DEMO_OLD');
   assert.ok(
     html.includes('aria-selected="true"'),
     'Playground mode tabs must declare initial aria-selected state in HTML',

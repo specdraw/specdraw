@@ -66,9 +66,10 @@ jobs:
           cargo check -p specdraw-core --target wasm32-unknown-unknown
           cargo check -p specdraw-core --no-default-features --features wasm --target wasm32-unknown-unknown
 
-      - name: Build and test VS Code extension with real specdraw_core.wasm
+      - name: Build and test VS Code extension and static site with real specdraw_core.wasm
         run: |
           ./playground/build-wasm.sh
+          node site/site_test.mjs
           npm ci --prefix editors/vscode
           npm run build --prefix editors/vscode
           npm test --prefix editors/vscode
