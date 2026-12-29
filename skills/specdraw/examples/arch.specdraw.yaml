@@ -1,4 +1,4 @@
-version: "0.1"
+version: "1.0"
 meta:
   slug: "specdraw-engine"
   title: "`SpecDraw` 核心引擎分层架构"
@@ -43,7 +43,7 @@ diagram:
       tone: "purple"
       nodes:
         - id: "ir_codec"
-          title: "统一声明式 IR v0.1"
+          title: "统一声明式 IR v1.0"
           subtitle: "YAML / JSON 无损双编码 · schemars"
           col: 1.5
           span: 4.2

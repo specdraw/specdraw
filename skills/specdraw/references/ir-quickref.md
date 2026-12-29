@@ -1,11 +1,11 @@
-# `specdraw` IR v0.1 Concise Field & Diagnostics Reference
+# `specdraw` IR v1.0 Concise Field & Diagnostics Reference
 
-All documents share the same top-level envelope in `.specdraw.yaml` or `.specdraw.json` (lossless dual encoding, `deny_unknown_fields` enforced).
+All documents share the same top-level envelope in `.specdraw.yaml` or `.specdraw.json` (lossless dual encoding, `deny_unknown_fields` enforced). Canonical version is `"1.0"` (legacy `"0.1"` remains 100% zero-warning compatible throughout `1.x`, and `specdraw migrate --in-place` upgrades `"0.1"` → `"1.0"` idempotently).
 
 ## 1. Envelope & Shared Enums
 
 ```yaml
-version: "0.1"              # required, exact "0.1"
+version: "1.0"              # required, canonical "1.0" (legacy "0.1" accepted in 1.x)
 meta:
   slug: "my-diagram"        # optional, default "diagram"
   title: "`svc` 架构图"     # required (inline `backticks` -> JetBrains Mono)

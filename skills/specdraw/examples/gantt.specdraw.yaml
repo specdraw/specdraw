@@ -1,4 +1,4 @@
-version: "0.1"
+version: "1.0"
 meta:
   slug: "example-gantt-roadmap"
   title: "Q2 平台架构升级路线图"

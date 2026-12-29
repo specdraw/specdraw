@@ -28,7 +28,7 @@ export const MERMAID_SAMPLES = {
   openapi: 'openapi: 3.1.0\ninfo:\n  title: Commerce API\n  version: 2.0.0\nservers:\n  - url: https://api.commerce.dev/v2\nsecurity:\n  - bearerAuth: []\npaths:\n  /v2/orders:\n    post:\n      tags: [Orders]\n      operationId: createOrder\n      requestBody:\n        content:\n          application/json:\n            schema:\n              $ref: \'#/components/schemas/OrderRequest\'\n      responses:\n        \'201\':\n          description: Created\n          content:\n            application/json:\n              schema:\n                $ref: \'#/components/schemas/Order\'\n        \'400\':\n          description: Invalid payload\n  /v2/payments/charge:\n    post:\n      tags: [Payments]\n      operationId: chargePayment\n      responses:\n        \'200\':\n          description: Authorized\n          content:\n            application/json:\n              schema:\n                $ref: \'#/components/schemas/Receipt\'\ncomponents:\n  securitySchemes:\n    bearerAuth:\n      type: http\n      scheme: bearer\n  schemas:\n    OrderRequest: { type: object }\n    Order: { type: object }\n    Receipt: { type: object }',
 };
 
-export const DIFF_DEMO_OLD = `version: "0.1"
+export const DIFF_DEMO_OLD = `version: "1.0"
 meta:
   slug: "checkout-arch-diff"
   title: "Checkout Platform Architecture"
@@ -58,7 +58,7 @@ diagram:
     - { from: "order_svc", to: "pg_db", kind: "normal", label: "SQL" }
 `;
 
-export const DIFF_DEMO_NEW = `version: "0.1"
+export const DIFF_DEMO_NEW = `version: "1.0"
 meta:
   slug: "checkout-arch-diff"
   title: "Checkout Platform Architecture"

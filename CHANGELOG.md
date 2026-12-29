@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
+### Added
+- **Frozen `IR v1.0` Specification & Zero-Breakage `v0.1` Compatibility (`docs/ir-spec-v1.0.md`)**:
+  - Audited and froze all 9 diagram kinds (`arch`, `c4`, `gantt`, `mindmap`, `sequence`, `flowchart`, `class`, `er`, `state`), all 21 `DiagnosticCode` wire identifiers, and the Draft 2020-12 JSON Schema under `IR_VERSION = "1.0"`.
+  - Retained full zero-error, zero-warning `--strict` compatibility and byte-identical SVG output for legacy `version: "0.1"` documents throughout `1.x`, locked by frozen cross-version fixtures (`fixtures/compat/`) and `crates/specdraw-core/tests/ir_v1_compat.rs`.
+  - Added idempotent comment-preserving IR migration (`specdraw_core::ir::{migrate_document, migrate_source}` and `specdraw migrate <INPUT>... [--in-place|--check|--out|--json]`) plus 4-shell completions.
+- **Stable `specdraw-core` `1.x` Public Rust API & SemVer Gate**:
+  - Added runnable crate-level and type-level Rustdoc quickstarts (`Engine`, `Document`, `import`, `diff`), enforced `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` + `cargo test --doc -p specdraw-core` in CI, and established `scripts/check-semver.sh` (`cargo-semver-checks` baseline verification across 202 SemVer rules).
+  - Added dependency-free `specdraw_core::render::rasterize_svg_to_{png,rgba}{,_at_width}` helpers under `export-raster` so external Rust consumers can rasterize SVGs without coupling to internal `resvg::usvg` types.
+
+### Changed
+- **Pre-1.0 Public API Convergence (`specdraw-core`)**:
+  - Narrowed internal layout engines (`layout`), A* orthogonal router (`routing`), raw SVG/export/PPTX serialization internals (`render::{export,svg,pptx}`), internal text shaping (`TextEngine`), and internal parser/IR submodules to `pub(crate)`, removing 8 previously hidden dead-code items and eliminating all `resvg::usvg` public dependency leaks prior to locking `1.x` SemVer.
+- **Hotspot Module Decomposition (Zero Behavior Change)**:
+  - Incrementally decomposed `crates/specdraw-core/src/routing.rs` → `routing/{mod,grid,bus,svg_labels,tests}.rs`, `crates/specdraw-core/src/ir/validate.rs` → `ir/validate/{mod,diagrams,semantic,tests}.rs`, and `crates/specdraw-studio/src/ui/actions.rs` → `ui/actions/{mod,files,edit,export,events}.rs` along real change boundaries with zero forwarding wrappers and all 29 geometric stress baselines unchanged.
+
 ## [0.14.0] - 2026-12-29
 
 ### Added

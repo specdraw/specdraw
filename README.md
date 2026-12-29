@@ -34,7 +34,7 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
 
 ## Highlights
 
-- **Single Source of Truth (IR v0.1)**: Lossless YAML (`.specdraw.yaml`) & JSON (`.specdraw.json`) dual encoding with strict `deny_unknown_fields`, Draft 2020-12 JSON Schema export (`schemars`), and physical separation between semantic topology (`diagram`) and interactive visual tweaks (`overrides`).
+- **Single Source of Truth (Frozen IR v1.0, 100% v0.1 Backward-Compatible)**: Lossless YAML (`.specdraw.yaml`) & JSON (`.specdraw.json`) dual encoding with strict `deny_unknown_fields`, Draft 2020-12 JSON Schema export (`schemars`), idempotent `specdraw migrate`, and physical separation between semantic topology (`diagram`) and interactive visual tweaks (`overrides`).
 - **9 Core Engineering Diagram Kinds**:
   - `arch` — 12-column layered architecture swimlanes with 10 semantic shapes (`card`, `queue`, `macro`, `kernel`, `database`, `container`, `cloud`, `gateway`, `cache`, `user`) & hot-path highlighting
   - `c4` — C4 software architecture models (Context / Container / Component) with person, external/internal system, container, database & queue shapes, dashed boundaries, technology badges & protocol-labeled relations
@@ -206,8 +206,8 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 
 | Crate / Path | Role | Boundary |
 | :--- | :--- | :--- |
-| `crates/specdraw-core` | IR v0.1, 6 deterministic importers (Mermaid/SQL/Prisma/Compose/Cargo/OpenAPI), `cosmic-text` shaper, 9 layouts, 33 pure-SVG icons, 8px A* router + waypoints, semantic diff, 21 lint rules, 5 themes, SVG/PNG/PDF/PPTX/RGBA & WASM bridge | Zero GUI/Dioxus deps; `wasm32-unknown-unknown` clean |
-| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`validate`/`diff`/`render`/`md`/`watch`/`schema`/`completions`) & 8-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
+| `crates/specdraw-core` | Frozen IR v1.0 (+ v0.1 compat & `migrate`), 9 deterministic importers (Mermaid/K8s/Protobuf/GraphQL/SQL/Prisma/Compose/Cargo/OpenAPI), `cosmic-text` shaper, 9 layouts, 33 pure-SVG + custom local SVG icons, 8px A* bus router, semantic diff, 21 lint rules, 5 themes, SVG/PNG/PDF/PPTX/RGBA & WASM bridge | Zero GUI/Dioxus deps; SemVer-checked `1.x` Public API; `wasm32-unknown-unknown` clean |
+| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`migrate`/`validate`/`diff`/`render`/`md`/`watch`/`schema`/`completions`) & 8-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
 | `crates/specdraw-studio` | Native bilingual **SpecDraw** Desktop App (Dioxus 0.7 + `dioxus-shadcn`) with `Settings (⌘,)`, live watching, background PNG/PDF export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
 | `editors/vscode` | Zero-backend VS Code & Cursor TypeScript extension reusing `specdraw_core.wasm` + `specdraw.schema.json` (live diagnostics, completions & strict-CSP side preview) | Zero external CLI daemon required |
 | `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 9 zero-lint examples, `PostToolUse` & GitHub Actions validation hooks) | Strictly synced with `specdraw-core` schema |
@@ -219,7 +219,8 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 
 - Vision & Roadmap: [docs/vision-and-roadmap.md](docs/vision-and-roadmap.md)
 - System Architecture & Phases: [docs/architecture-and-phases.md](docs/architecture-and-phases.md)
-- IR v0.1 Specification: [docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md)
+- Frozen IR v1.0 Specification: [docs/ir-spec-v1.0.md](docs/ir-spec-v1.0.md) (supersedes archived [docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md))
+- Academic Publishing & PR Visual Diff Guide: [docs/academic-export-guide.md](docs/academic-export-guide.md)
 - Distribution & Launch Runbook: [docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
 - Markdown (`specdraw md`) & DioxusPress Integration: [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
 - VS Code / Cursor Extension Guide: [editors/vscode/README.md](editors/vscode/README.md)

@@ -118,6 +118,10 @@ specdraw render path/to/diagram.specdraw.yaml --themes light --stdout > diagram.
 # Render & verify ```specdraw fenced blocks directly inside Markdown / DioxusPress docs
 specdraw md docs/ --write --embed picture       # or --embed dioxuspress
 specdraw md docs/ --check --strict              # CI freshness & lint gate
+
+# Idempotently upgrade legacy IR v0.1 diagrams to canonical IR v1.0 (preserves comments)
+specdraw migrate diagrams/*.specdraw.yaml --in-place
+specdraw migrate diagrams/*.specdraw.yaml --check
 ```
 
 - **Multimodal Visual Self-Check (Recommended for Vision-Capable Agents)**: Call MCP `specdraw_render` with `{ "path": "path/to/diagram.specdraw.yaml", "themes": "light", "scale": 1.5, "include_png_preview": true }`. SpecDraw returns a standard MCP `image` (`image/png`) block alongside the JSON metrics so you can visually verify whitespace rhythm, label readability, and balanced proportions before handing artifacts to the user.
@@ -138,7 +142,7 @@ Register the single-binary `specdraw` CLI as a stdio MCP server (zero Node.js / 
 ```
 
 Exposed MCP tools (8 tools; all document-consuming tools accept `path` in addition to `source`/`document` to minimize context tokens):
-- `specdraw_schema` — Export IR v0.1 JSON Schema (full or per `kind`)
+- `specdraw_schema` — Export IR v1.0 JSON Schema (full or per `kind`)
 - `specdraw_init` — Generate a zero-lint starter `.specdraw.yaml` / `.specdraw.json`
 - `specdraw_import` — Auto-detect (`from: "auto"`) and convert Mermaid (8 kinds), Kubernetes manifests (→ `arch`/`c4`), Protobuf (→ `class`/`er`/`sequence`), GraphQL SDL (→ `class`/`er`/`sequence`), Docker Compose (→ `arch`/`c4` with auto tech-stack icons), Prisma Schema (→ `er`), SQL DDL (→ `er`), Cargo (`Cargo.toml`/`cargo metadata` → `arch`/`c4`), or OpenAPI 3.x (→ `arch`/`sequence`) from `path` or `source` with optional `theme`, `enhance`, and `target_kind`
 - `specdraw_convert` — Upgrade canonical Flowchart IR into 12-column layered `arch` IR

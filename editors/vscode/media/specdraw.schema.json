@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Document",
-  "description": "Top-level declarative diagram document envelope (`ir-spec-v0.1` section 2).",
+  "description": "Top-level declarative diagram document envelope (`ir-spec-v1.0` section 2).\n\n# Example\n\n```\nuse specdraw_core::ir::{DiagramKind, Document};\nuse specdraw_core::templates::starter_yaml;\n\nlet yaml = starter_yaml(DiagramKind::Er, \"billing\");\nlet doc = Document::parse(&yaml).expect(\"parse YAML\");\nlet json = doc.to_json_pretty().expect(\"serialize JSON\");\nassert_eq!(Document::parse(&json).expect(\"parse JSON\"), doc);\nassert!(doc.validate().ok);\n```",
   "type": "object",
   "properties": {
     "canvas": {
@@ -29,7 +29,7 @@
       }
     },
     "version": {
-      "description": "IR schema version. Must equal `\"0.1\"`.",
+      "description": "IR schema version. Canonical value is `\"1.0\"` (legacy `\"0.1\"` is accepted throughout `1.x`).",
       "type": "string"
     }
   },
@@ -2838,7 +2838,7 @@
       ]
     },
     "ThemeTokens": {
-      "description": "Whitelisted visual token overrides (`ir-spec-v0.1` section 2).",
+      "description": "Whitelisted visual token overrides (`ir-spec-v1.0` section 2).",
       "type": "object",
       "properties": {
         "accent": {

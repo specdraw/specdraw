@@ -582,7 +582,7 @@
 - [x] **S26.2** *(DONE)*: 收敛并文档化 `specdraw-core` Public Rust API（面向外部 Rust 生态库集成）（提交 `bfc7a5f`；将内部 `layout`/`routing`/`render::{export,svg,pptx}`/9 源解析子模块/内部文本塑形与 IR 子模块降级为 `pub(crate)` 并清理 8 处死代码，以 `render::rasterize_svg_to_{png,rgba}{,_at_width}` 彻底消除 `resvg::usvg` 公共依赖泄漏，补齐 crate 与核心类型可运行 Rustdoc 示例并通过 `RUSTDOCFLAGS="-D warnings" cargo doc` 与 5/5 doc-tests、接入 `ci.yml` 及 `scripts/check-semver.sh` 202 项 `cargo-semver-checks` 基线验证，全特征矩阵与全仓门禁全绿）
   - 审计 `specdraw-core` 导出符号与 feature gate 边界，隐藏内部布局/路由实现细节，补齐关键类型 Rustdoc 示例并通过 `RUSTDOCFLAGS="-D warnings" cargo doc`
   - 建立 `cargo semver-checks` 基线门禁，确保 `1.x` 演进期间公共 API 零意外破坏
-- [ ] **S26.3**: 沿真实改动边界增量拆解热点单文件（严禁引入纯转发抽象壳层）
+- [x] **S26.3** *(DONE)*: 沿真实改动边界增量拆解热点单文件（严禁引入纯转发抽象壳层）（提交 `b89819d`；将 `routing.rs`（4,097 行）拆分为 `routing/{mod,grid,bus,svg_labels,tests}.rs`、将 `ir/validate.rs`（3,822 行）拆分为 `ir/validate/{mod,diagrams,semantic,tests}.rs`、将 `ui/actions.rs`（3,438 行）按直接 `impl StudioCtx` 拆分为 `ui/actions/{mod,files,edit,export,events}.rs`，零转发壳层、0 行为变化且全部 29 份高压几何基线锁不变，全仓 329 项测试、`RUSTDOCFLAGS="-D warnings"`、双 `wasm32` 与 `viewport_js_test.mjs` 全绿）
   - 针对高维护摩擦文件（如 `crates/specdraw-core/src/routing.rs`、`crates/specdraw-core/src/ir/validate.rs`、`crates/specdraw-studio/src/ui/actions.rs`）按职责边界整理为高内聚子模块，保持 0 行为变化与全量基线锁完全一致
 - [ ] **S26.4**: 完成 `v1.0.0` 正式稳定版全仓门禁、文档总览更新与全平台发布验收
   - 更新中英文 `README`、`CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/` 至 `1.0.0`

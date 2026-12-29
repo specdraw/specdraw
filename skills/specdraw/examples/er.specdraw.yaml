@@ -1,4 +1,4 @@
-version: "0.1"
+version: "1.0"
 meta:
   slug: "er-saas-billing"
   title: "多租户 SaaS 计费系统 ER 关系图"
