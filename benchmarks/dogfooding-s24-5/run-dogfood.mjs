@@ -111,6 +111,11 @@ try {
   const prDiffJson = JSON.parse(prDiffJsonRes.stdout);
   assert.equal(prDiffJson.has_breaking, true);
   assert.ok(prDiffJson.files.length >= 2, 'Expected multiple architecture sources in PR diff');
+  // DF-01 regression lock: deleting GET /v2/orders/{orderId} in openapi.yaml must flag breaking=true.
+  const oapiEntry = prDiffJson.files.find((f) => f.path === 'openapi.yaml');
+  assert.ok(oapiEntry, 'Expected openapi.yaml in simulated PR diff');
+  assert.equal(oapiEntry.has_breaking, true, 'DF-01: OpenAPI endpoint deletion must flag has_breaking=true');
+  assert.match(oapiEntry.summary_text, /openapi\.endpoint\.GET \/v2\/orders\/\{orderId\}/);
   const prSvgs = fs.readdirSync(prSvgDir).filter((f) => f.endsWith('.diff.svg'));
   assert.ok(prSvgs.length >= 2, 'Expected highlighted .diff.svg artifacts for changed files');
 

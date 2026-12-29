@@ -1409,6 +1409,10 @@ async function loadLocalFile(file) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 2, closeDialog: false });
     } else if (lower.endsWith('.prisma')) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 6, closeDialog: false });
+    } else if (lower.endsWith('.proto')) {
+      importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 8, closeDialog: false });
+    } else if (lower.endsWith('.graphql') || lower.endsWith('.gql') || lower.endsWith('.graphqls')) {
+      importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 9, closeDialog: false });
     } else if (lower === 'cargo.toml' || lower.endsWith('/cargo.toml')) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 3, closeDialog: false });
     } else if (
@@ -1508,6 +1512,8 @@ const sampleBindings = [
   ['mmd-sample-prisma', 'prisma'],
   ['mmd-sample-compose', 'compose'],
   ['mmd-sample-k8s', 'k8s'],
+  ['mmd-sample-proto', 'proto'],
+  ['mmd-sample-graphql', 'graphql'],
   ['mmd-sample-cargo', 'cargo'],
   ['mmd-sample-openapi', 'openapi'],
 ];

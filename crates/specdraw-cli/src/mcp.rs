@@ -293,23 +293,23 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, or Kubernetes YAML/JSON from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v0.1 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
+      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, or GraphQL SDL from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v0.1 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
-            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s"],
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql"],
             "default": "auto",
-            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, OpenAPI, Docker Compose, Prisma Schema, or Kubernetes manifests from content & optional `path`)."
+            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, OpenAPI, Docker Compose, Prisma Schema, Kubernetes manifests, Protobuf `.proto`, or GraphQL SDL from content & optional `path`)."
           },
           "path": {
             "type": "string",
-            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, OpenAPI YAML/JSON, docker-compose.yml / compose.yaml, schema.prisma, or Kubernetes manifest YAML/JSON; alternative to `source`)."
+            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, OpenAPI YAML/JSON, docker-compose.yml / compose.yaml, schema.prisma, Kubernetes manifest YAML/JSON, .proto, or .graphql/.gql; alternative to `source`)."
           },
           "source": {
             "type": "string",
-            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, or Kubernetes YAML/JSON)."
+            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, or GraphQL SDL)."
           },
           "format": {
             "type": "string",
@@ -331,9 +331,9 @@ fn tool_definitions() -> Value {
           },
           "target_kind": {
             "type": "string",
-            "enum": ["auto", "arch", "c4", "sequence", "er"],
+            "enum": ["auto", "arch", "c4", "sequence", "er", "class"],
             "default": "auto",
-            "description": "Optional target IR projection (e.g. `arch` for Mermaid flowchart or Cargo/OpenAPI, `c4` for Cargo, `sequence` for OpenAPI, `er` for SQL)."
+            "description": "Optional target IR projection (e.g. `arch` for Mermaid flowchart/Cargo/OpenAPI/Compose/K8s, `c4` for Cargo/Compose/K8s, `class`/`er`/`sequence` for Protobuf/GraphQL, `sequence` for OpenAPI, `er` for SQL/Prisma)."
           }
         },
         "additionalProperties": false
@@ -441,12 +441,12 @@ fn tool_definitions() -> Value {
           },
           "from": {
             "type": "string",
-            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s"],
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql"],
             "description": "Optional external source format; when omitted, inputs are parsed directly as SpecDraw IR."
           },
           "target_kind": {
             "type": "string",
-            "enum": ["auto", "arch", "c4", "sequence", "er"],
+            "enum": ["auto", "arch", "c4", "sequence", "er", "class"],
             "default": "auto",
             "description": "Optional projection target when `from` is set."
           },
@@ -581,7 +581,7 @@ fn handle_diff_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResp
         return tool_error(
           id,
           format!(
-            "Unsupported `from` format '{raw}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, or k8s"
+            "Unsupported `from` format '{raw}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, or graphql"
           ),
         );
       }
@@ -594,7 +594,9 @@ fn handle_diff_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResp
       None => {
         return tool_error(
           id,
-          format!("Unsupported `target_kind` '{raw}'; expected auto, arch, c4, sequence, or er"),
+          format!(
+            "Unsupported `target_kind` '{raw}'; expected auto, arch, c4, sequence, er, or class"
+          ),
         );
       }
     },
@@ -705,7 +707,7 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     return tool_error(
       id,
       format!(
-        "Unsupported import source '{from_raw}'; expected 'auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', or 'k8s'."
+        "Unsupported import source '{from_raw}'; expected 'auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', 'k8s', 'proto', or 'graphql'."
       ),
     );
   };
@@ -740,7 +742,7 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     return tool_error(
       id,
       format!(
-        "Unsupported target_kind '{target_raw}'; expected 'auto', 'arch', 'c4', 'sequence', or 'er'."
+        "Unsupported target_kind '{target_raw}'; expected 'auto', 'arch', 'c4', 'sequence', 'er', or 'class'."
       ),
     );
   };
@@ -1948,6 +1950,24 @@ overrides:
           "arguments": { "source": include_str!("../../../fixtures/k8s/cloud-ai-platform.k8s.yaml"), "target_kind": "c4" }
         }
       }),
+      json!({
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": { "source": include_str!("../../../fixtures/proto/orders.proto") }
+        }
+      }),
+      json!({
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "tools/call",
+        "params": {
+          "name": "specdraw_import",
+          "arguments": { "source": include_str!("../../../fixtures/graphql/commerce.graphql"), "target_kind": "sequence" }
+        }
+      }),
     ];
     let input = requests
       .iter()
@@ -1962,7 +1982,7 @@ overrides:
       .lines()
       .map(|l| serde_json::from_str(l).expect("jsonrpc"))
       .collect();
-    assert_eq!(lines.len(), 5);
+    assert_eq!(lines.len(), 7);
 
     for (idx, expected_fmt, expected_kind) in [
       (0, "compose", DiagramKind::Arch),
@@ -1970,6 +1990,8 @@ overrides:
       (2, "prisma", DiagramKind::Er),
       (3, "k8s", DiagramKind::Arch),
       (4, "k8s", DiagramKind::C4),
+      (5, "proto", DiagramKind::Class),
+      (6, "graphql", DiagramKind::Sequence),
     ] {
       assert_eq!(lines[idx]["result"]["isError"], false);
       let payload: Value = serde_json::from_str(

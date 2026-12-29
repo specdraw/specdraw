@@ -28,6 +28,10 @@ pub enum DroppedFileKind {
   Prisma,
   /// Kubernetes YAML/JSON manifest routed through the Kubernetes -> Arch/C4 importer.
   Kubernetes,
+  /// Protocol Buffers schema (`.proto`) routed through the Protobuf importer.
+  Protobuf,
+  /// GraphQL SDL schema (`.graphql` / `.gql`) routed through the GraphQL importer.
+  GraphQl,
   /// Any other extension not directly supported for drop-open.
   Unsupported,
 }
@@ -44,6 +48,8 @@ impl DroppedFileKind {
       Self::Compose => Some(ImportSourceFormat::Compose),
       Self::Prisma => Some(ImportSourceFormat::Prisma),
       Self::Kubernetes => Some(ImportSourceFormat::Kubernetes),
+      Self::Protobuf => Some(ImportSourceFormat::Protobuf),
+      Self::GraphQl => Some(ImportSourceFormat::GraphQl),
       Self::IrDocument | Self::Unsupported => None,
     }
   }
@@ -75,6 +81,8 @@ pub fn classify_dropped_file(path: &Path) -> DroppedFileKind {
     "mmd" | "mermaid" => DroppedFileKind::Mermaid,
     "sql" | "ddl" => DroppedFileKind::Sql,
     "prisma" => DroppedFileKind::Prisma,
+    "proto" => DroppedFileKind::Protobuf,
+    "graphql" | "gql" | "graphqls" => DroppedFileKind::GraphQl,
     _ => DroppedFileKind::Unsupported,
   }
 }
@@ -105,6 +113,8 @@ pub fn classify_dropped_file_with_content(path: &Path, content: &str) -> Dropped
     Ok(ImportSourceFormat::Compose) => DroppedFileKind::Compose,
     Ok(ImportSourceFormat::Prisma) => DroppedFileKind::Prisma,
     Ok(ImportSourceFormat::Kubernetes) => DroppedFileKind::Kubernetes,
+    Ok(ImportSourceFormat::Protobuf) => DroppedFileKind::Protobuf,
+    Ok(ImportSourceFormat::GraphQl) => DroppedFileKind::GraphQl,
     Ok(ImportSourceFormat::Cargo) => DroppedFileKind::Cargo,
     Ok(ImportSourceFormat::Sql) => DroppedFileKind::Sql,
     Ok(ImportSourceFormat::Mermaid) => DroppedFileKind::Mermaid,
@@ -327,6 +337,14 @@ mod tests {
     assert_eq!(
       classify_dropped_file(Path::new("/repo/prisma/schema.prisma")),
       DroppedFileKind::Prisma
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/repo/api/orders.proto")),
+      DroppedFileKind::Protobuf
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/repo/api/schema.graphql")),
+      DroppedFileKind::GraphQl
     );
     assert_eq!(
       classify_dropped_file(Path::new("/tmp/diagram.png")),

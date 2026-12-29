@@ -115,6 +115,8 @@ impl SourceKind {
       Self::External(ImportFormat::Cargo) => "cargo",
       Self::External(ImportFormat::Mermaid) => "mermaid",
       Self::External(ImportFormat::Kubernetes) => "k8s",
+      Self::External(ImportFormat::Protobuf) => "proto",
+      Self::External(ImportFormat::GraphQl) => "graphql",
       Self::External(ImportFormat::Auto) => "auto",
     }
   }
@@ -391,6 +393,12 @@ fn detect_source_kind(
   }
   if lower.ends_with(".mmd") || lower.ends_with(".mermaid") {
     return Some(SourceKind::External(ImportFormat::Mermaid));
+  }
+  if lower.ends_with(".proto") {
+    return Some(SourceKind::External(ImportFormat::Protobuf));
+  }
+  if lower.ends_with(".graphql") || lower.ends_with(".gql") || lower.ends_with(".graphqls") {
+    return Some(SourceKind::External(ImportFormat::GraphQl));
   }
   if lower.ends_with(".yaml") || lower.ends_with(".yml") || lower.ends_with(".json") {
     if looks_like_k8s_manifest(sample_content) {
@@ -874,6 +882,14 @@ mod tests {
       Some(SourceKind::External(ImportFormat::Kubernetes))
     );
     assert_eq!(
+      detect_source_kind("proto/orders.proto", "syntax = \"proto3\";\n", None),
+      Some(SourceKind::External(ImportFormat::Protobuf))
+    );
+    assert_eq!(
+      detect_source_kind("api/schema.graphql", "type Query { ok: Boolean }\n", None),
+      Some(SourceKind::External(ImportFormat::GraphQl))
+    );
+    assert_eq!(
       detect_source_kind(".github/workflows/ci.yml", "name: CI\non: push", None),
       None
     );
@@ -951,6 +967,85 @@ mod tests {
     assert_eq!(report.files.len(), 1);
     assert_eq!(report.files[0].source_kind, "k8s");
     assert!(report.files[0].summary_text.contains("k8s.port.http"));
+
+    let _ = fs::remove_dir_all(&repo);
+  }
+
+  #[test]
+  fn git_diff_detects_proto_graphql_and_openapi_breaking_contract_changes() {
+    let unique = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_nanos())
+      .unwrap_or(0);
+    let repo = std::env::temp_dir().join(format!("specdraw-git-contracts-test-{unique}"));
+    let _ = fs::remove_dir_all(&repo);
+    fs::create_dir_all(repo.join("api")).expect("mkdir api");
+
+    let run_ok = |args: &[&str]| {
+      run_git(&repo, args).unwrap_or_else(|e| panic!("git {:?} failed: {e}", args));
+    };
+    run_ok(&["init", "-b", "main"]);
+    run_ok(&["config", "user.name", "SpecDraw Test"]);
+    run_ok(&["config", "user.email", "test@specdraw.dev"]);
+
+    let base_proto = include_str!("../../../fixtures/proto/orders.proto");
+    let base_gql = include_str!("../../../fixtures/graphql/commerce.graphql");
+    let base_oapi = include_str!("../../../fixtures/openapi/commerce-api.yaml");
+    fs::write(repo.join("api/orders.proto"), base_proto).expect("write proto");
+    fs::write(repo.join("api/commerce.graphql"), base_gql).expect("write graphql");
+    fs::write(repo.join("api/openapi.yaml"), base_oapi).expect("write openapi");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "init contracts"]);
+
+    // Commit 2: remove RPC in proto, change field type in GraphQL, delete endpoint in OpenAPI.
+    let mut_proto = base_proto.replace(
+      "  rpc GetOrder(GetOrderRequest) returns (OrderResponse);\n",
+      "",
+    );
+    let mut_gql = base_gql.replace("priceCents: Int!", "priceCents: Float!");
+    let start_ep = base_oapi.find("  /v2/orders/{orderId}:").expect("ep start");
+    let end_ep = base_oapi.find("  /v2/payments/authorize:").expect("ep end");
+    let mut_oapi = format!("{}{}", &base_oapi[..start_ep], &base_oapi[end_ep..]);
+    fs::write(repo.join("api/orders.proto"), &mut_proto).expect("write mut proto");
+    fs::write(repo.join("api/commerce.graphql"), &mut_gql).expect("write mut gql");
+    fs::write(repo.join("api/openapi.yaml"), &mut_oapi).expect("write mut openapi");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "breaking api contracts"]);
+
+    let report = run_git_diff(
+      &GitDiffOptions {
+        range: "HEAD~1..HEAD".to_owned(),
+        repo_dir: Some(repo.clone()),
+        path_filters: Vec::new(),
+        from_fmt: None,
+        target_kind: ImportTargetKind::Auto,
+        render_svg_file: None,
+        render_svg_dir: None,
+        theme: None,
+      },
+      || Ok(Engine::bundled()),
+    )
+    .expect("run contract git diff");
+
+    assert!(report.has_breaking);
+    assert_eq!(report.files.len(), 3);
+    assert_eq!(
+      report.breaking_files, 3,
+      "all 3 files must be breaking: {report:?}"
+    );
+    assert!(report.files.iter().any(|f| f.source_kind == "proto"
+      && f.has_breaking
+      && f.summary_text.contains("proto.rpc.GetOrder")));
+    assert!(report.files.iter().any(|f| f.source_kind == "graphql"
+      && f.has_breaking
+      && f.summary_text.contains("graphql.field.priceCents")));
+    assert!(report.files.iter().any(|f| {
+      f.source_kind == "openapi"
+        && f.has_breaking
+        && f
+          .summary_text
+          .contains("openapi.endpoint.GET /v2/orders/{orderId}")
+    }));
 
     let _ = fs::remove_dir_all(&repo);
   }

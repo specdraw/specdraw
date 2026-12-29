@@ -72,9 +72,11 @@ export type WasmImportFormat =
   | 'openapi'
   | 'compose'
   | 'prisma'
-  | 'k8s';
+  | 'k8s'
+  | 'proto'
+  | 'graphql';
 
-export type WasmImportTargetKind = 'auto' | 'arch' | 'c4' | 'sequence';
+export type WasmImportTargetKind = 'auto' | 'arch' | 'c4' | 'sequence' | 'class' | 'er';
 
 export interface WasmImportSourceOptions {
   format?: WasmImportFormat;
@@ -210,12 +212,16 @@ const IMPORT_FORMAT_CODE: Record<WasmImportFormat, number> = {
   compose: 5,
   prisma: 6,
   k8s: 7,
+  proto: 8,
+  graphql: 9,
 };
 
 const WASM_IMPORT_FLAG_ENHANCE = 1 << 0;
 const WASM_IMPORT_FLAG_AS_ARCH = 1 << 1;
 const WASM_IMPORT_FLAG_AS_C4 = 1 << 2;
 const WASM_IMPORT_FLAG_AS_SEQUENCE = 1 << 3;
+const WASM_IMPORT_FLAG_AS_CLASS = 1 << 4;
+const WASM_IMPORT_FLAG_AS_ER = 1 << 5;
 
 interface BundledFontSpec {
   file: string;
@@ -374,6 +380,8 @@ export class SpecDrawWasmEngine {
     if (opts.targetKind === 'arch') flags |= WASM_IMPORT_FLAG_AS_ARCH;
     else if (opts.targetKind === 'c4') flags |= WASM_IMPORT_FLAG_AS_C4;
     else if (opts.targetKind === 'sequence') flags |= WASM_IMPORT_FLAG_AS_SEQUENCE;
+    else if (opts.targetKind === 'class') flags |= WASM_IMPORT_FLAG_AS_CLASS;
+    else if (opts.targetKind === 'er') flags |= WASM_IMPORT_FLAG_AS_ER;
 
     const bytes = this.encoder.encode(source);
     const ptr = this.writeBytes(bytes);

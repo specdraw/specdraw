@@ -1,13 +1,15 @@
 //! One-way importers converting external diagram, schema, and code formats into
-//! canonical IR v0.1 (`mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`, `k8s`)
-//! with deterministic auto-detection (`--from auto`).
+//! canonical IR v0.1 (`mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`,
+//! `k8s`, `proto`, `graphql`) with deterministic auto-detection (`--from auto`).
 
 pub mod cargo;
 pub mod compose;
+pub mod graphql;
 pub mod k8s;
 pub mod mermaid;
 pub mod openapi;
 pub mod prisma;
+pub mod proto;
 pub mod sql;
 
 use std::path::Path;
@@ -20,12 +22,14 @@ use crate::ir::{DiagramKind, Document, ThemePreset};
 
 pub use cargo::import_cargo;
 pub use compose::import_compose;
+pub use graphql::import_graphql;
 pub use k8s::import_k8s;
 pub use mermaid::{
   MermaidImportOptions, MermaidImportResult, MermaidKind, import_mermaid, warning_code_histogram,
 };
 pub use openapi::import_openapi;
 pub use prisma::import_prisma;
+pub use proto::import_proto;
 pub use sql::import_sql;
 
 /// Non-fatal import diagnostic for skipped directives or degraded constructs.
@@ -67,9 +71,9 @@ pub enum ImportError {
 fn format_unrecognized_error(hint: Option<&str>) -> String {
   match hint {
     Some(detail) => format!(
-      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s` explicitly"
+      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql` explicitly"
     ),
-    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, or Kubernetes YAML/JSON (pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s` explicitly)".to_owned(),
+    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, or GraphQL SDL (pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql` explicitly)".to_owned(),
   }
 }
 
@@ -86,11 +90,15 @@ pub enum ImportSourceFormat {
   Prisma,
   #[serde(rename = "k8s")]
   Kubernetes,
+  #[serde(rename = "proto")]
+  Protobuf,
+  #[serde(rename = "graphql")]
+  GraphQl,
 }
 
 impl ImportSourceFormat {
   /// All concrete external import formats supported by SpecDraw.
-  pub const ALL: [Self; 7] = [
+  pub const ALL: [Self; 9] = [
     Self::Mermaid,
     Self::Sql,
     Self::Cargo,
@@ -98,6 +106,8 @@ impl ImportSourceFormat {
     Self::Compose,
     Self::Prisma,
     Self::Kubernetes,
+    Self::Protobuf,
+    Self::GraphQl,
   ];
 
   /// Canonical lowercase CLI/MCP identifier.
@@ -111,6 +121,8 @@ impl ImportSourceFormat {
       Self::Compose => "compose",
       Self::Prisma => "prisma",
       Self::Kubernetes => "k8s",
+      Self::Protobuf => "proto",
+      Self::GraphQl => "graphql",
     }
   }
 
@@ -125,6 +137,8 @@ impl ImportSourceFormat {
       Self::Compose => "Docker Compose",
       Self::Prisma => "Prisma Schema",
       Self::Kubernetes => "Kubernetes",
+      Self::Protobuf => "Protobuf",
+      Self::GraphQl => "GraphQL SDL",
     }
   }
 
@@ -139,6 +153,8 @@ impl ImportSourceFormat {
       "compose" | "docker-compose" | "docker_compose" => Some(Self::Compose),
       "prisma" | "prisma-schema" | "prisma_schema" => Some(Self::Prisma),
       "k8s" | "kubernetes" | "kube" => Some(Self::Kubernetes),
+      "proto" | "protobuf" | "grpc" => Some(Self::Protobuf),
+      "graphql" | "gql" | "graphqls" => Some(Self::GraphQl),
       _ => None,
     }
   }
@@ -159,6 +175,10 @@ pub enum ImportFormat {
   Prisma,
   #[serde(rename = "k8s")]
   Kubernetes,
+  #[serde(rename = "proto")]
+  Protobuf,
+  #[serde(rename = "graphql")]
+  GraphQl,
 }
 
 impl ImportFormat {
@@ -174,10 +194,12 @@ impl ImportFormat {
       Self::Compose => "compose",
       Self::Prisma => "prisma",
       Self::Kubernetes => "k8s",
+      Self::Protobuf => "proto",
+      Self::GraphQl => "graphql",
     }
   }
 
-  /// Parses `--from` values (`auto`, `mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`, `k8s`).
+  /// Parses `--from` values (`auto`, `mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`, `k8s`, `proto`, `graphql`).
   #[must_use]
   pub fn parse(raw: &str) -> Option<Self> {
     if raw.trim().eq_ignore_ascii_case("auto") {
@@ -197,12 +219,15 @@ impl From<ImportSourceFormat> for ImportFormat {
       ImportSourceFormat::Compose => Self::Compose,
       ImportSourceFormat::Prisma => Self::Prisma,
       ImportSourceFormat::Kubernetes => Self::Kubernetes,
+      ImportSourceFormat::Protobuf => Self::Protobuf,
+      ImportSourceFormat::GraphQl => Self::GraphQl,
     }
   }
 }
 
 /// Optional target IR diagram kind selector for importers supporting multiple projections
-/// (for example: Mermaid `flowchart -> arch`, Cargo `arch | c4`, OpenAPI `arch | sequence`).
+/// (for example: Mermaid `flowchart -> arch`, Cargo/Compose/K8s `arch | c4`, OpenAPI `arch | sequence`,
+/// Protobuf/GraphQL `class | er | sequence`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportTargetKind {
@@ -212,6 +237,7 @@ pub enum ImportTargetKind {
   C4,
   Sequence,
   Er,
+  Class,
 }
 
 impl ImportTargetKind {
@@ -224,6 +250,7 @@ impl ImportTargetKind {
       Self::C4 => "c4",
       Self::Sequence => "sequence",
       Self::Er => "er",
+      Self::Class => "class",
     }
   }
 
@@ -236,6 +263,7 @@ impl ImportTargetKind {
       "c4" => Some(Self::C4),
       "sequence" => Some(Self::Sequence),
       "er" => Some(Self::Er),
+      "class" => Some(Self::Class),
       _ => None,
     }
   }
@@ -307,6 +335,16 @@ pub fn detect_import_format(
     return Ok(ImportSourceFormat::Prisma);
   }
 
+  // 4b. Protocol Buffers (`.proto` — `syntax = "proto3";` or `message`/`service` + tag numbers/rpcs).
+  if proto::looks_like_proto(trimmed) {
+    return Ok(ImportSourceFormat::Protobuf);
+  }
+
+  // 4c. GraphQL SDL (`.graphql`/`.gql` — `type`/`interface`/`input`/`union` + `field: Type`).
+  if graphql::looks_like_graphql(trimmed) {
+    return Ok(ImportSourceFormat::GraphQl);
+  }
+
   // 5. SQL DDL signature (CREATE [TEMP|UNLOGGED|OR REPLACE] TABLE / ALTER TABLE ... FOREIGN KEY).
   if looks_like_sql_ddl(trimmed) {
     return Ok(ImportSourceFormat::Sql);
@@ -338,6 +376,8 @@ pub fn import_source(input: &str, options: &ImportOptions) -> Result<ImportResul
     ImportFormat::Compose => ImportSourceFormat::Compose,
     ImportFormat::Prisma => ImportSourceFormat::Prisma,
     ImportFormat::Kubernetes => ImportSourceFormat::Kubernetes,
+    ImportFormat::Protobuf => ImportSourceFormat::Protobuf,
+    ImportFormat::GraphQl => ImportSourceFormat::GraphQl,
   };
 
   let mut result = match source_format {
@@ -348,6 +388,8 @@ pub fn import_source(input: &str, options: &ImportOptions) -> Result<ImportResul
     ImportSourceFormat::Compose => compose::import_compose(input, options)?,
     ImportSourceFormat::Prisma => prisma::import_prisma(input, options)?,
     ImportSourceFormat::Kubernetes => k8s::import_k8s(input, options)?,
+    ImportSourceFormat::Protobuf => proto::import_proto(input, options)?,
+    ImportSourceFormat::GraphQl => graphql::import_graphql(input, options)?,
   };
 
   if options.enhance {
@@ -715,6 +757,8 @@ fn detect_from_unambiguous_filename(source_name: Option<&str>) -> Option<ImportS
     "mmd" | "mermaid" => Some(ImportSourceFormat::Mermaid),
     "sql" | "ddl" => Some(ImportSourceFormat::Sql),
     "prisma" => Some(ImportSourceFormat::Prisma),
+    "proto" => Some(ImportSourceFormat::Protobuf),
+    "graphql" | "gql" | "graphqls" => Some(ImportSourceFormat::GraphQl),
     _ => None,
   }
 }
@@ -838,6 +882,20 @@ mod tests {
       detect_import_format(k8s_json, Some("deploy.json")).expect("detect k8s json"),
       ImportSourceFormat::Kubernetes
     );
+
+    // 8. Protobuf `.proto`
+    let proto_src = "syntax = \"proto3\";\nmessage Order { string id = 1; }\n";
+    assert_eq!(
+      detect_import_format(proto_src, None).expect("detect proto"),
+      ImportSourceFormat::Protobuf
+    );
+
+    // 9. GraphQL SDL
+    let gql_src = "type User { id: ID! name: String! }\ntype Query { user(id: ID!): User }\n";
+    assert_eq!(
+      detect_import_format(gql_src, None).expect("detect graphql"),
+      ImportSourceFormat::GraphQl
+    );
   }
 
   #[test]
@@ -948,6 +1006,8 @@ mod tests {
       ImportFormat::parse("kubernetes"),
       Some(ImportFormat::Kubernetes)
     );
+    assert_eq!(ImportFormat::parse("proto"), Some(ImportFormat::Protobuf));
+    assert_eq!(ImportFormat::parse("gql"), Some(ImportFormat::GraphQl));
     assert_eq!(ImportFormat::parse("graphviz"), None);
 
     assert_eq!(
@@ -964,6 +1024,10 @@ mod tests {
       Some(ImportTargetKind::Sequence)
     );
     assert_eq!(ImportTargetKind::parse("er"), Some(ImportTargetKind::Er));
+    assert_eq!(
+      ImportTargetKind::parse("class"),
+      Some(ImportTargetKind::Class)
+    );
     assert_eq!(ImportTargetKind::parse("gantt"), None);
   }
 }

@@ -3102,7 +3102,9 @@ impl StudioCtx {
       | DroppedFileKind::OpenApi
       | DroppedFileKind::Compose
       | DroppedFileKind::Prisma
-      | DroppedFileKind::Kubernetes => {
+      | DroppedFileKind::Kubernetes
+      | DroppedFileKind::Protobuf
+      | DroppedFileKind::GraphQl => {
         ctx.request_replace_action(PendingReplaceAction::ImportExternalPath(path));
       }
       DroppedFileKind::Unsupported => {

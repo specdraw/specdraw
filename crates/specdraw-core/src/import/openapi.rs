@@ -93,6 +93,85 @@ pub fn import_openapi(input: &str, options: &ImportOptions) -> Result<ImportResu
   })
 }
 
+/// Normalized endpoint contract for a single OpenAPI tag domain, used by
+/// `specdraw-core::diff::augment_source_diff` (closing `DF-01`) so deleting
+/// an HTTP `(METHOD, path)` endpoint is always flagged as a breaking change
+/// even when the visual `arch` summary folds endpoints into a single tag card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OpenApiTagContract {
+  pub node_id: String,
+  pub label: String,
+  /// `"METHOD /path"` -> compact summary (`"operationId (status)"`).
+  pub endpoints: BTreeMap<String, String>,
+}
+
+/// Extracts deterministic per-tag OpenAPI `(METHOD, path)` contracts keyed by
+/// the exact `tag_<slug>` node ID produced by [`build_arch_document`].
+pub(crate) fn extract_openapi_contracts(
+  input: &str,
+) -> Result<BTreeMap<String, OpenApiTagContract>, ImportError> {
+  let trimmed = input.trim();
+  if trimmed.is_empty() {
+    return Err(ImportError::EmptyInput);
+  }
+  let root: Value = if trimmed.starts_with('{') {
+    serde_json::from_str(trimmed).map_err(|err| ImportError::ParseError {
+      line: err.line().max(1),
+      message: format!("invalid OpenAPI JSON: {err}"),
+    })?
+  } else {
+    serde_saphyr::from_str(trimmed).map_err(|err| ImportError::ParseError {
+      line: 1,
+      message: format!("invalid OpenAPI YAML: {err}"),
+    })?
+  };
+  let mut warnings = Vec::new();
+  let spec = extract_openapi_spec(&root, &mut warnings)?;
+
+  let mut seq = 0usize;
+  let mut used_ids: HashSet<String> = HashSet::new();
+  used_ids.insert("api_client".to_owned());
+  used_ids.insert("api_gateway".to_owned());
+
+  let mut tag_to_node_id: HashMap<String, String> = HashMap::new();
+  for tag in &spec.tag_order {
+    let mut nid = format!(
+      "tag_{}",
+      sanitize_id(tag, "service", &mut seq)
+        .replace('-', "_")
+        .to_ascii_lowercase()
+    );
+    while !used_ids.insert(nid.clone()) {
+      seq += 1;
+      nid = format!("{nid}_{seq}");
+    }
+    tag_to_node_id.insert(tag.clone(), nid);
+  }
+
+  let mut out: BTreeMap<String, OpenApiTagContract> = BTreeMap::new();
+  for op in &spec.operations {
+    let node_id = tag_to_node_id
+      .get(&op.tag)
+      .cloned()
+      .unwrap_or_else(|| "api_gateway".to_owned());
+    let entry = out
+      .entry(node_id.clone())
+      .or_insert_with(|| OpenApiTagContract {
+        node_id,
+        label: truncate_text(&op.tag, 22),
+        endpoints: BTreeMap::new(),
+      });
+    let ep_key = format!("{} {}", op.method, op.path);
+    let ep_val = match op.operation_id.as_deref() {
+      Some(oid) => format!("{oid} ({})", op.success_status),
+      None => format!("status {}", op.success_status),
+    };
+    entry.endpoints.insert(ep_key, ep_val);
+  }
+
+  Ok(out)
+}
+
 // ============================================================================
 // Normalized OpenAPI Model
 // ============================================================================
@@ -1276,6 +1355,46 @@ mod tests {
         }
       )
       .is_err()
+    );
+  }
+
+  #[test]
+  fn df01_openapi_endpoint_deletion_flags_breaking_even_under_arch_summary() {
+    use crate::diff::{augment_source_diff, diff_documents};
+
+    let base = include_str!("../../../../fixtures/openapi/commerce-api.yaml");
+    // Delete `GET /v2/orders/{orderId}` while keeping `POST /v2/orders` in the same `Orders` tag.
+    let marker_start = base
+      .find("  /v2/orders/{orderId}:")
+      .expect("fixture has /v2/orders/{orderId}");
+    let marker_end = base
+      .find("  /v2/payments/authorize:")
+      .expect("fixture has /v2/payments/authorize");
+    let mutated = format!("{}{}", &base[..marker_start], &base[marker_end..]);
+
+    let old_doc = import_openapi(base, &ImportOptions::default())
+      .expect("old openapi")
+      .document;
+    let new_doc = import_openapi(&mutated, &ImportOptions::default())
+      .expect("new openapi")
+      .document;
+
+    let mut diff = diff_documents(&old_doc, &new_doc);
+    augment_source_diff(ImportSourceFormat::OpenApi, base, &mutated, &mut diff);
+    assert!(
+      diff.has_breaking,
+      "DF-01: deleting GET /v2/orders/{{orderId}} must set has_breaking=true: {diff:?}"
+    );
+    assert!(
+      diff.nodes.modified.iter().any(|m| {
+        m.breaking
+          && m
+            .changes
+            .iter()
+            .any(|c| c.field == "openapi.endpoint.GET /v2/orders/{orderId}" && c.breaking)
+      }),
+      "expected explicit breaking openapi.endpoint.GET /v2/orders/{{orderId}} delta: {:?}",
+      diff.nodes.modified
     );
   }
 }

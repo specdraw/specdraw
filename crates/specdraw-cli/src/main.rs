@@ -267,18 +267,18 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s] [--to auto|arch|c4|sequence|er] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
+          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql] [--to auto|arch|c4|sequence|er|class] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
-          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s)",
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql)",
         )?;
         from_fmt = ImportFormat::parse(val).ok_or_else(|| {
           format!(
-            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, or k8s"
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, or graphql"
           )
         })?;
       }
@@ -286,9 +286,11 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
         let val = args
           .get(i)
-          .ok_or("--to requires a target kind (auto, arch, c4, sequence, er)")?;
+          .ok_or("--to requires a target kind (auto, arch, c4, sequence, er, class)")?;
         target_kind = Some(ImportTargetKind::parse(val).ok_or_else(|| {
-          format!("unsupported --to target '{val}'; expected auto, arch, c4, sequence, or er")
+          format!(
+            "unsupported --to target '{val}'; expected auto, arch, c4, sequence, er, or class"
+          )
         })?);
       }
       "--format" | "-f" => {
@@ -1548,7 +1550,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s] [--to auto|arch|c4|sequence|er] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
+          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql] [--to auto|arch|c4|sequence|er|class] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1585,11 +1587,11 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
-          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s)",
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql)",
         )?;
         let parsed = ImportFormat::parse(val).ok_or_else(|| {
           format!(
-            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, or k8s"
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, or graphql"
           )
         })?;
         from_fmt = Some(parsed);
@@ -1598,9 +1600,11 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
         let val = args
           .get(i)
-          .ok_or("--to requires a target kind (auto, arch, c4, sequence, er)")?;
+          .ok_or("--to requires a target kind (auto, arch, c4, sequence, er, class)")?;
         target_kind = ImportTargetKind::parse(val).ok_or_else(|| {
-          format!("unsupported --to target '{val}'; expected auto, arch, c4, sequence, or er")
+          format!(
+            "unsupported --to target '{val}'; expected auto, arch, c4, sequence, er, or class"
+          )
         })?;
       }
       "--render-svg" => {
@@ -2144,6 +2148,63 @@ mod tests {
       ExitCode::FAILURE,
       "K8s service port change must exit non-zero under --fail-on-breaking"
     );
+
+    // Verify Protobuf & GraphQL CLI import across class/er/sequence with --strict.
+    let proto_path = tmp_dir.join("orders.proto");
+    fs::write(
+      &proto_path,
+      include_str!("../../../fixtures/proto/orders.proto"),
+    )
+    .expect("write proto");
+    for (to_arg, expected_kind) in [
+      ("class", DiagramKind::Class),
+      ("er", DiagramKind::Er),
+      ("sequence", DiagramKind::Sequence),
+    ] {
+      let out_yaml = tmp_dir.join(format!("proto-{to_arg}.specdraw.yaml"));
+      let code = run(&[
+        "import".into(),
+        proto_path.display().to_string(),
+        "--to".into(),
+        to_arg.into(),
+        "--strict".into(),
+        "--out".into(),
+        out_yaml.display().to_string(),
+      ])
+      .unwrap_or_else(|e| panic!("cli import proto --to {to_arg} failed: {e}"));
+      assert_eq!(code, ExitCode::SUCCESS);
+      let doc = Document::from_yaml(&fs::read_to_string(&out_yaml).expect("read proto yaml"))
+        .expect("parse proto yaml");
+      assert_eq!(doc.kind(), expected_kind);
+    }
+
+    let gql_path = tmp_dir.join("commerce.graphql");
+    fs::write(
+      &gql_path,
+      include_str!("../../../fixtures/graphql/commerce.graphql"),
+    )
+    .expect("write gql");
+    for (to_arg, expected_kind) in [
+      ("class", DiagramKind::Class),
+      ("er", DiagramKind::Er),
+      ("sequence", DiagramKind::Sequence),
+    ] {
+      let out_yaml = tmp_dir.join(format!("gql-{to_arg}.specdraw.yaml"));
+      let code = run(&[
+        "import".into(),
+        gql_path.display().to_string(),
+        "--to".into(),
+        to_arg.into(),
+        "--strict".into(),
+        "--out".into(),
+        out_yaml.display().to_string(),
+      ])
+      .unwrap_or_else(|e| panic!("cli import graphql --to {to_arg} failed: {e}"));
+      assert_eq!(code, ExitCode::SUCCESS);
+      let doc = Document::from_yaml(&fs::read_to_string(&out_yaml).expect("read gql yaml"))
+        .expect("parse gql yaml");
+      assert_eq!(doc.kind(), expected_kind);
+    }
 
     let _ = fs::remove_dir_all(&tmp_dir);
   }

@@ -58,6 +58,10 @@ pub(crate) const IMPORT_SAMPLE_PRISMA: &str =
   include_str!("../../../../fixtures/prisma/saas-billing.prisma");
 pub(crate) const IMPORT_SAMPLE_K8S: &str =
   include_str!("../../../../fixtures/k8s/cloud-ai-platform.k8s.yaml");
+pub(crate) const IMPORT_SAMPLE_PROTO: &str =
+  include_str!("../../../../fixtures/proto/orders.proto");
+pub(crate) const IMPORT_SAMPLE_GRAPHQL: &str =
+  include_str!("../../../../fixtures/graphql/commerce.graphql");
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasContextMenuState {

@@ -46,11 +46,11 @@ use crate::state::{
 };
 use crate::ui::widgets::*;
 use crate::ui::{
-  CanvasContextMenuState, IMPORT_SAMPLE_CARGO, IMPORT_SAMPLE_COMPOSE, IMPORT_SAMPLE_K8S,
-  IMPORT_SAMPLE_OPENAPI, IMPORT_SAMPLE_PRISMA, IMPORT_SAMPLE_SQL, MERMAID_SAMPLE_C4,
-  MERMAID_SAMPLE_CLASS, MERMAID_SAMPLE_ER, MERMAID_SAMPLE_FLOW, MERMAID_SAMPLE_GANTT,
-  MERMAID_SAMPLE_MINDMAP, MERMAID_SAMPLE_SEQ, MERMAID_SAMPLE_STATE, PendingReplaceAction, STAGE_ID,
-  StudioCtx,
+  CanvasContextMenuState, IMPORT_SAMPLE_CARGO, IMPORT_SAMPLE_COMPOSE, IMPORT_SAMPLE_GRAPHQL,
+  IMPORT_SAMPLE_K8S, IMPORT_SAMPLE_OPENAPI, IMPORT_SAMPLE_PRISMA, IMPORT_SAMPLE_PROTO,
+  IMPORT_SAMPLE_SQL, MERMAID_SAMPLE_C4, MERMAID_SAMPLE_CLASS, MERMAID_SAMPLE_ER,
+  MERMAID_SAMPLE_FLOW, MERMAID_SAMPLE_GANTT, MERMAID_SAMPLE_MINDMAP, MERMAID_SAMPLE_SEQ,
+  MERMAID_SAMPLE_STATE, PendingReplaceAction, STAGE_ID, StudioCtx,
 };
 use crate::viewport::ViewportCommand;
 
@@ -265,6 +265,8 @@ pub(crate) fn MermaidImportDialog() -> Element {
                 ("prisma", "Prisma", IMPORT_SAMPLE_PRISMA),
                 ("compose", "Compose", IMPORT_SAMPLE_COMPOSE),
                 ("k8s", "K8s", IMPORT_SAMPLE_K8S),
+                ("proto", "Proto", IMPORT_SAMPLE_PROTO),
+                ("graphql", "GraphQL", IMPORT_SAMPLE_GRAPHQL),
                 ("cargo", "Cargo", IMPORT_SAMPLE_CARGO),
                 ("openapi", "OpenAPI", IMPORT_SAMPLE_OPENAPI),
               ];
@@ -301,6 +303,8 @@ pub(crate) fn MermaidImportDialog() -> Element {
                 ("auto", locale.t("Auto", "自动"), ImportTargetKind::Auto),
                 ("arch", "Arch", ImportTargetKind::Arch),
                 ("c4", "C4", ImportTargetKind::C4),
+                ("class", locale.t("Class", "类图"), ImportTargetKind::Class),
+                ("er", "ER", ImportTargetKind::Er),
                 ("sequence", locale.t("Seq", "时序"), ImportTargetKind::Sequence),
               ];
               rsx! {
@@ -339,8 +343,8 @@ pub(crate) fn MermaidImportDialog() -> Element {
           DialogDescription {
             class: "text-xs text-muted-foreground",
             {locale.t(
-              "Auto-detects Mermaid (8 kinds), SQL DDL, Prisma Schema, Docker Compose, Kubernetes YAML/JSON, Cargo.toml / metadata JSON, or OpenAPI 3.x into canonical IR v0.1 with all 8 geometric lint gates.",
-              "自动识别 Mermaid（全 8 类）、SQL 建表脚本、Prisma Schema、Docker Compose、Kubernetes 清单、Cargo.toml / metadata 或 OpenAPI 3.x，转译为规范 IR v0.1 并执行 8 项几何质检。",
+              "Auto-detects Mermaid (8 kinds), SQL DDL, Prisma, Docker Compose, Kubernetes, Protobuf, GraphQL, Cargo.toml, or OpenAPI 3.x into canonical IR v0.1 with all 8 geometric lint gates.",
+              "自动识别 Mermaid（全 8 类）、SQL、Prisma、Docker Compose、Kubernetes、Protobuf、GraphQL、Cargo.toml 或 OpenAPI 3.x，转译为规范 IR v0.1 并执行 8 项几何质检。",
             )}
           }
           {
