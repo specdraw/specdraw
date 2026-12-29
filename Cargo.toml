@@ -12,6 +12,7 @@ edition = "2024"
 license = "MIT"
 rust-version = "1.89"
 authors = ["SpecDraw Contributors"]
+homepage = "https://specdraw.dev"
 repository = "https://github.com/specdraw/specdraw"
 
 [workspace.dependencies]

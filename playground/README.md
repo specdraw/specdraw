@@ -8,7 +8,7 @@
 
 # SpecDraw Zero-Backend WASM Browser Playground
 
-**Live Demo:** <https://specdraw.github.io/specdraw/>
+**Live Website & Playground:** <https://specdraw.dev> · <https://specdraw.dev/playground/>
 
 Runs the exact same Pure-Rust `specdraw-core` engine (IR parser, Mermaid one-way importer, `cosmic-text` shaper, all 9 diagram layouts `arch`/`c4`/`gantt`/`mindmap`/`sequence`/`flowchart`/`class`/`er`/`state`, cloud-native semantic shapes, 8px A* orthogonal router, 8-gate geometric linter, 5 WCAG-AA themes, and pure-SVG emitter) directly inside any modern browser with **zero backend** and **zero `'unsafe-eval'`**.
 

@@ -22,6 +22,7 @@ function parseArgs(argv) {
   let version = "";
   let checksumsPath = "";
   let outDir = "";
+  let downloadBaseUrl = "";
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -31,9 +32,11 @@ function parseArgs(argv) {
       checksumsPath = (argv[++i] || "").trim();
     } else if (arg === "--out-dir") {
       outDir = (argv[++i] || "").trim();
+    } else if (arg === "--download-base-url") {
+      downloadBaseUrl = (argv[++i] || "").replace(/\/+$/, "").trim();
     } else if (arg === "-h" || arg === "--help") {
       console.log(
-        "Usage: node scripts/render-homebrew.mjs --version <SEMVER> --checksums <SHA256SUMS.txt> --out-dir <DIR>",
+        "Usage: node scripts/render-homebrew.mjs --version <SEMVER> --checksums <SHA256SUMS.txt> --out-dir <DIR> [--download-base-url <URL>]",
       );
       process.exit(0);
     } else {
@@ -50,7 +53,13 @@ function parseArgs(argv) {
   if (!outDir) {
     throw new Error("--out-dir <DIR> is required");
   }
-  return { version, checksumsPath, outDir };
+  if (!downloadBaseUrl) {
+    downloadBaseUrl = `https://dl.specdraw.dev/releases/v${version}`;
+  }
+  if (!/^https:\/\//.test(downloadBaseUrl)) {
+    throw new Error(`Invalid --download-base-url '${downloadBaseUrl}'; expected https:// URL`);
+  }
+  return { version, checksumsPath, outDir, downloadBaseUrl };
 }
 
 function parseChecksums(content) {
@@ -80,11 +89,14 @@ function renderTemplate(templatePath, replacements) {
 }
 
 function main() {
-  const { version, checksumsPath, outDir } = parseArgs(process.argv.slice(2));
+  const { version, checksumsPath, outDir, downloadBaseUrl } = parseArgs(process.argv.slice(2));
   const checksumText = fs.readFileSync(checksumsPath, "utf8");
   const digests = parseChecksums(checksumText);
 
-  const replacements = { VERSION: version };
+  const replacements = {
+    VERSION: version,
+    DOWNLOAD_BASE_URL: downloadBaseUrl,
+  };
   for (const [token, assetName] of Object.entries(REQUIRED_ASSETS)) {
     const digest = digests.get(assetName);
     if (!digest) {

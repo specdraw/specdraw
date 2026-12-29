@@ -889,7 +889,7 @@ pub(crate) fn ShortcutsDialog() -> Element {
 }
 
 const SPECDRAW_GITHUB_URL: &str = "https://github.com/specdraw/specdraw";
-const SPECDRAW_PLAYGROUND_URL: &str = "https://specdraw.github.io/specdraw/";
+const SPECDRAW_PLAYGROUND_URL: &str = "https://specdraw.dev/playground/";
 
 #[component]
 pub(crate) fn AboutDialog() -> Element {

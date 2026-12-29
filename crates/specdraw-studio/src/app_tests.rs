@@ -2284,7 +2284,7 @@ fn ssr_renders_about_dialog_with_version_and_mit_license_in_en_and_zh() {
     "SIL Open Font License 1.1",
     "Maple Mono CN",
     "https://github.com/specdraw/specdraw",
-    "https://specdraw.github.io/specdraw/",
+    "https://specdraw.dev/playground/",
   ] {
     assert!(
       en_html.contains(token),

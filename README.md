@@ -11,7 +11,7 @@
 [![CI](https://github.com/specdraw/specdraw/actions/workflows/ci.yml/badge.svg)](https://github.com/specdraw/specdraw/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/specdraw/specdraw?color=2563eb)](https://github.com/specdraw/specdraw/releases)
 [![crates.io](https://img.shields.io/crates/v/specdraw-core.svg?label=crates.io)](https://crates.io/crates/specdraw-core)
-[![Live Playground](https://img.shields.io/badge/Live%20Playground-WASM-ea580c.svg)](https://specdraw.github.io/specdraw/)
+[![Website & Playground](https://img.shields.io/badge/Website-specdraw.dev-ea580c.svg)](https://specdraw.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
@@ -65,7 +65,7 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
   - Topology edits (adding/deleting edges or nodes) automatically freeze existing node coordinates via backward-compatible `overrides.nodes.<id>.{x, y}` for `0px` jump stability, paired with one-click `Auto-Layout` and 60fps interactive edge waypoints (`overrides.edges[*].waypoints`).
 - **Native Dioxus 0.7 Desktop App & Zero-Backend WASM Playground**:
   - **SpecDraw Desktop** (`crates/specdraw-studio`, built with Dioxus 0.7 & [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)) delivers a native bilingual (**English / 简体中文**) 3-pane workbench with `Settings (⌘,)` (locale, chrome appearance decoupling, bundled `Maple Mono CN` / custom code font & size, custom diagram font directory, defaults), non-destructive `specdraw.toml` discovery, one-click Lint panel **Auto-Fix** with single-step Undo, collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, syntax-highlighted IR & Mermaid editors with Canvas ↔ IR line sync & debounced Auto-Apply, 4-way node port drag-to-connect & edge endpoint reconnect/disconnect, SVG visual connector builder & live tech-stack icon picker, 5 compact context menus, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, macOS trackpad 2-finger pan & pinch/`⌘+wheel` zoom, toggleable pure-SVG Minimap (`M`), non-blocking background **Copy 2× PNG** (`⇧⌘C`) & multi-theme **Export Bundle**, OS **Copy SVG** (`⌥⌘C`) / **Copy IR**, native Save As (SVG / PNG / PDF / editable PPTX), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
-  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`3.24 MiB` raw / `1.15 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.github.io/specdraw/)** (source in [playground/](playground/)) with YAML/JSON/Mermaid syntax highlighting, line numbers & error highlights, light/dark UI & EN/中文 bilingual switch, YAML ↔ JSON lossless conversion, live dual-pane **Architecture Diff Mode** (`wasm_diff`), all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, click-node-to-source, drag-drop file open, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
+  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`3.24 MiB` raw / `1.15 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.dev/playground/)** (or visit **[specdraw.dev](https://specdraw.dev)**, source in [playground/](playground/)) with YAML/JSON/Mermaid syntax highlighting, line numbers & error highlights, light/dark UI & EN/中文 bilingual switch, YAML ↔ JSON lossless conversion, live dual-pane **Architecture Diff Mode** (`wasm_diff`), all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, click-node-to-source, drag-drop file open, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
 
 ---
 
@@ -78,10 +78,10 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
 brew install specdraw/tap/specdraw          # macOS / Linux CLI + shell completions
 # Desktop app (macOS): brew install --cask specdraw/tap/specdraw
 # Or cargo-binstall:   cargo binstall specdraw-cli
-# macOS (arm64/x86_64) & Linux (x86_64/arm64):
-# curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# macOS (arm64/x86_64) & Linux (x86_64/arm64) via Cloudflare R2 mirror (auto-falls back to GitHub Releases; pass SPECDRAW_MIRROR=github to force GitHub):
+# curl -fsSL https://dl.specdraw.dev/install.sh | sh
 # Windows (PowerShell):
-# irm https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.ps1 | iex
+# irm https://dl.specdraw.dev/install.ps1 | iex
 # Or from crates.io / source: cargo install specdraw-cli
 
 # Generate a starter template (arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state)
@@ -168,7 +168,7 @@ In GitHub Actions, reuse the built-in composite actions: `specdraw/specdraw/.git
 
 ### 5. Try or Build the Zero-Backend Browser WASM Playground
 
-Open the live deployment at **<https://specdraw.github.io/specdraw/>** (with one-click `#v=1&z=...` shareable links), or build locally:
+Open the live website at **<https://specdraw.dev>** or jump straight into the Playground at **<https://specdraw.dev/playground/>** (with one-click `#v=1&z=...` shareable links), or build locally:
 
 ```bash
 ./playground/build-wasm.sh

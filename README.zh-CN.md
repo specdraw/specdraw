@@ -11,7 +11,7 @@
 [![CI](https://github.com/specdraw/specdraw/actions/workflows/ci.yml/badge.svg)](https://github.com/specdraw/specdraw/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/specdraw/specdraw?color=2563eb)](https://github.com/specdraw/specdraw/releases)
 [![crates.io](https://img.shields.io/crates/v/specdraw-core.svg?label=crates.io)](https://crates.io/crates/specdraw-core)
-[![Live Playground](https://img.shields.io/badge/Live%20Playground-WASM-ea580c.svg)](https://specdraw.github.io/specdraw/)
+[![官网与在线体验](https://img.shields.io/badge/Website-specdraw.dev-ea580c.svg)](https://specdraw.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](Cargo.toml)
 [![Built with dioxus-ui](https://img.shields.io/badge/Desktop%20UI-dioxus--shadcn-0f172a.svg)](https://github.com/dioxuspress/dioxus-ui)
@@ -65,7 +65,7 @@
   - 增删连线与节点前自动以向后兼容的 `overrides.nodes.<id>.{x, y}` 冻结节点坐标实现 `0px` 零漂移，搭配一键 `Auto-Layout` 与 60fps 交互连线拐点拖拽（`overrides.edges[*].waypoints`）。
 - **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
   - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号、本地图表字体目录）、非破坏性 `specdraw.toml` 项目配置预览、Lint 面板单步可撤销一键 **Auto-Fix**、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器与技术栈图标选择器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为（SVG / PNG / PDF / 可编辑 PPTX）及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
-  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `3.24 MiB` / gzip `1.15 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.github.io/specdraw/)**（源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、零后端双栏 **架构 Diff 对比模式**（`wasm_diff` 三色高亮与破坏性告警）、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
+  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `3.24 MiB` / gzip `1.15 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.dev/playground/)**（官网 **[specdraw.dev](https://specdraw.dev)**，源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、零后端双栏 **架构 Diff 对比模式**（`wasm_diff` 三色高亮与破坏性告警）、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
 
 ---
 
@@ -78,10 +78,10 @@
 brew install specdraw/tap/specdraw          # macOS / Linux CLI 与 Shell 补全
 # macOS 原生桌面端：brew install --cask specdraw/tap/specdraw
 # 或 cargo-binstall：cargo binstall specdraw-cli
-# macOS (arm64/x86_64) & Linux (x86_64/arm64)：
-# curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# macOS (arm64/x86_64) & Linux (x86_64/arm64)（默认走 Cloudflare R2 中国区高速镜像，异常自动回退 GitHub Releases，或传 SPECDRAW_MIRROR=github）：
+# curl -fsSL https://dl.specdraw.dev/install.sh | sh
 # Windows (PowerShell)：
-# irm https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.ps1 | iex
+# irm https://dl.specdraw.dev/install.ps1 | iex
 # 或通过 crates.io 源码安装：cargo install specdraw-cli
 
 # 生成零告警起步模板（arch | c4 | gantt | mindmap | sequence | flowchart | class | er | state）
@@ -168,7 +168,7 @@ cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 
 ### 5. 在线体验或本地构建零后端浏览器 WASM Playground
 
-直接访问在线版本 **<https://specdraw.github.io/specdraw/>**（支持一键生成 `#v=1&z=...` 零后端分享链接），或本地构建：
+直接访问官网 **<https://specdraw.dev>** 或直达在线 Playground **<https://specdraw.dev/playground/>**（支持一键生成 `#v=1&z=...` 零后端分享链接），或本地构建：
 
 ```bash
 ./playground/build-wasm.sh

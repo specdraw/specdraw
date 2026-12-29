@@ -13,11 +13,11 @@ brew install specdraw/tap/specdraw
 # Prebuilt binary via cargo-binstall (no Rust compilation wait)
 cargo binstall specdraw-cli
 
-# Or one-liner shell installer (macOS arm64/x86_64 & Linux x86_64/arm64, SHA-256 verified)
-curl -fsSL https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.sh | sh
+# Or one-liner shell installer (macOS arm64/x86_64 & Linux x86_64/arm64, Cloudflare R2 fast mirror + GitHub Releases fallback, SHA-256 verified)
+curl -fsSL https://dl.specdraw.dev/install.sh | sh
 
 # Or Windows PowerShell installer (x86_64, SHA-256 verified)
-irm https://raw.githubusercontent.com/specdraw/specdraw/main/scripts/install.ps1 | iex
+irm https://dl.specdraw.dev/install.ps1 | iex
 
 # Or compile from crates.io (Rust 1.89+)
 cargo install specdraw-cli
