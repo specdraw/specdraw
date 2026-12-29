@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-29
+
+### Added
+- **Desktop OS File-Open Event Loop (`specdraw-studio`)**:
+  - Added a zero-dependency, zero-polling `OpenFileQueue` (`Mutex + Waker`) and RFC 8089 `file://` URI decoder wired via `Config::with_custom_event_handler` for `tao::event::Event::Opened`, supporting macOS Finder double-click and Dock icon drops across both cold launch (first-frame open) and warm runtime (guarded by the unsaved-changes confirmation dialog) while maintaining `0.0%` idle CPU.
+  - Unified cold-launch, drag-and-drop, and OS open-file routing so `.specdraw` / `.specdraw.{yaml,json}` files open with live hot-reload while external sources (`.mmd`, `.sql`, `.prisma`, `.proto`, `.graphql`, Docker Compose, Kubernetes, OpenAPI, `Cargo.toml`) auto-import into canonical IR without overwriting source files.
+  - Added `.specdraw` filters to `Save As` and `Open` dialogs.
+- **Linux `shared-mime-info` Packaging**:
+  - Bundled `specdraw-mime.xml` (`application/x-specdraw`, `weight="60"` matching `*.specdraw` and `*.specdraw.{yaml,yml,json}` without hijacking generic `.yaml`/`.json`) in `scripts/package-studio-linux.sh` and `scripts/install-local.sh`.
+
+### Changed
+- **Unified Midnight Blueprint Brand Mark Across All Targets**:
+  - Propagated the refreshed `Midnight Blueprint S` icon and brand marks across Desktop `.app`/`.dmg`/`.ico`/Linux bundles, VS Code / Cursor extension icon, `specdraw.dev`, Playground, and Social Preview cards.
+
+### Fixed
+- **macOS `Info.plist` Extension Sovereignty (`scripts/package-studio-macos.sh`)**:
+  - Declared `UTExportedTypeDeclarations` (`dev.specdraw.diagram` conforming to `public.yaml` and `public.plain-text` for Finder Quick Look text previews) with `LSHandlerRank = Owner` exclusively for `.specdraw`, and lowered `.yaml`/`.yml`/`.json`/`.mmd`/`.mermaid` to `LSHandlerRank = Alternate` so SpecDraw never hijacks system default code editors.
+- Fixed Linux local desktop installer icon filename in `scripts/install-local.sh` (`icon-256.png`).
+
 ## [1.0.0] - 2026-12-29
 
 ### Added
