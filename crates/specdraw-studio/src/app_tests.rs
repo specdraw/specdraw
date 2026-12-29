@@ -802,6 +802,7 @@ fn ssr_renders_flagship_brand_mark_and_brand_svgs_have_zero_foreign_object() {
     .expect("workspace root");
   for rel in [
     "assets/brand/specdraw-icon.svg",
+    "assets/brand/specdraw-avatar.svg",
     "assets/brand/specdraw-mark-mono.svg",
     "assets/brand/specdraw-logo-light.svg",
     "assets/brand/specdraw-logo-dark.svg",
