@@ -918,7 +918,7 @@ fn ssr_renders_collapsed_zen_panels_and_outside_workbench_unsaved_alert_dialog()
   // Verify root onkeydown wires Cmd+R reload and panel collapse shortcuts.
   let app_src = include_str!("app.rs");
   assert!(app_src.contains("ctx.handle_global_keydown(event)"));
-  let actions_src = include_str!("ui/actions.rs");
+  let actions_src = include_str!("ui/actions/events.rs");
   assert!(actions_src.contains(r#"ch.eq_ignore_ascii_case("r")"#));
   assert!(actions_src.contains("do_reload_from_disk()"));
   assert!(actions_src.contains(r#"ch == "[""#));

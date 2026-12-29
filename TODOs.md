@@ -579,7 +579,7 @@
 - [x] **S26.1** *(DONE)*: 审计并冻结 `IR v1.0` 正式规范、诊断码表与向后兼容承诺（提交 `351f2e4`；升级 `IR_VERSION = "1.0"` 并保留 `0.1` 零错误零告警全周期向后兼容与字节级一致 SVG 渲染，新增保留 YAML 注释的幂等 `specdraw-core::ir::migrate` 与 `specdraw migrate` CLI/4 壳补全，冻结 `docs/ir-spec-v1.0.md` 覆盖全 9 图种与 21 项诊断码表并新建 `fixtures/compat/` 与 `ir_v1_compat` 回归锁，全仓 321 项测试与 6 项强制门禁全绿）
   - 系统复核 `IR v0.1` 全部 9 大图种字段、21+ 项诊断码与 Draft 2020-12 JSON Schema，固化 `docs/ir-spec-v1.0.md` 与兼容性保证策略
   - 若存在极少数历史字段收敛，提供幂等 `specdraw migrate` 升级命令并建立跨版本夹具向后兼容回归测试集
-- [ ] **S26.2**: 收敛并文档化 `specdraw-core` Public Rust API（面向外部 Rust 生态库集成）
+- [x] **S26.2** *(DONE)*: 收敛并文档化 `specdraw-core` Public Rust API（面向外部 Rust 生态库集成）（提交 `bfc7a5f`；将内部 `layout`/`routing`/`render::{export,svg,pptx}`/9 源解析子模块/内部文本塑形与 IR 子模块降级为 `pub(crate)` 并清理 8 处死代码，以 `render::rasterize_svg_to_{png,rgba}{,_at_width}` 彻底消除 `resvg::usvg` 公共依赖泄漏，补齐 crate 与核心类型可运行 Rustdoc 示例并通过 `RUSTDOCFLAGS="-D warnings" cargo doc` 与 5/5 doc-tests、接入 `ci.yml` 及 `scripts/check-semver.sh` 202 项 `cargo-semver-checks` 基线验证，全特征矩阵与全仓门禁全绿）
   - 审计 `specdraw-core` 导出符号与 feature gate 边界，隐藏内部布局/路由实现细节，补齐关键类型 Rustdoc 示例并通过 `RUSTDOCFLAGS="-D warnings" cargo doc`
   - 建立 `cargo semver-checks` 基线门禁，确保 `1.x` 演进期间公共 API 零意外破坏
 - [ ] **S26.3**: 沿真实改动边界增量拆解热点单文件（严禁引入纯转发抽象壳层）
