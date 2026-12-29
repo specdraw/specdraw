@@ -5,11 +5,11 @@
 //! validation, idempotent version migration, and clean separation between semantic
 //! topology (`diagram`) and interactive visual tweaks (`overrides`).
 
-pub mod fix;
-pub mod gantt_time;
-pub mod migrate;
-pub mod syntax;
-pub mod validate;
+pub(crate) mod fix;
+pub(crate) mod gantt_time;
+pub(crate) mod migrate;
+pub(crate) mod syntax;
+pub(crate) mod validate;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -22,10 +22,11 @@ use crate::IR_VERSION;
 use crate::diagnostics::{Diagnostic, ValidationReport};
 
 pub use fix::{FixAction, FixResult, fix_document};
+pub use gantt_time::{CivilDate, parse_duration_days};
 pub use migrate::{MigrateResult, migrate_document, migrate_source};
 pub use syntax::{
-  syntax_error_diagnostic, syntax_error_from_message, syntax_error_report,
-  syntax_error_report_from_message,
+  extract_location_from_message, syntax_error_diagnostic, syntax_error_from_message,
+  syntax_error_report, syntax_error_report_from_message,
 };
 pub use validate::{
   ResolvedOverrides, resolve_overrides, validate_document, validate_document_with_icons,
@@ -45,6 +46,19 @@ pub enum IrError {
 }
 
 /// Top-level declarative diagram document envelope (`ir-spec-v1.0` section 2).
+///
+/// # Example
+///
+/// ```
+/// use specdraw_core::ir::{DiagramKind, Document};
+/// use specdraw_core::templates::starter_yaml;
+///
+/// let yaml = starter_yaml(DiagramKind::Er, "billing");
+/// let doc = Document::parse(&yaml).expect("parse YAML");
+/// let json = doc.to_json_pretty().expect("serialize JSON");
+/// assert_eq!(Document::parse(&json).expect("parse JSON"), doc);
+/// assert!(doc.validate().ok);
+/// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -300,6 +314,12 @@ pub fn diagram_kind_schema(kind: DiagramKind) -> Schema {
     DiagramKind::C4 => schema_for!(C4Diagram),
     DiagramKind::Gantt => schema_for!(GanttDiagram),
   }
+}
+
+/// Returns a pretty-printed Draft 2020-12 JSON Schema string for a single [`DiagramKind`].
+#[cfg(feature = "schema")]
+pub fn diagram_kind_schema_pretty(kind: DiagramKind) -> Result<String, IrError> {
+  Ok(serde_json::to_string_pretty(&diagram_kind_schema(kind))?)
 }
 
 /// Computes the deterministic lookup key used in `overrides.edges`.

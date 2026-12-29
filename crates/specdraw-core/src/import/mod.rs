@@ -1,16 +1,30 @@
 //! One-way importers converting external diagram, schema, and code formats into
-//! canonical IR v0.1 (`mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`,
+//! canonical IR v1.0 (`mermaid`, `sql`, `cargo`, `openapi`, `compose`, `prisma`,
 //! `k8s`, `proto`, `graphql`) with deterministic auto-detection (`--from auto`).
+//!
+//! # Example
+//!
+//! ```
+//! use specdraw_core::import::{ImportFormat, ImportOptions, import_source};
+//!
+//! let mmd = "flowchart TB\n  a[API Gateway] --> b[(PostgreSQL)]";
+//! let result = import_source(mmd, &ImportOptions {
+//!   from: ImportFormat::Auto,
+//!   ..ImportOptions::default()
+//! }).expect("import mermaid");
+//! assert_eq!(result.document.version, "1.0");
+//! assert!(result.document.validate().ok);
+//! ```
 
-pub mod cargo;
-pub mod compose;
-pub mod graphql;
-pub mod k8s;
-pub mod mermaid;
-pub mod openapi;
-pub mod prisma;
-pub mod proto;
-pub mod sql;
+pub(crate) mod cargo;
+pub(crate) mod compose;
+pub(crate) mod graphql;
+pub(crate) mod k8s;
+pub(crate) mod mermaid;
+pub(crate) mod openapi;
+pub(crate) mod prisma;
+pub(crate) mod proto;
+pub(crate) mod sql;
 
 use std::path::Path;
 
@@ -23,7 +37,7 @@ use crate::ir::{DiagramKind, Document, ThemePreset};
 pub use cargo::import_cargo;
 pub use compose::import_compose;
 pub use graphql::import_graphql;
-pub use k8s::import_k8s;
+pub use k8s::{import_k8s, looks_like_k8s_manifest};
 pub use mermaid::{
   MermaidImportOptions, MermaidImportResult, MermaidKind, import_mermaid, warning_code_histogram,
 };

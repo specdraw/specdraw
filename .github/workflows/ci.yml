@@ -51,6 +51,11 @@ jobs:
       - name: Run workspace clippy (zero warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Verify Rustdoc (zero warnings) and specdraw-core doc-tests
+        run: |
+          RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+          cargo test --doc -p specdraw-core
+
       - name: Run full workspace test suite
         run: cargo test --workspace
 

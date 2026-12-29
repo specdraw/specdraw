@@ -11,7 +11,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use specdraw_core::render::export::{build_usvg_fontdb, parse_usvg_tree, tree_to_png};
+use specdraw_core::render::{rasterize_svg_to_png, rasterize_svg_to_png_at_width};
 use specdraw_core::text::FontBundle;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -29,15 +29,10 @@ fn main() -> Result<(), Box<dyn Error>> {
   let og_svg = fs::read_to_string(brand_dir.join("specdraw-og.svg"))?;
 
   let bundle = FontBundle::bundled();
-  let fontdb = build_usvg_fontdb(&bundle);
-
-  let icon_tree = parse_usvg_tree(&icon_svg, fontdb.clone())?;
-  let og_tree = parse_usvg_tree(&og_svg, fontdb.clone())?;
 
   // 1. Standard PNG sizes for Studio window icon, Linux desktop entry & docs.
   for size in [32u32, 128, 256, 512] {
-    let scale = size as f32 / icon_tree.size().width();
-    let png = tree_to_png(&icon_tree, scale)?;
+    let png = rasterize_svg_to_png_at_width(&icon_svg, &bundle, size as f32)?;
     let out_path = icons_dir.join(format!("icon-{size}.png"));
     fs::write(&out_path, png)?;
     println!("wrote {}", out_path.display());
@@ -46,8 +41,7 @@ fn main() -> Result<(), Box<dyn Error>> {
   // 2. Multi-resolution Windows .ico (16, 32, 48, 256px PNG-in-ICO frames).
   let mut ico_frames = Vec::new();
   for size in [16u32, 32, 48, 256] {
-    let scale = size as f32 / icon_tree.size().width();
-    let png = tree_to_png(&icon_tree, scale)?;
+    let png = rasterize_svg_to_png_at_width(&icon_svg, &bundle, size as f32)?;
     ico_frames.push((size, png));
   }
   let ico_bytes = encode_png_ico(&ico_frames)?;
@@ -59,7 +53,6 @@ fn main() -> Result<(), Box<dyn Error>> {
   #[cfg(target_os = "macos")]
   {
     let mac_svg = wrap_macos_dock_padding(&icon_svg);
-    let mac_tree = parse_usvg_tree(&mac_svg, fontdb.clone())?;
     let iconset_dir = icons_dir.join("specdraw.iconset");
     if iconset_dir.exists() {
       fs::remove_dir_all(&iconset_dir)?;
@@ -80,8 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ];
 
     for (filename, size) in slots {
-      let scale = size as f32 / mac_tree.size().width();
-      let png = tree_to_png(&mac_tree, scale)?;
+      let png = rasterize_svg_to_png_at_width(&mac_svg, &bundle, size as f32)?;
       fs::write(iconset_dir.join(filename), png)?;
     }
 
@@ -101,7 +93,7 @@ fn main() -> Result<(), Box<dyn Error>> {
   }
 
   // 4. GitHub Social Preview OG image (1280x640).
-  let og_png = tree_to_png(&og_tree, 1.0)?;
+  let og_png = rasterize_svg_to_png(&og_svg, &bundle, 1.0)?;
   let og_out = brand_dir.join("specdraw-og.png");
   fs::write(&og_out, og_png)?;
   println!("wrote {}", og_out.display());

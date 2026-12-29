@@ -216,7 +216,6 @@ pub struct SvgCanvas {
   body_buf: String,
   mode: TextRenderMode,
   pub width: u32,
-  pub height: u32,
 }
 
 const BROWSER_FLOW_STYLE: &str = r#"    <style>
@@ -421,7 +420,6 @@ impl SvgCanvas {
       body_buf,
       mode,
       width,
-      height,
     }
   }
 

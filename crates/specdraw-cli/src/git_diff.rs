@@ -17,9 +17,9 @@ use specdraw_core::diff::{
   DiagramDiff, augment_source_diff, diff_added_document, diff_documents, diff_removed_document,
   render_diff_svg,
 };
-use specdraw_core::import::k8s::looks_like_k8s_manifest;
 use specdraw_core::import::{
   ImportFormat, ImportOptions, ImportSourceFormat, ImportTargetKind, import_source,
+  looks_like_k8s_manifest,
 };
 use specdraw_core::ir::{Document, ThemePreset};
 use specdraw_core::render::Engine;

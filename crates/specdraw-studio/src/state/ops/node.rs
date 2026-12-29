@@ -1785,7 +1785,7 @@ impl StudioWorkspace {
       .filter(|s| !s.is_empty())
       .map(str::to_owned);
     if let Some(s) = next_start.as_deref()
-      && specdraw_core::ir::gantt_time::CivilDate::parse_iso(s).is_none()
+      && specdraw_core::ir::CivilDate::parse_iso(s).is_none()
     {
       return Err(format!("Invalid start date '{s}'; expected YYYY-MM-DD."));
     }
@@ -1794,7 +1794,7 @@ impl StudioWorkspace {
       .filter(|s| !s.is_empty())
       .map(str::to_owned);
     if let Some(d) = next_dur.as_deref()
-      && specdraw_core::ir::gantt_time::parse_duration_days(d).is_none()
+      && specdraw_core::ir::parse_duration_days(d).is_none()
     {
       return Err(format!(
         "Invalid duration '{d}'; expected e.g. 14d, 2w, 1m, or 12h."

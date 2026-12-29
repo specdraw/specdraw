@@ -26,7 +26,7 @@ pub fn detect_highlight_format(source: &str, fallback: SourceFormat) -> SourceFo
 #[must_use]
 pub fn extract_error_line(parse_error: Option<&str>) -> Option<usize> {
   let err = parse_error?;
-  specdraw_core::ir::syntax::extract_location_from_message(err).0
+  specdraw_core::ir::extract_location_from_message(err).0
 }
 
 /// Locates the 1-based inclusive `(start_line, end_line)` defining `entity_id`

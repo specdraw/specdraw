@@ -51,13 +51,6 @@ pub struct RouteInput {
   pub edges: Vec<RouteRequest>,
 }
 
-/// Placed pill label (and/or step badge) rectangle for an edge.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlacedLabel {
-  pub edge_key: String,
-  pub rect: Rect,
-}
-
 /// Routed orthogonal path, SVG path `d` with rounded corners & jump bridges, and label placement.
 #[derive(Debug, Clone)]
 pub struct RoutedEdge {
@@ -79,6 +72,7 @@ pub struct RoutedEdge {
 #[derive(Debug, Clone)]
 pub struct RoutingOutput {
   pub edges: Vec<RoutedEdge>,
+  #[cfg_attr(not(test), allow(dead_code))]
   pub crossings: usize,
 }
 

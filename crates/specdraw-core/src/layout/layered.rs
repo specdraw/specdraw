@@ -53,7 +53,6 @@ pub struct LayeredEdgeInput {
 /// Placed group frame ready for SVG emission and linting.
 pub struct PlacedLayeredGroup {
   pub id: String,
-  pub title: String,
   pub parent: Option<String>,
   pub tone: Tone,
   pub depth: usize,
@@ -331,7 +330,6 @@ pub fn solve_layered_layout(
 
     raw_groups.push(PlacedLayeredGroup {
       id: gr.id.clone(),
-      title: gr.title.clone(),
       parent: gr.parent.clone(),
       tone: gr.tone,
       depth,

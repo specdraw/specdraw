@@ -1513,7 +1513,7 @@ fn points_to_path_d(raw: &str, close: bool) -> Option<String> {
 }
 
 /// Renders either a built-in or custom icon inside a rounded medallion badge.
-pub fn render_icon_ref_medallion(
+pub(crate) fn render_icon_ref_medallion(
   canvas: &mut SvgCanvas,
   icon: IconRef<'_>,
   cx: f64,
@@ -1551,7 +1551,7 @@ pub fn render_icon_ref_medallion(
 }
 
 /// Renders either a built-in or custom unframed compact icon centered at `(cx, cy)`.
-pub fn render_icon_ref_inline(
+pub(crate) fn render_icon_ref_inline(
   canvas: &mut SvgCanvas,
   icon: IconRef<'_>,
   cx: f64,
@@ -1652,7 +1652,7 @@ pub fn suggest_icon(raw: &str) -> Option<&'static str> {
 ///
 /// The medallion is centered at `(cx, cy)` with outer box `badge_size × badge_size`
 /// and inner 24×24 icon scaled cleanly to `icon_size × icon_size`.
-pub fn render_icon_medallion(
+pub(crate) fn render_icon_medallion(
   canvas: &mut SvgCanvas,
   icon: &TechIcon,
   cx: f64,
@@ -1684,7 +1684,7 @@ pub fn render_icon_medallion(
 }
 
 /// Renders an unframed compact icon (used on `arch` container headers) centered at `(cx, cy)`.
-pub fn render_icon_inline(
+pub(crate) fn render_icon_inline(
   canvas: &mut SvgCanvas,
   icon: &TechIcon,
   cx: f64,

@@ -1,14 +1,17 @@
 //! High-level rendering engine unifying layout, routing, linting, dual-mode SVG
-//! generation, and headless PNG / PDF export.
+//! generation, and headless PNG / PDF / PPTX export.
 
-pub mod export;
+pub(crate) mod export;
 pub mod icons;
 #[cfg(feature = "export-pptx")]
-pub mod pptx;
-pub mod svg;
+pub(crate) mod pptx;
+pub(crate) mod svg;
 
 #[cfg(feature = "export-raster")]
-pub use export::RgbaImage;
+pub use export::{
+  RgbaImage, rasterize_svg_to_png, rasterize_svg_to_png_at_width, rasterize_svg_to_rgba,
+  rasterize_svg_to_rgba_at_width,
+};
 
 #[cfg(any(feature = "export-raster", feature = "export-pdf"))]
 use std::sync::Arc;
@@ -95,6 +98,31 @@ pub struct RenderedDiagram {
 ///
 /// Constructing an [`Engine`] once and reusing it across multiple diagrams avoids
 /// reloading font databases on every render call.
+///
+/// # Example
+///
+/// ```
+/// # #[cfg(feature = "bundled-fonts")]
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use specdraw_core::ir::{DiagramKind, Document};
+/// use specdraw_core::render::{Engine, RenderTarget};
+/// use specdraw_core::templates::starter_yaml;
+///
+/// let doc = Document::parse(&starter_yaml(DiagramKind::Flowchart, "demo"))?;
+/// let mut engine = Engine::bundled();
+///
+/// // Fast validation without SVG serialization:
+/// let report = engine.validate(&doc);
+/// assert!(report.ok);
+///
+/// // Render browser-clean pure SVG:
+/// let rendered = engine.render_with_target(&doc, RenderTarget::BrowserOnly)?;
+/// assert!(rendered.width > 0 && rendered.height > 0);
+/// # Ok(())
+/// # }
+/// # #[cfg(not(feature = "bundled-fonts"))]
+/// # fn main() {}
+/// ```
 pub struct Engine {
   bundle: FontBundle,
   text: TextEngine,
