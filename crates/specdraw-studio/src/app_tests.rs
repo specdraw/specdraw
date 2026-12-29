@@ -2279,7 +2279,7 @@ fn ssr_renders_about_dialog_with_version_and_mit_license_in_en_and_zh() {
     r#"data-testid="btn-copy-github-url""#,
     r#"data-testid="btn-copy-playground-url""#,
     ver.as_str(),
-    "IR v0.1",
+    "IR v1.0",
     "MIT License",
     "SIL Open Font License 1.1",
     "Maple Mono CN",

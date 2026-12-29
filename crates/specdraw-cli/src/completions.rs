@@ -57,7 +57,7 @@ _specdraw_completions() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-  local subcommands="init import convert fmt validate diff render md watch schema completions mcp help"
+  local subcommands="init import convert fmt migrate validate diff render md watch schema completions mcp help"
   local kinds="arch c4 gantt mindmap sequence flowchart class er state"
   local formats="yaml json"
   local render_formats="svg png pdf pptx svg,png svg,png,pdf svg,png,pdf,pptx"
@@ -139,6 +139,13 @@ _specdraw_completions() {
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
       ;;
+    migrate)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--in-place --check --out --json --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
     validate)
       if [[ "${cur}" == -* ]]; then
         COMPREPLY=( $(compgen -W "--font-dir --icon-dir --json --strict --fix --in-place --dry-run --help" -- "${cur}") )
@@ -197,12 +204,13 @@ _specdraw() {
     'import:Convert Mermaid, SQL, Prisma, Compose, Cargo, or OpenAPI into canonical IR + lint'
     'convert:Upgrade canonical IR diagrams (e.g. flowchart -> arch)'
     'fmt:Canonicalize YAML/JSON formatting and prune orphan overrides'
+    'migrate:Idempotently upgrade legacy IR v0.1 documents to IR v1.0'
     'validate:Run IR + layout + A* routing + 8-gate geometric lint'
     'diff:Compute semantic architecture diff and highlighted SVG'
     'render:Render SVG / PNG / PDF / PPTX artifacts'
     'md:Render and CI-check specdraw fenced blocks in Markdown'
     'watch:Watch diagram files and re-render on save'
-    'schema:Export canonical IR v0.1 JSON Schema'
+    'schema:Export canonical IR v1.0 JSON Schema'
     'completions:Generate shell completion script'
     'mcp:Start stdio JSON-RPC 2.0 MCP server for AI agents'
   )
@@ -259,6 +267,15 @@ _specdraw() {
         '(-f --format)'{-f,--format}'[Output format]:format:(yaml json)' \
         '--prune-overrides[Remove orphan overrides]' \
         '(-i --in-place)'{-i,--in-place}'[Rewrite files in place]' \
+        '(-o --out)'{-o,--out}'[Output file]:file:_files' \
+        '--json[Emit JSON summary]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '*:input file:_files'
+      ;;
+    migrate)
+      _arguments \
+        '(-i --in-place)'{-i,--in-place}'[Rewrite upgraded files in place]' \
+        '--check[CI mode: fail if any file still uses a legacy IR version]' \
         '(-o --out)'{-o,--out}'[Output file]:file:_files' \
         '--json[Emit JSON summary]' \
         '(-h --help)'{-h,--help}'[Print help]' \
@@ -363,7 +380,7 @@ _specdraw "$@"
 "#;
 
 const FISH_COMPLETION: &str = r#"# fish completion for specdraw
-set -l specdraw_cmds init import convert fmt validate diff render md watch schema completions mcp
+set -l specdraw_cmds init import convert fmt migrate validate diff render md watch schema completions mcp
 set -l specdraw_kinds arch c4 gantt mindmap sequence flowchart class er state
 set -l specdraw_themes doc light dark both blueprint academic sketch all
 set -l specdraw_theme_presets editorial-light editorial-dark light dark blueprint academic sketch
@@ -372,18 +389,19 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a init
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a import -d "Convert Mermaid, SQL, Cargo, or OpenAPI into canonical IR"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a convert -d "Upgrade canonical IR diagrams"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a fmt -d "Canonicalize YAML/JSON formatting"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a migrate -d "Upgrade legacy IR v0.1 documents to IR v1.0"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a validate -d "Run IR + layout + 8-gate geometric lint"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a diff -d "Compute semantic architecture diff and highlighted SVG"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a render -d "Render SVG / PNG / PDF / PPTX artifacts"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a md -d "Render and CI-check specdraw fenced blocks in Markdown"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a watch -d "Watch diagram files and re-render on save"
-complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a schema -d "Export IR v0.1 JSON Schema"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a schema -d "Export IR v1.0 JSON Schema"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a completions -d "Generate shell completions"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a mcp -d "Start stdio MCP server"
 
 complete -c specdraw -n "__fish_seen_subcommand_from init schema" -s k -l kind -x -a "$specdraw_kinds"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt" -s f -l format -x -a "yaml json"
-complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt schema" -s o -l out -r
+complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt migrate schema" -s o -l out -r
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l from -x -a "auto mermaid sql cargo openapi compose prisma k8s proto graphql"
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l to -x -a "auto arch c4 sequence er class"
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -s t -l theme -x -a "$specdraw_theme_presets"
@@ -398,7 +416,8 @@ complete -c specdraw -n "__fish_seen_subcommand_from import" -l enhance -d "Auto
 complete -c specdraw -n "__fish_seen_subcommand_from import" -l as-arch -d "Upgrade flowchart into layered arch"
 complete -c specdraw -n "__fish_seen_subcommand_from convert" -l to -x -a "arch"
 complete -c specdraw -n "__fish_seen_subcommand_from fmt" -l prune-overrides -d "Remove orphan overrides"
-complete -c specdraw -n "__fish_seen_subcommand_from fmt validate" -s i -l in-place -d "Modify files in place"
+complete -c specdraw -n "__fish_seen_subcommand_from fmt migrate validate" -s i -l in-place -d "Modify files in place"
+complete -c specdraw -n "__fish_seen_subcommand_from migrate" -l check -d "Fail if any file still uses legacy IR"
 complete -c specdraw -n "__fish_seen_subcommand_from validate" -l fix -d "Apply safe deterministic auto-fixes"
 complete -c specdraw -n "__fish_seen_subcommand_from validate" -l dry-run -d "Preview auto-fixes without writing"
 complete -c specdraw -n "__fish_seen_subcommand_from import convert validate md watch" -l strict -d "Fail on warnings"
@@ -423,7 +442,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
   param($wordToComplete, $commandAst, $cursorPosition)
 
   $tokens = $commandAst.CommandElements | ForEach-Object { $_.ToString() }
-  $subcommands = @('init', 'import', 'convert', 'fmt', 'validate', 'diff', 'render', 'md', 'watch', 'schema', 'completions', 'mcp')
+  $subcommands = @('init', 'import', 'convert', 'fmt', 'migrate', 'validate', 'diff', 'render', 'md', 'watch', 'schema', 'completions', 'mcp')
   $kinds = @('arch', 'c4', 'gantt', 'mindmap', 'sequence', 'flowchart', 'class', 'er', 'state')
   $themes = @('doc', 'light', 'dark', 'both', 'blueprint', 'academic', 'sketch', 'all')
   $shells = @('bash', 'zsh', 'fish', 'powershell')
@@ -449,6 +468,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
         'import' { @('--from', '--to', '--format', '--out', '--title', '--slug', '--theme', '--font-dir', '--icon-dir', '--enhance', '--as-arch', '--json', '--strict', '--help') }
         'convert' { @('--to', '--format', '--out', '--json', '--strict', '--help') }
         'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
+        'migrate' { @('--in-place', '--check', '--out', '--json', '--help') }
         'validate' { @('--font-dir', '--icon-dir', '--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
         'diff' { @('--git', '--repo', '--from', '--to', '--render-svg', '--render-svg-dir', '--theme', '--font-dir', '--icon-dir', '--config', '--no-config', '--format', '--markdown', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
         'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--font-dir', '--icon-dir', '--stdout', '--json', '--help') }
@@ -486,6 +506,7 @@ mod tests {
         "import",
         "convert",
         "fmt",
+        "migrate",
         "validate",
         "diff",
         "render",

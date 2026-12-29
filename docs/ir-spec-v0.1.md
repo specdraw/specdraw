@@ -1,7 +1,7 @@
-# 统一声明式工程图 IR 规格说明书 (`ir-spec-v0.1`)
+# 统一声明式工程图 IR 规格说明书 (`ir-spec-v0.1` — 已由 `ir-spec-v1.0` 冻结替代)
 
-> 对应任务：`TODOs.md` -> `S0.3`（已同步至 `v0.12.0` 全 9 大图种、33 枚内置纯 SVG 技术栈图标、5 套主题、云原生节点形态、内联连线样式、轻量内联上下标 `^{sup}`/`_{sub}`、自定义 `--font-dir`、项目级 `specdraw.toml`、`flowchart.legend`、拥塞感知正交总线路由、IR 校验器 2.0 / 21 项诊断码含 `MISSING_GLYPH`、Compose/Prisma 等 6 源确定性导入、语义架构 Diff 与原生 DrawingML PPTX 导出契约）
-> 状态：**v0.1 向后兼容演进中（`specdraw-core` 唯一真相源）**
+> **归档说明**：本文件已由正式冻结规范 **[docs/ir-spec-v1.0.md](ir-spec-v1.0.md)** 替代。`SpecDraw 1.x` 在整个 `1.x` 生命周期内对 `version: "0.1"` 保持 100% 零错误/零告警向后兼容（亦可通过 `specdraw migrate --in-place` 幂等升级至 `version: "1.0"`）。
+> 对应历史任务：`TODOs.md` -> `S0.3`
 > 关联实测依据：[01-text-and-svg-parity.md](spikes/01-text-and-svg-parity.md)、[02-flowchart-layout-eval.md](spikes/02-flowchart-layout-eval.md)
 
 ---

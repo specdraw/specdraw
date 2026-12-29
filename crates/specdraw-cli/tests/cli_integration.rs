@@ -1730,3 +1730,127 @@ diagram:
 
   let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cli_migrate_is_idempotent_checks_ci_and_validates_frozen_v0_1_compat_fixtures() {
+  let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    .parent()
+    .and_then(|p| p.parent())
+    .expect("workspace root")
+    .to_path_buf();
+
+  // 1. All frozen IR v0.1 compatibility fixtures must pass `validate --strict` with 0 warnings.
+  for rel in [
+    "fixtures/compat/v0.1-arch.specdraw.yaml",
+    "fixtures/compat/v0.1-flowchart.specdraw.yaml",
+    "fixtures/compat/v0.1-er.specdraw.json",
+  ] {
+    let path = root.join(rel);
+    let out = Command::new(BIN)
+      .args(["validate", &path.display().to_string(), "--strict"])
+      .output()
+      .expect("validate frozen v0.1 fixture");
+    assert!(
+      out.status.success(),
+      "frozen v0.1 fixture {rel} failed --strict: stdout={} stderr={}",
+      String::from_utf8_lossy(&out.stdout),
+      String::from_utf8_lossy(&out.stderr)
+    );
+  }
+
+  // 2. Copy a v0.1 YAML fixture with comments into a temp dir and test `--check` (RED) -> `--in-place` -> `--check` (GREEN).
+  let tmp = temp_dir("migrate");
+
+  let yaml_copy = tmp.join("legacy.specdraw.yaml");
+  let orig_yaml = fs::read_to_string(root.join("fixtures/compat/v0.1-arch.specdraw.yaml"))
+    .expect("read compat yaml");
+  fs::write(&yaml_copy, &orig_yaml).expect("write yaml copy");
+
+  let check_red = Command::new(BIN)
+    .args([
+      "migrate",
+      "--check",
+      "--json",
+      &yaml_copy.display().to_string(),
+    ])
+    .output()
+    .expect("run migrate --check on v0.1");
+  assert!(
+    !check_red.status.success(),
+    "migrate --check must fail on legacy v0.1 file"
+  );
+  let red_val: Value = serde_json::from_slice(&check_red.stdout).expect("valid check json");
+  assert_eq!(red_val["ok"], false);
+  assert_eq!(red_val["pending_migrations"], 1);
+
+  let mig_in_place = Command::new(BIN)
+    .args([
+      "migrate",
+      "--in-place",
+      "--json",
+      &yaml_copy.display().to_string(),
+    ])
+    .output()
+    .expect("run migrate --in-place");
+  assert!(
+    mig_in_place.status.success(),
+    "migrate --in-place failed: {}",
+    String::from_utf8_lossy(&mig_in_place.stderr)
+  );
+  let after_first = fs::read_to_string(&yaml_copy).expect("read migrated yaml");
+  assert!(after_first.contains("version: \"1.0\""));
+  assert!(
+    after_first.starts_with("# Frozen IR v0.1"),
+    "migrate must preserve leading YAML comments"
+  );
+
+  // Second run is strictly idempotent (`changed: false`, byte-identical).
+  let mig_again = Command::new(BIN)
+    .args([
+      "migrate",
+      "--in-place",
+      "--json",
+      &yaml_copy.display().to_string(),
+    ])
+    .output()
+    .expect("run second migrate --in-place");
+  assert!(mig_again.status.success());
+  let again_val: Value =
+    serde_json::from_slice(&mig_again.stdout).expect("valid second migrate json");
+  assert_eq!(again_val["files"][0]["changed"], false);
+  assert_eq!(
+    fs::read_to_string(&yaml_copy).expect("re-read"),
+    after_first
+  );
+
+  // `--check` now passes GREEN.
+  let check_green = Command::new(BIN)
+    .args(["migrate", "--check", &yaml_copy.display().to_string()])
+    .output()
+    .expect("run migrate --check after migration");
+  assert!(
+    check_green.status.success(),
+    "migrate --check must pass after migration: stderr={}",
+    String::from_utf8_lossy(&check_green.stderr)
+  );
+
+  // 3. Reverse test: unsupported future version fails cleanly.
+  let bad_path = tmp.join("future.specdraw.yaml");
+  fs::write(
+    &bad_path,
+    "version: \"9.9\"\nmeta:\n  title: \"Future\"\ndiagram:\n  kind: \"flowchart\"\n  nodes:\n    - { id: \"a\", label: \"A\" }\n",
+  )
+  .expect("write bad version");
+  let bad_out = Command::new(BIN)
+    .args(["migrate", &bad_path.display().to_string()])
+    .output()
+    .expect("run migrate on unsupported version");
+  assert!(!bad_out.status.success());
+  assert!(
+    String::from_utf8_lossy(&bad_out.stderr).contains("Unsupported IR version '9.9'"),
+    "unexpected stderr: {}",
+    String::from_utf8_lossy(&bad_out.stderr)
+  );
+
+  let _ = fs::remove_dir_all(&tmp);
+}

@@ -1,8 +1,7 @@
-//! Structural validation and override resolution for IR v0.1 documents.
+//! Structural validation and override resolution for IR v1.0 (and legacy v0.1) documents.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::IR_VERSION;
 use crate::diagnostics::{
   Diagnostic, DiagnosticCode, SummaryGroup, ValidationMetrics, ValidationReport, ValidationSummary,
 };
@@ -14,6 +13,7 @@ use crate::ir::{
   normalize_hex_color,
 };
 use crate::render::icons::{self, CustomIconRegistry};
+use crate::{IR_VERSION, is_supported_ir_version};
 
 /// Minimum allowed explicit `canvas.width` / `canvas.height` in SVG px.
 pub const MIN_CANVAS_DIM: u32 = 120;
@@ -63,12 +63,12 @@ pub fn validate_document_with_icons(
 ) -> ValidationReport {
   let mut diagnostics = Vec::new();
 
-  if doc.version != IR_VERSION {
+  if !is_supported_ir_version(&doc.version) {
     diagnostics.push(Diagnostic::error(
       DiagnosticCode::IrSyntaxError,
       None,
       format!(
-        "Unsupported IR version '{}'; expected '{IR_VERSION}'",
+        "Unsupported IR version '{}'; expected '{IR_VERSION}' (or legacy '0.1')",
         doc.version
       ),
       format!("Set `version: \"{IR_VERSION}\"` at the top of the document."),

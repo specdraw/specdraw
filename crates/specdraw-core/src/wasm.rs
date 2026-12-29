@@ -1029,6 +1029,22 @@ mod tests {
     assert_eq!(parsed_doc["version"], "0.1");
     assert_eq!(parsed_doc["diagram"]["kind"], "mindmap");
 
+    // Imported Mermaid documents emit canonical IR v1.0, and legacy v0.1 stays 0-warning.
+    assert!(
+      enh_yaml.contains("version: \"1.0\"")
+        || enh_yaml.contains("version: '1.0'")
+        || enh_yaml.contains("version: 1.0"),
+      "imported IR must emit canonical version 1.0: {enh_yaml}"
+    );
+    let (legacy_val_ok, legacy_val_json) = validate_json_payload(&mut engine, yaml);
+    assert!(
+      legacy_val_ok,
+      "legacy v0.1 IR must validate cleanly: {legacy_val_json}"
+    );
+    let legacy_rep: serde_json::Value =
+      serde_json::from_str(&legacy_val_json).expect("valid legacy validate json");
+    assert_eq!(legacy_rep["warning_count"], 0);
+
     let (to_yaml_ok, to_yaml_payload) = convert_format_json_payload(json_doc_str, false);
     assert!(to_yaml_ok);
     let to_yaml_val: serde_json::Value =

@@ -26,6 +26,18 @@ pub fn syntax_error_diagnostic(source: &str, err: &IrError) -> Diagnostic {
       format!("YAML serialize error: {ser_msg}"),
       "Inspect document fields for non-serializable values.",
     ),
+    IrError::UnsupportedVersion(ver) => Diagnostic::error(
+      DiagnosticCode::IrSyntaxError,
+      None,
+      format!(
+        "Unsupported IR version '{ver}'; expected '{}' (or legacy '0.1')",
+        crate::IR_VERSION
+      ),
+      format!(
+        "Set `version: \"{}\"` at the top of the document.",
+        crate::IR_VERSION
+      ),
+    ),
   }
 }
 
@@ -480,7 +492,7 @@ fn build_suggestion(
         format!("Invalid value `{variant}`; expected one of: {valid_list}.")
       } else {
         format!(
-          "Replace invalid value `{variant}` with a supported IR v0.1 enum value (`specdraw schema`)."
+          "Replace invalid value `{variant}` with a supported IR v1.0 enum value (`specdraw schema`)."
         )
       }
     }

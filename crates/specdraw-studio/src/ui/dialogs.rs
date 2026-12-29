@@ -343,8 +343,8 @@ pub(crate) fn MermaidImportDialog() -> Element {
           DialogDescription {
             class: "text-xs text-muted-foreground",
             {locale.t(
-              "Auto-detects Mermaid (8 kinds), SQL DDL, Prisma, Docker Compose, Kubernetes, Protobuf, GraphQL, Cargo.toml, or OpenAPI 3.x into canonical IR v0.1 with all 8 geometric lint gates.",
-              "自动识别 Mermaid（全 8 类）、SQL、Prisma、Docker Compose、Kubernetes、Protobuf、GraphQL、Cargo.toml 或 OpenAPI 3.x，转译为规范 IR v0.1 并执行 8 项几何质检。",
+              "Auto-detects Mermaid (8 kinds), SQL DDL, Prisma, Docker Compose, Kubernetes, Protobuf, GraphQL, Cargo.toml, or OpenAPI 3.x into canonical IR v1.0 with all 8 geometric lint gates.",
+              "自动识别 Mermaid（全 8 类）、SQL、Prisma、Docker Compose、Kubernetes、Protobuf、GraphQL、Cargo.toml 或 OpenAPI 3.x，转译为规范 IR v1.0 并执行 8 项几何质检。",
             )}
           }
           {
@@ -515,8 +515,8 @@ pub(crate) fn NewDiagramDialog() -> Element {
           DialogDescription {
             class: "text-xs text-muted-foreground",
             {locale.t(
-              "Start from a clean canonical IR v0.1 starter template. Your active theme and format are preserved, and ⌘Z restores the previous diagram.",
-              "从干净的规范 IR v0.1 模板开始创作，自动保留当前主题与格式，按 ⌘Z 可一键恢复之前的图表。",
+              "Start from a clean canonical IR v1.0 starter template. Your active theme and format are preserved, and ⌘Z restores the previous diagram.",
+              "从干净的规范 IR v1.0 模板开始创作，自动保留当前主题与格式，按 ⌘Z 可一键恢复之前的图表。",
             )}
           }
           div {

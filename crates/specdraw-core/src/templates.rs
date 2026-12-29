@@ -3,7 +3,7 @@
 
 use crate::ir::{DiagramKind, Document};
 
-const ARCH_TEMPLATE: &str = r#"version: "0.1"
+const ARCH_TEMPLATE: &str = r#"version: "1.0"
 meta:
   slug: "__SLUG__"
   title: "系统分层架构图"
@@ -67,7 +67,7 @@ diagram:
     - { kind: "dashed", label: "异步事件流" }
 "#;
 
-const MINDMAP_TEMPLATE: &str = r#"version: "0.1"
+const MINDMAP_TEMPLATE: &str = r#"version: "1.0"
 meta:
   slug: "__SLUG__"
   title: "项目技术方案思维导图"
@@ -115,7 +115,7 @@ diagram:
           - { id: "d2", title: "SVG / PNG / PDF 导出" }
 "#;
 
-const SEQUENCE_TEMPLATE: &str = r#"version: "0.1"
+const SEQUENCE_TEMPLATE: &str = r#"version: "1.0"
 meta:
   slug: "__SLUG__"
   title: "核心接口调用时序图"
@@ -147,7 +147,7 @@ diagram:
             - { type: "message", from: "api", to: "client", label: "409 Conflict", kind: "error" }
 "#;
 
-const FLOWCHART_TEMPLATE: &str = r#"version: "0.1"
+const FLOWCHART_TEMPLATE: &str = r#"version: "1.0"
 meta:
   slug: "__SLUG__"
   title: "业务审批与执行流程图"
@@ -177,7 +177,7 @@ diagram:
     - { from: "reject", to: "done" }
 "#;
 
-const CLASS_TEMPLATE: &str = r#"version: "0.1"
+const CLASS_TEMPLATE: &str = r#"version: "1.0"
 meta:
   slug: "__SLUG__"
   title: "领域服务 UML 类图"
@@ -222,7 +222,7 @@ diagram:
     - { from: "repo", to: "order", kind: "dependency", label: "persists" }
 "#;
 
-const ER_TEMPLATE: &str = r#"version: "0.1"
+const ER_TEMPLATE: &str = r#"version: "1.0"
 meta:
   slug: "__SLUG__"
   title: "核心业务实体 ER 关系图"
@@ -262,7 +262,7 @@ diagram:
     - { from: "orders", to: "order_items", from_card: "one", to_card: "one_or_more", label: "contains" }
 "#;
 
-const STATE_TEMPLATE: &str = r#"version: "0.1"
+const STATE_TEMPLATE: &str = r#"version: "1.0"
 meta:
   slug: "__SLUG__"
   title: "工单处理有限状态机"
@@ -291,7 +291,7 @@ diagram:
     - { from: "rejected", to: "done" }
 "#;
 
-const C4_TEMPLATE: &str = r#"version: "0.1"
+const C4_TEMPLATE: &str = r#"version: "1.0"
 meta:
   slug: "__SLUG__"
   title: "SaaS 平台 C4 容器架构图"
@@ -319,7 +319,7 @@ diagram:
     - { from: "api", to: "ext_auth", label: "校验令牌", technology: "OIDC", kind: "dashed" }
 "#;
 
-const GANTT_TEMPLATE: &str = r#"version: "0.1"
+const GANTT_TEMPLATE: &str = r#"version: "1.0"
 meta:
   slug: "__SLUG__"
   title: "项目里程碑甘特图"
