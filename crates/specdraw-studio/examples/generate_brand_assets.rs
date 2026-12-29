@@ -1,11 +1,12 @@
 //! Deterministic brand asset generator for SpecDraw.
 //!
-//! Renders `assets/brand/specdraw-icon.svg`, `assets/brand/specdraw-og.svg`,
-//! and `assets/brand/specdraw-x-header.svg`
+//! Renders `assets/brand/specdraw-icon.svg`, `assets/brand/specdraw-avatar.svg`,
+//! `assets/brand/specdraw-og.svg`, and `assets/brand/specdraw-x-header.svg`
 //! through workspace `resvg` + bundled fonts (`Inter`, `JetBrains Mono`) into:
 //! - `crates/specdraw-studio/assets/icons/icon-{32,128,256,512}.png`
 //! - `crates/specdraw-studio/assets/icons/app-icon.ico` (pure-Rust PNG-in-ICO)
 //! - `crates/specdraw-studio/assets/icons/app-icon.icns` (macOS via `iconutil`)
+//! - `assets/brand/specdraw-avatar.png` (`1024x1024` circular-safe X / social avatar)
 //! - `assets/brand/specdraw-og.png` (`1280x640` GitHub / X Social Preview)
 //! - `assets/brand/specdraw-x-header.png` (`1500x500` X / Twitter Profile Header)
 
@@ -28,6 +29,7 @@ fn main() -> Result<(), Box<dyn Error>> {
   fs::create_dir_all(&icons_dir)?;
 
   let icon_svg = fs::read_to_string(brand_dir.join("specdraw-icon.svg"))?;
+  let avatar_svg = fs::read_to_string(brand_dir.join("specdraw-avatar.svg"))?;
   let og_svg = fs::read_to_string(brand_dir.join("specdraw-og.svg"))?;
   let x_header_svg = fs::read_to_string(brand_dir.join("specdraw-x-header.svg"))?;
 
@@ -95,13 +97,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("wrote {}", icns_path.display());
   }
 
-  // 4. GitHub / X Social Preview OG image (1280x640).
+  // 4. Circular-safe X / Social Profile Avatar (1024x1024).
+  let avatar_png = rasterize_svg_to_png(&avatar_svg, &bundle, 1.0)?;
+  let avatar_out = brand_dir.join("specdraw-avatar.png");
+  fs::write(&avatar_out, avatar_png)?;
+  println!("wrote {}", avatar_out.display());
+
+  // 5. GitHub / X Social Preview OG image (1280x640).
   let og_png = rasterize_svg_to_png(&og_svg, &bundle, 1.0)?;
   let og_out = brand_dir.join("specdraw-og.png");
   fs::write(&og_out, og_png)?;
   println!("wrote {}", og_out.display());
 
-  // 5. X / Twitter Profile Header banner (1500x500, bottom-left avatar-safe).
+  // 6. X / Twitter Profile Header banner (1500x500, desktop & mobile safe-zone).
   let x_header_png = rasterize_svg_to_png(&x_header_svg, &bundle, 1.0)?;
   let x_header_out = brand_dir.join("specdraw-x-header.png");
   fs::write(&x_header_out, x_header_png)?;
