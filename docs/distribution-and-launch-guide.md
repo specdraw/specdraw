@@ -18,7 +18,7 @@
 | **P0** | **Cloudflare R2（下载镜像）** | 建 R2 桶 + 绑 `dl.specdraw.dev` + `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | 5 分钟 | `install.sh` / `install.ps1` / `.dmg` / Homebrew 中国区高速免梯下载（$0 流量费） |
 | **P0** | **Apple Developer ID 公证** | `.p12` 证书 + 密码 + 签名标识 + 公证凭据（API Key `.p8` 或 Apple ID 专用密码） | 10 分钟 | macOS `.dmg` / `.app` / CLI 通过 Apple 公证，0 Gatekeeper 弹窗 |
 | **P0** | **Homebrew Tap** | 新建公开仓 `specdraw/homebrew-tap` + `HOMEBREW_TAP_TOKEN` | 5 分钟 | `brew install specdraw/tap/specdraw` 与 `--cask` 真机可用且走 R2 加速 |
-| **P0** | **VS Code Marketplace** | 注册发布者 `specdraw`（可用 `specdraw.dev` 验蓝标）+ `VSCE_PAT` | 10 分钟 | VS Code 官方扩展商店搜到 `specdraw.specdraw` 并随发版自动更新 |
+| **P0** | **VS Code Marketplace** | 注册发布者 `specdraw` + **Trusted Publishing (GitHub OIDC)**（免 PAT，可选回退 `VSCE_PAT`） | 5 分钟 | VS Code 官方扩展商店搜到 `specdraw.specdraw` 并随发版自动更新 |
 | **P0** | **Open VSX Registry** | 签署协议 + 创建命名空间 `specdraw` + `OVSX_PAT` | 5 分钟 | Cursor / Windsurf / VSCodium / Trae 直接搜索安装 `SpecDraw` |
 | **P0** | **GitHub 仓库门面** | 开启 Discussions、添加 Topics、上传 Social Preview OG 图 | 5 分钟 | 完善开源首页展示、SEO 检索与社区反馈入口 |
 | **P1** | **MCP & 社区目录提交** | 提交 Smithery / Glama / PulseMCP / 官方 MCP 清单与首发帖 | 20 分钟 | 获取最精准的 AI Agent 与 Rust 工程师首批真实用户与反馈 |
@@ -167,25 +167,23 @@ ruby -c /tmp/specdraw-hb/rendered/Casks/specdraw.rb
 
 > 扩展清单：[editors/vscode/package.json](../editors/vscode/package.json)（`"publisher": "specdraw"`, `"name": "specdraw"`）。
 
-1. **创建 Azure DevOps PAT（最易踩坑处已加粗）**：
-   - 用微软账号登录 [Azure DevOps](https://dev.azure.com/)（首次需新建一个组织）。
-   - 右上角 **User settings → Personal access tokens → + New Token**：
-     - **Organization**：**必须选择 `All accessible organizations`**（只选单组织必报 `401 Unauthorized`）
-     - **Scopes**：点击 `Show all scopes` → **Marketplace → `Manage`**（`vso.gallery_manage`）
-     - **Expiration**：90–180 天（建议在日历设到期前 14 天提醒）
-   - 复制 PAT，写入 `specdraw/specdraw` Secret：**`VSCE_PAT`**。
-2. **注册发布者 ID `specdraw` 并验证域名蓝标**：
+1. **注册发布者 ID `specdraw`**：
    - 打开 [Marketplace Create Publisher](https://marketplace.visualstudio.com/manage/createpublisher)，**ID 填 `specdraw`**（若被占用请告知我们同步修改 `editors/vscode/package.json`）。
-   - **顺手验证 `specdraw.dev`**：在发布者详情页绑定 `https://specdraw.dev`，按提示在 Cloudflare DNS 添加一条 TXT 记录，即可获得官方 **Verified Publisher 蓝标**。
-3. **立即首次发布 `v0.13.0`**（之后每次 `v*` 标签由 CI 自动更新）：
-
-```bash
-mkdir -p /tmp/specdraw-vsix
-gh release download v0.13.0 -R specdraw/specdraw -p 'specdraw-0.13.0.vsix' -D /tmp/specdraw-vsix
-npx --yes @vscode/vsce publish \
-  --packagePath /tmp/specdraw-vsix/specdraw-0.13.0.vsix \
-  --pat "<你的_VSCE_PAT>"
-```
+   - *关于 Verified domain 蓝标*：微软要求域名与扩展均满 6 个月且 `https://specdraw.dev` `HEAD` 返回 `HTTP 200`，首次创建时留空即可，满 6 个月后再回 **Details** 补做 Cloudflare DNS TXT 验证。
+2. **推荐：配置 Trusted Publishing（GitHub OIDC，免 PAT / 永不过期）**：
+   - 进入发布者管理页 → **`Trusted Publishing`** → 点击 **Create**：
+     - **Provider**：`GitHub Actions`
+     - **Policy Name**：`specdraw-release`
+     - **Repository owner**：`specdraw`
+     - **Repository**：`specdraw`
+     - **Workflow**：`release.yml`
+     - **Environment**：留空
+   - 配好后无需去 Azure DevOps 创建 `VSCE_PAT`；`release.yml` 自动使用 `id-token: write` + `npx @vscode/vsce publish --oidc --packagePath <vsix>`（若已配置 `VSCE_PAT` 仍保持兼容）。
+3. **备选：传统 Azure DevOps PAT（仅当不使用 OIDC 时）**：
+   - 登录 [Azure DevOps](https://dev.azure.com/) → **User settings → Personal access tokens → + New Token**：
+     - **Organization**：**必须选择 `All accessible organizations`**（只选单组织必报 `401 Unauthorized`）
+     - **Scopes**：`Show all scopes` → **Marketplace → `Manage`**（`vso.gallery_manage`）
+   - 写入 `specdraw/specdraw` Secret：**`VSCE_PAT`**。
 
 ---
 
@@ -252,12 +250,12 @@ gh repo edit specdraw/specdraw \
 ```bash
 # 1. 核验 GitHub Secrets 清单
 gh secret list -R specdraw/specdraw
-# 预期包含：
+# 预期包含（VS Marketplace 使用 Trusted Publishing OIDC 时无需 VSCE_PAT）：
 #   CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
 #   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
 #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, KEYCHAIN_PASSWORD
 #   APPLE_API_KEY, APPLE_API_KEY_P8, APPLE_API_ISSUER
-#   HOMEBREW_TAP_TOKEN, VSCE_PAT, OVSX_PAT
+#   HOMEBREW_TAP_TOKEN, OVSX_PAT (及可选 VSCE_PAT)
 
 # 2. 核验自定义域名 HTTPS 与 DNS
 curl -fsI https://specdraw.dev | head -n 5

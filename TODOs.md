@@ -530,7 +530,7 @@
 
 > 外部平台账号、Token、Cloudflare R2/Pages 与 Apple Developer ID 准备明细见 [docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)。
 
-- [ ] **S24.1**: `[人工准备]` 完成外部发布与签名凭据通电（Cloudflare Pages `specdraw.dev` + R2 `dl.specdraw.dev` + Apple Developer ID + Homebrew Tap + VS Code / Open VSX + GitHub 门面）
+- [x] **S24.1** *(DONE)*: `[人工准备]` 完成外部发布与签名凭据通电（Cloudflare Pages `specdraw.dev` + R2 `dl.specdraw.dev` + Apple Developer ID + Homebrew Tap + VS Code / Open VSX + GitHub 门面）（已完成：13 项 GitHub Secrets 全部录入并核验、Cloudflare R2 `specdraw-releases` + `dl.specdraw.dev` TLS 绿灯、`specdraw/homebrew-tap` 公开仓就绪、VS Marketplace `specdraw` 发布者与 GitHub OIDC Trusted Publishing `specdraw-release` 生效、Open VSX `specdraw` 命名空间生效、`specdraw/specdraw` 首页切换 `https://specdraw.dev` 并开启 Discussions；注：Cloudflare Pages `specdraw-site` 自定义域 `specdraw.dev` 将在 S24.3 上线前复核）
   - 按 `docs/distribution-and-launch-guide.md` 创建 Cloudflare Pages 项目 `specdraw-site`（绑 `specdraw.dev`）与 R2 桶 `specdraw-releases`（绑 `dl.specdraw.dev`），录入 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`
   - 使用 `GH_REPO="specdraw/specdraw" /Users/hal/.private_keys/setup-apple-signing-secrets.sh` 一键写入 7 项 Apple 签名与公证 Secrets（`APPLE_CERTIFICATE`/`APPLE_CERTIFICATE_PASSWORD`/`APPLE_SIGNING_IDENTITY`/`KEYCHAIN_PASSWORD`/`APPLE_API_KEY`/`APPLE_API_KEY_P8`/`APPLE_API_ISSUER`）
   - 创建 `specdraw/homebrew-tap` 并单独生成其 PAT 录入 `HOMEBREW_TAP_TOKEN`（切勿运行硬编码 DataOmni 仓库的 `setup-homebrew-tap-token.sh`），注册 VS Code Marketplace 发布者 `specdraw`（可顺手用 `specdraw.dev` 验证蓝标）与 Open VSX 命名空间 `specdraw`，录入 `VSCE_PAT` / `OVSX_PAT`，并补齐 `specdraw/specdraw` Discussions / Topics / Social Preview
