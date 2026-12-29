@@ -548,7 +548,7 @@
 - [x] **S24.5** *(DONE)*: 执行真实业务仓与学术论文集端到端 Dogfooding 实测 — 用真实复杂图与真实 PR 压测验证闭环并沉淀改进清单（提交 `6f522b6`；新增可复现端到端实测脚本 `benchmarks/dogfooding-s24-5/run-dogfood.mjs` 与 3 份压测夹具，实测 `specdraw diff --git v0.10.0..v0.13.0`、多服务破坏性 PR 门禁、学术 `specdraw md` 含 DioxusPress 嵌入与漂移拦截及 4 格式导出，输出 `docs/dogfooding-s24-5-report.md` 沉淀 `DF-01` OpenAPI 删端点 Breaking 检测与 `DF-02`/`DF-03` 跨层/端口路由优化项直接输入 Stage 25）
   - 选取真实多服务仓库与学术论文文档，端到端实测 `specdraw md --write/--check`、`specdraw diff --git` 与 `.github/actions/pr-diff` 真实 PR 评论流
   - 将暴露出的几何排版、路由、导入或交互瑕疵记录为可复现最小夹具（`fixtures/stress/` 候选）与量化优先级清单，直接输入 Stage 25
-- [ ] **S24.6**: 发布 `v0.13.1` 全链路通电验收（Apple 公证 + R2 加速 + Homebrew + 双插件市场 + `specdraw.dev`）并推进开源社区首发
+- [x] **S24.6** *(DONE)*: 发布 `v0.13.1` 全链路通电验收（Apple 公证 + R2 加速 + Homebrew + 双插件市场 + `specdraw.dev`）并推进开源社区首发（PR #20 合入 `main` @ `56d7ff9` 并打标 `v0.13.1`；Release Run `#52456328652` 全 12 Job 与 Pages Run `#52456266600` 全 3 Job 100% 绿灯；`specdraw-core`/`specdraw-cli` `0.13.1` 已发 crates.io；实机验证 `https://specdraw.dev` & `/playground/` HTTP 200 与严格 CSP、`https://dl.specdraw.dev` 下载 `19.1 MB` `.dmg` 仅 `1.75s`（`10.9 MB/s`）、SHA-256 匹配且 `xcrun stapler validate` + `spctl --assess` 通过 `Notarized Developer ID`、`specdraw/homebrew-tap` Formula/Cask 已同步 `0.13.1`、VS Marketplace OIDC 与 Open VSX 首次推送成功等待商店异步审核上线；顺手修复 CI `run-dogfood.mjs` 相对路径 `SPECDRAW_CLI_BIN` 问题并产出 `docs/launch-kit-v0.13.1.md`）
   - 经用户确认后合入 `main` 并打标 `v0.13.1`，实机核验 `dl.specdraw.dev` 下载速度、macOS `.dmg` `spctl --assess` 公证绿灯、`brew install --cask specdraw/tap/specdraw` 0 弹窗、VS Code / Cursor 插件商店自动更新与 `https://specdraw.dev` 首屏
   - 整理中英文首发帖（`Show HN` / `r/rust` / V2EX / 掘金）与对比素材，`[人工提交]` 至官方 MCP 清单、Smithery、Glama、PulseMCP、`awesome-rust` 与 Dioxus Showcase
 
