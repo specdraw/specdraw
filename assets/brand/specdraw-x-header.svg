@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 500" width="1500" height="500" role="img" aria-label="SpecDraw — AI-Native Declarative Engineering Diagram Engine (@specdraw)">
+  <defs>
+    <linearGradient id="xh-bg" x1="0" y1="0" x2="1500" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111B2E"/>
+      <stop offset="50%" stop-color="#0B1222"/>
+      <stop offset="100%" stop-color="#070B14"/>
+    </linearGradient>
+    <radialGradient id="xh-glow-sky" cx="1160" cy="120" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0B1222" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="xh-glow-coral" cx="860" cy="420" r="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EA580C" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0B1222" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="xh-glow-left" cx="180" cy="360" r="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0B1222" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="xh-trace-coral" x1="160" y1="440" x2="344" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EA580C" stop-opacity="0.08"/>
+      <stop offset="55%" stop-color="#FB923C" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#FB923C" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="xh-trace-sky" x1="100" y1="440" x2="344" y2="140" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0284C7" stop-opacity="0.06"/>
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.72"/>
+    </linearGradient>
+    <pattern id="xh-dots" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="16" cy="16" r="1.2" fill="#94A3B8" opacity="0.18"/>
+    </pattern>
+  </defs>
+
+  <!-- Backdrop -->
+  <rect width="1500" height="500" fill="url(#xh-bg)"/>
+  <rect width="1500" height="500" fill="url(#xh-dots)"/>
+  <rect width="1500" height="500" fill="url(#xh-glow-left)"/>
+  <rect width="1500" height="500" fill="url(#xh-glow-sky)"/>
+  <rect width="1500" height="500" fill="url(#xh-glow-coral)"/>
+
+  <!-- Subtle outer architectural frame -->
+  <rect x="24" y="24" width="1452" height="452" rx="20" fill="none" stroke="#334155" stroke-width="1.5" stroke-opacity="0.62"/>
+
+  <!-- Left decorative blueprint traces (keeps bottom-left avatar zone x:0..350, y:240..500 clear of vital text) -->
+  <text x="64" y="72" font-family="JetBrains Mono, monospace" font-size="12" fill="#64748B" opacity="0.85">00 // 8PX ORTHOGONAL GRID</text>
+  <line x1="64" y1="88" x2="296" y2="88" stroke="#334155" stroke-width="1" stroke-dasharray="4 6" opacity="0.75"/>
+
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Subtle wireframe nodes in upper-left background -->
+    <rect x="64" y="114" width="108" height="44" rx="10" stroke="#38BDF8" stroke-width="1.2" opacity="0.22"/>
+    <line x1="82" y1="132" x2="146" y2="132" stroke="#38BDF8" stroke-width="2.2" opacity="0.24"/>
+    <line x1="82" y1="144" x2="124" y2="144" stroke="#94A3B8" stroke-width="1.8" opacity="0.20"/>
+
+    <!-- Orthogonal traces emerging from the avatar zone toward the main headline -->
+    <path d="M 118 456 V 196 A 20 20 0 0 1 138 176 H 214 A 20 20 0 0 0 234 156 V 144 A 16 16 0 0 1 250 128 H 336" stroke="url(#xh-trace-sky)" stroke-width="2.5"/>
+    <path d="M 188 456 V 248 A 20 20 0 0 1 208 228 H 274 A 20 20 0 0 0 294 208 V 204 A 16 16 0 0 1 310 188 H 336" stroke="url(#xh-trace-coral)" stroke-width="3"/>
+  </g>
+  <circle cx="338" cy="128" r="4.5" fill="#38BDF8" opacity="0.85"/>
+  <circle cx="338" cy="188" r="5" fill="#FB923C" opacity="0.92"/>
+
+  <!-- Center-Left Column: Brand Wordmark + Value Prop + Capability Chips (safe from avatar on desktop & mobile) -->
+  <rect x="368" y="72" width="246" height="30" rx="15" fill="#172554" stroke="#38BDF8" stroke-width="1.2"/>
+  <text x="491" y="92" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#BAE6FD">v1.0 · PURE RUST · MIT</text>
+
+  <text x="368" y="172" font-family="Inter, sans-serif" font-size="66" font-weight="700" fill="#F8FAFC">Spec<tspan fill="#FB923C">Draw</tspan></text>
+  <text x="370" y="206" font-family="JetBrains Mono, monospace" font-size="17" fill="#38BDF8">specdraw.dev<tspan fill="#64748B">&#160;&#160;·&#160;&#160;</tspan><tspan fill="#CBD5E1">@specdraw</tspan></text>
+
+  <text x="368" y="264" font-family="Inter, sans-serif" font-size="25" font-weight="700" fill="#F1F5F9">AI-Native Engineering Diagram Engine</text>
+  <text x="368" y="298" font-family="Inter, sans-serif" font-size="17" fill="#94A3B8">Semantic YAML/JSON → 0-overlap SVG, PNG, PDF &amp; PPTX.</text>
+
+  <!-- 2x3 Capability Pills -->
+  <g font-family="JetBrains Mono, monospace" font-size="13">
+    <rect x="368" y="330" width="154" height="34" rx="9" fill="#431407" stroke="#FB923C" stroke-width="1.2"/>
+    <text x="445" y="352" text-anchor="middle" fill="#FED7AA">9 Diagram Kinds</text>
+
+    <rect x="534" y="330" width="136" height="34" rx="9" fill="#064E3B" stroke="#34D399" stroke-width="1.2"/>
+    <text x="602" y="352" text-anchor="middle" fill="#A7F3D0">8 Lint Gates</text>
+
+    <rect x="682" y="330" width="178" height="34" rx="9" fill="#1E293B" stroke="#475569" stroke-width="1.2"/>
+    <text x="771" y="352" text-anchor="middle" fill="#E2E8F0">Zero foreignObject</text>
+
+    <rect x="368" y="376" width="174" height="34" rx="9" fill="#172554" stroke="#38BDF8" stroke-width="1.2"/>
+    <text x="455" y="398" text-anchor="middle" fill="#BAE6FD">CLI · MCP · WASM</text>
+
+    <rect x="554" y="376" width="156" height="34" rx="9" fill="#1E293B" stroke="#475569" stroke-width="1.2"/>
+    <text x="632" y="398" text-anchor="middle" fill="#E2E8F0">Git Visual Diff</text>
+
+    <rect x="722" y="376" width="138" height="34" rx="9" fill="#1E293B" stroke="#475569" stroke-width="1.2"/>
+    <text x="791" y="398" text-anchor="middle" fill="#E2E8F0">Dioxus Studio</text>
+  </g>
+
+  <!-- Right Column: Spec YAML card -> Orthogonal hot-path -> Rendered architecture stage -->
+  <rect x="916" y="58" width="520" height="156" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.5"/>
+  <rect x="916" y="58" width="520" height="32" rx="14" fill="#1E293B"/>
+  <rect x="916" y="76" width="520" height="14" fill="#1E293B"/>
+  <circle cx="938" cy="74" r="4.5" fill="#F87171"/>
+  <circle cx="954" cy="74" r="4.5" fill="#FBBF24"/>
+  <circle cx="970" cy="74" r="4.5" fill="#34D399"/>
+  <text x="992" y="79" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#94A3B8">platform.specdraw.yaml</text>
+  <rect x="1334" y="64" width="88" height="20" rx="10" fill="#064E3B" stroke="#10B981" stroke-width="1"/>
+  <text x="1378" y="78" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#6EE7B7">0 issues</text>
+
+  <g font-family="JetBrains Mono, monospace" font-size="13">
+    <text x="940" y="118" fill="#38BDF8">diagram<tspan fill="#64748B">:</tspan></text>
+    <text x="958" y="142" fill="#38BDF8">kind<tspan fill="#64748B">: </tspan><tspan fill="#34D399">arch</tspan><tspan fill="#64748B">  # 9 kinds · 5 themes</tspan></text>
+    <text x="958" y="166" fill="#38BDF8">nodes<tspan fill="#64748B">: [</tspan><tspan fill="#F8FAFC">ir_v1</tspan><tspan fill="#64748B">, </tspan><tspan fill="#F8FAFC">a_star</tspan><tspan fill="#64748B">, </tspan><tspan fill="#F8FAFC">exporter</tspan><tspan fill="#64748B">]</tspan></text>
+    <text x="958" y="190" fill="#38BDF8">edges<tspan fill="#64748B">: [{ </tspan><tspan fill="#FB923C">from</tspan><tspan fill="#64748B">: </tspan><tspan fill="#F8FAFC">ir_v1</tspan><tspan fill="#64748B">, </tspan><tspan fill="#FB923C">to</tspan><tspan fill="#64748B">: </tspan><tspan fill="#F8FAFC">a_star</tspan><tspan fill="#64748B">, </tspan><tspan fill="#FB923C">kind</tspan><tspan fill="#64748B">: </tspan><tspan fill="#FDBA74">main</tspan><tspan fill="#64748B"> }]</tspan></text>
+  </g>
+
+  <!-- Vertical compile arrow -->
+  <path d="M 1176 214 V 252" fill="none" stroke="#FB923C" stroke-width="3.2" stroke-linecap="round"/>
+  <polygon points="1176,260 1168,247 1184,247" fill="#FB923C"/>
+  <rect x="1194" y="224" width="166" height="24" rx="12" fill="#431407" stroke="#FB923C" stroke-width="1"/>
+  <text x="1277" y="240" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#FED7AA">8px A* + cosmic-text</text>
+
+  <!-- Rendered Mini Diagram Canvas -->
+  <rect x="916" y="262" width="520" height="180" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="932" y="276" width="488" height="152" rx="11" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>
+
+  <!-- Node 1: IR v1.0 -->
+  <rect x="948" y="294" width="132" height="60" rx="9" fill="#FFFFFF" stroke="#2563EB" stroke-width="2"/>
+  <rect x="948" y="294" width="132" height="7" rx="3.5" fill="#2563EB"/>
+  <text x="1014" y="323" text-anchor="middle" font-family="Inter, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">IR v1.0</text>
+  <text x="1014" y="342" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#475569">YAML · JSON</text>
+
+  <!-- Node 2: A* Router -->
+  <rect x="1126" y="294" width="132" height="60" rx="9" fill="#FFFFFF" stroke="#EA580C" stroke-width="2"/>
+  <rect x="1126" y="294" width="132" height="7" rx="3.5" fill="#EA580C"/>
+  <text x="1192" y="323" text-anchor="middle" font-family="Inter, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">A* Router</text>
+  <text x="1192" y="342" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#475569">8px Orthogonal</text>
+
+  <!-- Node 3: Outputs -->
+  <rect x="1226" y="372" width="180" height="40" rx="9" fill="#0F172A"/>
+  <text x="1316" y="397" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#F8FAFC">SVG · PNG · PDF · PPTX</text>
+
+  <!-- Node 4: 8 Lint Gates -->
+  <rect x="948" y="374" width="140" height="38" rx="9" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
+  <text x="1018" y="398" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#065F46">8 Lint Gates ✓</text>
+
+  <!-- Orthogonal edges -->
+  <path d="M 1080 324 H 1118" fill="none" stroke="#EA580C" stroke-width="2.8" stroke-linecap="round"/>
+  <polygon points="1126,324 1114,318 1114,330" fill="#EA580C"/>
+
+  <path d="M 1258 324 H 1304 A 12 12 0 0 1 1316 336 V 364" fill="none" stroke="#EA580C" stroke-width="2.8" stroke-linecap="round"/>
+  <polygon points="1316,372 1310,360 1322,360" fill="#EA580C"/>
+
+  <path d="M 1192 354 V 381 A 12 12 0 0 1 1180 393 H 1096" fill="none" stroke="#10B981" stroke-width="2.2" stroke-dasharray="6 4" stroke-linecap="round"/>
+  <polygon points="1088,393 1100,387 1100,399" fill="#10B981"/>
+</svg>

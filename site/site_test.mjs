@@ -63,6 +63,10 @@ function run(cmd, args) {
   assert.match(html, /https:\/\/dl\.specdraw\.dev\/install\.ps1/);
   assert.match(html, /brew install specdraw\/tap\/specdraw/);
   assert.match(html, /https:\/\/dl\.specdraw\.dev\/releases\/latest\/SpecDraw-aarch64-apple-darwin\.dmg/);
+  assert.match(html, /https:\/\/x\.com\/specdraw/);
+  assert.match(html, /<meta name="twitter:site" content="@specdraw"/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/specdraw\.dev\/specdraw-og\.png"/);
+  assert.match(html, /<meta name="twitter:image" content="https:\/\/specdraw\.dev\/specdraw-og\.png"/);
 }
 
 // 2. Assemble static site into temp dir and verify every referenced relative asset resolves.
@@ -109,11 +113,13 @@ function run(cmd, args) {
       assert.ok(fs.existsSync(target), `Broken relative asset reference in site/index.html: ${ref}`);
     }
 
-    // Playground HTML also must have zero inline <script> blocks.
+    // Playground HTML also must have zero inline <script> blocks and absolute OG/Twitter metadata.
     const pgHtml = fs.readFileSync(path.join(tmpSite, 'playground', 'index.html'), 'utf8');
     for (const tag of pgHtml.match(/<script\b[^>]*>/g) || []) {
       assert.match(tag, /\bsrc=/, `Inline <script> forbidden in playground/index.html: ${tag}`);
     }
+    assert.match(pgHtml, /<meta name="twitter:site" content="@specdraw"/);
+    assert.match(pgHtml, /<meta property="og:image" content="https:\/\/specdraw\.dev\/specdraw-og\.png"/);
   } finally {
     fs.rmSync(tmpSite, { recursive: true, force: true });
   }

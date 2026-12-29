@@ -806,6 +806,7 @@ fn ssr_renders_flagship_brand_mark_and_brand_svgs_have_zero_foreign_object() {
     "assets/brand/specdraw-logo-light.svg",
     "assets/brand/specdraw-logo-dark.svg",
     "assets/brand/specdraw-og.svg",
+    "assets/brand/specdraw-x-header.svg",
   ] {
     let path = root.join(rel);
     let svg = std::fs::read_to_string(&path)
