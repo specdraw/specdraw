@@ -65,6 +65,21 @@ cp "${ROOT_DIR}/LICENSE" "${PKG_ROOT}/LICENSE"
 cp "${ROOT_DIR}/THIRD_PARTY_NOTICES.md" "${PKG_ROOT}/THIRD_PARTY_NOTICES.md"
 cp "${ROOT_DIR}/README.md" "${PKG_ROOT}/README.md"
 
+cat > "${PKG_ROOT}/specdraw-mime.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-specdraw">
+    <comment>SpecDraw Declarative Engineering Diagram</comment>
+    <sub-class-of type="application/yaml"/>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.specdraw" weight="60"/>
+    <glob pattern="*.specdraw.yaml" weight="60"/>
+    <glob pattern="*.specdraw.yml" weight="60"/>
+    <glob pattern="*.specdraw.json" weight="60"/>
+  </mime-type>
+</mime-info>
+EOF
+
 cat > "${PKG_ROOT}/specdraw.desktop" <<'EOF'
 [Desktop Entry]
 Version=1.5
@@ -75,7 +90,7 @@ Exec=specdraw-desktop %f
 Icon=specdraw
 Terminal=false
 Categories=Development;Graphics;
-MimeType=application/x-yaml;application/json;
+MimeType=application/x-specdraw;application/x-yaml;application/json;
 StartupWMClass=specdraw-desktop
 EOF
 

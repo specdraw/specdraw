@@ -20,6 +20,7 @@ function run(cmd, args, opts = {}) {
 function testShellSyntax() {
   run("bash", ["-n", "scripts/install-local.sh"]);
   run("bash", ["-n", "scripts/package-studio-macos.sh"]);
+  run("bash", ["-n", "scripts/package-studio-linux.sh"]);
   run("sh", ["-n", "scripts/install.sh"]);
 }
 
@@ -361,7 +362,8 @@ testActionManifests();
 testInstallShDryRunMatrix();
 testInstallLocalMcpRegistration();
 testHomebrewTemplatesAndReleaseWorkflow();
-console.log("PASS: GitHub Composite Actions, Homebrew templates & install-local.sh MCP registration tests");
+testDesktopFileAssociationsAndMimePackaging();
+console.log("PASS: GitHub Composite Actions, Homebrew templates, desktop file associations & install-local.sh tests");
 
 function testHomebrewTemplatesAndReleaseWorkflow() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specdraw-homebrew-test-"));
@@ -512,6 +514,135 @@ function testHomebrewTemplatesAndReleaseWorkflow() {
     assert.match(releaseYml, /id-token:\s+write/);
     assert.match(releaseYml, /--oidc/);
     assert.match(releaseYml, /update-homebrew-tap:[\s\S]*?needs:\s*\[publish-release,\s*sync-r2-releases\]/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function testDesktopFileAssociationsAndMimePackaging() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specdraw-file-assoc-test-"));
+  try {
+    const dummyBin = path.join(tmpDir, "specdraw-studio-dummy");
+    fs.writeFileSync(dummyBin, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+
+    // 1. Static & live macOS Info.plist UTI / LSHandlerRank verification.
+    const macScript = fs.readFileSync(
+      path.join(ROOT, "scripts", "package-studio-macos.sh"),
+      "utf8",
+    );
+    assert.match(macScript, /<key>UTExportedTypeDeclarations<\/key>/);
+    assert.match(macScript, /<string>dev\.specdraw\.diagram<\/string>/);
+    assert.match(macScript, /<key>LSHandlerRank<\/key>/);
+
+    if (process.platform === "darwin") {
+      const macOut = path.join(tmpDir, "mac-out");
+      run("bash", [
+        "scripts/package-studio-macos.sh",
+        "--binary",
+        dummyBin,
+        "--target",
+        "aarch64-apple-darwin",
+        "--version",
+        "1.0.1",
+        "--out-dir",
+        macOut,
+        "--skip-dmg",
+      ]);
+      const plistPath = path.join(macOut, "SpecDraw.app", "Contents", "Info.plist");
+      const plistJson = JSON.parse(run("plutil", ["-convert", "json", "-o", "-", plistPath]));
+
+      const exported = plistJson.UTExportedTypeDeclarations;
+      assert.ok(Array.isArray(exported) && exported.length >= 1, "missing UTExportedTypeDeclarations");
+      const specUti = exported.find((u) => u.UTTypeIdentifier === "dev.specdraw.diagram");
+      assert.ok(specUti, "missing dev.specdraw.diagram UTI declaration");
+      assert.ok(
+        specUti.UTTypeConformsTo.includes("public.yaml") &&
+          specUti.UTTypeConformsTo.includes("public.plain-text"),
+        "dev.specdraw.diagram must conform to public.yaml and public.plain-text for Quick Look",
+      );
+      assert.deepEqual(specUti.UTTypeTagSpecification["public.filename-extension"], ["specdraw"]);
+      assert.deepEqual(specUti.UTTypeTagSpecification["public.mime-type"], [
+        "application/x-specdraw",
+      ]);
+
+      const docTypes = plistJson.CFBundleDocumentTypes;
+      assert.ok(Array.isArray(docTypes) && docTypes.length >= 4, "expected >= 4 CFBundleDocumentTypes");
+      const ownerEntries = docTypes.filter((d) => d.LSHandlerRank === "Owner");
+      assert.equal(ownerEntries.length, 1, "only the exclusive .specdraw type may claim Owner rank");
+      assert.deepEqual(ownerEntries[0].CFBundleTypeExtensions, ["specdraw"]);
+      assert.deepEqual(ownerEntries[0].LSItemContentTypes, ["dev.specdraw.diagram"]);
+
+      for (const genericExt of ["yaml", "yml", "json", "mmd", "mermaid"]) {
+        const ownersForGeneric = docTypes.filter(
+          (d) =>
+            Array.isArray(d.CFBundleTypeExtensions) &&
+            d.CFBundleTypeExtensions.includes(genericExt),
+        );
+        assert.ok(ownersForGeneric.length >= 1, `missing document type for .${genericExt}`);
+        for (const entry of ownersForGeneric) {
+          assert.equal(
+            entry.LSHandlerRank,
+            "Alternate",
+            `generic extension .${genericExt} MUST use LSHandlerRank=Alternate to never hijack default editors`,
+          );
+        }
+      }
+    }
+
+    // 2. Live Linux archive & shared-mime-info verification.
+    const linuxOut = path.join(tmpDir, "linux-out");
+    run("bash", [
+      "scripts/package-studio-linux.sh",
+      "--binary",
+      dummyBin,
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "--out-dir",
+      linuxOut,
+    ]);
+    const archivePath = path.join(linuxOut, "SpecDraw-x86_64-unknown-linux-gnu.tar.gz");
+    const entries = run("tar", ["-tzf", archivePath]);
+    assert.match(entries, /specdraw-mime\.xml/);
+    assert.match(entries, /specdraw\.desktop/);
+
+    const mimeXml = run("tar", [
+      "-xOf",
+      archivePath,
+      "SpecDraw-x86_64-unknown-linux-gnu/specdraw-mime.xml",
+    ]);
+    assert.match(mimeXml, /<mime-type type="application\/x-specdraw">/);
+    assert.match(mimeXml, /<sub-class-of type="application\/yaml"\/>/);
+    assert.match(mimeXml, /<sub-class-of type="text\/plain"\/>/);
+    assert.match(mimeXml, /<glob pattern="\*\.specdraw" weight="60"\/>/);
+    assert.match(mimeXml, /<glob pattern="\*\.specdraw\.yaml" weight="60"\/>/);
+    assert.match(mimeXml, /<glob pattern="\*\.specdraw\.yml" weight="60"\/>/);
+    assert.match(mimeXml, /<glob pattern="\*\.specdraw\.json" weight="60"\/>/);
+    assert.doesNotMatch(
+      mimeXml,
+      /<glob pattern="\*\.ya?ml"/,
+      "Linux shared-mime-info must never hijack generic *.yaml/*.yml",
+    );
+    assert.doesNotMatch(
+      mimeXml,
+      /<glob pattern="\*\.json"/,
+      "Linux shared-mime-info must never hijack generic *.json",
+    );
+
+    const desktopEntry = run("tar", [
+      "-xOf",
+      archivePath,
+      "SpecDraw-x86_64-unknown-linux-gnu/specdraw.desktop",
+    ]);
+    assert.match(desktopEntry, /^Exec=specdraw-desktop %f$/m);
+    assert.match(desktopEntry, /^MimeType=application\/x-specdraw;/m);
+
+    // 3. install-local.sh Linux desktop installer uses valid icon-256.png & registers MIME XML.
+    const installLocal = fs.readFileSync(path.join(ROOT, "scripts", "install-local.sh"), "utf8");
+    assert.doesNotMatch(installLocal, /app-icon-256\.png/);
+    assert.match(installLocal, /assets\/icons\/icon-256\.png/);
+    assert.match(installLocal, /mime\/packages/);
+    assert.match(installLocal, /\$\{MIME_DIR\}\/specdraw\.xml/);
+    assert.match(installLocal, /application\/x-specdraw/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
