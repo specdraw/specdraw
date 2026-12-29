@@ -542,7 +542,7 @@
   - 将 3,182 行 `playground/index.html` 按真实变化边界抽离为独立 CSS/JS 模块，严守零后端、无 `'unsafe-eval'` CSP 与现有全部单测绿灯
   - 在站点根路径新增双语（EN / 简体中文）+ Light/Dark 产品落地页：展示核心闭环价值、Mermaid vs SpecDraw 视觉对照、9 大图种交互 Gallery、直连 `dl.specdraw.dev` 的下载与一键安装命令区及直达 `/playground/` 入口（兼容现存 `#v=1&z=...` 分享链接向后跳转）
   - 升级 `.github/workflows/pages.yml` 在 GitHub Actions 构建并通过测试后直推 Cloudflare Pages（`specdraw.dev`，同步保留 GitHub Pages 镜像），补齐 Playwright 首屏/无障碍/分享链接回归测试
-- [ ] **S24.4**: 构建可复现 AI Agent 制图质量 Benchmark（`benchmarks/ai-diagram-eval/`）— 量化对比原生 Mermaid 与 SpecDraw Skill + MCP 闭环
+- [x] **S24.4** *(DONE)*: 构建可复现 AI Agent 制图质量 Benchmark（`benchmarks/ai-diagram-eval/`）— 量化对比原生 Mermaid 与 SpecDraw Skill + MCP 闭环（提交 `0a4214d`；落地 15 组工程/学术配对用例与自动化脚本 `run-eval.mjs`/`eval_test.mjs`，本机实测 `specdraw v0.13.0` vs `mmdc 12.2.0` 双方 15/15 合法下：SpecDraw 15/15 零告警纯 SVG（0 vs 396 `<foreignObject>`）、15/15 合理长宽比（vs 8/15）、SVG 中位耗时 33.9ms（快 21.3×）、体积 40.6KB（小 5.8×），输出报告 `docs/showcase/ai-benchmark.md` 并接入 `ci.yml`）
   - 设计覆盖架构图、C4、流程图、时序图、ER、UML 类图与学术模型图的 15 组标准工程/论文 Prompt 及可复现评分脚本
   - 量化采集一次性合法率、文字溢出/截断率、节点重叠数、连线交叉数与 2× PNG 视觉对比产物，输出客观评测报告至 `docs/showcase/ai-benchmark.md`
 - [ ] **S24.5**: 执行真实业务仓与学术论文集端到端 Dogfooding 实测 — 用真实复杂图与真实 PR 压测验证闭环并沉淀改进清单

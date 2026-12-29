@@ -1,0 +1,34 @@
+version: "0.1"
+meta:
+  slug: "dogfood-cjk-multi-subgraph-rollback"
+  title: "跨境清结算审批流与多级人工复核回退图"
+  subtitle: "Dogfooding repro: 3 子图 + 跨子图逆向退回边 + 长中文边标签避障"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  groups:
+    - { id: "g_intake", title: "受理与合规初审", tone: "blue" }
+    - { id: "g_review", title: "二级人工复核域", tone: "amber" }
+    - { id: "g_clear", title: "清算入账与回执", tone: "green" }
+  nodes:
+    - { id: "submit", label: "商户提交清算申请", shape: "start" }
+    - { id: "kyc", label: "自动 KYC / 制裁名单扫描", shape: "process", group: "g_intake" }
+    - { id: "gate", label: "合规风险等级？", shape: "decision", group: "g_intake" }
+    - { id: "l1", label: "初级合规专员复核", shape: "io", group: "g_review" }
+    - { id: "l2", label: "资深风控总监终审", shape: "io", group: "g_review" }
+    - { id: "amend", label: "商户补交凭证材料", shape: "process", group: "g_review" }
+    - { id: "settle", label: "双录分户账核销", shape: "database", group: "g_clear" }
+    - { id: "swift", label: "SWIFT / 本地清算报文", shape: "queue", group: "g_clear" }
+    - { id: "done", label: "清算完结并归档", shape: "end" }
+  edges:
+    - { from: "submit", to: "kyc", kind: "main" }
+    - { from: "kyc", to: "gate", kind: "main" }
+    - { from: "gate", to: "settle", kind: "main", label: "低风险直通" }
+    - { from: "gate", to: "l1", kind: "dashed", label: "中高风险转人工" }
+    - { from: "l1", to: "l2", kind: "normal", label: "大额提级复核" }
+    - { from: "l1", to: "amend", kind: "error", label: "材料缺失退补" }
+    - { from: "amend", to: "kyc", kind: "dashed", label: "补件后重新扫描" }
+    - { from: "l2", to: "settle", kind: "main", label: "终审批准放行" }
+    - { from: "l2", to: "done", kind: "error", label: "拒绝并终止" }
+    - { from: "settle", to: "swift", kind: "main", label: "发送清算指令" }
+    - { from: "swift", to: "done", kind: "main" }

@@ -1,0 +1,37 @@
+version: "0.1"
+meta:
+  slug: "dogfood-academic-multihead-skip"
+  title: "Multi-Head Attention & FFN Residual Block (H = 6 Heads)"
+  subtitle: "Dogfooding repro: 1->6 fan-out + 6->1 fan-in + multi-rank residual skip without explicit corridor"
+theme:
+  preset: "academic"
+diagram:
+  kind: "flowchart"
+  direction: "tb"
+  groups:
+    - { id: "g_heads", title: "Parallel Attention Heads (Q_{h} K_{h}^{T} / √d_{k})", tone: "blue" }
+  nodes:
+    - { id: "ln1", label: "RMSNorm(x_{l})", shape: "start" }
+    - { id: "h1", label: "Head 1 (W_{1}^{Q,K,V})", shape: "process", group: "g_heads" }
+    - { id: "h2", label: "Head 2 (W_{2}^{Q,K,V})", shape: "process", group: "g_heads" }
+    - { id: "h3", label: "Head 3 (W_{3}^{Q,K,V})", shape: "process", group: "g_heads" }
+    - { id: "h4", label: "Head 4 (W_{4}^{Q,K,V})", shape: "process", group: "g_heads" }
+    - { id: "h5", label: "Head 5 (W_{5}^{Q,K,V})", shape: "process", group: "g_heads" }
+    - { id: "h6", label: "Head 6 (W_{6}^{Q,K,V})", shape: "process", group: "g_heads" }
+    - { id: "concat", label: "Concat & O-Proj W^{O}", shape: "subroutine" }
+    - { id: "add1", label: "Residual Add x_{l} + Attn", shape: "end", tone: "amber" }
+  edges:
+    - { from: "ln1", to: "h1", kind: "main" }
+    - { from: "ln1", to: "h2", kind: "normal" }
+    - { from: "ln1", to: "h3", kind: "normal" }
+    - { from: "ln1", to: "h4", kind: "normal" }
+    - { from: "ln1", to: "h5", kind: "normal" }
+    - { from: "ln1", to: "h6", kind: "normal" }
+    - { from: "h1", to: "concat", kind: "main" }
+    - { from: "h2", to: "concat", kind: "normal" }
+    - { from: "h3", to: "concat", kind: "normal" }
+    - { from: "h4", to: "concat", kind: "normal" }
+    - { from: "h5", to: "concat", kind: "normal" }
+    - { from: "h6", to: "concat", kind: "normal" }
+    - { from: "concat", to: "add1", kind: "main" }
+    - { from: "ln1", to: "add1", kind: "dashed", label: "Residual Skip x_{l}" }
