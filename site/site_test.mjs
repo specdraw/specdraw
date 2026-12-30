@@ -69,10 +69,22 @@ function assertRelativeAssetsExist(html, baseDir, label) {
   assert.match(redirectJs, /#v=1&/, 'hash-redirect.js must preserve legacy #v=1& share links');
   assert.match(redirectJs, /\.\/playground\//, 'hash-redirect.js must forward to ./playground/');
 
-  // Compliance invariants: support email, terms + 14-day refund policy, privacy policy, EN/ZH support.
+  // Compliance invariants: support email, terms + 14-day refund policy, privacy policy, public USD pricing, EN/ZH support.
+  assert.match(html, /href="#pricing"/, 'index.html must link to #pricing');
+  assert.match(html, /id="pricing"/, 'index.html must expose public non-login #pricing section');
+  assert.match(html, /\$0/, 'index.html pricing must show $0 MIT Open-Source Core');
+  assert.match(html, /\$9/, 'index.html pricing must show $9 Supporter Pack');
+  assert.match(html, /\$19/, 'index.html pricing must show $19 Pro Template & Theme Pack');
+  assert.match(html, /data-pack-cta="supporter"/);
+  assert.match(html, /data-pack-cta="pro"/);
+  assert.match(html, /<dialog id="pack-dialog"/, 'index.html must include native <dialog> for pack manifest');
+  assert.match(html, /<details name="pricing-faq">/, 'index.html must include native <details> pricing FAQ');
+  assert.match(css, /grid-template-rows:\s*subgrid/, 'landing.css must align pricing card tracks with subgrid');
   assert.match(html, /href="\.\/terms\.html"/, 'index.html footer must link to ./terms.html');
   assert.match(html, /href="\.\/privacy\.html"/, 'index.html footer must link to ./privacy.html');
   assert.match(html, /href="mailto:support@specdraw\.dev"/, 'index.html footer must expose support@specdraw.dev');
+  assert.match(termsHtml, /href="\.\/#pricing"/, 'terms.html must link back to ./#pricing');
+  assert.match(privacyHtml, /href="\.\/#pricing"/, 'privacy.html must link back to ./#pricing');
   assert.match(termsHtml, /id="refunds"/, 'terms.html must expose #refunds anchor');
   assert.match(termsHtml, /14 calendar days/, 'terms.html must state 14-day refund window');
   assert.match(termsHtml, /MIT License/, 'terms.html must clarify MIT core vs paid digital packs');
@@ -85,6 +97,40 @@ function assertRelativeAssetsExist(html, baseDir, label) {
   assert.match(privacyHtml, /mailto:support@specdraw\.dev/, 'privacy.html must expose support@specdraw.dev');
   assert.match(privacyHtml, /data-lang="en"/);
   assert.match(privacyHtml, /data-lang="zh"/);
+
+  // Zero unfinished placeholder wording across landing & legal pages (Creem underwriting hygiene).
+  for (const [name, text] of [
+    ['site/index.html', html],
+    ['site/terms.html', termsHtml],
+    ['site/privacy.html', privacyHtml],
+    ['site/landing.mjs', js],
+  ]) {
+    assert.doesNotMatch(text, /\bcoming soon\b/i, `Unfinished placeholder forbidden in ${name}`);
+    assert.doesNotMatch(text, /\bunder construction\b/i, `Unfinished placeholder forbidden in ${name}`);
+  }
+
+  // Verify every `data-i18n` key across landing & legal pages exists in both EN and ZH dictionaries.
+  const messagesMatch = js.match(/const MESSAGES = \{([\s\S]*?)\n\};/);
+  assert.ok(messagesMatch, 'Could not locate MESSAGES object in landing.mjs');
+  const enBlock = messagesMatch[1].match(/\n  en:\s*\{([\s\S]*?)\n  \},\n  zh:\s*\{/);
+  const zhBlock = messagesMatch[1].match(/\n  zh:\s*\{([\s\S]*?)\n  \},/);
+  assert.ok(enBlock && zhBlock, 'Could not locate EN/ZH blocks inside MESSAGES');
+  for (const [name, doc] of [
+    ['site/index.html', html],
+    ['site/terms.html', termsHtml],
+    ['site/privacy.html', privacyHtml],
+  ]) {
+    const keys = [...new Set([...doc.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]))];
+    assert.ok(keys.length > 0, `Expected data-i18n keys in ${name}`);
+    for (const key of keys) {
+      const keyRe = new RegExp(`\\b${key}\\s*:`);
+      assert.match(enBlock[1], keyRe, `Missing EN i18n key '${key}' referenced by ${name}`);
+      assert.match(zhBlock[1], keyRe, `Missing ZH i18n key '${key}' referenced by ${name}`);
+    }
+  }
+
+  // Verify digital pack builder script syntax & existence.
+  run('node', ['--check', path.join(ROOT, 'scripts', 'package-digital-packs.mjs')]);
 
   // Modern Web Guidance checks: dark-mode-toggle + accessible tabs + content-visibility.
   assert.match(html, /<meta name="color-scheme" content="light dark"/);
