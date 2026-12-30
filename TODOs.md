@@ -604,4 +604,10 @@
 - [x] **S27.3** *(DONE)*: 完成 `v1.0.1` 版本准备、全仓门禁与本地 `.app` 打包/签名/`plutil` 验收（工作区与 `editors/vscode/package.json` 升级至 `1.0.1`，同步 `CHANGELOG.md` 与 `docs/vision-and-roadmap.md`；全仓 6 项强制门禁、Rustdoc `-D warnings`、`cargo-semver-checks` 229/229、5 套 JS/打包/官网/Playground 测试、VS Code 6/6 真机 WASM 测试及 Release `SpecDraw.app` `plutil -lint` + `codesign --verify --deep --strict` 全绿，待用户确认推送 PR、合入 `main` 并打标发布 `v1.0.1` 顺带同步统一品牌新图标）
   - 升级工作区与 `editors/vscode/package.json` 版本至 `1.0.1`，同步 `CHANGELOG.md` 与 `docs/vision-and-roadmap.md`
   - 跑通全仓 6 项强制门禁、`scripts/test_actions_and_install.mjs`、`site/site_test.mjs`、`scripts/check-semver.sh` 与本地 `SpecDraw.app` 打包 + `plutil -lint` + `codesign --verify --deep --strict` 验收
+- [x] **S27.4** *(DONE)*: 修复 `specdraw diff --render-svg` 底部 `Removed:` 与摘要胶囊的中文及宽字符测宽与字体回退 — 改用 `TextEngine` 真实测宽、`<tspan>` 多脚本渲染与按像素宽度截断，消除长中文被删节点名溢出碰撞与缺 `Noto Sans SC` 问题（提交 `826a51e`；在 `Engine` 暴露 `pub(crate) text_engine_mut`，升级 `diff.rs` 使用 `cosmic-text` 实测测宽 + `Inter`/`Noto Sans SC` 多脚本 `<tspan>` + 多行空白折叠 + 按像素二分截断与 `+N more` 右边界预算及仅拉丁字体宽字符兜底，新增 3 项红→绿单测与 2× PNG 浅/深双主题目检通过，全仓 334 项测试、`fmt`/`clippy -D warnings`/`rustdoc -D warnings`、双 `wasm32`、`viewport_js_test.mjs` 与 `cargo-semver-checks` 229/229 全绿）
+  - 在 `crates/specdraw-core/src/diff.rs` 接入 `Engine` 内置 `TextEngine` 测量并渲染 `Removed:` 胶囊与摘要徽章（保留空 `FontBundle` 下的宽字符安全回退），折平多行被删标签并按像素宽度精确截断与计算 `+N more` 边界
+  - 补齐红→绿反向验证单测（长中文胶囊测宽不溢出、零碰撞、含 `'Noto Sans SC'`、多行标签单行化与窄画布 `+N more` 右边界守卫）及 2× PNG 视觉目检
+- [ ] **S27.5**: 汇总 `v1.0.0` 首周社区反馈并执行 `v1.0.1` 全渠道发版验收 — 待收集完首周真实 Issue 后更新 `CHANGELOG.md` `[1.0.1]` 发布日期与条目，经用户确认发布 `specdraw-core`/`specdraw-cli` `1.0.1` 至 crates.io 并推送 `v1.0.1` 标签触发全平台（含 Apple 公证 `.dmg`、R2 `dl.specdraw.dev`、Homebrew Tap、VS Marketplace 与 Open VSX）自动化发版
+  - 同步包含 PR #28（统一品牌图标）、PR #29（`.specdraw` 扩展名主权与 OS 文件打开事件）、S27.4（中文 Diff 胶囊测宽修复）及首周真实修复项
+  - 发版前复跑全仓 6 项强制门禁、`scripts/check-semver.sh`、`scripts/test_actions_and_install.mjs` 与 `cargo publish --dry-run --locked`
 
