@@ -1,5 +1,7 @@
 //! Stateless Studio visual widgets, SVG connector icons, and pure layout/formatting helpers.
 
+use std::path::Path;
+
 use dioxus::prelude::*;
 use dioxus_shadcn::{
   NativeSelect, NativeSelectOption, NativeSelectSize, SonnerVariant, Theme, TreeItem,
@@ -13,6 +15,7 @@ use specdraw_core::render::icons::{CustomIcon, PathPaint, TECH_ICONS, lookup_ico
 use crate::fonts::bundled_font_face_css;
 use crate::i18n::{self, UiLocale};
 use crate::preferences::UiAppearance;
+use crate::recent::{DroppedFileKind, classify_dropped_file, classify_dropped_file_with_content};
 use crate::state::{
   BuiltInSample, EdgeSemantics, EntitySelection, NewEdgeStyle, NodeSemantics, NoticeLevel,
   OutlineEntry, StudioWorkspace,
@@ -1107,13 +1110,36 @@ pub(crate) fn split_inline_code_segments(text: &str) -> Vec<(bool, &str)> {
   segments
 }
 
+fn load_initial_file_workspace(path: &Path) -> Option<StudioWorkspace> {
+  let kind = match classify_dropped_file(path) {
+    DroppedFileKind::IrDocument => match std::fs::read_to_string(path) {
+      Ok(content) => classify_dropped_file_with_content(path, &content),
+      Err(_) => DroppedFileKind::IrDocument,
+    },
+    other => other,
+  };
+  match kind {
+    DroppedFileKind::IrDocument => StudioWorkspace::from_file(path).ok(),
+    DroppedFileKind::Mermaid
+    | DroppedFileKind::Sql
+    | DroppedFileKind::Cargo
+    | DroppedFileKind::OpenApi
+    | DroppedFileKind::Compose
+    | DroppedFileKind::Prisma
+    | DroppedFileKind::Kubernetes
+    | DroppedFileKind::Protobuf
+    | DroppedFileKind::GraphQl => StudioWorkspace::from_external_file(path).ok(),
+    DroppedFileKind::Unsupported => None,
+  }
+}
+
 pub(crate) fn init_workspace(config: &StudioLaunchConfig) -> StudioWorkspace {
   let mut ws = if let Some(src) = &config.initial_source
     && let Ok(loaded) = StudioWorkspace::from_source_str(src, None)
   {
     loaded
   } else if let Some(path) = &config.initial_file
-    && let Ok(loaded) = StudioWorkspace::from_file(path)
+    && let Some(loaded) = load_initial_file_workspace(path)
   {
     loaded
   } else {

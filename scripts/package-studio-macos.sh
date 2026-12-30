@@ -145,20 +145,70 @@ cat > "${APP_DIR}/Contents/Info.plist" <<EOF
   <true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key>
   <true/>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>dev.specdraw.diagram</string>
+      <key>UTTypeDescription</key>
+      <string>SpecDraw Diagram</string>
+      <key>UTTypeIconFile</key>
+      <string>app-icon</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.yaml</string>
+        <string>public.plain-text</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>specdraw</string>
+        </array>
+        <key>public.mime-type</key>
+        <array>
+          <string>application/x-specdraw</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
   <key>CFBundleDocumentTypes</key>
   <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>SpecDraw Diagram</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>app-icon</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>dev.specdraw.diagram</string>
+      </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>specdraw</string>
+      </array>
+    </dict>
     <dict>
       <key>CFBundleTypeName</key>
       <string>SpecDraw YAML Diagram</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
       <key>CFBundleTypeIconFile</key>
       <string>app-icon</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.yaml</string>
+      </array>
       <key>CFBundleTypeExtensions</key>
       <array>
         <string>yaml</string>
         <string>yml</string>
-        <string>specdraw</string>
       </array>
     </dict>
     <dict>
@@ -166,8 +216,14 @@ cat > "${APP_DIR}/Contents/Info.plist" <<EOF
       <string>SpecDraw JSON Diagram</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
       <key>CFBundleTypeIconFile</key>
       <string>app-icon</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.json</string>
+      </array>
       <key>CFBundleTypeExtensions</key>
       <array>
         <string>json</string>
@@ -178,6 +234,8 @@ cat > "${APP_DIR}/Contents/Info.plist" <<EOF
       <string>Mermaid Diagram</string>
       <key>CFBundleTypeRole</key>
       <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
       <key>CFBundleTypeIconFile</key>
       <string>app-icon</string>
       <key>CFBundleTypeExtensions</key>

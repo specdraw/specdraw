@@ -588,3 +588,20 @@
   - 更新中英文 `README`、`CHANGELOG.md`、`docs/vision-and-roadmap.md` 与 `skills/specdraw/` 至 `1.0.0`
   - 全绿通过全仓 6 项门禁、JS / VS Code / Playwright / Benchmark 回归验证后，经用户确认发布 `v1.0.0` 里程碑
 
+---
+
+## Stage 27 — 桌面端扩展名关联默认打开闭环与 `v1.0.1` 品牌图标同步 (v1.0.1)
+
+- [x] **S27.1** *(DONE)*: 打通 Studio 跨平台文件打开事件闭环（`OpenFileQueue` + macOS `Event::Opened` 冷/热启动接管 + 外部源自动导入 + `Save As` `.specdraw` 支持）（提交 `aaf2b56`；新增零依赖 `Mutex + Waker` `OpenFileQueue` 与 RFC 8089 `file://` URI 解码器，接入 `Config::with_custom_event_handler` 捕获 `tao::event::Event::Opened` 覆盖冷启动与运行期双击/Dock 拖放，统一冷启动/拖放/运行期 `.specdraw` 打开与外部源码自动导入及 `dirty` 防丢弹窗，补齐 `Save As` `.specdraw` 过滤器，`specdraw-studio` 117/117 测试与 `clippy -D warnings` 全绿）
+  - 新增 `crates/specdraw-studio/src/open_queue.rs`：零依赖、零轮询（`Mutex + Waker`）异步队列与 `file://` URI 解码器，完整覆盖冷启动（WebView 挂载前）与运行期（双击/拖至 Dock 图标）零丢事件与 `0.0%` 空闲 CPU
+  - 在 `crates/specdraw-studio/src/main.rs` 接入 `Config::with_custom_event_handler` 捕获 `tao::event::Event::Opened { urls }` 推入共享队列并注入上下文，同时过滤 macOS `-psn_*` 启动参数并兼容 `file://` 命令行参数
+  - 在 `crates/specdraw-studio/src/ui/{widgets.rs,actions/files.rs}` 统一冷启动、窗口拖放与运行期 OS 打开事件路径：`.specdraw`/`.specdraw.{yaml,json}` 直接热重载打开，`.mmd`/`.sql`/`.prisma`/`.proto`/`.graphql`/Compose/K8s/OpenAPI/`Cargo.toml` 自动转译导入，运行期切图严格经 `dirty` 未保存防丢弹窗保护
+  - 在 `Save As` / `Save Before Continuing` 对话框补齐 `.specdraw` 过滤器并更新拖放提示文案，补齐红→绿单元测试与 `dioxus-ssr` 回归测试
+- [x] **S27.2** *(DONE)*: 修复 macOS `Info.plist` 扩展名主权分层（UTI `Owner` / 通用后缀 `Alternate`）与 Linux `shared-mime-info` MIME 打包（提交 `e2286f6`；`package-studio-macos.sh` 为 `.specdraw` 声明 `dev.specdraw.diagram` UTI + `Owner` + Quick Look 预览并将 `.yaml`/`.yml`/`.json`/`.mmd`/`.mermaid` 设为 `Alternate`；`package-studio-linux.sh` 与 `install-local.sh` 补齐 `specdraw-mime.xml`（`weight="60"` 精确匹配 `*.specdraw` 与 `*.specdraw.{yaml,yml,json}`）并修复 `icon-256.png` 路径；`scripts/test_actions_and_install.mjs` 实机 `plutil` JSON 与 tarball 反向断言全绿）
+  - 升级 `scripts/package-studio-macos.sh`：为专属后缀 `.specdraw` 声明 `UTExportedTypeDeclarations`（`dev.specdraw.diagram`，继承 `public.yaml` / `public.plain-text` 保留 Quick Look 文本预览）并设为 `LSHandlerRank = Owner`；将 `.yaml`/`.yml`/`.json`/`.mmd`/`.mermaid` 设为 `LSHandlerRank = Alternate`（仅作右键「打开方式」，绝不抢占系统默认编辑器）
+  - 升级 `scripts/package-studio-linux.sh` 与 `scripts/install-local.sh`：附带 `specdraw-mime.xml`（`application/x-specdraw`，`weight="60"` 精确匹配 `*.specdraw` 与 `*.specdraw.{yaml,yml,json}`）、更新 `specdraw.desktop` `MimeType` 并顺带修复 `install-local.sh` Linux 图标文件名（`icon-256.png`）
+  - 在 `scripts/test_actions_and_install.mjs` 补齐红→绿自动化断言（含反向验证禁止将通用 `.yaml`/`.json` 设为 `Owner`、核验 `UTExportedTypeDeclarations` 与 Linux MIME XML）
+- [x] **S27.3** *(DONE)*: 完成 `v1.0.1` 版本准备、全仓门禁与本地 `.app` 打包/签名/`plutil` 验收（工作区与 `editors/vscode/package.json` 升级至 `1.0.1`，同步 `CHANGELOG.md` 与 `docs/vision-and-roadmap.md`；全仓 6 项强制门禁、Rustdoc `-D warnings`、`cargo-semver-checks` 229/229、5 套 JS/打包/官网/Playground 测试、VS Code 6/6 真机 WASM 测试及 Release `SpecDraw.app` `plutil -lint` + `codesign --verify --deep --strict` 全绿，待用户确认推送 PR、合入 `main` 并打标发布 `v1.0.1` 顺带同步统一品牌新图标）
+  - 升级工作区与 `editors/vscode/package.json` 版本至 `1.0.1`，同步 `CHANGELOG.md` 与 `docs/vision-and-roadmap.md`
+  - 跑通全仓 6 项强制门禁、`scripts/test_actions_and_install.mjs`、`site/site_test.mjs`、`scripts/check-semver.sh` 与本地 `SpecDraw.app` 打包 + `plutil -lint` + `codesign --verify --deep --strict` 验收
+

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use dioxus::desktop::tao::event::Event;
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
@@ -9,6 +10,7 @@ use specdraw_core::render::{RgbaImage, rasterize_svg_to_rgba_at_width};
 use specdraw_core::text::FontBundle;
 use specdraw_studio::BuiltInSample;
 use specdraw_studio::app::{StudioApp, StudioLaunchConfig};
+use specdraw_studio::open_queue::{OpenFileQueue, resolve_launch_file_arg};
 
 /// Canonical Pure-SVG brand icon (`1024x1024`, zero `<foreignObject>`, zero text).
 const APP_ICON_SVG: &str = include_str!("../../../assets/brand/specdraw-icon.svg");
@@ -16,6 +18,8 @@ const WINDOW_ICON_SIZE_PX: f32 = 256.0;
 
 fn main() {
   let config = parse_launch_config(std::env::args().skip(1));
+  let open_queue = OpenFileQueue::new();
+  let open_queue_for_events = open_queue.clone();
   let mut window = WindowBuilder::new()
     .with_title("SpecDraw")
     .with_inner_size(LogicalSize::new(1440.0, 920.0))
@@ -27,9 +31,19 @@ fn main() {
     window = window.with_window_icon(Some(icon));
   }
 
+  let desktop_cfg = Config::new()
+    .with_window(window)
+    .with_custom_event_handler(move |event, _| {
+      if let Event::Opened { urls } = event {
+        let paths: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
+        open_queue_for_events.push_paths(paths);
+      }
+    });
+
   dioxus::LaunchBuilder::desktop()
-    .with_cfg(Config::new().with_window(window))
+    .with_cfg(desktop_cfg)
     .with_context(config)
+    .with_context(open_queue)
     .launch(desktop_root);
 }
 
@@ -147,7 +161,7 @@ fn parse_launch_config(args: impl Iterator<Item = String>) -> StudioLaunchConfig
     {
       initial_sample = sample;
     } else if !arg.starts_with('-') && initial_file.is_none() {
-      initial_file = Some(PathBuf::from(arg));
+      initial_file = resolve_launch_file_arg(&arg);
     }
   }
   StudioLaunchConfig {
@@ -172,6 +186,20 @@ mod tests {
     assert_eq!(
       cfg2.initial_file,
       Some(PathBuf::from("fixtures/arch-engine.specdraw.yaml"))
+    );
+
+    // macOS LaunchServices injects `-psn_0_*` flags; ensure they are ignored
+    // while both plain `.specdraw` paths and `file://` URIs are decoded.
+    let cfg3 = parse_launch_config(
+      vec![
+        "-psn_0_123456".to_owned(),
+        "file:///tmp/my%20diagram.specdraw".to_owned(),
+      ]
+      .into_iter(),
+    );
+    assert_eq!(
+      cfg3.initial_file,
+      Some(PathBuf::from("/tmp/my diagram.specdraw"))
     );
   }
 

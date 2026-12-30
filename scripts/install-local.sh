@@ -426,8 +426,23 @@ if [[ "${INSTALL_STUDIO}" -eq 1 ]]; then
       XDG_DATA="${XDG_DATA_HOME:-${HOME}/.local/share}"
       ICON_DIR="${XDG_DATA}/icons/hicolor/256x256/apps"
       DESKTOP_DIR="${XDG_DATA}/applications"
-      mkdir -p "${ICON_DIR}" "${DESKTOP_DIR}"
-      cp "${ROOT_DIR}/crates/specdraw-studio/assets/icons/app-icon-256.png" "${ICON_DIR}/specdraw.png"
+      MIME_DIR="${XDG_DATA}/mime/packages"
+      mkdir -p "${ICON_DIR}" "${DESKTOP_DIR}" "${MIME_DIR}"
+      cp "${ROOT_DIR}/crates/specdraw-studio/assets/icons/icon-256.png" "${ICON_DIR}/specdraw.png"
+      cat > "${MIME_DIR}/specdraw.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-specdraw">
+    <comment>SpecDraw Declarative Engineering Diagram</comment>
+    <sub-class-of type="application/yaml"/>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.specdraw" weight="60"/>
+    <glob pattern="*.specdraw.yaml" weight="60"/>
+    <glob pattern="*.specdraw.yml" weight="60"/>
+    <glob pattern="*.specdraw.json" weight="60"/>
+  </mime-type>
+</mime-info>
+EOF
       cat > "${DESKTOP_DIR}/specdraw.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -437,9 +452,15 @@ Exec=${BIN_DIR}/specdraw-studio %f
 Icon=specdraw
 Terminal=false
 Categories=Development;Graphics;
-MimeType=application/x-yaml;text/yaml;application/json;
+MimeType=application/x-specdraw;application/x-yaml;text/yaml;application/json;
 EOF
-      echo "Installed Linux desktop entry to ${DESKTOP_DIR}/specdraw.desktop"
+      if command -v update-mime-database >/dev/null 2>&1; then
+        update-mime-database "${XDG_DATA}/mime" || true
+      fi
+      if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "${DESKTOP_DIR}" || true
+      fi
+      echo "Installed Linux desktop entry to ${DESKTOP_DIR}/specdraw.desktop and MIME package to ${MIME_DIR}/specdraw.xml"
       ;;
     *)
       echo "error: unsupported OS '${OS_NAME}' for local desktop install" >&2
