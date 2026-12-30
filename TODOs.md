@@ -611,3 +611,14 @@
   - 同步包含 PR #28（统一品牌图标）、PR #29（`.specdraw` 扩展名主权与 OS 文件打开事件）、S27.4（中文 Diff 胶囊测宽修复）及首周真实修复项
   - 发版前复跑全仓 6 项强制门禁、`scripts/check-semver.sh`、`scripts/test_actions_and_install.mjs` 与 `cargo publish --dry-run --locked`
 
+## Stage 28: `specdraw.dev` 合规法务页、双档数字增强包与 Creem Store #1 上线准备
+
+> 面向全球自服务数字交付与 Creem Merchant of Record（Store #1）合规要求：`specdraw/specdraw` 核心引擎、CLI/MCP、Studio、VS Code 扩展与 WASM Playground 永久保持 MIT 开源免费；官网公开透明展示法务/退款政策、联系邮箱 `support@specdraw.dev` 与双档一次性买断数字增强包（`$9` / `$19`）。
+
+- [x] **S28.1** *(DONE)*: 为 `specdraw.dev` 补齐合规法务页、公开支持邮箱与严格 CSP 门禁 — 新增 `site/privacy.html` 与 `site/terms.html`（含 14 天无理由退款政策、MIT 开源核心与商业数字包授权边界、零遥测隐私声明与 `support@specdraw.dev` 联系入口，完整支持 EN/ZH 切换与明暗主题）；更新 `site/index.html` 页脚补充 `Terms & Refunds`、`Privacy Policy` 与 `mailto:support@specdraw.dev`，同步升级 `site/build-site.mjs` 与 `site/site_test.mjs`（提交 `f53bc41`；含红→绿 CSP/断链反向验证测试、全仓 6 项强制门禁 334 项 Rust 测试与双 `wasm32` 全绿）
+  - 关键路径：`site/{privacy.html,terms.html,index.html,landing.css,landing.mjs,build-site.mjs,site_test.mjs}`
+- [ ] **S28.2**: 上线 `specdraw.dev` 免登录公开双档 `#pricing` 专区并产出真实数字交付压缩包 — 在 `site/{index.html,landing.css,landing.mjs}` 顶栏与正文新增公开美元定价区（`Free Core · $0 MIT` + **`Supporter Pack · $9`** 一次性买断 + **`Pro Template & Theme Pack · $19`** 一次性买断，均清晰列明 100% 自服务即时数字交付物、零登录要求与 14 天退款保障，完整适配 EN/ZH 双语）；提供确定性构建脚本将仓库内高质量生产模板与导出资源打包为可上传 Creem 托管交付的数字归档（源码脚本入库，构建产物归档不污染仓库）
+  - 关键路径：`site/{index.html,landing.css,landing.mjs,site_test.mjs}`、`scripts/package-digital-packs.mjs`
+- [ ] **S28.3**: 通过全仓门禁部署 `specdraw.dev` 并完成 Creem Store #1 审核与收银台接线 — 跑通 `AGENTS.md` 6 项强制门禁 + `node site/site_test.mjs`，经用户确认推送 PR 合入 `main` 并核验公网 `https://specdraw.dev/{,privacy.html,terms.html}` 与 `#pricing` / `support@specdraw.dev` 全部生效；用户将 Creem Step 3 草稿邮箱修正为 `support@specdraw.dev` 后提交 Store #1 与一次性 KYC 审核；过审后将 `$9` / `$19` Creem Checkout 链接回填 `#pricing`（并按需配置 `.github/FUNDING.yml`）
+  - 关键路径：`.github/workflows/pages.yml`、`site/index.html`、`site/landing.mjs`
+
