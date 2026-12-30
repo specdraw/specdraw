@@ -56,8 +56,8 @@ if (!fs.existsSync(path.join(playgroundDist, 'specdraw_core.wasm'))) {
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
-// 1. Root landing page assets (`https://specdraw.dev/`)
-for (const file of ['index.html', 'landing.css', 'landing.mjs', 'hash-redirect.js']) {
+// 1. Root landing page & legal compliance assets (`https://specdraw.dev/`)
+for (const file of ['index.html', 'terms.html', 'privacy.html', 'landing.css', 'landing.mjs', 'hash-redirect.js']) {
   copyFile(path.join(ROOT, 'site', file), path.join(outDir, file));
 }
 copyFile(path.join(ROOT, 'playground', 'theme-init.js'), path.join(outDir, 'theme-init.js'));

@@ -13,6 +13,7 @@ const MESSAGES = {
     navCompare: 'Why SpecDraw',
     navAi: 'AI & Git Diff',
     navInstall: 'Install',
+    navPrivacy: 'Privacy',
     navPlayground: 'Open Playground →',
     heroKicker: 'Pure Rust · 9 Diagram Kinds · Zero <foreignObject> · MIT',
     heroTitle: 'Declarative Engineering Diagrams, Built for AI Agents & Humans.',
@@ -87,6 +88,9 @@ const MESSAGES = {
     installMirrorNote:
       'Prefer GitHub Releases directly? Pass SPECDRAW_MIRROR=github or browse immutable archives & SHA256SUMS.txt on GitHub Releases.',
     footerNote: 'MIT License · Bundled SIL OFL 1.1 Fonts · Zero Telemetry · Zero Backend',
+    footerTerms: 'Terms & Refunds',
+    footerPrivacy: 'Privacy',
+    backHome: '← Back to SpecDraw Home',
     langBtn: '中文',
   },
   zh: {
@@ -94,6 +98,7 @@ const MESSAGES = {
     navCompare: '对比 Mermaid',
     navAi: 'AI 与 Git Diff',
     navInstall: '安装下载',
+    navPrivacy: '隐私政策',
     navPlayground: '打开演练场 →',
     heroKicker: '纯 Rust · 9 大工程图种 · 零 <foreignObject> · MIT 开源',
     heroTitle: '为 AI Agent 与工程师而生的纯 Rust 声明式工程图引擎。',
@@ -168,6 +173,9 @@ const MESSAGES = {
     installMirrorNote:
       '如需直连 GitHub Releases，可设置环境变量 SPECDRAW_MIRROR=github，或在 GitHub Releases 查看全部不可变归档与 SHA256SUMS.txt。',
     footerNote: 'MIT 开源协议 · 内置 SIL OFL 1.1 字体 · 零遥测 · 零后端依赖',
+    footerTerms: '服务条款与退款',
+    footerPrivacy: '隐私政策',
+    backHome: '← 返回 SpecDraw 首页',
     langBtn: 'EN',
   },
 };
@@ -196,6 +204,9 @@ function applyLocale() {
   document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
   for (const el of document.querySelectorAll('[data-i18n]')) {
     el.textContent = tr(el.dataset.i18n);
+  }
+  for (const block of document.querySelectorAll('[data-lang]')) {
+    block.hidden = block.dataset.lang !== locale;
   }
   if (langBtn) {
     langBtn.textContent = tr('langBtn');

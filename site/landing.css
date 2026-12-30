@@ -805,6 +805,101 @@ body {
 }
 .footer-links a:hover { color: var(--ink); }
 
+/* Legal / Policy documents (terms.html, privacy.html) */
+.legal-main {
+  padding-block: 44px 72px;
+}
+.legal-doc {
+  max-inline-size: 78ch;
+  margin-inline: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: clamp(22px, 4vw, 40px);
+  box-shadow: var(--shadow);
+}
+.legal-doc h1 {
+  margin: 0 0 10px;
+  font-size: clamp(26px, 3.4vw, 36px);
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+}
+.legal-meta {
+  margin: 0 0 24px;
+  padding-block-end: 16px;
+  border-block-end: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.legal-doc h2 {
+  margin: 28px 0 10px;
+  font-size: 19px;
+  letter-spacing: -0.015em;
+}
+.legal-doc p,
+.legal-doc li {
+  font-size: 15px;
+  color: var(--ink);
+}
+.legal-doc ul {
+  padding-inline-start: 22px;
+  margin-block: 8px 14px;
+}
+.legal-doc li + li {
+  margin-block-start: 6px;
+}
+.legal-doc code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+.legal-doc a {
+  color: var(--sky);
+  text-underline-offset: 3px;
+}
+.legal-doc a:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.legal-callout {
+  background: var(--ok-soft);
+  border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin-block: 12px 18px;
+}
+.legal-callout p:first-child {
+  margin-block-start: 0;
+  color: var(--ok);
+}
+.legal-callout ul:last-child,
+.legal-callout p:last-child {
+  margin-block-end: 0;
+}
+.legal-footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-start: 30px;
+  padding-block-start: 18px;
+  border-block-start: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 600;
+}
+.legal-footer-nav a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.legal-footer-nav a:hover {
+  text-decoration: underline;
+}
+
 .live-toast {
   position: fixed;
   inset-block-end: 20px;
