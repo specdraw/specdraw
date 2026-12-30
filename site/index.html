@@ -34,6 +34,7 @@
         <a href="#compare" data-i18n="navCompare">Why SpecDraw</a>
         <a href="#ai-workflow" data-i18n="navAi">AI &amp; Git Diff</a>
         <a href="#install" data-i18n="navInstall">Install</a>
+        <a href="#pricing" data-i18n="navPricing">Pricing</a>
       </nav>
 
       <div class="header-actions">
@@ -610,6 +611,124 @@
         </div>
       </div>
     </section>
+
+    <!-- Transparent Dual-Tier Digital Packs & MIT Core Pricing (Visible Without Login) -->
+    <section id="pricing" class="section section-deferred" aria-labelledby="pricing-heading">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow" data-i18n="pricingEyebrow">Optional Digital Packs · Core Always MIT</div>
+            <h2 id="pricing-heading" data-i18n="pricingTitle">Free Open-Source Engine. Optional Production Template Packs.</h2>
+            <p class="section-sub" data-i18n="pricingSub">
+              SpecDraw CLI, Desktop Studio, MCP Server, VS Code Extension, and WASM Playground remain 100% free under the MIT License. Optional one-time digital packs give teams production-ready templates, custom WCAG-AA theme kits, and editable PPTX decks — instant self-serve download, no login required, backed by a 14-day refund policy.
+            </p>
+          </div>
+        </div>
+
+        <div class="pricing-grid">
+          <article class="pricing-card">
+            <header>
+              <span class="pricing-tier-tag" data-i18n="priceFreeTag">MIT Open Source</span>
+              <h3 data-i18n="priceFreeTitle">Open-Source Core</h3>
+              <p data-i18n="priceFreeDesc">Complete Pure-Rust diagram engine, CLI, MCP server, Desktop Studio, and browser Playground.</p>
+            </header>
+            <div class="pricing-price">
+              <span class="price-amount">$0</span>
+              <span class="price-term" data-i18n="priceFreeTerm">USD · Forever free</span>
+            </div>
+            <ul class="pricing-list" role="list">
+              <li data-i18n="priceFreeF1">All 9 diagram kinds, 33 built-in SVG icons &amp; 5 WCAG-AA themes</li>
+              <li data-i18n="priceFreeF2">Single-binary CLI, 8-tool stdio MCP server &amp; AI Agent Skill</li>
+              <li data-i18n="priceFreeF3">Native Desktop Studio (macOS / Linux / Windows) &amp; VS Code extension</li>
+              <li data-i18n="priceFreeF4">SVG, 2× PNG, vector PDF, editable DrawingML PPTX &amp; Git PR diff</li>
+            </ul>
+            <footer>
+              <a class="btn btn-lg pricing-cta" href="#install" data-i18n="priceFreeCta">Install Free Core</a>
+            </footer>
+          </article>
+
+          <article class="pricing-card">
+            <header>
+              <span class="pricing-tier-tag" data-i18n="priceSupporterTag">One-Time Digital Download</span>
+              <h3 data-i18n="priceSupporterTitle">Supporter Pack</h3>
+              <p data-i18n="priceSupporterDesc">Curated starter templates, custom theme tokens, and offline handbook while supporting independent development.</p>
+            </header>
+            <div class="pricing-price">
+              <span class="price-amount">$9</span>
+              <span class="price-term" data-i18n="priceOneTimeTerm">USD · One-time purchase</span>
+            </div>
+            <ul class="pricing-list" role="list">
+              <li data-i18n="priceSupporterF1">9 verified production starter templates covering all 9 diagram kinds (.yaml + .json)</li>
+              <li data-i18n="priceSupporterF2">4 custom WCAG-AA theme token presets (Nord Slate, Rose Paper, Emerald Ops, Midnight Amber)</li>
+              <li data-i18n="priceSupporterF3">Pre-rendered Light &amp; Dark SVG reference set + editable DrawingML .pptx starter slides</li>
+              <li data-i18n="priceSupporterF4">Offline IR v1.0 &amp; AI Agent MCP workflow handbook · Perpetual commercial license</li>
+            </ul>
+            <footer>
+              <a
+                class="btn btn-lg pricing-cta"
+                data-pack-cta="supporter"
+                href="mailto:support@specdraw.dev?subject=SpecDraw%20Supporter%20Pack%20(%249)"
+                data-i18n="priceSupporterCta"
+              >Get Supporter Pack — $9</a>
+            </footer>
+          </article>
+
+          <article class="pricing-card is-featured">
+            <header>
+              <span class="pricing-tier-tag is-featured-tag" data-i18n="priceProTag">Best Value · One-Time</span>
+              <h3 data-i18n="priceProTitle">Pro Template &amp; Theme Pack</h3>
+              <p data-i18n="priceProDesc">Complete production blueprint library, 8 brand theme kits, editable PPTX slide decks, and CI workflow recipes.</p>
+            </header>
+            <div class="pricing-price">
+              <span class="price-amount">$19</span>
+              <span class="price-term" data-i18n="priceOneTimeTerm">USD · One-time purchase</span>
+            </div>
+            <ul class="pricing-list" role="list">
+              <li data-i18n="priceProF1">Everything in Supporter Pack, plus 38+ strict-validated production templates across all 9 kinds (Cloud-AI, K8s Mesh, Enterprise C4, SaaS ER, OAuth2/Saga, Roadmaps)</li>
+              <li data-i18n="priceProF2">8 WCAG-AA curated brand theme token kits + ready-to-drop specdraw.toml configs</li>
+              <li data-i18n="priceProF3">Editable DrawingML .pptx deck bundle (PowerPoint / Keynote / WPS) + vector .pdf &amp; dual-theme .svg set</li>
+              <li data-i18n="priceProF4">Zero-drift Markdown CI, Git PR Diff recipes, Mermaid migration kit &amp; lifetime v1.x pack updates</li>
+            </ul>
+            <footer>
+              <a
+                class="btn btn-primary btn-lg pricing-cta"
+                data-pack-cta="pro"
+                href="mailto:support@specdraw.dev?subject=SpecDraw%20Pro%20Template%20%26%20Theme%20Pack%20(%2419)"
+                data-i18n="priceProCta"
+              >Get Pro Pack — $19</a>
+            </footer>
+          </article>
+        </div>
+
+        <div class="pricing-trust">
+          <p>
+            <span data-i18n="pricingTrustLead">Payments, receipts &amp; global VAT/sales tax are processed by Creem (Merchant of Record). 100% self-serve instant ZIP download with a 14-day full refund guarantee.</span>
+            <a href="./terms.html#refunds" data-i18n="pricingTrustRefund">Read 14-Day Refund Policy</a> ·
+            <a href="./privacy.html" data-i18n="footerPrivacy">Privacy</a> ·
+            <a href="mailto:support@specdraw.dev">support@specdraw.dev</a>
+          </p>
+        </div>
+
+        <div class="faq-list">
+          <details name="pricing-faq">
+            <summary data-i18n="faq1Q">Is SpecDraw itself still 100% free and MIT open source?</summary>
+            <p data-i18n="faq1A">Yes. The entire Pure-Rust engine, CLI, stdio MCP server, Desktop Studio, VS Code / Cursor extension, and WASM Playground remain MIT open source forever. Paid packs are strictly optional digital assets (curated templates, theme kits, and editable slide bundles).</p>
+          </details>
+          <details name="pricing-faq">
+            <summary data-i18n="faq2Q">How are the digital packs delivered after checkout?</summary>
+            <p data-i18n="faq2A">Delivery is 100% automated and self-serve. Immediately after payment confirmation via Creem, you receive a direct ZIP archive download link and order receipt by email — no account registration or manual onboarding required.</p>
+          </details>
+          <details name="pricing-faq">
+            <summary data-i18n="faq3Q">What is your refund policy?</summary>
+            <p data-i18n="faq3A">Every paid pack includes a 14-day no-hassle refund guarantee. If a pack does not fit your workflow, email support@specdraw.dev with your order ID within 14 calendar days for a full 100% refund.</p>
+          </details>
+          <details name="pricing-faq">
+            <summary data-i18n="faq4Q">Can I use the templates in client decks or commercial documentation?</summary>
+            <p data-i18n="faq4A">Yes. One-time purchase grants a perpetual personal and commercial license to adapt the templates, themes, and exported SVG/PNG/PDF/PPTX files in unlimited projects and presentations (reselling the raw pack archive itself is not permitted).</p>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -617,6 +736,10 @@
       <div data-i18n="footerNote">MIT License · Bundled SIL OFL 1.1 Fonts · Zero Telemetry · Zero Backend</div>
       <div class="footer-links">
         <a href="./playground/">Playground</a>
+        <a href="#pricing" data-i18n="navPricing">Pricing</a>
+        <a href="./terms.html" data-i18n="footerTerms">Terms &amp; Refunds</a>
+        <a href="./privacy.html" data-i18n="footerPrivacy">Privacy</a>
+        <a href="mailto:support@specdraw.dev">support@specdraw.dev</a>
         <a href="https://x.com/specdraw" target="_blank" rel="noopener noreferrer">X (@specdraw)</a>
         <a href="https://github.com/specdraw/specdraw" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/specdraw/specdraw/discussions" target="_blank" rel="noopener noreferrer">Discussions</a>
@@ -625,6 +748,31 @@
       </div>
     </div>
   </footer>
+
+  <dialog id="pack-dialog" class="pack-dialog" closedby="any" aria-labelledby="pack-dialog-title">
+    <div class="pack-dialog-head">
+      <div>
+        <div id="pack-dialog-price" class="section-eyebrow">$19 USD · One-Time</div>
+        <h2 id="pack-dialog-title">Pro Template &amp; Theme Pack</h2>
+      </div>
+      <form method="dialog">
+        <button class="btn btn-ghost btn-icon" type="submit" aria-label="Close pack details">✕</button>
+      </form>
+    </div>
+    <p id="pack-dialog-summary" class="pack-dialog-summary"></p>
+    <div class="pack-dialog-box">
+      <strong data-i18n="dialogIncludedLabel">Included in the instant ZIP archive:</strong>
+      <ul id="pack-dialog-files"></ul>
+    </div>
+    <p id="pack-dialog-note" class="pack-dialog-note"></p>
+    <div class="pack-dialog-actions">
+      <a id="pack-dialog-action" class="btn btn-primary" href="mailto:support@specdraw.dev">Contact support@specdraw.dev</a>
+      <a class="btn" href="./terms.html#refunds" data-i18n="pricingTrustRefund">Read 14-Day Refund Policy</a>
+      <form method="dialog">
+        <button class="btn btn-ghost" type="submit" data-i18n="dialogCloseBtn">Close</button>
+      </form>
+    </div>
+  </dialog>
 
   <div id="live-toast" class="live-toast" role="status" aria-live="polite"></div>
   <script type="module" src="./landing.mjs"></script>

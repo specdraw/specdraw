@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <script src="./theme-init.js"></script>
+  <meta name="description" content="Privacy Policy for SpecDraw (specdraw.dev) — local-first, zero-telemetry engineering diagram software and Creem Merchant of Record order handling." />
+  <meta property="og:title" content="Privacy Policy — SpecDraw" />
+  <meta property="og:description" content="SpecDraw runs locally with zero telemetry. Read how specdraw.dev handles browser preferences, hosting logs, support emails, and Creem checkout orders." />
+  <meta property="og:image" content="https://specdraw.dev/specdraw-og.png" />
+  <meta property="og:url" content="https://specdraw.dev/privacy.html" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:site" content="@specdraw" />
+  <meta name="twitter:image" content="https://specdraw.dev/specdraw-og.png" />
+  <title>Privacy Policy — SpecDraw</title>
+  <link rel="icon" type="image/svg+xml" href="./specdraw-icon.svg" />
+  <link rel="stylesheet" href="./landing.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-link" href="./">
+        <img class="brand-mark" src="./specdraw-icon.svg" width="30" height="30" alt="" aria-hidden="true" />
+        <span>Spec<span class="accent">Draw</span></span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./#gallery" data-i18n="navGallery">Gallery</a>
+        <a href="./#compare" data-i18n="navCompare">Why SpecDraw</a>
+        <a href="./#install" data-i18n="navInstall">Install</a>
+        <a href="./#pricing" data-i18n="navPricing">Pricing</a>
+        <a href="./terms.html" data-i18n="footerTerms">Terms &amp; Refunds</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="lang-btn" class="btn btn-ghost" type="button" aria-label="Switch language">中文</button>
+        <button id="theme-btn" class="btn btn-ghost btn-icon" type="button" aria-label="Toggle color theme" title="Toggle color theme">
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="btn btn-ghost" href="https://github.com/specdraw/specdraw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="btn btn-primary" href="./playground/" data-i18n="navPlayground">Open Playground →</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="legal-main">
+    <div class="container">
+      <article class="legal-doc">
+        <div class="lang-block" data-lang="en" lang="en">
+          <div class="section-eyebrow">Privacy &amp; Data Protection</div>
+          <h1>Privacy Policy</h1>
+          <p class="legal-meta">Effective Date: December 30, 2026 · Last Updated: December 30, 2026 · Contact: <a href="mailto:support@specdraw.dev">support@specdraw.dev</a></p>
+
+          <p>
+            <strong>SpecDraw</strong> (<a href="https://specdraw.dev/">https://specdraw.dev/</a>) is designed around local-first execution and data minimization. This Privacy Policy explains what limited information is processed when you visit our website, download releases, contact support, or purchase optional digital packs.
+          </p>
+
+          <h2>1. Local-First Software &amp; Zero Telemetry</h2>
+          <p>
+            The SpecDraw CLI, stdio MCP server, Desktop Studio, VS Code / Cursor extension, and browser WASM Playground (<code>https://specdraw.dev/playground/</code>) execute <strong>100% locally</strong> on your machine or inside your browser's WebAssembly sandbox. We include <strong>zero telemetry, zero analytics beacons, and zero crash-upload trackers</strong>. Your diagram source files (<code>.specdraw.yaml</code> / <code>.json</code>), rendered SVGs, and exported files are never transmitted to SpecDraw servers.
+          </p>
+
+          <h2>2. Browser Storage &amp; Cookies</h2>
+          <p>
+            <code>specdraw.dev</code> does not set third-party advertising cookies or cross-site tracking cookies. We use browser <code>localStorage</code> strictly on your device to save two functional preferences:
+          </p>
+          <ul>
+            <li><code>specdraw-color-scheme</code>: Your Light/Dark theme selection.</li>
+            <li><code>specdraw-playground-locale</code>: Your English/Chinese interface language selection.</li>
+          </ul>
+          <p>
+            Share links created in the WASM Playground encode diagram state solely in the URL hash fragment (<code>#v=1&amp;...</code>), which is never sent to our web server.
+          </p>
+
+          <h2>3. Hosting &amp; Infrastructure Logs</h2>
+          <p>
+            Static site assets (<code>specdraw.dev</code>) and release binaries (<code>dl.specdraw.dev</code>) are served via Cloudflare Pages, Cloudflare R2, and GitHub Pages. Standard network request metadata (such as IP address, requested path, HTTP status, and User-Agent) may be processed temporarily by these infrastructure providers strictly for CDN delivery, abuse prevention, and DDoS mitigation under their respective privacy policies.
+          </p>
+
+          <h2>4. Payment Processing &amp; Merchant of Record (Creem)</h2>
+          <p>
+            When you purchase a paid digital pack on <code>specdraw.dev</code>, checkout is handled by our Merchant of Record, <strong>Creem</strong> (<a href="https://www.creem.io/" target="_blank" rel="noopener noreferrer">creem.io</a>).
+          </p>
+          <ul>
+            <li>Payment card details, wallet credentials, tax billing addresses, and fraud checks are processed directly by Creem and its payment partners — SpecDraw never receives or stores your payment card or bank credentials.</li>
+            <li>Creem shares minimal order fulfillment metadata with SpecDraw (such as buyer email, order ID, purchased pack SKU, currency/amount, and refund status) strictly so we can provide customer support, pack updates, and 14-day refunds.</li>
+            <li>Please review <a href="https://www.creem.io/privacy" target="_blank" rel="noopener noreferrer">Creem's Privacy Policy</a> for details on how Creem processes payment data.</li>
+          </ul>
+
+          <h2>5. Support Emails</h2>
+          <p>
+            When you contact <a href="mailto:support@specdraw.dev">support@specdraw.dev</a>, your email address and message content are routed to our support inbox solely to answer your question, assist with orders, or process refund requests. We never sell, rent, or trade user contact information.
+          </p>
+
+          <h2>6. Data Retention &amp; Your Rights</h2>
+          <p>
+            We retain support correspondence and order records only as long as necessary to provide customer support, honor perpetual download rights, and satisfy tax/accounting obligations. Depending on your jurisdiction (including GDPR / CCPA), you have the right to request access to, correction of, or deletion of personal data we hold about you. To exercise these rights, email <a href="mailto:support@specdraw.dev">support@specdraw.dev</a> and we will respond within 1–2 business days (and no later than 30 days).
+          </p>
+
+          <h2>7. Policy Updates &amp; Contact</h2>
+          <p>
+            We may update this Privacy Policy as our website or payment providers evolve. Any revisions will be posted on this page with an updated &ldquo;Last Updated&rdquo; date. Questions? Email <a href="mailto:support@specdraw.dev">support@specdraw.dev</a>.
+          </p>
+        </div>
+
+        <div class="lang-block" data-lang="zh" lang="zh-CN" hidden>
+          <div class="section-eyebrow">隐私与数据保护</div>
+          <h1>隐私政策</h1>
+          <p class="legal-meta">生效日期：2026 年 12 月 30 日 · 最后更新：2026 年 12 月 30 日 · 联系邮箱：<a href="mailto:support@specdraw.dev">support@specdraw.dev</a></p>
+
+          <p>
+            <strong>SpecDraw</strong>（<a href="https://specdraw.dev/">https://specdraw.dev/</a>）坚持本地优先（Local-First）与数据最小化原则。本隐私政策透明说明当您访问官网、下载发行版、联系技术支持或购买可选付费数字包时，我们如何处理极少量必要信息。
+          </p>
+
+          <h2>1. 本地运行与零遥测承诺</h2>
+          <p>
+            SpecDraw CLI、stdio MCP 服务、桌面端 Studio、VS Code / Cursor 扩展以及浏览器 WASM 在线演练场（<code>https://specdraw.dev/playground/</code>）均 <strong>100% 在您的本地设备或浏览器 WebAssembly 沙箱内运行</strong>。软件本身<strong>不包含任何遥测上报、第三方埋点统计或崩溃自动上传代码</strong>。您的图表源文件（<code>.specdraw.yaml</code> / <code>.json</code>）与导出产物绝不会上传至 SpecDraw 服务器。
+          </p>
+
+          <h2>2. 浏览器本地存储与 Cookie</h2>
+          <p>
+            <code>specdraw.dev</code> 不设置任何第三方广告 Cookie 或跨站追踪脚本，仅在您的浏览器本地 <code>localStorage</code> 中保存两项纯功能偏好：
+          </p>
+          <ul>
+            <li><code>specdraw-color-scheme</code>：您的浅色 / 深色主题偏好。</li>
+            <li><code>specdraw-playground-locale</code>：您的中文 / 英文界面语言偏好。</li>
+          </ul>
+          <p>
+            WASM 演练场生成的分享链接仅将图表数据编码在 URL 锚点片段（<code>#v=1&amp;...</code>）中，浏览器不会将该片段发送至 Web 服务器。
+          </p>
+
+          <h2>3. 静态托管与基础设施日志</h2>
+          <p>
+            官网静态资源（<code>specdraw.dev</code>）与安装包镜像（<code>dl.specdraw.dev</code>）由 Cloudflare Pages、Cloudflare R2 与 GitHub Pages 分发。上述基础设施提供商可能会按其各自隐私政策短暂处理标准 HTTP 访问元数据（如 IP 地址、请求路径、状态码与 User-Agent），仅用于 CDN 分发、防滥用与 DDoS 安全防护。
+          </p>
+
+          <h2>4. 支付处理与记录商家（Creem）</h2>
+          <p>
+            当您通过 <code>specdraw.dev</code> 购买可选付费数字包时，在线支付由我们的记录商家（Merchant of Record）<strong>Creem</strong>（<a href="https://www.creem.io/" target="_blank" rel="noopener noreferrer">creem.io</a>）处理：
+          </p>
+          <ul>
+            <li>银行卡/支付宝/钱包凭据、税务账单地址及风控核验均由 Creem 及其支付合作机构直接处理——SpecDraw 绝不接触、收集或存储您的支付卡号或银行账户凭据。</li>
+            <li>Creem 仅向 SpecDraw 同步履约所需的最小订单元数据（例如购买者邮箱、订单号、商品 SKU、币种金额与退款状态），专门用于客户支持、后续更新交付与 14 天退款处理。</li>
+            <li>关于 Creem 的完整支付数据处理规则，请参阅 <a href="https://www.creem.io/privacy" target="_blank" rel="noopener noreferrer">Creem 隐私政策</a>。</li>
+          </ul>
+
+          <h2>5. 支持邮件</h2>
+          <p>
+            当您向 <a href="mailto:support@specdraw.dev">support@specdraw.dev</a> 发送邮件时，我们仅将您的邮箱地址与来信内容用于解答技术/订单问题或办理退款，绝不向任何第三方出售、出租或交换您的联系信息。
+          </p>
+
+          <h2>6. 数据留存与您的权利</h2>
+          <p>
+            我们仅在提供客户支持、保障永久下载权益及履行必要财税记录义务所需期限内保留支持邮件与订单元数据。您可随时发送邮件至 <a href="mailto:support@specdraw.dev">support@specdraw.dev</a> 请求查询、更正或删除我们所持有的与您相关的个人联系数据，我们将在 1–2 个工作日内（最长不超过 30 日）响应处理。
+          </p>
+
+          <h2>7. 政策更新与联系方式</h2>
+          <p>
+            随着网站功能或支付服务调整，我们可能更新本隐私政策并修订页面顶部日期。如有任何隐私疑问，请联系 <a href="mailto:support@specdraw.dev">support@specdraw.dev</a>。
+          </p>
+        </div>
+
+        <nav class="legal-footer-nav" aria-label="Legal navigation">
+          <a href="./" data-i18n="backHome">← Back to SpecDraw Home</a>
+          <a href="./terms.html" data-i18n="footerTerms">Terms &amp; Refunds</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div data-i18n="footerNote">MIT License · Bundled SIL OFL 1.1 Fonts · Zero Telemetry · Zero Backend</div>
+      <div class="footer-links">
+        <a href="./playground/">Playground</a>
+        <a href="./#pricing" data-i18n="navPricing">Pricing</a>
+        <a href="./terms.html" data-i18n="footerTerms">Terms &amp; Refunds</a>
+        <a href="./privacy.html" data-i18n="footerPrivacy">Privacy</a>
+        <a href="mailto:support@specdraw.dev">support@specdraw.dev</a>
+        <a href="https://x.com/specdraw" target="_blank" rel="noopener noreferrer">X (@specdraw)</a>
+        <a href="https://github.com/specdraw/specdraw" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="live-toast" class="live-toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./landing.mjs"></script>
+</body>
+</html>

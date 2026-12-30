@@ -7,12 +7,87 @@
 const COLOR_SCHEME_KEY = 'specdraw-color-scheme';
 const LOCALE_KEY = 'specdraw-playground-locale';
 
+// Creem Merchant of Record live checkout URLs (populated once Store #1 enters Live Mode in S28.3).
+const CHECKOUT_URLS = {
+  supporter: '',
+  pro: '',
+};
+
+const PACK_DETAILS = {
+  supporter: {
+    en: {
+      price: '$9 USD · One-Time Purchase',
+      title: 'SpecDraw Supporter Pack',
+      summary:
+        'Instant self-serve ZIP download containing 9 verified starter templates, 4 custom WCAG-AA theme token overlays, editable PPTX slides, and the offline IR v1.0 handbook.',
+      files: [
+        'templates/ — 9 strict-validated starter templates covering all 9 kinds (.specdraw.yaml & .json)',
+        'themes/ — 4 WCAG-AA custom token overlays (Nord Slate, Rose Paper, Emerald Ops, Midnight Amber)',
+        'exports/pptx/ — Editable DrawingML 16:9 starter slides + Light/Dark reference SVGs',
+        'handbook/ — Offline IR v1.0 Quick Reference & AI Agent MCP Playbook + LICENSE-COMMERCIAL.txt',
+      ],
+      note: 'Checkout & global VAT/sales tax are processed by Creem (Merchant of Record). Backed by our 14-day full refund guarantee. Email support@specdraw.dev anytime for invoice or order assistance.',
+      actionLabel: 'Request Checkout Link via support@specdraw.dev',
+      mailto: 'mailto:support@specdraw.dev?subject=SpecDraw%20Supporter%20Pack%20(%249)',
+    },
+    zh: {
+      price: '$9 美元 · 一次性买断',
+      title: 'SpecDraw 支持者数字包（Supporter Pack）',
+      summary:
+        '100% 自服务即时下载 ZIP 归档，内含 9 大图种严格校验模板、4 套 WCAG-AA 自定义主题色板、可编辑 PPTX 起步母版与离线 IR v1.0 手册。',
+      files: [
+        'templates/ — 覆盖全部 9 类工程图种的 0 错误严格校验模板（.specdraw.yaml + .json）',
+        'themes/ — 4 套 WCAG-AA 自定义 Token 配色包（Nord Slate / Rose Paper / Emerald Ops / Midnight Amber）',
+        'exports/pptx/ — 原生可编辑 DrawingML 16:9 起步幻灯片 + 明暗双主题参考 SVG',
+        'handbook/ — 离线 IR v1.0 速查手册、AI Agent MCP 实践指南与商业授权许可文件',
+      ],
+      note: '在线结账与全球税费由记录商家 Creem 统一处理，支持 14 天无理由全额退款。如有发票或订单需求，欢迎随时联系 support@specdraw.dev。',
+      actionLabel: '邮件联系 support@specdraw.dev 获取购买链接',
+      mailto: 'mailto:support@specdraw.dev?subject=SpecDraw%20Supporter%20Pack%20(%249)',
+    },
+  },
+  pro: {
+    en: {
+      price: '$19 USD · One-Time Purchase',
+      title: 'SpecDraw Pro Template & Theme Pack',
+      summary:
+        'Full production diagram library with 38+ strict-validated templates across all 9 kinds, 8 brand theme kits, editable PowerPoint/Keynote decks, vector PDFs, and Git/Markdown CI automation kits.',
+      files: [
+        'templates/production/ — 38+ strict-validated engineering diagrams (Cloud-AI, K8s Mesh, Banking C4, Multi-Tenant ER, OAuth2/Saga, Star Schemas & Multi-Quarter Roadmaps)',
+        'themes/ — 8 WCAG-AA brand theme token kits + drop-in specdraw.toml project configs',
+        'exports/pptx/ & exports/pdf/ — Native editable DrawingML .pptx decks + print-ready vector PDFs + dual-theme SVGs',
+        'automation/ — Zero-drift Markdown CI, Git PR Architecture Diff workflow recipes & Mermaid migration bundle',
+      ],
+      note: 'Includes lifetime v1.x template pack updates and perpetual personal & commercial use license. Backed by our 14-day full refund guarantee via Creem (Merchant of Record).',
+      actionLabel: 'Request Checkout Link via support@specdraw.dev',
+      mailto: 'mailto:support@specdraw.dev?subject=SpecDraw%20Pro%20Template%20%26%20Theme%20Pack%20(%2419)',
+    },
+    zh: {
+      price: '$19 美元 · 一次性买断',
+      title: 'SpecDraw 专业模板与主题全集（Pro Pack）',
+      summary:
+        '包含全部 38+ 份严格 0 错校验生产级工程模板、8 套品牌主题配置包、可编辑 PPTX 演示母版、印刷级矢量 PDF 与文档/PR 自动化套件。',
+      files: [
+        'templates/production/ — 38+ 份 9 大图种生产级模板（云原生 AI、K8s 服务网格、银行级 C4、多租户 SaaS ER、OAuth2/Saga 分布式事务与多季度路线图）',
+        'themes/ — 8 套 WCAG-AA 品牌主题 Token 配置包与开箱即用 specdraw.toml 项目配置',
+        'exports/pptx/ 与 exports/pdf/ — 原生可编辑 DrawingML .pptx 幻灯片集 + 印刷级矢量 PDF + 明暗双主题 SVG',
+        'automation/ — Markdown 文档零漂移 CI、Git PR 视觉架构 Diff 工作流模板与 Mermaid 迁移套件',
+      ],
+      note: '包含 v1.x 模板包终身免费更新与永久个人/商业使用许可，由记录商家 Creem 处理支付并享 14 天无理由全额退款保障。',
+      actionLabel: '邮件联系 support@specdraw.dev 获取购买链接',
+      mailto: 'mailto:support@specdraw.dev?subject=SpecDraw%20Pro%20Template%20%26%20Theme%20Pack%20(%2419)',
+    },
+  },
+};
+
 const MESSAGES = {
   en: {
     navGallery: 'Gallery',
     navCompare: 'Why SpecDraw',
     navAi: 'AI & Git Diff',
     navInstall: 'Install',
+    navPricing: 'Pricing',
+    navPrivacy: 'Privacy',
     navPlayground: 'Open Playground →',
     heroKicker: 'Pure Rust · 9 Diagram Kinds · Zero <foreignObject> · MIT',
     heroTitle: 'Declarative Engineering Diagrams, Built for AI Agents & Humans.',
@@ -86,7 +161,60 @@ const MESSAGES = {
     copyFailedToast: 'Clipboard copy failed',
     installMirrorNote:
       'Prefer GitHub Releases directly? Pass SPECDRAW_MIRROR=github or browse immutable archives & SHA256SUMS.txt on GitHub Releases.',
+    pricingEyebrow: 'Optional Digital Packs · Core Always MIT',
+    pricingTitle: 'Free Open-Source Engine. Optional Production Template Packs.',
+    pricingSub:
+      'SpecDraw CLI, Desktop Studio, MCP Server, VS Code Extension, and WASM Playground remain 100% free under the MIT License. Optional one-time digital packs give teams production-ready templates, custom WCAG-AA theme kits, and editable PPTX decks — instant self-serve download, no login required, backed by a 14-day refund policy.',
+    priceFreeTag: 'MIT Open Source',
+    priceFreeTitle: 'Open-Source Core',
+    priceFreeDesc: 'Complete Pure-Rust diagram engine, CLI, MCP server, Desktop Studio, and browser Playground.',
+    priceFreeTerm: 'USD · Forever free',
+    priceFreeF1: 'All 9 diagram kinds, 33 built-in SVG icons & 5 WCAG-AA themes',
+    priceFreeF2: 'Single-binary CLI, 8-tool stdio MCP server & AI Agent Skill',
+    priceFreeF3: 'Native Desktop Studio (macOS / Linux / Windows) & VS Code extension',
+    priceFreeF4: 'SVG, 2× PNG, vector PDF, editable DrawingML PPTX & Git PR diff',
+    priceFreeCta: 'Install Free Core',
+    priceSupporterTag: 'One-Time Digital Download',
+    priceSupporterTitle: 'Supporter Pack',
+    priceSupporterDesc:
+      'Curated starter templates, custom theme tokens, and offline handbook while supporting independent development.',
+    priceOneTimeTerm: 'USD · One-time purchase',
+    priceSupporterF1: '9 verified production starter templates covering all 9 diagram kinds (.yaml + .json)',
+    priceSupporterF2: '4 custom WCAG-AA theme token presets (Nord Slate, Rose Paper, Emerald Ops, Midnight Amber)',
+    priceSupporterF3: 'Pre-rendered Light & Dark SVG reference set + editable DrawingML .pptx starter slides',
+    priceSupporterF4: 'Offline IR v1.0 & AI Agent MCP workflow handbook · Perpetual commercial license',
+    priceSupporterCta: 'Get Supporter Pack — $9',
+    priceProTag: 'Best Value · One-Time',
+    priceProTitle: 'Pro Template & Theme Pack',
+    priceProDesc:
+      'Complete production blueprint library, 8 brand theme kits, editable PPTX slide decks, and CI workflow recipes.',
+    priceProF1:
+      'Everything in Supporter Pack, plus 38+ strict-validated production templates across all 9 kinds (Cloud-AI, K8s Mesh, Enterprise C4, SaaS ER, OAuth2/Saga, Roadmaps)',
+    priceProF2: '8 WCAG-AA curated brand theme token kits + ready-to-drop specdraw.toml configs',
+    priceProF3: 'Editable DrawingML .pptx deck bundle (PowerPoint / Keynote / WPS) + vector .pdf & dual-theme .svg set',
+    priceProF4: 'Zero-drift Markdown CI, Git PR Diff recipes, Mermaid migration kit & lifetime v1.x pack updates',
+    priceProCta: 'Get Pro Pack — $19',
+    pricingTrustLead:
+      'Payments, receipts & global VAT/sales tax are processed by Creem (Merchant of Record). 100% self-serve instant ZIP download with a 14-day full refund guarantee.',
+    pricingTrustRefund: 'Read 14-Day Refund Policy',
+    faq1Q: 'Is SpecDraw itself still 100% free and MIT open source?',
+    faq1A:
+      'Yes. The entire Pure-Rust engine, CLI, stdio MCP server, Desktop Studio, VS Code / Cursor extension, and WASM Playground remain MIT open source forever. Paid packs are strictly optional digital assets (curated templates, theme kits, and editable slide bundles).',
+    faq2Q: 'How are the digital packs delivered after checkout?',
+    faq2A:
+      'Delivery is 100% automated and self-serve. Immediately after payment confirmation via Creem, you receive a direct ZIP archive download link and order receipt by email — no account registration or manual onboarding required.',
+    faq3Q: 'What is your refund policy?',
+    faq3A:
+      'Every paid pack includes a 14-day no-hassle refund guarantee. If a pack does not fit your workflow, email support@specdraw.dev with your order ID within 14 calendar days for a full 100% refund.',
+    faq4Q: 'Can I use the templates in client decks or commercial documentation?',
+    faq4A:
+      'Yes. One-time purchase grants a perpetual personal and commercial license to adapt the templates, themes, and exported SVG/PNG/PDF/PPTX files in unlimited projects and presentations (reselling the raw pack archive itself is not permitted).',
+    dialogIncludedLabel: 'Included in the instant ZIP archive:',
+    dialogCloseBtn: 'Close',
     footerNote: 'MIT License · Bundled SIL OFL 1.1 Fonts · Zero Telemetry · Zero Backend',
+    footerTerms: 'Terms & Refunds',
+    footerPrivacy: 'Privacy',
+    backHome: '← Back to SpecDraw Home',
     langBtn: '中文',
   },
   zh: {
@@ -94,6 +222,8 @@ const MESSAGES = {
     navCompare: '对比 Mermaid',
     navAi: 'AI 与 Git Diff',
     navInstall: '安装下载',
+    navPricing: '定价与模板包',
+    navPrivacy: '隐私政策',
     navPlayground: '打开演练场 →',
     heroKicker: '纯 Rust · 9 大工程图种 · 零 <foreignObject> · MIT 开源',
     heroTitle: '为 AI Agent 与工程师而生的纯 Rust 声明式工程图引擎。',
@@ -167,7 +297,58 @@ const MESSAGES = {
     copyFailedToast: '复制失败，请手动选中复制',
     installMirrorNote:
       '如需直连 GitHub Releases，可设置环境变量 SPECDRAW_MIRROR=github，或在 GitHub Releases 查看全部不可变归档与 SHA256SUMS.txt。',
+    pricingEyebrow: '可选数字增强包 · 核心引擎永久 MIT 开源',
+    pricingTitle: '开源引擎永久免费，按需选购生产级工程模板包。',
+    pricingSub:
+      'SpecDraw CLI、桌面端 Studio、MCP 服务、VS Code 扩展与 WASM 演练场永久基于 MIT 协议免费使用。可选一次性买断数字包提供开箱即用的生产模板、自定义 WCAG-AA 主题与可编辑 PPTX 幻灯片——免登录明码标价、即时自服务下载，享 14 天全额退款保障。',
+    priceFreeTag: 'MIT 开源核心',
+    priceFreeTitle: '开源核心版',
+    priceFreeDesc: '完整纯 Rust 制图引擎、单文件 CLI、stdio MCP 服务、桌面 Studio 与浏览器演练场。',
+    priceFreeTerm: '美元 · 永久免费',
+    priceFreeF1: '全部 9 大工程图种、33 枚内置矢量图标与 5 套 WCAG-AA 主题',
+    priceFreeF2: '单文件 CLI、8 工具 stdio MCP 服务与 AI Agent Skill',
+    priceFreeF3: '原生桌面端 Studio（macOS / Linux / Windows）与 VS Code 扩展',
+    priceFreeF4: '支持导出 SVG、2× PNG、矢量 PDF、原生可编辑 PPTX 与 Git PR 视觉 Diff',
+    priceFreeCta: '免费安装核心版',
+    priceSupporterTag: '一次性买断 · 即时下载',
+    priceSupporterTitle: '支持者数字包（Supporter Pack）',
+    priceSupporterDesc: '精选全图种起步模板、自定义主题色板与离线速查手册，助力独立开源持续演进。',
+    priceOneTimeTerm: '美元 · 一次性买断',
+    priceSupporterF1: '9 份严格 0 错校验生产级起步模板，完整覆盖全部 9 大图种（.yaml + .json）',
+    priceSupporterF2: '4 套 WCAG-AA 自定义 Token 配色包（Nord Slate / Rose Paper / Emerald Ops / Midnight Amber）',
+    priceSupporterF3: '预渲染明暗双主题参考 SVG + 原生可编辑 DrawingML .pptx 起步幻灯片',
+    priceSupporterF4: '离线 IR v1.0 与 AI Agent MCP 实践指南 · 永久个人与商业使用许可',
+    priceSupporterCta: '获取支持者包 — $9',
+    priceProTag: '超值推荐 · 一次性买断',
+    priceProTitle: '专业模板与主题全集（Pro Pack）',
+    priceProDesc: '完整生产级架构蓝图库、8 套品牌主题配置包、可编辑 PPTX 演示集与文档 CI 自动化套件。',
+    priceProF1:
+      '包含支持者包全部内容，外加 38+ 份全 9 图种严格校验生产模板（云原生 AI、K8s 网格、银行 C4、多租户 SaaS ER、OAuth2/Saga、多季度路线图）',
+    priceProF2: '8 套 WCAG-AA 品牌主题 Token 配置包与开箱即用 specdraw.toml 项目配置',
+    priceProF3: '原生可编辑 DrawingML .pptx 幻灯片集（兼容 PowerPoint / Keynote / WPS）+ 矢量 PDF 与双主题 SVG',
+    priceProF4: 'Markdown 文档零漂移 CI、Git PR Diff 工作流模板、Mermaid 迁移套件与 v1.x 终身更新',
+    priceProCta: '获取专业模板全集 — $19',
+    pricingTrustLead:
+      '在线收款、账单收据与全球税费由记录商家 Creem（Merchant of Record）统一处理，100% 自服务即时 ZIP 下载，享 14 天无理由全额退款保障。',
+    pricingTrustRefund: '查看 14 天退款政策',
+    faq1Q: 'SpecDraw 核心软件是否永久保持 MIT 开源免费？',
+    faq1A:
+      '是的。整个纯 Rust 引擎、CLI、stdio MCP 服务、桌面 Studio、VS Code / Cursor 扩展与 WASM 演练场均永久遵循 MIT 开源协议免费使用。付费包仅限可选数字模板、主题色板与幻灯片资产。',
+    faq2Q: '购买后如何获取数字产品包？',
+    faq2A:
+      '100% 自动化即时交付。通过 Creem 完成付款后，确认页与收据邮件会立即提供 ZIP 归档下载链接，无需注册账号或人工介入。',
+    faq3Q: '退款政策是什么？',
+    faq3A:
+      '所有付费数字包均提供 14 天无理由全额退款保障。如不符合您的工作流，在购买后 14 个自然日内发送订单号至 support@specdraw.dev 即可获得 100% 退款。',
+    faq4Q: '模板与主题能否用于商业客户方案或企业文档？',
+    faq4A:
+      '可以。一次性买断即授予永久个人与商业使用许可，可用于不限数量的项目文档、论文与商业演示（仅禁止将原始模板压缩包二次打包转售）。',
+    dialogIncludedLabel: '即时下载 ZIP 归档内含以下数字交付物：',
+    dialogCloseBtn: '关闭',
     footerNote: 'MIT 开源协议 · 内置 SIL OFL 1.1 字体 · 零遥测 · 零后端依赖',
+    footerTerms: '服务条款与退款',
+    footerPrivacy: '隐私政策',
+    backHome: '← 返回 SpecDraw 首页',
     langBtn: 'EN',
   },
 };
@@ -196,6 +377,9 @@ function applyLocale() {
   document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
   for (const el of document.querySelectorAll('[data-i18n]')) {
     el.textContent = tr(el.dataset.i18n);
+  }
+  for (const block of document.querySelectorAll('[data-lang]')) {
+    block.hidden = block.dataset.lang !== locale;
   }
   if (langBtn) {
     langBtn.textContent = tr('langBtn');
@@ -330,6 +514,57 @@ for (const btn of document.querySelectorAll('[data-copy-text]')) {
       showToast(tr('copyFailedToast'));
     }
   });
+}
+
+// Digital pack CTA wiring (live Creem Checkout URL when configured; native <dialog> manifest inspector otherwise)
+const packDialog = document.getElementById('pack-dialog');
+const packDialogPrice = document.getElementById('pack-dialog-price');
+const packDialogTitle = document.getElementById('pack-dialog-title');
+const packDialogSummary = document.getElementById('pack-dialog-summary');
+const packDialogFiles = document.getElementById('pack-dialog-files');
+const packDialogNote = document.getElementById('pack-dialog-note');
+const packDialogAction = document.getElementById('pack-dialog-action');
+
+function openPackDialog(tier) {
+  if (!packDialog || !PACK_DETAILS[tier]) return;
+  const info = PACK_DETAILS[tier][locale] || PACK_DETAILS[tier].en;
+  if (packDialogPrice) packDialogPrice.textContent = info.price;
+  if (packDialogTitle) packDialogTitle.textContent = info.title;
+  if (packDialogSummary) packDialogSummary.textContent = info.summary;
+  if (packDialogFiles) {
+    packDialogFiles.replaceChildren(
+      ...info.files.map((item) => {
+        const li = document.createElement('li');
+        li.textContent = item;
+        return li;
+      }),
+    );
+  }
+  if (packDialogNote) packDialogNote.textContent = info.note;
+  if (packDialogAction) {
+    packDialogAction.textContent = info.actionLabel;
+    packDialogAction.setAttribute('href', info.mailto);
+  }
+  if (typeof packDialog.showModal === 'function') {
+    packDialog.showModal();
+  }
+}
+
+for (const link of document.querySelectorAll('[data-pack-cta]')) {
+  const tier = link.getAttribute('data-pack-cta') || '';
+  const liveUrl = CHECKOUT_URLS[tier];
+  if (liveUrl) {
+    link.setAttribute('href', liveUrl);
+    link.setAttribute('target', '_blank');
+    link.setAttribute('rel', 'noopener noreferrer');
+  } else {
+    link.addEventListener('click', (e) => {
+      if (packDialog && typeof packDialog.showModal === 'function') {
+        e.preventDefault();
+        openPackDialog(tier);
+      }
+    });
+  }
 }
 
 applyLocale();

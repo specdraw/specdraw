@@ -19,22 +19,118 @@ function run(cmd, args) {
   });
 }
 
-// 1. Verify site HTML/CSS/JS invariants (zero inline JS, zero unsafe-eval, accessible tabs, dark-mode-toggle).
+function assertNoInlineScripts(html, label) {
+  const scriptTags = html.match(/<script\b[^>]*>/g) || [];
+  assert.ok(scriptTags.length >= 2, `Expected external scripts in ${label}`);
+  for (const tag of scriptTags) {
+    assert.match(tag, /\bsrc=/, `Inline <script> forbidden for strict CSP in ${label}: ${tag}`);
+  }
+}
+
+function assertRelativeAssetsExist(html, baseDir, label) {
+  const relRefs = [...html.matchAll(/(?:src|href)="(\.\/[^"?#]*)"/g)].map((m) => m[1]);
+  for (const ref of relRefs) {
+    const clean = ref.replace(/^\.\//, '');
+    if (!clean) continue;
+    const target = path.join(baseDir, clean);
+    assert.ok(fs.existsSync(target), `Broken relative asset reference in ${label}: ${ref}`);
+  }
+  return relRefs;
+}
+
+// 0. Reverse verification (red-path): confirm CSP & link validators reject violations.
+{
+  assert.throws(
+    () => assertNoInlineScripts('<script>alert(1)</script><script src="./a.js"></script>', 'inline-fixture'),
+    /Inline <script> forbidden/,
+    'CSP validator must reject inline <script> tags',
+  );
+  assert.throws(
+    () => assertRelativeAssetsExist('<a href="./does-not-exist.html">bad</a>', ROOT, 'broken-link-fixture'),
+    /Broken relative asset reference/,
+    'Relative asset validator must reject broken links',
+  );
+}
+
+// 1. Verify site HTML/CSS/JS invariants (zero inline JS, zero unsafe-eval, accessible tabs, dark-mode-toggle, legal pages).
 {
   const html = fs.readFileSync(path.join(ROOT, 'site', 'index.html'), 'utf8');
+  const termsHtml = fs.readFileSync(path.join(ROOT, 'site', 'terms.html'), 'utf8');
+  const privacyHtml = fs.readFileSync(path.join(ROOT, 'site', 'privacy.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'site', 'landing.css'), 'utf8');
   const js = fs.readFileSync(path.join(ROOT, 'site', 'landing.mjs'), 'utf8');
   const redirectJs = fs.readFileSync(path.join(ROOT, 'site', 'hash-redirect.js'), 'utf8');
 
-  // Strict CSP: zero inline <script> blocks (every <script> tag must have a src= attribute).
-  const scriptTags = html.match(/<script\b[^>]*>/g) || [];
-  assert.ok(scriptTags.length >= 3, 'Expected external theme-init, hash-redirect, and landing.mjs scripts');
-  for (const tag of scriptTags) {
-    assert.match(tag, /\bsrc=/, `Inline <script> forbidden for strict CSP: ${tag}`);
-  }
+  // Strict CSP: zero inline <script> blocks across landing & legal pages.
+  assertNoInlineScripts(html, 'site/index.html');
+  assertNoInlineScripts(termsHtml, 'site/terms.html');
+  assertNoInlineScripts(privacyHtml, 'site/privacy.html');
   assert.ok(!js.includes('eval(') && !js.includes('new Function('), 'zero unsafe-eval in landing.mjs');
   assert.match(redirectJs, /#v=1&/, 'hash-redirect.js must preserve legacy #v=1& share links');
   assert.match(redirectJs, /\.\/playground\//, 'hash-redirect.js must forward to ./playground/');
+
+  // Compliance invariants: support email, terms + 14-day refund policy, privacy policy, public USD pricing, EN/ZH support.
+  assert.match(html, /href="#pricing"/, 'index.html must link to #pricing');
+  assert.match(html, /id="pricing"/, 'index.html must expose public non-login #pricing section');
+  assert.match(html, /\$0/, 'index.html pricing must show $0 MIT Open-Source Core');
+  assert.match(html, /\$9/, 'index.html pricing must show $9 Supporter Pack');
+  assert.match(html, /\$19/, 'index.html pricing must show $19 Pro Template & Theme Pack');
+  assert.match(html, /data-pack-cta="supporter"/);
+  assert.match(html, /data-pack-cta="pro"/);
+  assert.match(html, /<dialog id="pack-dialog"/, 'index.html must include native <dialog> for pack manifest');
+  assert.match(html, /<details name="pricing-faq">/, 'index.html must include native <details> pricing FAQ');
+  assert.match(css, /grid-template-rows:\s*subgrid/, 'landing.css must align pricing card tracks with subgrid');
+  assert.match(html, /href="\.\/terms\.html"/, 'index.html footer must link to ./terms.html');
+  assert.match(html, /href="\.\/privacy\.html"/, 'index.html footer must link to ./privacy.html');
+  assert.match(html, /href="mailto:support@specdraw\.dev"/, 'index.html footer must expose support@specdraw.dev');
+  assert.match(termsHtml, /href="\.\/#pricing"/, 'terms.html must link back to ./#pricing');
+  assert.match(privacyHtml, /href="\.\/#pricing"/, 'privacy.html must link back to ./#pricing');
+  assert.match(termsHtml, /id="refunds"/, 'terms.html must expose #refunds anchor');
+  assert.match(termsHtml, /14 calendar days/, 'terms.html must state 14-day refund window');
+  assert.match(termsHtml, /MIT License/, 'terms.html must clarify MIT core vs paid digital packs');
+  assert.match(termsHtml, /Creem/, 'terms.html must disclose Creem Merchant of Record');
+  assert.match(termsHtml, /mailto:support@specdraw\.dev/, 'terms.html must expose support@specdraw.dev');
+  assert.match(termsHtml, /data-lang="en"/);
+  assert.match(termsHtml, /data-lang="zh"/);
+  assert.match(privacyHtml, /zero telemetry/i, 'privacy.html must state local-first zero telemetry');
+  assert.match(privacyHtml, /Creem/, 'privacy.html must disclose Creem payment processing');
+  assert.match(privacyHtml, /mailto:support@specdraw\.dev/, 'privacy.html must expose support@specdraw.dev');
+  assert.match(privacyHtml, /data-lang="en"/);
+  assert.match(privacyHtml, /data-lang="zh"/);
+
+  // Zero unfinished placeholder wording across landing & legal pages (Creem underwriting hygiene).
+  for (const [name, text] of [
+    ['site/index.html', html],
+    ['site/terms.html', termsHtml],
+    ['site/privacy.html', privacyHtml],
+    ['site/landing.mjs', js],
+  ]) {
+    assert.doesNotMatch(text, /\bcoming soon\b/i, `Unfinished placeholder forbidden in ${name}`);
+    assert.doesNotMatch(text, /\bunder construction\b/i, `Unfinished placeholder forbidden in ${name}`);
+  }
+
+  // Verify every `data-i18n` key across landing & legal pages exists in both EN and ZH dictionaries.
+  const messagesMatch = js.match(/const MESSAGES = \{([\s\S]*?)\n\};/);
+  assert.ok(messagesMatch, 'Could not locate MESSAGES object in landing.mjs');
+  const enBlock = messagesMatch[1].match(/\n  en:\s*\{([\s\S]*?)\n  \},\n  zh:\s*\{/);
+  const zhBlock = messagesMatch[1].match(/\n  zh:\s*\{([\s\S]*?)\n  \},/);
+  assert.ok(enBlock && zhBlock, 'Could not locate EN/ZH blocks inside MESSAGES');
+  for (const [name, doc] of [
+    ['site/index.html', html],
+    ['site/terms.html', termsHtml],
+    ['site/privacy.html', privacyHtml],
+  ]) {
+    const keys = [...new Set([...doc.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]))];
+    assert.ok(keys.length > 0, `Expected data-i18n keys in ${name}`);
+    for (const key of keys) {
+      const keyRe = new RegExp(`\\b${key}\\s*:`);
+      assert.match(enBlock[1], keyRe, `Missing EN i18n key '${key}' referenced by ${name}`);
+      assert.match(zhBlock[1], keyRe, `Missing ZH i18n key '${key}' referenced by ${name}`);
+    }
+  }
+
+  // Verify digital pack builder script syntax & existence.
+  run('node', ['--check', path.join(ROOT, 'scripts', 'package-digital-packs.mjs')]);
 
   // Modern Web Guidance checks: dark-mode-toggle + accessible tabs + content-visibility.
   assert.match(html, /<meta name="color-scheme" content="light dark"/);
@@ -77,6 +173,8 @@ function run(cmd, args) {
 
     const requiredFiles = [
       'index.html',
+      'terms.html',
+      'privacy.html',
       'landing.css',
       'landing.mjs',
       'theme-init.js',
@@ -104,14 +202,12 @@ function run(cmd, args) {
     assert.doesNotMatch(headers, /'unsafe-eval'/);
     assert.match(headers, /'wasm-unsafe-eval'/);
 
-    // Every relative ./showcase/* and ./playground/* src/href in site/index.html must exist in _site.
+    // Every relative ./* src/href in index.html, terms.html, and privacy.html must resolve in _site.
     const builtHtml = fs.readFileSync(path.join(tmpSite, 'index.html'), 'utf8');
-    const relRefs = [...builtHtml.matchAll(/(?:src|href)="(\.\/[^"?#]+)"/g)].map((m) => m[1]);
-    assert.ok(relRefs.length >= 16, `Expected >= 16 relative asset links, got ${relRefs.length}`);
-    for (const ref of relRefs) {
-      const target = path.join(tmpSite, ref.replace(/^\.\//, ''));
-      assert.ok(fs.existsSync(target), `Broken relative asset reference in site/index.html: ${ref}`);
-    }
+    const relRefs = assertRelativeAssetsExist(builtHtml, tmpSite, 'site/index.html');
+    assert.ok(relRefs.length >= 18, `Expected >= 18 relative asset links, got ${relRefs.length}`);
+    assertRelativeAssetsExist(fs.readFileSync(path.join(tmpSite, 'terms.html'), 'utf8'), tmpSite, 'site/terms.html');
+    assertRelativeAssetsExist(fs.readFileSync(path.join(tmpSite, 'privacy.html'), 'utf8'), tmpSite, 'site/privacy.html');
 
     // Playground HTML also must have zero inline <script> blocks and absolute OG/Twitter metadata.
     const pgHtml = fs.readFileSync(path.join(tmpSite, 'playground', 'index.html'), 'utf8');
