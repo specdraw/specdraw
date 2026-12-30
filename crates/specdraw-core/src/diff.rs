@@ -21,7 +21,9 @@ use crate::ir::{
   Diagram, DiagramKind, Document, MindmapNode, SeqEvent, ThemePreset, deterministic_edge_key,
 };
 use crate::render::{Engine, RenderError, RenderTarget};
-use crate::text::xml_escape;
+use crate::text::{
+  FontWeight, ShapedText, TextAlign, TextEngine, TextRenderMode, TextStyle, xml_escape,
+};
 use crate::theme::ResolvedTheme;
 
 // ============================================================================
@@ -1588,16 +1590,45 @@ pub fn render_diff_svg(
   );
   cursor_x += 108.0;
 
+  let text_engine = engine.text_engine_mut();
   let added_lbl = format!("+{} added", diff.counts.total_added());
-  cursor_x = write_summary_pill(&mut overlay, cursor_x, row1_y, COLOR_ADDED, &added_lbl) + 8.0;
+  cursor_x = write_summary_pill(
+    &mut overlay,
+    text_engine,
+    cursor_x,
+    row1_y,
+    COLOR_ADDED,
+    &added_lbl,
+  ) + 8.0;
   let mod_lbl = format!("~{} modified", diff.counts.total_modified());
-  cursor_x = write_summary_pill(&mut overlay, cursor_x, row1_y, COLOR_MODIFIED, &mod_lbl) + 8.0;
+  cursor_x = write_summary_pill(
+    &mut overlay,
+    text_engine,
+    cursor_x,
+    row1_y,
+    COLOR_MODIFIED,
+    &mod_lbl,
+  ) + 8.0;
   let rem_lbl = format!("-{} removed", diff.counts.total_removed());
-  cursor_x = write_summary_pill(&mut overlay, cursor_x, row1_y, COLOR_REMOVED, &rem_lbl) + 10.0;
+  cursor_x = write_summary_pill(
+    &mut overlay,
+    text_engine,
+    cursor_x,
+    row1_y,
+    COLOR_REMOVED,
+    &rem_lbl,
+  ) + 10.0;
 
   if diff.has_breaking {
     let brk_lbl = format!("BREAKING ({})", diff.counts.breaking_changes);
-    let _ = write_summary_pill(&mut overlay, cursor_x, row1_y, "#991B1B", &brk_lbl);
+    let _ = write_summary_pill(
+      &mut overlay,
+      text_engine,
+      cursor_x,
+      row1_y,
+      "#991B1B",
+      &brk_lbl,
+    );
   } else if !diff.has_changes {
     let _ = writeln!(
       overlay,
@@ -1616,22 +1647,103 @@ pub fn render_diff_svg(
       r#"    <text x="{rx:.1}" y="{ty:.1}" font-family="'Inter', 'Noto Sans SC', sans-serif" font-size="11.5" font-weight="600" fill="{COLOR_REMOVED}">Removed:</text>"#,
       ty = row2_y + 15.0
     );
-    rx += 66.0;
+    let removed_label_style = TextStyle {
+      font_size: 11.5,
+      line_height: 15.0,
+      weight: FontWeight::Bold,
+      mono: false,
+      parse_backticks: false,
+    };
+    let (_, removed_label_w) = shape_single_line(text_engine, "Removed:", removed_label_style);
+    rx += (removed_label_w + 10.0).max(66.0);
 
+    let chip_style = diff_chip_style();
     let total = removed_chips.len();
     for (idx, chip) in removed_chips.iter().enumerate() {
-      let shown = truncate_chip(chip, 28);
-      let est_w = (shown.chars().count() as f64 * 6.8 + 16.0).max(52.0);
       let remaining = total.saturating_sub(idx);
-      if rx + est_w > max_x - 56.0 && remaining > 1 {
+      let avail_w = max_x - rx;
+      if avail_w < CHIP_MIN_W {
+        break;
+      }
+
+      if remaining == 1 {
+        let max_text_w = (avail_w - CHIP_PAD_X).min(CHIP_MAX_TEXT_W);
+        if let Some((shown, shaped, text_w)) =
+          fit_chip_text(text_engine, chip, chip_style, max_text_w)
+        {
+          let _ = write_outline_chip(
+            &mut overlay,
+            rx,
+            row2_y,
+            COLOR_REMOVED,
+            &shown,
+            &shaped,
+            text_w,
+          );
+        } else {
+          let more_lbl = "+1 more";
+          let (more_shaped, more_text_w) = shape_single_line(text_engine, more_lbl, chip_style);
+          if rx + chip_box_width(more_text_w) <= max_x {
+            let _ = write_outline_chip(
+              &mut overlay,
+              rx,
+              row2_y,
+              COLOR_REMOVED,
+              more_lbl,
+              &more_shaped,
+              more_text_w,
+            );
+          }
+        }
+        break;
+      }
+
+      let next_more_lbl = format!("+{} more", remaining.saturating_sub(1));
+      let (_, next_more_text_w) = shape_single_line(text_engine, &next_more_lbl, chip_style);
+      let next_more_w = chip_box_width(next_more_text_w);
+
+      // Reserve room for `+(remaining-1) more` after this chip unless it fits natively.
+      let budget_with_more = avail_w - CHIP_GAP - next_more_w;
+      let fitted = fit_chip_text(text_engine, chip, chip_style, CHIP_MAX_TEXT_W);
+      let chosen = match fitted {
+        Some((shown, shaped, text_w)) if chip_box_width(text_w) <= budget_with_more => {
+          Some((shown, shaped, text_w))
+        }
+        _ if idx == 0 && budget_with_more - CHIP_PAD_X >= 36.0 => fit_chip_text(
+          text_engine,
+          chip,
+          chip_style,
+          (budget_with_more - CHIP_PAD_X).min(CHIP_MAX_TEXT_W),
+        ),
+        _ => None,
+      };
+
+      if let Some((shown, shaped, text_w)) = chosen {
+        rx = write_outline_chip(
+          &mut overlay,
+          rx,
+          row2_y,
+          COLOR_REMOVED,
+          &shown,
+          &shaped,
+          text_w,
+        ) + CHIP_GAP;
+      } else {
         let more_lbl = format!("+{remaining} more");
-        let _ = write_outline_chip(&mut overlay, rx, row2_y, COLOR_REMOVED, &more_lbl);
+        let (more_shaped, more_text_w) = shape_single_line(text_engine, &more_lbl, chip_style);
+        if rx + chip_box_width(more_text_w) <= max_x {
+          let _ = write_outline_chip(
+            &mut overlay,
+            rx,
+            row2_y,
+            COLOR_REMOVED,
+            &more_lbl,
+            &more_shaped,
+            more_text_w,
+          );
+        }
         break;
       }
-      if rx + est_w > max_x {
-        break;
-      }
-      rx = write_outline_chip(&mut overlay, rx, row2_y, COLOR_REMOVED, &shown) + 6.0;
     }
   }
 
@@ -1650,6 +1762,125 @@ pub fn render_diff_svg(
   })
 }
 
+const CHIP_PAD_X: f64 = 16.0;
+const CHIP_MIN_W: f64 = 52.0;
+const CHIP_HEIGHT: f64 = 22.0;
+const CHIP_MAX_TEXT_W: f64 = 200.0;
+const CHIP_GAP: f64 = 6.0;
+const PILL_PAD_X: f64 = 18.0;
+const PILL_MIN_W: f64 = 66.0;
+const PILL_HEIGHT: f64 = 24.0;
+
+const fn diff_pill_style() -> TextStyle {
+  TextStyle {
+    font_size: 11.0,
+    line_height: 15.0,
+    weight: FontWeight::Bold,
+    mono: false,
+    parse_backticks: false,
+  }
+}
+
+const fn diff_chip_style() -> TextStyle {
+  TextStyle {
+    font_size: 10.5,
+    line_height: 14.0,
+    weight: FontWeight::Bold,
+    mono: false,
+    parse_backticks: false,
+  }
+}
+
+fn chip_box_width(text_w: f64) -> f64 {
+  (text_w + CHIP_PAD_X).max(CHIP_MIN_W)
+}
+
+fn sanitize_chip_label(raw: &str) -> String {
+  raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_wide_glyph(ch: char) -> bool {
+  matches!(
+    ch as u32,
+    0x1100..=0x115F
+      | 0x2E80..=0x303F
+      | 0x3040..=0x33FF
+      | 0x3400..=0x4DBF
+      | 0x4E00..=0x9FFF
+      | 0xAC00..=0xD7AF
+      | 0xF900..=0xFAFF
+      | 0xFE10..=0xFE6F
+      | 0xFF01..=0xFF60
+      | 0xFFE0..=0xFFE6
+      | 0x1F300..=0x1FAFF
+      | 0x20000..=0x2FA1F
+  )
+}
+
+fn wide_floor_width(text: &str, font_size: f32) -> f64 {
+  let fs = f64::from(font_size);
+  text.chars().fold(0.0, |acc, ch| {
+    acc + if is_wide_glyph(ch) { fs } else { fs * 0.42 }
+  })
+}
+
+fn shape_single_line(
+  text_engine: &mut TextEngine,
+  text: &str,
+  style: TextStyle,
+) -> (ShapedText, f64) {
+  let shaped = text_engine.shape(text, style, None);
+  let measured = f64::from(shaped.max_line_width);
+  let floor = wide_floor_width(text, style.font_size);
+  (shaped, measured.max(floor))
+}
+
+fn fit_chip_text(
+  text_engine: &mut TextEngine,
+  raw: &str,
+  style: TextStyle,
+  max_text_w: f64,
+) -> Option<(String, ShapedText, f64)> {
+  if max_text_w <= 0.0 {
+    return None;
+  }
+  let clean = sanitize_chip_label(raw);
+  if clean.is_empty() {
+    return None;
+  }
+  let (shaped, w) = shape_single_line(text_engine, &clean, style);
+  if w <= max_text_w {
+    return Some((clean, shaped, w));
+  }
+
+  let char_ends: Vec<usize> = clean
+    .char_indices()
+    .map(|(idx, ch)| idx + ch.len_utf8())
+    .collect();
+  let mut lo = 0_usize;
+  let mut hi = char_ends.len();
+  let mut best: Option<(String, ShapedText, f64)> = None;
+
+  while lo < hi {
+    let mid = lo + (hi - lo).div_ceil(2);
+    let prefix = clean[..char_ends[mid - 1]].trim_end();
+    if prefix.is_empty() {
+      lo = mid;
+      continue;
+    }
+    let candidate = format!("{prefix}...");
+    let (cand_shaped, cand_w) = shape_single_line(text_engine, &candidate, style);
+    if cand_w <= max_text_w {
+      best = Some((candidate, cand_shaped, cand_w));
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  best
+}
+
 fn write_corner_badge(out: &mut String, x: f64, y: f64, width: f64, fill: &str, label: &str) {
   let _ = writeln!(
     out,
@@ -1664,45 +1895,107 @@ fn write_corner_badge(out: &mut String, x: f64, y: f64, width: f64, fill: &str, 
   );
 }
 
-fn write_summary_pill(out: &mut String, x: f64, y: f64, fill: &str, label: &str) -> f64 {
-  let w = (label.chars().count() as f64 * 7.0 + 18.0).max(66.0);
+fn write_summary_pill(
+  out: &mut String,
+  text_engine: &mut TextEngine,
+  x: f64,
+  y: f64,
+  fill: &str,
+  label: &str,
+) -> f64 {
+  let style = diff_pill_style();
+  let (shaped, text_w) = shape_single_line(text_engine, label, style);
+  let w = (text_w + PILL_PAD_X).max(PILL_MIN_W);
   let _ = writeln!(
     out,
-    r#"    <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="24" rx="12" fill="{fill}"/>"#
+    r#"    <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{PILL_HEIGHT:.0}" rx="12" fill="{fill}"/>"#
   );
-  let _ = writeln!(
+  write_centered_box_text(
     out,
-    r##"    <text x="{tx:.1}" y="{ty:.1}" text-anchor="middle" font-family="'JetBrains Mono', 'Inter', monospace" font-size="11" font-weight="700" fill="#FFFFFF">{lbl}</text>"##,
-    tx = x + w / 2.0,
-    ty = y + 15.8,
-    lbl = xml_escape(label)
-  );
-  x + w
-}
-
-fn write_outline_chip(out: &mut String, x: f64, y: f64, stroke: &str, label: &str) -> f64 {
-  let w = (label.chars().count() as f64 * 6.8 + 16.0).max(52.0);
-  let _ = writeln!(
-    out,
-    r#"    <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="22" rx="6" fill="{stroke}" fill-opacity="0.10" stroke="{stroke}" stroke-width="1.2"/>"#
-  );
-  let _ = writeln!(
-    out,
-    r#"    <text x="{tx:.1}" y="{ty:.1}" text-anchor="middle" font-family="'JetBrains Mono', 'Inter', monospace" font-size="10.5" font-weight="600" fill="{stroke}">{lbl}</text>"#,
-    tx = x + w / 2.0,
-    ty = y + 14.5,
-    lbl = xml_escape(label)
+    x,
+    y,
+    w,
+    PILL_HEIGHT,
+    "#FFFFFF",
+    label,
+    &shaped,
+    text_w,
+    style,
   );
   x + w
 }
 
-fn truncate_chip(s: &str, max_chars: usize) -> String {
-  if s.chars().count() <= max_chars {
-    s.to_owned()
+#[allow(clippy::too_many_arguments)]
+fn write_outline_chip(
+  out: &mut String,
+  x: f64,
+  y: f64,
+  stroke: &str,
+  label: &str,
+  shaped: &ShapedText,
+  text_w: f64,
+) -> f64 {
+  let w = chip_box_width(text_w);
+  let _ = writeln!(
+    out,
+    r#"    <rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{CHIP_HEIGHT:.0}" rx="6" fill="{stroke}" fill-opacity="0.10" stroke="{stroke}" stroke-width="1.2"/>"#
+  );
+  write_centered_box_text(
+    out,
+    x,
+    y,
+    w,
+    CHIP_HEIGHT,
+    stroke,
+    label,
+    shaped,
+    text_w,
+    diff_chip_style(),
+  );
+  x + w
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_centered_box_text(
+  out: &mut String,
+  x: f64,
+  y: f64,
+  w: f64,
+  h: f64,
+  fill: &str,
+  label: &str,
+  shaped: &ShapedText,
+  text_w: f64,
+  style: TextStyle,
+) {
+  let shaped_w = f64::from(shaped.max_line_width);
+  // Use cosmic-text shaped `<tspan>` runs whenever the loaded fonts covered the glyphs;
+  // fall back to centered multi-script `<text>` when a Latin-only bundle hit the wide floor.
+  if !shaped.lines.is_empty() && shaped_w + 1.5 >= text_w {
+    let text_top = y + (h - f64::from(shaped.total_height)) * 0.5;
+    let rendered = shaped.render_svg_text(
+      x as f32,
+      text_top as f32,
+      w as f32,
+      TextAlign::Center,
+      fill,
+      TextRenderMode::BrowserClean,
+    );
+    out.push_str("    ");
+    out.push_str(&rendered);
+    if !rendered.ends_with('\n') {
+      out.push('\n');
+    }
   } else {
-    let mut out: String = s.chars().take(max_chars.saturating_sub(3)).collect();
-    out.push_str("...");
-    out
+    let _ = writeln!(
+      out,
+      r#"    <text x="{tx:.1}" y="{ty:.1}" text-anchor="middle" font-family="'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="{fs:.1}" font-weight="{wt}" fill="{fill}">{lbl}</text>"#,
+      tx = x + w / 2.0,
+      ty = y + h * 0.66,
+      fs = style.font_size,
+      wt = style.weight.as_u16(),
+      lbl = xml_escape(label)
+    );
   }
 }
 
@@ -1857,5 +2150,311 @@ mod tests {
       assert!(!rendered.svg.contains("<foreignObject"));
       assert!(rendered.svg.contains("DIFF SUMMARY"));
     }
+  }
+
+  fn extract_removed_chip_rects(svg: &str) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    let needle = r##"height="22" rx="6" fill="#DC2626" fill-opacity="0.10""##;
+    for line in svg.lines() {
+      if !line.contains(needle) {
+        continue;
+      }
+      let x = extract_svg_attr_f64(line, r#"x=""#).expect("chip rect x");
+      let w = extract_svg_attr_f64(line, r#"width=""#).expect("chip rect width");
+      out.push((x, w));
+    }
+    out
+  }
+
+  fn extract_svg_attr_f64(line: &str, key: &str) -> Option<f64> {
+    let start = line.find(key)? + key.len();
+    let rest = &line[start..];
+    let end = rest.find('"')?;
+    rest[..end].parse::<f64>().ok()
+  }
+
+  #[test]
+  fn removed_cjk_chips_size_pills_to_shaped_text_and_never_collide() {
+    let old_yaml = r#"version: "1.0"
+meta:
+  slug: "cjk-diff-old"
+  title: "结算系统演进"
+diagram:
+  kind: arch
+  layers:
+    - id: core
+      name: "核心层"
+      tone: blue
+      nodes:
+        - id: orders
+          title: "订单核心服务"
+          col: 0.4
+          span: 3.4
+        - id: legacy_billing
+          title: "旧版同步计费服务"
+          col: 4.3
+          span: 3.4
+        - id: legacy_recon
+          title: "遗留对账批处理节点"
+          col: 8.2
+          span: 3.4
+  edges:
+    - from: orders
+      to: legacy_billing
+      label: "同步扣款"
+"#;
+    let new_yaml = r#"version: "1.0"
+meta:
+  slug: "cjk-diff-new"
+  title: "结算系统演进"
+diagram:
+  kind: arch
+  layers:
+    - id: core
+      name: "核心层"
+      tone: blue
+      nodes:
+        - id: orders
+          title: "订单核心服务"
+          col: 0.4
+          span: 11.2
+"#;
+    let old_doc = Document::from_yaml(old_yaml).expect("parse old");
+    let new_doc = Document::from_yaml(new_yaml).expect("parse new");
+    let diff = diff_documents(&old_doc, &new_doc);
+    assert_eq!(diff.counts.nodes_removed, 2);
+
+    let mut engine = Engine::bundled();
+    let out = render_diff_svg(&mut engine, &new_doc, &diff, None).expect("render diff svg");
+    assert!(!out.svg.contains("<foreignObject"));
+
+    let rects = extract_removed_chip_rects(&out.svg);
+    assert!(
+      rects.len() >= 2,
+      "expected at least 2 removed CJK chips, got {}",
+      rects.len()
+    );
+
+    // Measure true cosmic-text width of the first removed CJK node chip.
+    let style = crate::text::TextStyle {
+      font_size: 10.5,
+      line_height: 14.0,
+      weight: crate::text::FontWeight::Bold,
+      mono: false,
+      parse_backticks: false,
+    };
+    let mut text_engine = crate::text::TextEngine::bundled();
+    let first_label = "- 旧版同步计费服务";
+    let first_text_w = f64::from(text_engine.shape(first_label, style, None).max_line_width);
+    let second_label = "- 遗留对账批处理节点";
+    let second_text_w = f64::from(text_engine.shape(second_label, style, None).max_line_width);
+
+    assert!(
+      rects[0].1 >= first_text_w + 12.0,
+      "first CJK chip width {:.1} is narrower than shaped text {:.1} + 12px padding",
+      rects[0].1,
+      first_text_w
+    );
+    assert!(
+      rects[1].1 >= second_text_w + 12.0,
+      "second CJK chip width {:.1} is narrower than shaped text {:.1} + 12px padding",
+      rects[1].1,
+      second_text_w
+    );
+
+    let max_x = f64::from(out.width) - 24.0;
+    for pair in rects.windows(2) {
+      let (x0, w0) = pair[0];
+      let (x1, _) = pair[1];
+      assert!(
+        x0 + w0 + 4.0 <= x1,
+        "removed chips overlap or crowd: [{x0:.1}..{:.1}] vs next {x1:.1}",
+        x0 + w0
+      );
+    }
+    for (x, w) in &rects {
+      assert!(
+        x + w <= max_x + 0.1,
+        "removed chip [{x:.1}..{:.1}] overflows right margin {max_x:.1}",
+        x + w
+      );
+    }
+
+    // Removed chip markup must include Noto Sans SC so resvg/browsers render CJK crisply.
+    let removed_idx = out.svg.find("Removed:").expect("Removed: section");
+    let removed_section = &out.svg[removed_idx..];
+    assert!(
+      removed_section.contains("Noto Sans SC"),
+      "removed CJK chip markup must reference Noto Sans SC:\n{removed_section}"
+    );
+  }
+
+  #[test]
+  fn removed_multiline_and_overlong_cjk_chips_sanitize_and_respect_right_edge() {
+    let old_yaml = r#"version: "1.0"
+meta:
+  slug: "cjk-overflow-old"
+  title: "窄画布溢出测试"
+canvas:
+  width: 640
+diagram:
+  kind: arch
+  layers:
+    - id: l1
+      name: "服务层"
+      tone: blue
+      nodes:
+        - id: keep
+          title: "保留节点"
+          col: 0.4
+          span: 1.5
+        - id: n1
+          title: "旧版同步\n计费服务"
+          col: 2.0
+          span: 1.5
+        - id: n2
+          title: "旧版同步计费与风控清结算中心核心处理服务模块网关"
+          col: 3.6
+          span: 1.5
+        - id: n3
+          title: "历史渠道路由适配引擎"
+          col: 5.2
+          span: 1.5
+        - id: n4
+          title: "旧版离线报表聚合调度器"
+          col: 6.8
+          span: 1.5
+        - id: n5
+          title: "遗留短信通知推送通道"
+          col: 8.4
+          span: 1.5
+        - id: n6
+          title: "旧版分布式锁协调节点"
+          col: 10.0
+          span: 1.5
+"#;
+    let new_yaml = r#"version: "1.0"
+meta:
+  slug: "cjk-overflow-new"
+  title: "窄画布溢出测试"
+canvas:
+  width: 640
+diagram:
+  kind: arch
+  layers:
+    - id: l1
+      name: "服务层"
+      tone: blue
+      nodes:
+        - id: keep
+          title: "保留节点"
+          col: 0.4
+          span: 11.2
+"#;
+    let old_doc = Document::from_yaml(old_yaml).expect("parse old");
+    let new_doc = Document::from_yaml(new_yaml).expect("parse new");
+    let diff = diff_documents(&old_doc, &new_doc);
+    assert_eq!(diff.counts.nodes_removed, 6);
+
+    let mut engine = Engine::bundled();
+    let out = render_diff_svg(&mut engine, &new_doc, &diff, None).expect("render diff svg");
+    let rects = extract_removed_chip_rects(&out.svg);
+    assert!(!rects.is_empty());
+
+    let max_x = f64::from(out.width) - 24.0;
+    for pair in rects.windows(2) {
+      assert!(
+        pair[0].0 + pair[0].1 + 4.0 <= pair[1].0,
+        "overflowing CJK chips collided: {:?} vs {:?}",
+        pair[0],
+        pair[1]
+      );
+    }
+    for (x, w) in &rects {
+      assert!(
+        x + w <= max_x + 0.1,
+        "chip [{x:.1}..{:.1}] exceeded right margin {max_x:.1}",
+        x + w
+      );
+    }
+
+    let removed_idx = out.svg.find("Removed:").expect("Removed: section");
+    let removed_section = &out.svg[removed_idx..];
+    assert!(
+      removed_section.contains("旧版同步") && removed_section.contains("计费服务"),
+      "sanitized multiline label should appear in removed strip"
+    );
+    assert!(
+      !removed_section.contains("旧版同步\n计费服务"),
+      "raw newline must not survive inside a single-line removed chip"
+    );
+    assert!(
+      removed_section.contains("more"),
+      "overflowing removed chips must collapse tail into +N more badge"
+    );
+  }
+
+  #[test]
+  fn removed_cjk_chip_fallback_works_with_latin_only_font_bundle() {
+    let old_yaml = r#"version: "1.0"
+meta:
+  slug: "fallback-old"
+  title: "Fallback"
+diagram:
+  kind: arch
+  layers:
+    - id: l1
+      name: "Core"
+      tone: blue
+      nodes:
+        - id: keep
+          title: "Keep"
+          col: 0.4
+          span: 5.4
+        - id: old_cn
+          title: "旧版同步计费服务"
+          col: 6.2
+          span: 5.4
+"#;
+    let new_yaml = r#"version: "1.0"
+meta:
+  slug: "fallback-new"
+  title: "Fallback"
+diagram:
+  kind: arch
+  layers:
+    - id: l1
+      name: "Core"
+      tone: blue
+      nodes:
+        - id: keep
+          title: "Keep"
+          col: 0.4
+          span: 11.2
+"#;
+    let old_doc = Document::from_yaml(old_yaml).expect("parse old");
+    let new_doc = Document::from_yaml(new_yaml).expect("parse new");
+    let diff = diff_documents(&old_doc, &new_doc);
+
+    let mut latin_only = crate::text::FontBundle::empty();
+    for face in crate::text::FontBundle::bundled_assets() {
+      if face.family == crate::text::FONT_SANS_LATIN {
+        latin_only = latin_only.with_font(face.bytes);
+      }
+    }
+    let mut engine = Engine::from_bundle(latin_only);
+    let out = render_diff_svg(&mut engine, &new_doc, &diff, None).expect("render diff svg");
+    let rects = extract_removed_chip_rects(&out.svg);
+    assert_eq!(rects.len(), 1);
+    assert!(
+      rects[0].1 >= 100.0,
+      "latin-only fallback must still reserve wide CJK glyph width, got {:.1}",
+      rects[0].1
+    );
+    let removed_idx = out.svg.find("Removed:").expect("Removed: section");
+    assert!(
+      out.svg[removed_idx..].contains("Noto Sans SC"),
+      "latin-only fallback chip text must still declare Noto Sans SC fallback stack"
+    );
   }
 }
