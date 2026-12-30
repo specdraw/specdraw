@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Propagated the refreshed `Midnight Blueprint S` icon and brand marks across Desktop `.app`/`.dmg`/`.ico`/Linux bundles, VS Code / Cursor extension icon, `specdraw.dev`, Playground, and Social Preview cards.
 
 ### Fixed
+- **Visual Diff Footer CJK / Wide-Glyph Pill Sizing (`specdraw-core::diff`)**:
+  - Switched `specdraw diff --render-svg` summary pills and `Removed:` outline chips from character-count width heuristics (`chars().count() * 6.8`) to exact `TextEngine` (`cosmic-text`) glyph shaping with pure-SVG multi-script `<tspan>` emission (`Inter` + `Noto Sans SC`), wide-character fallback floor for Latin-only font bundles, whitespace/newline flattening, and pixel-width truncation with exact `+N more` right-margin budgeting so long Chinese/CJK removed node labels never overflow or collide.
 - **macOS `Info.plist` Extension Sovereignty (`scripts/package-studio-macos.sh`)**:
   - Declared `UTExportedTypeDeclarations` (`dev.specdraw.diagram` conforming to `public.yaml` and `public.plain-text` for Finder Quick Look text previews) with `LSHandlerRank = Owner` exclusively for `.specdraw`, and lowered `.yaml`/`.yml`/`.json`/`.mmd`/`.mermaid` to `LSHandlerRank = Alternate` so SpecDraw never hijacks system default code editors.
 - Fixed Linux local desktop installer icon filename in `scripts/install-local.sh` (`icon-256.png`).

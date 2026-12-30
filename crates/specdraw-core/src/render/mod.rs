@@ -185,6 +185,11 @@ impl Engine {
     &self.bundle
   }
 
+  /// Returns a mutable handle to the internal `TextEngine` for exact glyph shaping.
+  pub(crate) fn text_engine_mut(&mut self) -> &mut TextEngine {
+    &mut self.text
+  }
+
   /// Runs IR structural validation + diagram layout + orthogonal routing + all 8 geometric lint gates.
   ///
   /// Skips SVG serialization (`RenderTarget::LintOnly`) for minimal latency.
