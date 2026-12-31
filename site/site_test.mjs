@@ -38,7 +38,30 @@ function assertRelativeAssetsExist(html, baseDir, label) {
   return relRefs;
 }
 
-// 0. Reverse verification (red-path): confirm CSP & link validators reject violations.
+function assertLiveCheckoutWiring(html, js) {
+  const blockMatch = js.match(/const CHECKOUT_URLS = \{([\s\S]*?)\};/);
+  assert.ok(blockMatch, 'Missing CHECKOUT_URLS block in landing.mjs');
+  const supporterMatch = blockMatch[1].match(/\bsupporter:\s*'(https:\/\/www\.creem\.io\/product\/prod_[A-Za-z0-9]+)'/);
+  const proMatch = blockMatch[1].match(/\bpro:\s*'(https:\/\/www\.creem\.io\/product\/prod_[A-Za-z0-9]+)'/);
+  assert.ok(supporterMatch, 'CHECKOUT_URLS.supporter must be a live Creem product URL');
+  assert.ok(proMatch, 'CHECKOUT_URLS.pro must be a live Creem product URL');
+  assert.notEqual(supporterMatch[1], proMatch[1], 'Supporter and Pro Checkout URLs must be distinct');
+
+  for (const [tier, expectedUrl] of [
+    ['supporter', supporterMatch[1]],
+    ['pro', proMatch[1]],
+  ]) {
+    const anchorRe = new RegExp(`<a\\b[^>]*data-pack-cta="${tier}"[^>]*>`, 's');
+    const anchorMatch = html.match(anchorRe);
+    assert.ok(anchorMatch, `Missing static anchor for data-pack-cta="${tier}"`);
+    const tag = anchorMatch[0];
+    assert.ok(tag.includes(`href="${expectedUrl}"`), `Static HTML href mismatch for ${tier}: expected ${expectedUrl}`);
+    assert.match(tag, /\btarget="_blank"/, `Static HTML ${tier} CTA must open in a new tab`);
+    assert.match(tag, /\brel="noopener noreferrer"/, `Static HTML ${tier} CTA must set rel="noopener noreferrer"`);
+  }
+}
+
+// 0. Reverse verification (red-path): confirm CSP, link, and checkout validators reject violations.
 {
   assert.throws(
     () => assertNoInlineScripts('<script>alert(1)</script><script src="./a.js"></script>', 'inline-fixture'),
@@ -49,6 +72,35 @@ function assertRelativeAssetsExist(html, baseDir, label) {
     () => assertRelativeAssetsExist('<a href="./does-not-exist.html">bad</a>', ROOT, 'broken-link-fixture'),
     /Broken relative asset reference/,
     'Relative asset validator must reject broken links',
+  );
+  assert.throws(
+    () =>
+      assertLiveCheckoutWiring(
+        '<a data-pack-cta="supporter" href="mailto:x@y.dev"></a>',
+        "const CHECKOUT_URLS = { supporter: '', pro: '' };",
+      ),
+    /must be a live Creem product URL/,
+    'Checkout validator must reject empty CHECKOUT_URLS',
+  );
+  assert.throws(
+    () =>
+      assertLiveCheckoutWiring(
+        '<a data-pack-cta="supporter" href="https://www.creem.io/product/prod_AAA" target="_blank" rel="noopener noreferrer"></a>'
+          + '<a data-pack-cta="pro" href="https://www.creem.io/product/prod_BBB" target="_blank" rel="noopener noreferrer"></a>',
+        "const CHECKOUT_URLS = { supporter: 'https://www.creem.io/product/prod_AAA', pro: 'https://www.creem.io/product/prod_AAA' };",
+      ),
+    /must be distinct/,
+    'Checkout validator must reject duplicate Creem product URLs',
+  );
+  assert.throws(
+    () =>
+      assertLiveCheckoutWiring(
+        '<a data-pack-cta="supporter" href="https://www.creem.io/product/prod_WRONG" target="_blank" rel="noopener noreferrer"></a>'
+          + '<a data-pack-cta="pro" href="https://www.creem.io/product/prod_BBB" target="_blank" rel="noopener noreferrer"></a>',
+        "const CHECKOUT_URLS = { supporter: 'https://www.creem.io/product/prod_AAA', pro: 'https://www.creem.io/product/prod_BBB' };",
+      ),
+    /Static HTML href mismatch/,
+    'Checkout validator must reject mismatched HTML and JS checkout URLs',
   );
 }
 
@@ -77,6 +129,7 @@ function assertRelativeAssetsExist(html, baseDir, label) {
   assert.match(html, /\$19/, 'index.html pricing must show $19 Pro Template & Theme Pack');
   assert.match(html, /data-pack-cta="supporter"/);
   assert.match(html, /data-pack-cta="pro"/);
+  assertLiveCheckoutWiring(html, js);
   assert.match(html, /<dialog id="pack-dialog"/, 'index.html must include native <dialog> for pack manifest');
   assert.match(html, /<details name="pricing-faq">/, 'index.html must include native <details> pricing FAQ');
   assert.match(css, /grid-template-rows:\s*subgrid/, 'landing.css must align pricing card tracks with subgrid');
@@ -237,6 +290,18 @@ function assertRelativeAssetsExist(html, baseDir, label) {
   } catch (err) {
     if (err.code !== 'ENOENT') {
       throw new Error(`YAML parse failed for pages.yml: ${err.stderr || err.message}`);
+    }
+  }
+
+  // Validate .github/FUNDING.yml points to the transparent #pricing page.
+  const fundingYmlPath = path.join(ROOT, '.github', 'FUNDING.yml');
+  const fundingYml = fs.readFileSync(fundingYmlPath, 'utf8');
+  assert.match(fundingYml, /https:\/\/specdraw\.dev\/#pricing/);
+  try {
+    run('ruby', ['--disable-gems', '-ryaml', '-e', 'YAML.load_file(ARGV[0])', fundingYmlPath]);
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      throw new Error(`YAML parse failed for FUNDING.yml: ${err.stderr || err.message}`);
     }
   }
 }
