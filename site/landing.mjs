@@ -7,10 +7,10 @@
 const COLOR_SCHEME_KEY = 'specdraw-color-scheme';
 const LOCALE_KEY = 'specdraw-playground-locale';
 
-// Creem Merchant of Record live checkout URLs (populated once Store #1 enters Live Mode in S28.3).
+// Creem Merchant of Record live checkout URLs (Store #1 Live Mode).
 const CHECKOUT_URLS = {
-  supporter: '',
-  pro: '',
+  supporter: 'https://www.creem.io/product/prod_1ZqrVURbI8RvQDIqaiaViK',
+  pro: 'https://www.creem.io/product/prod_2D2Zg56R4wQlVVo9PptYbc',
 };
 
 const PACK_DETAILS = {
