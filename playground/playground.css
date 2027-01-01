@@ -301,6 +301,7 @@ body {
   font-weight: 600;
   color: var(--muted);
   text-decoration: none;
+  min-block-size: 26px;
   padding: 4px 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
@@ -308,6 +309,11 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+.brand-link-icon {
+  min-inline-size: 28px;
+  justify-content: center;
+  padding: 4px 6px;
 }
 .brand-link:hover { color: var(--ink); background: var(--hover); }
 .brand-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

@@ -61,6 +61,17 @@ function assertLiveCheckoutWiring(html, js) {
   }
 }
 
+function assertHeaderXLink(html, label) {
+  const headerMatch = html.match(/<header\b[^>]*>([\s\S]*?)<\/header>/);
+  assert.ok(headerMatch, `Missing <header> landmark in ${label}`);
+  const linkMatch = headerMatch[1].match(/<a\b[^>]*href="https:\/\/x\.com\/specdraw"[^>]*>([\s\S]*?)<\/a>/);
+  assert.ok(linkMatch, `Missing header X (@specdraw) link in ${label}`);
+  assert.match(linkMatch[0], /\btarget="_blank"/, `Header X link in ${label} must open in a new tab`);
+  assert.match(linkMatch[0], /\brel="noopener noreferrer"/, `Header X link in ${label} must set rel="noopener noreferrer"`);
+  assert.match(linkMatch[0], /\baria-label="X \(@specdraw\)"/, `Header X icon link in ${label} must share accessible name "X (@specdraw)"`);
+  assert.match(linkMatch[1], /<svg\b[^>]*aria-hidden="true"/, `Decorative X <svg> in ${label} must set aria-hidden="true"`);
+}
+
 // 0. Reverse verification (red-path): confirm CSP, link, and checkout validators reject violations.
 {
   assert.throws(
@@ -101,6 +112,16 @@ function assertLiveCheckoutWiring(html, js) {
       ),
     /Static HTML href mismatch/,
     'Checkout validator must reject mismatched HTML and JS checkout URLs',
+  );
+  assert.throws(
+    () => assertHeaderXLink('<header><a href="https://github.com/specdraw/specdraw">GitHub</a></header>', 'missing-x-fixture'),
+    /Missing header X \(@specdraw\) link/,
+    'Header X validator must reject headers missing X link',
+  );
+  assert.throws(
+    () => assertHeaderXLink('<header><a href="https://x.com/specdraw" target="_blank" rel="noopener noreferrer"><svg></svg></a></header>', 'unlabeled-x-fixture'),
+    /must share accessible name/,
+    'Header X validator must reject icon-only X link missing aria-label',
   );
 }
 
@@ -213,6 +234,9 @@ function assertLiveCheckoutWiring(html, js) {
   assert.match(html, /brew install specdraw\/tap\/specdraw/);
   assert.match(html, /https:\/\/dl\.specdraw\.dev\/releases\/latest\/SpecDraw-aarch64-apple-darwin\.dmg/);
   assert.match(html, /https:\/\/x\.com\/specdraw/);
+  assertHeaderXLink(html, 'site/index.html');
+  assertHeaderXLink(termsHtml, 'site/terms.html');
+  assertHeaderXLink(privacyHtml, 'site/privacy.html');
   assert.match(html, /<meta name="twitter:site" content="@specdraw"/);
   assert.match(html, /<meta property="og:image" content="https:\/\/specdraw\.dev\/specdraw-og\.png"/);
   assert.match(html, /<meta name="twitter:image" content="https:\/\/specdraw\.dev\/specdraw-og\.png"/);
@@ -268,6 +292,7 @@ function assertLiveCheckoutWiring(html, js) {
       assert.match(tag, /\bsrc=/, `Inline <script> forbidden in playground/index.html: ${tag}`);
     }
     assert.match(pgHtml, /<meta name="twitter:site" content="@specdraw"/);
+    assertHeaderXLink(pgHtml, 'playground/index.html');
     assert.match(pgHtml, /<meta property="og:image" content="https:\/\/specdraw\.dev\/specdraw-og\.png"/);
   } finally {
     fs.rmSync(tmpSite, { recursive: true, force: true });
