@@ -37,6 +37,7 @@ use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
   fix_document, migrate_source, syntax_error_report, syntax_error_report_from_message,
 };
+use specdraw_core::progressive::{ProgressiveMode, ProgressiveOptions, parse_stages_spec};
 use specdraw_core::render::{Engine, RenderTarget};
 use specdraw_core::text::FontBundle;
 
@@ -1088,6 +1089,10 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   let mut themes_arg: Option<String> = None;
   let mut scale: Option<f32> = None;
   let mut to_stdout = false;
+  let mut progressive = false;
+  let mut progressive_mode: Option<ProgressiveMode> = None;
+  let mut stages_path: Option<PathBuf> = None;
+  let mut include_overview = true;
   let mut font_dir: Option<PathBuf> = None;
   let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
@@ -1098,7 +1103,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--stdout]"
+          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--progressive] [--progressive-mode auto|spotlight|cumulative] [--stages PATH] [--no-overview] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--stdout]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1152,6 +1157,33 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
           .map_err(|_| format!("invalid --scale '{raw_s}'"))?;
         scale = Some(validate_export_scale(parsed)?);
       }
+      "--progressive" => progressive = true,
+      "--progressive-mode" => {
+        i += 1;
+        let raw_mode = args
+          .get(i)
+          .ok_or("--progressive-mode requires auto, spotlight, or cumulative")?;
+        let parsed = ProgressiveMode::parse(raw_mode).ok_or_else(|| {
+          format!(
+            "invalid --progressive-mode '{raw_mode}'; expected auto, spotlight, or cumulative"
+          )
+        })?;
+        progressive = true;
+        progressive_mode = Some(parsed);
+      }
+      "--stages" => {
+        i += 1;
+        stages_path = Some(PathBuf::from(
+          args
+            .get(i)
+            .ok_or("--stages requires a YAML or JSON file path")?,
+        ));
+        progressive = true;
+      }
+      "--no-overview" => {
+        include_overview = false;
+        progressive = true;
+      }
       "--stdout" => to_stdout = true,
       "--json" => {}
       val if val.starts_with('-') && val != "-" => {
@@ -1171,9 +1203,34 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   if inputs.len() > 1 && to_stdout {
     return Err("--stdout only supports a single input document".into());
   }
+  if to_stdout && progressive {
+    return Err(
+      "--stdout cannot be combined with --progressive (use --out-dir to write stepped artifacts)"
+        .into(),
+    );
+  }
   if inputs.len() > 1 && stem_override.is_some() {
     return Err("--stem cannot be used with multiple inputs in `render`".into());
   }
+  if inputs.len() > 1 && stages_path.is_some() {
+    return Err("--stages can only be used with a single input document".into());
+  }
+
+  let progressive_opts = if progressive {
+    let mut opts = ProgressiveOptions::new()
+      .with_mode(progressive_mode.unwrap_or(ProgressiveMode::Auto))
+      .with_include_overview(include_overview);
+    if let Some(ref sp) = stages_path {
+      let raw_stages = fs::read_to_string(sp)
+        .map_err(|e| format!("failed reading --stages '{}': {e}", sp.display()))?;
+      let parsed = parse_stages_spec(&raw_stages)
+        .map_err(|e| format!("invalid --stages '{}': {e}", sp.display()))?;
+      opts = opts.with_stages(parsed);
+    }
+    Some(opts)
+  } else {
+    None
+  };
 
   let project_cfg = load_project_config(
     config_path.as_deref(),
@@ -1279,19 +1336,36 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     }
 
     let stem = stem_override.as_deref().unwrap_or(doc.meta.slug.as_str());
-    let (all_ok, outputs) = render_document_variants(
-      &mut engine,
-      &doc,
-      &variants,
-      &out_dir,
-      stem,
-      want_svg,
-      want_png,
-      want_pdf,
-      want_pptx,
-      scale,
-      target,
-    )?;
+    let (all_ok, outputs) = if let Some(ref prog_opts) = progressive_opts {
+      render_document_progressive_variants(
+        &mut engine,
+        &doc,
+        prog_opts,
+        &variants,
+        &out_dir,
+        stem,
+        want_svg,
+        want_png,
+        want_pdf,
+        want_pptx,
+        scale,
+        target,
+      )?
+    } else {
+      render_document_variants(
+        &mut engine,
+        &doc,
+        &variants,
+        &out_dir,
+        stem,
+        want_svg,
+        want_png,
+        want_pdf,
+        want_pptx,
+        scale,
+        target,
+      )?
+    };
 
     let manifest = json!({
       "ok": all_ok,
@@ -1357,19 +1431,36 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
 
     let variants = resolve_theme_variants(&themes_arg, doc.theme.preset)?;
     let stem = batch_output_stem(&doc, input_arg);
-    let (doc_ok, outputs) = render_document_variants(
-      &mut engine,
-      &doc,
-      &variants,
-      &out_dir,
-      &stem,
-      want_svg,
-      want_png,
-      want_pdf,
-      want_pptx,
-      scale,
-      target,
-    )?;
+    let (doc_ok, outputs) = if let Some(ref prog_opts) = progressive_opts {
+      render_document_progressive_variants(
+        &mut engine,
+        &doc,
+        prog_opts,
+        &variants,
+        &out_dir,
+        &stem,
+        want_svg,
+        want_png,
+        want_pdf,
+        want_pptx,
+        scale,
+        target,
+      )?
+    } else {
+      render_document_variants(
+        &mut engine,
+        &doc,
+        &variants,
+        &out_dir,
+        &stem,
+        want_svg,
+        want_png,
+        want_pdf,
+        want_pptx,
+        scale,
+        target,
+      )?
+    };
     all_ok &= doc_ok;
     file_entries.push(json!({
       "input": input_arg,
@@ -1595,6 +1686,112 @@ pub(crate) fn render_document_variants(
       "export_ms": export_ms,
       "files": files,
       "report": rendered.report,
+    }));
+  }
+
+  Ok((all_ok, outputs))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_document_progressive_variants(
+  engine: &mut Engine,
+  doc: &Document,
+  opts: &ProgressiveOptions,
+  variants: &[(Option<&'static str>, ThemePreset)],
+  out_dir: &Path,
+  stem: &str,
+  want_svg: bool,
+  want_png: bool,
+  want_pdf: bool,
+  want_pptx: bool,
+  scale: f32,
+  target: RenderTarget,
+) -> Result<(bool, Vec<serde_json::Value>), String> {
+  let mut outputs = Vec::with_capacity(variants.len());
+  let mut all_ok = true;
+
+  for &(suffix, preset) in variants {
+    let mut themed = doc.clone();
+    themed.theme.preset = preset;
+
+    let t0 = Instant::now();
+    let progressive = engine
+      .render_progressive_with_target(&themed, opts, target)
+      .map_err(|e| e.to_string())?;
+    let svg_ms = (t0.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
+    all_ok &= progressive.report.ok;
+
+    let base_name = match suffix {
+      Some(s) => format!("{stem}.{s}"),
+      None => stem.to_owned(),
+    };
+    let mut files = Vec::new();
+    let mut stage_entries = Vec::with_capacity(progressive.frames.len());
+
+    let t_exp = Instant::now();
+    for frame in &progressive.frames {
+      let step_prefix = format!("{base_name}.step-{:02}", frame.stage.index);
+      let mut frame_files = Vec::new();
+      if want_svg {
+        let p = out_dir.join(format!("{step_prefix}.svg"));
+        fs::write(&p, &frame.svg).map_err(|e| e.to_string())?;
+        let s = p.display().to_string();
+        frame_files.push(s.clone());
+        files.push(s);
+      }
+      if want_png {
+        let png = engine
+          .export_progressive_frame_png(frame, scale)
+          .map_err(|e| e.to_string())?;
+        let p = out_dir.join(format!("{step_prefix}.png"));
+        fs::write(&p, png).map_err(|e| e.to_string())?;
+        let s = p.display().to_string();
+        frame_files.push(s.clone());
+        files.push(s);
+      }
+      if want_pdf {
+        let pdf = engine
+          .export_progressive_frame_pdf(frame)
+          .map_err(|e| e.to_string())?;
+        let p = out_dir.join(format!("{step_prefix}.pdf"));
+        fs::write(&p, pdf).map_err(|e| e.to_string())?;
+        let s = p.display().to_string();
+        frame_files.push(s.clone());
+        files.push(s);
+      }
+      stage_entries.push(json!({
+        "index": frame.stage.index,
+        "slug": frame.stage.slug,
+        "title": frame.stage.title,
+        "subtitle": frame.stage.subtitle,
+        "is_overview": frame.stage.is_overview,
+        "active_nodes": frame.stage.active_nodes,
+        "active_edges": frame.stage.active_edges,
+        "files": frame_files,
+      }));
+    }
+
+    if want_pptx {
+      let pptx = engine
+        .export_progressive_pptx(&progressive)
+        .map_err(|e| e.to_string())?;
+      let px = out_dir.join(format!("{base_name}.pptx"));
+      fs::write(&px, pptx).map_err(|e| e.to_string())?;
+      files.push(px.display().to_string());
+    }
+    let export_ms = (t_exp.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
+
+    outputs.push(json!({
+      "theme": preset.as_str(),
+      "progressive": true,
+      "slide_count": progressive.frames.len(),
+      "width": progressive.width,
+      "height": progressive.height,
+      "svg_ms": svg_ms,
+      "export_ms": export_ms,
+      "files": files,
+      "stages": stage_entries,
+      "report": progressive.report,
     }));
   }
 

@@ -80,6 +80,7 @@ pub mod import;
 pub mod ir;
 pub(crate) mod layout;
 pub mod lint;
+pub mod progressive;
 pub mod render;
 pub(crate) mod routing;
 pub mod templates;

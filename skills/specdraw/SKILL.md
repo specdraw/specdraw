@@ -112,6 +112,13 @@ specdraw render path/to/diagram.specdraw.yaml \
   --themes both \
   --scale 2.0
 
+# Progressive walkthrough export (Slide 1 full overview + Slides 2..N spotlighting `step`, hot-path, layers, or custom `--stages`)
+specdraw render path/to/diagram.specdraw.yaml \
+  --out-dir ./slides \
+  --formats svg,pptx \
+  --progressive \
+  --progressive-mode auto
+
 # Single-theme pure SVG piped straight to stdout
 specdraw render path/to/diagram.specdraw.yaml --themes light --stdout > diagram.svg
 
@@ -149,7 +156,7 @@ Exposed MCP tools (8 tools; all document-consuming tools accept `path` in additi
 - `specdraw_format` — Canonicalize YAML ↔ JSON and optionally `prune_overrides: true`
 - `specdraw_validate` — Run IR + AI semantic lint + layout + A* routing + all geometric lint gates (supports `strict: true`, `include_summary: true`, and safe `fix: true`)
 - `specdraw_diff` — Compare two IR documents or external specs (`from: "auto"|...`), detect breaking structural changes, and optionally return a three-tone highlighted pure-SVG diff diagram
-- `specdraw_render` — Render SVG / PNG / PDF / editable PPTX artifacts with optional `include_png_preview: true` for visual self-check
+- `specdraw_render` — Render SVG / PNG / PDF / editable PPTX artifacts (including `progressive: true` multi-slide PPTX & stepped SVGs with optional `stages`) and optional `include_png_preview: true` for visual self-check
 
 ### Automatic Post-Write Enforcement Hooks & CI
 To prevent any AI agent or contributor from skipping validation, install the ready-to-use templates in [hooks/](hooks/):

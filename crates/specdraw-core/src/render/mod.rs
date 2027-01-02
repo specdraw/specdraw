@@ -368,6 +368,68 @@ impl Engine {
     };
     pptx::svg_to_pptx(svg_src)
   }
+
+  /// Layouts a [`Document`] once and renders a progressive sequence of stepped pure-SVG
+  /// frames (Slide 1 overview + Slides 2..N spotlighting active flows/layers/steps).
+  pub fn render_progressive(
+    &mut self,
+    doc: &Document,
+    opts: &crate::progressive::ProgressiveOptions,
+  ) -> Result<crate::progressive::ProgressiveRender, RenderError> {
+    self.render_progressive_with_target(doc, opts, RenderTarget::Dual)
+  }
+
+  /// Layouts a [`Document`] once and renders progressive stepped pure-SVG frames for the
+  /// requested [`RenderTarget`].
+  pub fn render_progressive_with_target(
+    &mut self,
+    doc: &Document,
+    opts: &crate::progressive::ProgressiveOptions,
+    target: RenderTarget,
+  ) -> Result<crate::progressive::ProgressiveRender, RenderError> {
+    crate::progressive::render_progressive_with_target(self, doc, opts, target)
+  }
+
+  /// Exports a [`crate::progressive::ProgressiveRender`] into a single multi-slide
+  /// native editable DrawingML `.pptx` deck (`slide1.xml` .. `slideN.xml`).
+  #[cfg(feature = "export-pptx")]
+  pub fn export_progressive_pptx(
+    &self,
+    progressive: &crate::progressive::ProgressiveRender,
+  ) -> Result<Vec<u8>, RenderError> {
+    crate::progressive::export_progressive_pptx(progressive)
+  }
+
+  /// Exports a single [`crate::progressive::ProgressiveFrame`] to an RGBA PNG at `scale`.
+  #[cfg(feature = "export-raster")]
+  pub fn export_progressive_frame_png(
+    &self,
+    frame: &crate::progressive::ProgressiveFrame,
+    scale: f32,
+  ) -> Result<Vec<u8>, RenderError> {
+    if frame.svg_usvg.is_empty() {
+      return Err(RenderError::SvgParse(
+        "progressive frame lacks UsvgExact SVG (render with RenderTarget::Dual or UsvgOnly)".into(),
+      ));
+    }
+    let tree = export::parse_usvg_tree(&frame.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
+    export::tree_to_png(&tree, scale)
+  }
+
+  /// Exports a single [`crate::progressive::ProgressiveFrame`] to a crisp vector PDF.
+  #[cfg(feature = "export-pdf")]
+  pub fn export_progressive_frame_pdf(
+    &self,
+    frame: &crate::progressive::ProgressiveFrame,
+  ) -> Result<Vec<u8>, RenderError> {
+    if frame.svg_usvg.is_empty() {
+      return Err(RenderError::SvgParse(
+        "progressive frame lacks UsvgExact SVG (render with RenderTarget::Dual or UsvgOnly)".into(),
+      ));
+    }
+    let tree = export::parse_usvg_tree(&frame.svg_usvg, Arc::clone(&self.usvg_fontdb))?;
+    export::tree_to_pdf(&tree)
+  }
 }
 
 #[cfg(all(test, feature = "bundled-fonts"))]

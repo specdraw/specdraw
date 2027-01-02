@@ -25,6 +25,7 @@ use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema, fix_document,
   syntax_error_report as core_syntax_error_report, syntax_error_report_from_message,
 };
+use specdraw_core::progressive::{ProgressiveMode, ProgressiveOptions, ProgressiveStageSpec};
 use specdraw_core::render::{Engine, RenderTarget};
 
 use crate::templates::starter_content;
@@ -284,6 +285,39 @@ fn tool_definitions() -> Value {
             "type": "boolean",
             "default": false,
             "description": "When true, also emit standard MCP `image` (`image/png`, Base64) content block(s) for multimodal visual inspection."
+          },
+          "progressive": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, emit progressive walkthrough frames (Slide 1 overview + Slides 2..N spotlighting active steps/layers/hot-path) as multi-slide editable PPTX and/or stepped pure SVGs."
+          },
+          "progressive_mode": {
+            "type": "string",
+            "enum": ["auto", "spotlight", "cumulative"],
+            "default": "auto",
+            "description": "Highlighting strategy when `progressive` is true."
+          },
+          "include_overview": {
+            "type": "boolean",
+            "default": true,
+            "description": "When `progressive` is true, include Slide 1 as an un-dimmed full diagram overview."
+          },
+          "stages": {
+            "type": "array",
+            "description": "Optional explicit stage definitions (`title`, optional `subtitle`, `nodes`, `edges`, `groups`, `cumulative`) overriding auto stage derivation.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": { "type": "string" },
+                "subtitle": { "type": "string" },
+                "nodes": { "type": "array", "items": { "type": "string" } },
+                "edges": { "type": "array", "items": { "type": "string" } },
+                "groups": { "type": "array", "items": { "type": "string" } },
+                "cumulative": { "type": "boolean" }
+              },
+              "required": ["title"],
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false
@@ -1072,6 +1106,45 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     Err(msg) => return tool_error(id, msg),
   };
 
+  let progressive_mode = match args.get("progressive_mode").and_then(Value::as_str) {
+    None => None,
+    Some(raw) => match ProgressiveMode::parse(raw) {
+      Some(m) => Some(m),
+      None => {
+        return tool_error(
+          id,
+          format!(
+            "Unsupported `progressive_mode` '{raw}'; expected auto, spotlight, or cumulative."
+          ),
+        );
+      }
+    },
+  };
+  let explicit_stages: Vec<ProgressiveStageSpec> = match args.get("stages") {
+    None => Vec::new(),
+    Some(val) => match serde_json::from_value::<Vec<ProgressiveStageSpec>>(val.clone()) {
+      Ok(s) => s,
+      Err(e) => return tool_error(id, format!("Invalid `stages` specification: {e}")),
+    },
+  };
+  let include_overview = args
+    .get("include_overview")
+    .and_then(Value::as_bool)
+    .unwrap_or(true);
+  let progressive = args
+    .get("progressive")
+    .and_then(Value::as_bool)
+    .unwrap_or(false)
+    || progressive_mode.is_some()
+    || !explicit_stages.is_empty();
+
+  let progressive_opts = progressive.then(|| {
+    ProgressiveOptions::new()
+      .with_mode(progressive_mode.unwrap_or(ProgressiveMode::Auto))
+      .with_include_overview(include_overview)
+      .with_stages(explicit_stages)
+  });
+
   if let Some(dir) = &out_dir
     && let Err(e) = fs::create_dir_all(dir)
   {
@@ -1085,6 +1158,149 @@ fn handle_render_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
   let need_browser = include_svg || (out_dir.is_some() && (want_svg || want_pptx));
   let need_usvg = include_png_preview || (out_dir.is_some() && (want_png || want_pdf));
   let target = RenderTarget::from_outputs(need_browser, need_usvg);
+
+  if let Some(prog_opts) = progressive_opts {
+    for (suffix, preset) in variants {
+      let mut themed = doc.clone();
+      themed.theme.preset = preset;
+
+      let t0 = Instant::now();
+      let rendered_prog = match engine.render_progressive_with_target(&themed, &prog_opts, target) {
+        Ok(r) => r,
+        Err(e) => return tool_error(id, e.to_string()),
+      };
+      let render_ms = (t0.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
+      all_ok &= rendered_prog.report.ok;
+
+      let base_name = match suffix {
+        Some(s) => format!("{stem}.{s}"),
+        None => stem.to_owned(),
+      };
+      let mut files = Vec::new();
+      let mut stage_entries = Vec::with_capacity(rendered_prog.frames.len());
+
+      for frame in &rendered_prog.frames {
+        let step_prefix = format!("{base_name}.step-{:02}", frame.stage.index);
+        let mut frame_files = Vec::new();
+        if let Some(dir) = &out_dir {
+          if want_svg {
+            let p = dir.join(format!("{step_prefix}.svg"));
+            if let Err(e) = fs::write(&p, &frame.svg) {
+              return tool_error(id, format!("Failed writing progressive SVG: {e}"));
+            }
+            let s = p.display().to_string();
+            frame_files.push(s.clone());
+            files.push(s);
+          }
+          if want_png {
+            let png = match engine.export_progressive_frame_png(frame, scale) {
+              Ok(b) => b,
+              Err(e) => return tool_error(id, e.to_string()),
+            };
+            let p = dir.join(format!("{step_prefix}.png"));
+            if let Err(e) = fs::write(&p, &png) {
+              return tool_error(id, format!("Failed writing progressive PNG: {e}"));
+            }
+            if include_png_preview {
+              preview_images.push(encode_base64(&png));
+            }
+            let s = p.display().to_string();
+            frame_files.push(s.clone());
+            files.push(s);
+          } else if include_png_preview {
+            match engine.export_progressive_frame_png(frame, scale) {
+              Ok(b) => preview_images.push(encode_base64(&b)),
+              Err(e) => return tool_error(id, e.to_string()),
+            }
+          }
+          if want_pdf {
+            let pdf = match engine.export_progressive_frame_pdf(frame) {
+              Ok(b) => b,
+              Err(e) => return tool_error(id, e.to_string()),
+            };
+            let p = dir.join(format!("{step_prefix}.pdf"));
+            if let Err(e) = fs::write(&p, &pdf) {
+              return tool_error(id, format!("Failed writing progressive PDF: {e}"));
+            }
+            let s = p.display().to_string();
+            frame_files.push(s.clone());
+            files.push(s);
+          }
+        } else if include_png_preview {
+          match engine.export_progressive_frame_png(frame, scale) {
+            Ok(b) => preview_images.push(encode_base64(&b)),
+            Err(e) => return tool_error(id, e.to_string()),
+          }
+        }
+
+        let mut st_json = json!({
+          "index": frame.stage.index,
+          "slug": frame.stage.slug,
+          "title": frame.stage.title,
+          "subtitle": frame.stage.subtitle,
+          "is_overview": frame.stage.is_overview,
+          "active_nodes": frame.stage.active_nodes,
+          "active_edges": frame.stage.active_edges,
+          "files": frame_files,
+        });
+        if include_svg && let Some(obj) = st_json.as_object_mut() {
+          obj.insert("svg".into(), Value::String(frame.svg.clone()));
+        }
+        stage_entries.push(st_json);
+      }
+
+      if let Some(dir) = &out_dir
+        && want_pptx
+      {
+        let pptx_bytes = match engine.export_progressive_pptx(&rendered_prog) {
+          Ok(b) => b,
+          Err(e) => return tool_error(id, e.to_string()),
+        };
+        let px = dir.join(format!("{base_name}.pptx"));
+        if let Err(e) = fs::write(&px, &pptx_bytes) {
+          return tool_error(id, format!("Failed writing progressive PPTX: {e}"));
+        }
+        files.push(px.display().to_string());
+      }
+
+      outputs.push(json!({
+        "theme": preset.as_str(),
+        "progressive": true,
+        "slide_count": rendered_prog.frames.len(),
+        "width": rendered_prog.width,
+        "height": rendered_prog.height,
+        "render_ms": render_ms,
+        "files": files,
+        "stages": stage_entries,
+        "report": rendered_prog.report,
+      }));
+    }
+
+    let payload = json!({
+      "ok": all_ok,
+      "outputs": outputs,
+    });
+    let text = match serde_json::to_string_pretty(&payload) {
+      Ok(t) => t,
+      Err(e) => return tool_error(id, e.to_string()),
+    };
+    let mut content = Vec::with_capacity(1 + preview_images.len());
+    content.push(json!({ "type": "text", "text": text }));
+    for b64 in preview_images {
+      content.push(json!({
+        "type": "image",
+        "data": b64,
+        "mimeType": "image/png"
+      }));
+    }
+    return ok_resp(
+      id,
+      json!({
+        "content": content,
+        "isError": !all_ok
+      }),
+    );
+  }
 
   for (suffix, preset) in variants {
     let mut themed = doc.clone();
@@ -2125,5 +2341,54 @@ overrides:
         .as_str()
         .is_some_and(|t| t.contains("terraform.security.public_ingress.tcp:5432"))
     );
+  }
+
+  #[test]
+  fn mcp_render_progressive_emits_multi_slide_pptx_and_stepped_svgs() {
+    let tmp = std::env::temp_dir().join(format!("specdraw-mcp-prog-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).expect("mkdir");
+
+    let req = json!({
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "specdraw_render",
+        "arguments": {
+          "source": include_str!("../../../fixtures/arch-cloud-ai-icons.specdraw.yaml"),
+          "out_dir": tmp.display().to_string(),
+          "stem": "ai-plat",
+          "formats": ["svg", "pptx"],
+          "progressive": true,
+          "progressive_mode": "spotlight",
+          "stages": [
+            { "title": "Edge Ingress", "groups": ["clients"] },
+            { "title": "Inference Core", "groups": ["compute"] }
+          ]
+        }
+      }
+    });
+
+    let mut output = Vec::new();
+    serve_stdio(Cursor::new(format!("{req}\n")), &mut output).expect("serve stdio");
+    let resp: Value =
+      serde_json::from_str(String::from_utf8(output).expect("utf8").trim()).expect("jsonrpc");
+    assert_eq!(resp["result"]["isError"], false);
+    let payload: Value = serde_json::from_str(
+      resp["result"]["content"][0]["text"]
+        .as_str()
+        .expect("payload"),
+    )
+    .expect("parse payload");
+    assert_eq!(payload["ok"], true);
+    assert_eq!(payload["outputs"][0]["progressive"], true);
+    assert_eq!(payload["outputs"][0]["slide_count"], 3); // overview + 2 stages
+    assert!(tmp.join("ai-plat.pptx").exists());
+    assert!(tmp.join("ai-plat.step-01.svg").exists());
+    assert!(tmp.join("ai-plat.step-02.svg").exists());
+    assert!(tmp.join("ai-plat.step-03.svg").exists());
+
+    let _ = fs::remove_dir_all(&tmp);
   }
 }

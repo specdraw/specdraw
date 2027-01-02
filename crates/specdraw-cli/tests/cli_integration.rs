@@ -1854,3 +1854,124 @@ fn cli_migrate_is_idempotent_checks_ci_and_validates_frozen_v0_1_compat_fixtures
 
   let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cli_render_progressive_exports_multi_slide_pptx_stepped_svgs_pngs_and_custom_stages() {
+  let tmp = temp_dir("progressive");
+  let out_auto = tmp.join("auto");
+  let out_custom = tmp.join("custom");
+  let stages_file = tmp.join("stages.yaml");
+
+  let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+  let arch_fixture = manifest_dir.join("../../fixtures/arch-engine.specdraw.yaml");
+  let icons_fixture = manifest_dir.join("../../fixtures/arch-cloud-ai-icons.specdraw.yaml");
+
+  // 1. Auto progressive mode (step-numbered arch) emits stepped SVGs, PNGs, and multi-slide PPTX.
+  let auto_out = Command::new(BIN)
+    .args([
+      "render",
+      &arch_fixture.display().to_string(),
+      "--out-dir",
+      &out_auto.display().to_string(),
+      "--stem",
+      "engine",
+      "--formats",
+      "svg,png,pptx",
+      "--themes",
+      "light",
+      "--progressive",
+      "--scale",
+      "1.0",
+    ])
+    .output()
+    .expect("run progressive render");
+  assert!(
+    auto_out.status.success(),
+    "progressive render failed: stdout={} stderr={}",
+    String::from_utf8_lossy(&auto_out.stdout),
+    String::from_utf8_lossy(&auto_out.stderr)
+  );
+  let manifest: Value = serde_json::from_slice(&auto_out.stdout).expect("parse manifest");
+  assert_eq!(manifest["ok"], true);
+  assert_eq!(manifest["outputs"][0]["progressive"], true);
+  let slide_count = manifest["outputs"][0]["slide_count"]
+    .as_u64()
+    .expect("slide_count") as usize;
+  assert!(
+    slide_count >= 4,
+    "expected >= 4 progressive slides, got {slide_count}"
+  );
+  assert!(out_auto.join("engine.light.pptx").exists());
+  let pptx_bytes = fs::read(out_auto.join("engine.light.pptx")).expect("read pptx");
+  assert!(pptx_bytes.starts_with(b"PK\x03\x04"));
+  for idx in 1..=slide_count {
+    let svg_path = out_auto.join(format!("engine.light.step-{idx:02}.svg"));
+    let png_path = out_auto.join(format!("engine.light.step-{idx:02}.png"));
+    assert!(svg_path.exists(), "missing {}", svg_path.display());
+    assert!(png_path.exists(), "missing {}", png_path.display());
+    let svg_text = fs::read_to_string(&svg_path).expect("read step svg");
+    assert!(!svg_text.contains("<foreignObject"));
+    assert!(svg_text.contains("specdraw-progressive-overlay"));
+    let png_bytes = fs::read(&png_path).expect("read step png");
+    assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+  }
+
+  // 2. Explicit --stages + --no-overview renders exact custom CJK stage deck.
+  fs::write(
+    &stages_file,
+    r#"
+stages:
+  - title: "客户端接入"
+    nodes: ["web_ui", "cli_app", "cf_edge"]
+  - title: "推理编排与数据面"
+    groups: ["compute", "data"]
+"#,
+  )
+  .expect("write stages file");
+
+  let custom_out = Command::new(BIN)
+    .args([
+      "render",
+      &icons_fixture.display().to_string(),
+      "--out-dir",
+      &out_custom.display().to_string(),
+      "--stem",
+      "cloud",
+      "--formats",
+      "svg,pptx",
+      "--stages",
+      &stages_file.display().to_string(),
+      "--no-overview",
+    ])
+    .output()
+    .expect("run custom progressive render");
+  assert!(
+    custom_out.status.success(),
+    "custom stages render failed: {}",
+    String::from_utf8_lossy(&custom_out.stderr)
+  );
+  let custom_manifest: Value = serde_json::from_slice(&custom_out.stdout).expect("custom json");
+  assert_eq!(custom_manifest["outputs"][0]["slide_count"], 2);
+  let step1_svg = fs::read_to_string(out_custom.join("cloud.step-01.svg")).expect("read step1");
+  assert!(step1_svg.contains("客户端接入"));
+  assert!(out_custom.join("cloud.pptx").exists());
+
+  // 3. Reverse check: --progressive + --stdout must fail cleanly.
+  let bad_stdout = Command::new(BIN)
+    .args([
+      "render",
+      &arch_fixture.display().to_string(),
+      "--progressive",
+      "--stdout",
+    ])
+    .output()
+    .expect("run progressive stdout");
+  assert!(!bad_stdout.status.success());
+  assert!(
+    String::from_utf8_lossy(&bad_stdout.stderr).contains("--stdout cannot be combined"),
+    "unexpected stderr: {}",
+    String::from_utf8_lossy(&bad_stdout.stderr)
+  );
+
+  let _ = fs::remove_dir_all(&tmp);
+}

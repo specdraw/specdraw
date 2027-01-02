@@ -108,7 +108,11 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "picture dioxuspress markdown" -- "${cur}") )
       return 0
       ;;
-    --out|-o|--out-dir|--render-svg|--render-svg-dir|--repo|--font-dir|--icon-dir|--config)
+    --progressive-mode)
+      COMPREPLY=( $(compgen -W "auto spotlight cumulative" -- "${cur}") )
+      return 0
+      ;;
+    --out|-o|--out-dir|--render-svg|--render-svg-dir|--repo|--font-dir|--icon-dir|--config|--stages)
       COMPREPLY=( $(compgen -f -- "${cur}") )
       return 0
       ;;
@@ -155,7 +159,7 @@ _specdraw_completions() {
       ;;
     render)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --font-dir --icon-dir --stdout --json --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --progressive --progressive-mode --stages --no-overview --font-dir --icon-dir --config --no-config --stdout --json --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -321,8 +325,14 @@ _specdraw() {
         '(-f --formats)'{-f,--formats}'[Output formats]:formats:('${(j: :)render_formats}')' \
         '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
         '--scale[PNG raster scale 0.25..=8.0]:scale:(1 1.5 2 3)' \
+        '--progressive[Emit multi-slide progressive PPTX and stepped pure SVGs]' \
+        '--progressive-mode[Progressive highlight strategy]:mode:(auto spotlight cumulative)' \
+        '--stages[Explicit progressive stages YAML/JSON file]:file:_files' \
+        '--no-overview[Omit Slide 1 full overview in progressive mode]' \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
         '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
+        '--config[Explicit specdraw.toml config file]:file:_files' \
+        '--no-config[Disable automatic specdraw.toml discovery]' \
         '--stdout[Write single SVG to stdout]' \
         '--json[Emit JSON manifest]' \
         '(-h --help)'{-h,--help}'[Print help]' \
@@ -433,6 +443,10 @@ complete -c specdraw -n "__fish_seen_subcommand_from md" -s w -l write -d "Write
 complete -c specdraw -n "__fish_seen_subcommand_from md" -l check -d "Fail on lint errors or stale SVGs"
 complete -c specdraw -n "__fish_seen_subcommand_from render watch" -l scale -x -a "1 1.5 2 3"
 complete -c specdraw -n "__fish_seen_subcommand_from render" -l stdout -d "Write SVG to stdout"
+complete -c specdraw -n "__fish_seen_subcommand_from render" -l progressive -d "Emit multi-slide progressive PPTX and stepped pure SVGs"
+complete -c specdraw -n "__fish_seen_subcommand_from render" -l progressive-mode -x -a "auto spotlight cumulative" -d "Progressive highlight strategy"
+complete -c specdraw -n "__fish_seen_subcommand_from render" -l stages -r -d "Explicit progressive stages YAML/JSON file"
+complete -c specdraw -n "__fish_seen_subcommand_from render" -l no-overview -d "Omit Slide 1 full overview in progressive mode"
 complete -c specdraw -n "__fish_seen_subcommand_from watch" -l debounce-ms -x -a "60 120 250 500"
 complete -c specdraw -n "__fish_seen_subcommand_from completions" -x -a "bash zsh fish powershell"
 "#;
@@ -462,6 +476,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', 'k8s', 'proto', 'graphql', 'terraform', 'gha'); break }
     '--to' { if ($tokens[1] -eq 'import') { @('auto', 'arch', 'c4', 'sequence', 'er', 'class') } else { @('arch') }; break }
     '--embed' { @('picture', 'dioxuspress', 'markdown'); break }
+    '--progressive-mode' { @('auto', 'spotlight', 'cumulative'); break }
     default {
       switch ($tokens[1]) {
         'init' { @('--kind', '--format', '--slug', '--out', '--help') }
@@ -471,7 +486,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
         'migrate' { @('--in-place', '--check', '--out', '--json', '--help') }
         'validate' { @('--font-dir', '--icon-dir', '--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
         'diff' { @('--git', '--repo', '--from', '--to', '--render-svg', '--render-svg-dir', '--theme', '--font-dir', '--icon-dir', '--config', '--no-config', '--format', '--markdown', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
-        'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--font-dir', '--icon-dir', '--stdout', '--json', '--help') }
+        'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--progressive', '--progressive-mode', '--stages', '--no-overview', '--font-dir', '--icon-dir', '--config', '--no-config', '--stdout', '--json', '--help') }
         'md' { @('--out-dir', '--font-dir', '--icon-dir', '--themes', '--embed', '--write', '--check', '--strict', '--no-strict', '--json', '--help') }
         'watch' { @('--out-dir', '--font-dir', '--icon-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
         'schema' { @('--kind', '--out', '--help') }
@@ -535,6 +550,12 @@ mod tests {
         assert!(
           script.contains(kind),
           "{shell:?} completion missing diagram kind '{kind}'"
+        );
+      }
+      for flag in ["progressive", "progressive-mode", "stages", "no-overview"] {
+        assert!(
+          script.contains(flag),
+          "{shell:?} completion missing progressive flag '{flag}'"
         );
       }
     }
