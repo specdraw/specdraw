@@ -1,0 +1,50 @@
+name: Enterprise & Integration Request
+description: Register interest in Confluence Forge WASM macros, Branded Slides, Zero-Config GitHub App, or custom brand themes & private icon kits
+title: "[Integration]: "
+labels: ["integration-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        SpecDraw's core engine, CLI, MCP server, Desktop Studio, VS Code extension, and WASM Playground remain 100% free under the MIT License.
+        Use this zero-tracking form to vote on or scope upcoming host integrations and enterprise kits (or email `support@specdraw.dev` privately).
+  - type: dropdown
+    id: track
+    attributes:
+      label: Integration Track
+      options:
+        - Confluence Cloud Forge Macro (zero-backend WASM macro)
+        - SpecDraw Slides (AI/Code to branded editable .pptx)
+        - SpecDraw Cloud (zero-config managed GitHub App for PR diff & rules)
+        - Custom Brand Themes & Private SVG Icon Kits
+        - Other Host Integration
+    validations:
+      required: true
+  - type: dropdown
+    id: team_size
+    attributes:
+      label: Team Size
+      options:
+        - Individual / Small Team (1-10)
+        - Mid-Size Engineering Team (11-50)
+        - Organization (51-250)
+        - Enterprise (250+)
+    validations:
+      required: true
+  - type: dropdown
+    id: data_boundary
+    attributes:
+      label: Security & Data Residency Preference
+      options:
+        - Strictly zero-backend / in-browser WASM (diagrams never leave tenant)
+        - Self-hosted CI / air-gapped binary
+        - Managed SaaS / GitHub App acceptable
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Current Workflow & Must-Have Requirements
+      description: Tell us what diagram kinds, importers (K8s, Terraform, SQL, Prisma, OpenAPI, Mermaid), or corporate branding/compliance constraints matter most.
+    validations:
+      required: true

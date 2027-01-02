@@ -52,7 +52,9 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
 - **IR Validator 2.0, 8px-Grid A* Orthogonal Bus Router & 29-Fixture Geometric Baseline Lock**: Congestion-aware orthogonal bus/trunk bundling for high-fan-out hubs, automatic outer-corridor routing for multi-rank skip edges, axis-selective in-canvas corridor attraction, planar radial port ordering, destination port-orientation clearance, crossing-minimizing Z-channels, perpendicular LR/RL self-loops, rounded corners, semicircular line-jump bridges, collision-free pill labels, custom multi-leg edge waypoints, exact `line`/`column` + `field_path` + `Did you mean` syntax error recovery, 6 AI semantic quality checks, compact topology `summary`, deterministic safe auto-fix (`specdraw validate --fix` & one-click Studio Lint Auto-Fix), and 8 geometric lint gates locked against 29 complex stress fixtures (`fixtures/stress/`, 0 errors / 0 warnings, deterministic geometric metric regression bounds) plus a 200-node Release performance benchmark (`~20ms`).
 - **Markdown Fenced-Block Pipeline (`specdraw md`) & Academic Publishing Guide**: Author ```` ```specdraw ```` blocks directly inside Markdown / README / DioxusPress / mdBook docs; `specdraw md --write` incrementally renders content-hashed `.light.svg`/`.dark.svg` and refreshes `<picture>` or DioxusPress `ZoomableDiagram` embeds, while `specdraw md --check` enforces freshness and `--strict` quality in CI. See [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md) and [docs/academic-export-guide.md](docs/academic-export-guide.md) (Typst, LaTeX/Overleaf vector PDF + `pdffonts` audit, and PR `.diff.svg` artifact preview).
 - **Zero-Backend VS Code / Cursor Extension (`editors/vscode/`)**: Reuses `specdraw_core.wasm` (`wasm_validate`, `wasm_render`, `wasm_diff`, `wasm_convert_format`, `wasm_import_source`) and `specdraw.schema.json` to deliver JSON/YAML completions, Markdown ```` ```specdraw ```` syntax injection, live line/column squiggles, zero-CLI visual Git HEAD / file architecture diffs, and a strict-CSP dual-theme side preview with pan/zoom, SVG / 2× PNG export, and click-node-to-source navigation.
-- **Deterministic Multi-Format Importers (`import --from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql`)**:
+- **Deterministic Multi-Format Importers (`import --from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha`)**:
+  - **Terraform / OpenTofu → Arch / C4 (`terraform`)**: Pure-Rust HCL2 & `.tf.json` parser (`resource`/`data`/`module`/`locals`/`variable`/`output`, explicit `depends_on` & implicit `${...}` references) with breaking PR diff detection for deleted stateful resources and newly exposed `0.0.0.0/0` security-group ports.
+  - **GitHub Actions → Flowchart / Arch (`gha`)**: Parses `.github/workflows/*.{yml,yaml}` (`on`, `jobs`, `needs` DAG with transitive reduction, `strategy.matrix`, `if:`, `environment:` approval gates, reusable workflows) and flags dropped triggers/gates as breaking in PR diffs.
   - **Mermaid (`mermaid`)**: Convert mainstream Mermaid `flowchart`/`graph` (including `classDef`, `class`, `style`, `linkStyle` stroke/width/dasharray, lossless connector markers & Mermaid v11 `@{ shape: ... }` cloud shapes), `sequenceDiagram`, `mindmap`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `C4Context`/`C4Container`/`C4Component`, and `gantt` directly into `.specdraw.yaml`, with optional `--enhance` and `--as-arch` / `specdraw convert --to arch`.
   - **Kubernetes Manifests → Arch / C4 (`k8s`)**: Zero-dependency parser for multi-document YAML / JSON / `List` manifests (`Ingress`, `Service`, `Deployment`, `StatefulSet`, `DaemonSet`, `CronJob`/`Job`, `ConfigMap`, `PVC`), grouping by `namespace` with selector/Ingress/ConfigMap/PVC/DNS edge inference and automatic built-in tech-stack icons.
   - **Protobuf & GraphQL Schemas → Class / ER / Sequence (`proto` / `graphql`)**: Zero-dependency parsers for `.proto` (`service`/`rpc`/`message`/`oneof`/`map`/`enum`) and `.graphql`/`.gql` SDL (`type`/`interface`/`union`/`input`/`enum`/`Query`/`Mutation`/`Subscription`), projecting to `--to class` (default), `--to er`, or `--to sequence`.
@@ -155,7 +157,7 @@ Register the single-binary `specdraw` CLI as a zero-dependency MCP server (works
 }
 ```
 
-Exposed MCP tools (8 tools, supporting token-saving local `path` inputs, semantic diff SVG output, and `specdraw_render.include_png_preview` Base64 PNG visual self-check): `specdraw_schema`, `specdraw_init`, `specdraw_import`, `specdraw_validate`, `specdraw_diff`, `specdraw_render`, `specdraw_convert`, `specdraw_format`.  
+Exposed MCP tools (9 tools, supporting token-saving local `path` inputs, progressive multi-slide `.pptx`, declarative architecture compliance checking, semantic diff SVG output, and `specdraw_render.include_png_preview` Base64 PNG visual self-check): `specdraw_schema`, `specdraw_init`, `specdraw_import`, `specdraw_validate`, `specdraw_check_rules`, `specdraw_diff`, `specdraw_render`, `specdraw_convert`, `specdraw_format`.  
 Pair with the included Agent Skill in [skills/specdraw/SKILL.md](skills/specdraw/SKILL.md).
 
 ### 4. Launch SpecDraw Desktop App (Dioxus 0.7)
@@ -207,12 +209,25 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 
 | Crate / Path | Role | Boundary |
 | :--- | :--- | :--- |
-| `crates/specdraw-core` | Frozen IR v1.0 (+ v0.1 compat & `migrate`), 9 deterministic importers (Mermaid/K8s/Protobuf/GraphQL/SQL/Prisma/Compose/Cargo/OpenAPI), `cosmic-text` shaper, 9 layouts, 33 pure-SVG + custom local SVG icons, 8px A* bus router, semantic diff, 21 lint rules, 5 themes, SVG/PNG/PDF/PPTX/RGBA & WASM bridge | Zero GUI/Dioxus deps; SemVer-checked `1.x` Public API; `wasm32-unknown-unknown` clean |
-| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`migrate`/`validate`/`diff`/`render`/`md`/`watch`/`schema`/`completions`) & 8-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
+| `crates/specdraw-core` | Frozen IR v1.0 (+ v0.1 compat & `migrate`), 11 deterministic importers (Mermaid/K8s/Protobuf/GraphQL/SQL/Prisma/Compose/Cargo/OpenAPI/Terraform/GitHub Actions), progressive multi-slide `.pptx`, declarative architecture compliance rules, `cosmic-text` shaper, 9 layouts, 33 pure-SVG + custom local SVG icons, 8px A* bus router, semantic diff, 21 lint rules, 5 themes, SVG/PNG/PDF/PPTX/RGBA & WASM/Typst bridge | Zero GUI/Dioxus deps; SemVer-checked `1.x` Public API; `wasm32-unknown-unknown` clean |
+| `crates/specdraw-cli` | Single-binary `specdraw` CLI (`init`/`import`/`convert`/`fmt`/`migrate`/`validate`/`check-rules`/`diff`/`render`/`md`/`watch`/`schema`/`completions`) & 9-tool stdio MCP server (`mcp`) | Zero external process / Node.js / Chromium deps |
 | `crates/specdraw-studio` | Native bilingual **SpecDraw** Desktop App (Dioxus 0.7 + `dioxus-shadcn`) with `Settings (⌘,)`, live watching, background PNG/PDF export & zero-IPC 60fps JS viewport controller | Human tweaks write only to `overrides` |
 | `editors/vscode` | Zero-backend VS Code & Cursor TypeScript extension reusing `specdraw_core.wasm` + `specdraw.schema.json` (live diagnostics, completions & strict-CSP side preview) | Zero external CLI daemon required |
 | `skills/specdraw` | Open-source AI Agent Skill (`SKILL.md`, field quickref, 9 zero-lint examples, `PostToolUse` & GitHub Actions validation hooks) | Strictly synced with `specdraw-core` schema |
 | `playground/` | Zero-backend WASM browser playground (syntax highlighting, dark mode, EN/中文, YAML↔JSON, 9 kinds, 5 themes, Mermaid import + enhance/arch upgrade, URL sharing & 2× PNG) | Strict no-`'unsafe-eval'` CSP |
+
+---
+
+## Enterprise & Integrations
+
+SpecDraw's core engine, CLI, MCP server, Desktop Studio, VS Code extension, Typst/Obsidian plugins, and WASM Playground remain **100% free under the MIT License**. If your team is evaluating host integrations or tailored assets — with **zero third-party tracking** — reach out via our public or private intake channels:
+
+- **Confluence Cloud Forge Macro** (zero-backend WASM macro — diagrams never leave your tenant)
+- **SpecDraw Slides** (AI / code to custom corporate-branded editable `.pptx` decks)
+- **SpecDraw Cloud** (zero-config managed GitHub App for PR visual diff & compliance rules)
+- **Custom Brand Themes & Private SVG Icon Kits** (WCAG-AA corporate palettes, `specdraw.toml` rule baselines & sanitized icon registries)
+
+Browse details at **[specdraw.dev/#enterprise](https://specdraw.dev/#enterprise)**, vote or scope publicly via **[GitHub Integration Requests](https://github.com/specdraw/specdraw/issues/new?template=integration_request.yml)** / **[Discussions](https://github.com/specdraw/specdraw/discussions)**, or email **[support@specdraw.dev](mailto:support@specdraw.dev)**. Executable adoption thresholds governing future hosted work are documented in [docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md).
 
 ---
 
@@ -224,6 +239,7 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 - Academic Publishing & PR Visual Diff Guide: [docs/academic-export-guide.md](docs/academic-export-guide.md)
 - Distribution & Launch Runbook: [docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
 - Markdown (`specdraw md`) & DioxusPress Integration: [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
+- Zero-Backend Ecosystem Integrations (`CodeCard` · `DataOmni` · `DioxusPress`): [docs/ecosystem-integrations.md](docs/ecosystem-integrations.md)
 - VS Code / Cursor Extension Guide: [editors/vscode/README.md](editors/vscode/README.md)
 - Mermaid vs SpecDraw Showcase: [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
 - Open-Core & Optional DSL Assessment: [docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md)

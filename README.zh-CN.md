@@ -52,7 +52,9 @@
 - **IR 校验器 2.0、8px 网格 A* 正交总线路由与 29 份高压几何基线锁**：拥塞感知正交总线捆绑路由、跨多层跳边自动外走廊选择、轴向选择性内画布外走廊路由、极坐标径向端口排序、目标端口朝向避让、直通 Z 通道最小交叉搜索、LR/RL 垂直自环、圆角折线、跨线桥、避障胶囊标签与自定义拐点；提供精准 `line`/`column`、`field_path` 与 `Did you mean` 语法纠偏、6 项 AI 语义质量检查、紧凑拓扑摘要 `summary`、安全自修 `specdraw validate --fix` 与桌面端一键 Auto-Fix，以及 8 项几何质检门禁，全 9 图种 29 份高压复杂大图回归库（`fixtures/stress/`）100% 0 错 0 警并锁定确定性几何指标基线，通过 200 节点 Release `~20ms` 性能基准。
 - **Markdown 围栏管线（`specdraw md`）与学术论文发布指南**：直接在 Markdown / README / DioxusPress / mdBook 文档内编写 ```` ```specdraw ```` 代码块；`specdraw md --write` 按内容哈希增量生成 `.light.svg`/`.dark.svg` 并自动回写 `<picture>` 或 DioxusPress `ZoomableDiagram` 原生图片语法，`specdraw md --check` 作为只读 CI 门禁拦截过期或违规图表（详见 [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md) 与学术 Typst / LaTeX + `pdffonts` 字体嵌入核验指南 [docs/academic-export-guide.md](docs/academic-export-guide.md)）。
 - **零后端 VS Code / Cursor 扩展（`editors/vscode/`）**：直接复用 `specdraw_core.wasm`（`wasm_validate` + `wasm_render`）与 `specdraw.schema.json`，开箱支持 YAML/JSON 字段补全、Markdown ```` ```specdraw ```` 语法高亮注入、实时行列波浪线诊断及跟随 VS Code 明暗主题的严格 CSP 侧边实时预览与点击节点跳转源码。
-- **确定性多源导入管线（`import --from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql`）**：
+- **确定性多源导入管线（`import --from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha`）**：
+  - **Terraform / OpenTofu → 架构图 / C4 模型（`terraform`）**：纯 Rust 零新依赖解析 HCL2 与 `.tf.json`（`resource`/`data`/`module`/`locals`/`variable`/`output`、显式 `depends_on` 与 `${...}` 隐式引用），PR Diff 自动标记删除有状态资源与放宽 `0.0.0.0/0` 安全组公网端口为破坏性变更。
+  - **GitHub Actions → 流程图 / 架构图（`gha`）**：解析 `.github/workflows/*.{yml,yaml}`（`on`、`jobs`、`needs` 传递约简 DAG、`strategy.matrix`、`if:` 与 `environment:` 部署审批门禁），自动标出删减触发器与安全门禁的破坏性变更。
   - **Mermaid 导入与升格（`mermaid`）**：一键将主流 Mermaid `flowchart`/`graph`（支持 `classDef`/`class`/`style`/`linkStyle`、无损端头与 v11 `@{ shape: ... }` 云原生形态）、`sequenceDiagram`、`mindmap`、`classDiagram`、`erDiagram`、`stateDiagram-v2`、`C4*` 与 `gantt` 转为规范 `.specdraw.yaml`，支持 `--enhance` 与 `--as-arch` / `specdraw convert --to arch`。
   - **Kubernetes 清单 → 架构图 / C4 模型（`k8s`）**：零依赖解析多文档 YAML / JSON / `List`（`Ingress`/`Service`/`Deployment`/`StatefulSet`/`DaemonSet`/`CronJob`/`ConfigMap`/`PVC`），按 `namespace` 分组、自动推导 selector/Ingress/ConfigMap/PVC/DNS 连线并自动匹配技术栈图标。
   - **Protobuf 与 GraphQL Schema → 类图 / ER 图 / 时序图（`proto` / `graphql`）**：零依赖解析 `.proto`（`service`/`rpc`/`message`/`oneof`/`map`/`enum`）与 `.graphql`/`.gql` SDL（`type`/`interface`/`union`/`input`/`enum`/`Query`/`Mutation`/`Subscription`），支持 `--to class`（默认）、`--to er` 与 `--to sequence` 三种投影。
@@ -155,7 +157,7 @@ specdraw convert order-flow.specdraw.yaml \
 }
 ```
 
-内置 **8 个 MCP 工具**（全面支持省 Token 的本地 `path` 直读、语义架构 Diff 高亮 SVG 输出与 `specdraw_render.include_png_preview` 多模态 Base64 PNG 视觉自检）：`specdraw_schema`、`specdraw_init`、`specdraw_import`、`specdraw_validate`、`specdraw_diff`、`specdraw_render`、`specdraw_convert`、`specdraw_format`。  
+内置 **9 个 MCP 工具**（全面支持省 Token 的本地 `path` 直读、渐进式多页 `.pptx`、声明式架构规则门禁、语义架构 Diff 高亮 SVG 输出与 `specdraw_render.include_png_preview` 多模态 Base64 PNG 视觉自检）：`specdraw_schema`、`specdraw_init`、`specdraw_import`、`specdraw_validate`、`specdraw_check_rules`、`specdraw_diff`、`specdraw_render`、`specdraw_convert`、`specdraw_format`。  
 搭配仓库自带的开源 Agent Skill（[skills/specdraw/SKILL.md](skills/specdraw/SKILL.md)），即可实现 1–2 轮自愈出图闭环。
 
 ### 4. 启动 SpecDraw 原生桌面端（Dioxus 0.7）
@@ -207,12 +209,25 @@ python3 -m http.server 8080 --directory playground
 
 | Crate / 目录 | 职责 | 架构硬边界 |
 | :--- | :--- | :--- |
-| `crates/specdraw-core` | 冻结 IR v1.0（兼容 v0.1 + `migrate`）、9 类确定性导入器（Mermaid/K8s/Protobuf/GraphQL/SQL/Prisma/Compose/Cargo/OpenAPI）、`cosmic-text` 排版、9 图种布局、33 枚纯 SVG 与自定义本地图标、8px A* 总线路由、语义 Diff、21 项质检、5 套主题、SVG/PNG/PDF/PPTX/RGBA 渲染与 WASM 桥接 | 零 GUI / Dioxus 依赖；`1.x` 稳定公共 API + SemVer 门禁；`wasm32-unknown-unknown` 绿灯 |
-| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`migrate`/`validate`/`diff`/`render`/`md`/`watch`/`schema`/`completions`）与 8 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
+| `crates/specdraw-core` | 冻结 IR v1.0（兼容 v0.1 + `migrate`）、11 类确定性导入器（Mermaid/K8s/Protobuf/GraphQL/SQL/Prisma/Compose/Cargo/OpenAPI/Terraform/GitHub Actions）、渐进式多页 `.pptx`、声明式架构合规规则、`cosmic-text` 排版、9 图种布局、33 枚纯 SVG 与自定义本地图标、8px A* 总线路由、语义 Diff、21 项质检、5 套主题、SVG/PNG/PDF/PPTX/RGBA 渲染与 WASM/Typst 桥接 | 零 GUI / Dioxus 依赖；`1.x` 稳定公共 API + SemVer 门禁；`wasm32-unknown-unknown` 绿灯 |
+| `crates/specdraw-cli` | 单二进制 `specdraw` CLI（`init`/`import`/`convert`/`fmt`/`migrate`/`validate`/`check-rules`/`diff`/`render`/`md`/`watch`/`schema`/`completions`）与 9 工具 stdio MCP Server（`mcp`） | 零外部进程 / Node.js / Chromium 依赖 |
 | `crates/specdraw-studio` | 原生中英双语 **SpecDraw** 桌面端（Dioxus 0.7 + `dioxus-shadcn`，含 `设置 ⌘,`、文件热重载、后台非阻塞导出与零高频 IPC 60fps JS 视口控制器） | 人工微调只写 `overrides`，不破坏语义层 |
 | `editors/vscode` | 零外部后端 VS Code / Cursor TypeScript 扩展，复用 `specdraw_core.wasm` 与 JSON Schema 提供补全、行列波浪线诊断与侧边实时预览 | 零外部守护进程依赖 |
 | `skills/specdraw` | 开源 AI Agent Skill（`SKILL.md`、字段速查表、9 类零告警样例与 `PostToolUse`/CI 强制校验 Hook 模板） | 与 `specdraw-core` Schema 严格同步 |
 | `playground/` | 零后端浏览器 WASM Playground（语法高亮、深色模式、中英双语、YAML↔JSON、9 图种、5 主题、Mermaid 导入含 Enhance 与升格架构图、URL 分享与 2× PNG 下载） | 严格兼容无 `'unsafe-eval'` CSP |
+
+---
+
+## 企业集成与定制
+
+SpecDraw 核心引擎、CLI、MCP 服务、桌面 Studio、VS Code 扩展、Typst / Obsidian 插件与 WASM 演练场永久保持 **MIT 开源免费**。如果您的团队正在评估以下宿主集成或私有视觉资产（**全程零第三方追踪脚本**），欢迎通过公开或私密通道反馈意向：
+
+- **Confluence Cloud Forge 宏**：零后端 WASM 架构图宏，图表数据永不出租户
+- **SpecDraw Slides（品牌可编辑 `.pptx`）**：AI / 代码直出企业品牌模板化可编辑幻灯片
+- **SpecDraw Cloud（免配 GitHub App）**：零配置托管 PR 视觉架构 Diff 与规则合规门禁
+- **定制品牌主题与私有 SVG 图标库**：企业 WCAG-AA 色板、`specdraw.toml` 合规规则基线与安全清洗图标集
+
+详情见 **[specdraw.dev/#enterprise](https://specdraw.dev/#enterprise)**；可直接通过 **[GitHub 集成意向单](https://github.com/specdraw/specdraw/issues/new?template=integration_request.yml)** / **[Discussions](https://github.com/specdraw/specdraw/discussions)** 公开投票，或发送私密需求至 **[support@specdraw.dev](mailto:support@specdraw.dev)**。可执行启动门槛台账见 [docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md)。
 
 ---
 
@@ -224,6 +239,7 @@ python3 -m http.server 8080 --directory playground
 - 学术出版（Typst / LaTeX）与 PR 视觉 Diff 指南：[docs/academic-export-guide.md](docs/academic-export-guide.md)
 - 发布平台配置与开源首发指南：[docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
 - Markdown (`specdraw md`) 与 DioxusPress 集成指南：[docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
+- 零后端生态联动实战指南（`CodeCard` · `DataOmni` · `DioxusPress`）：[docs/ecosystem-integrations.md](docs/ecosystem-integrations.md)
 - VS Code / Cursor 扩展说明：[editors/vscode/README.md](editors/vscode/README.md)
 - Mermaid vs SpecDraw 对比与迁移实战：[docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
 - Open-Core 与可选 DSL 评估：[docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md)

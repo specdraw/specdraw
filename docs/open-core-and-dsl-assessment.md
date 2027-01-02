@@ -52,4 +52,47 @@
 ## 4. 与 `dioxuspress.dev` 生态的联动分发路径
 
 1. **组件库反哺闭环（已完成）**：`dioxus-ui` PR [#35](https://github.com/dioxuspress/dioxus-ui/pull/35) 已合入 `main` 并随 `dioxus-shadcn 0.10.0` 发布至 crates.io；`crates/specdraw-studio/Cargo.toml` 已升级至 `dioxus-shadcn = "0.10"`，全面落地原生 `ContextMenuContent { anchor_point }`、`NumberInputSize::Sm` + `on_value_commit`、`command_fuzzy_score` 模糊排序与 `..attributes` 透传。
-2. **在线体验与内容获客**：将 `playground/build-wasm.sh` 产出的纯静态包挂载至 `dioxuspress.dev` 独立演示页（零后端、无 `'unsafe-eval'` CSP 全兼容），配合 Mermaid 对比案例文章作为首批开发者流量入口。
+2. **在线体验与内容获客**：将 `playground/build-wasm.sh` 产出的纯静态包挂载至 `dioxuspress.dev` 独立演示页（零后端、无 `'unsafe-eval'` CSP 全兼容），配合 Mermaid 对比案例文章与 [docs/ecosystem-integrations.md](ecosystem-integrations.md) 实战链路作为开发者生态流量入口。
+
+---
+
+## 5. 商业化跃迁与企业集成信号门槛台账（`v1.x` 零后端评估契约）
+
+### 结论（限定于 `v1.0.x`–`v1.2.x`）：**暂不自建账号、计费或托管后端**
+
+- **当前定位**：SpecDraw 全套核心引擎、CLI、9 工具 MCP、Desktop Studio、VS Code 扩展、Typst / Obsidian 插件与 WASM Playground 永久保持 **MIT 开源免费**；自服务数字资产（`$9` Supporter Pack / `$19` Pro Template & Theme Pack）已由 Creem Merchant of Record 无后端承接，企业/团队集成意向由 `https://specdraw.dev/#enterprise`、`.github/ISSUE_TEMPLATE/integration_request.yml` 与 `support@specdraw.dev` 零追踪收集。
+- **不在当前版本自建后端的原因**：在尚未观察到达到可执行门槛的真实外部付费/集成信号前，提前引入登录态、数据库、Webhook 或多租户后端会显著抬高维护成本与安全攻击面，却无法替代真实需求验证。
+
+### 可执行周度信号核验台账
+
+每周基于公开 GitHub Issues（标签 `integration-request`）、GitHub Discussions 与 `support@specdraw.dev` 邮件记录核验一次；统计时须遵守**数据去噪纪律**：按独立提交者账号 / 独立组织去重，严格剔除维护者自身创建的测试记录。
+
+| 候选方向 | 对应阶段 | 最低启动门槛（全项满足才立项） | 架构底线 |
+| :--- | :---: | :--- | :--- |
+| **Confluence Cloud Forge 宏** | `S31.3` | 累计 `>= 10` 条独立用户/组织的 Confluence/Jira 嵌入诉求（或首轮推广收口后定向立项 2 周纯前端验证） | 直接复用 `specdraw_core.wasm`，零外部服务端渲染，图数据不出租户 |
+| **SpecDraw Slides（品牌 `.pptx`）** | `S31.4` | `specdraw.dev` 月独立访客 `>= 5,000` **且** 累计 `>= 25` 条独立品牌幻灯片留资/询盘 | 优先无服务器极简形态，核心本地 `--progressive --formats pptx` 永久 MIT 免费 |
+| **SpecDraw Cloud（免配 GitHub App）** | `S31.4` | `.github/actions/pr-diff` 获真实外部公开仓采纳 **且** 累计 `>= 15` 条独立托管 GitHub App 诉求 | 零向 `specdraw-core`/`cli`/`studio` 引入账号绑定或遥测 |
+| **定制品牌主题与私有图标包** | 随需承接 | 单笔明确企业邮件询盘（`support@specdraw.dev`） | 仅交付合规静态 `specdraw.toml`、主题 Token 与安全清洗 SVG 图标包，不改开源核心协议 |
+
+#### 可执行门槛校验命令（退出码 `0` 表示达标可重估，`1` 表示维持零后端）
+
+```bash
+# 统计公开仓去重后的独立外部提交者诉求数（自动剔除维护者账号，并按方向关键字分类）
+gh issue list --repo specdraw/specdraw \
+  --label integration-request --state all --limit 200 \
+  --json number,title,body,author \
+| jq -e '
+  map(select(.author.login != "yuxuetr" and .author.login != "specdraw"))
+  | {
+      confluence: ([.[] | select((.title + "\n" + .body) | test("Confluence"; "i")) | .author.login] | unique | length),
+      slides:     ([.[] | select((.title + "\n" + .body) | test("Slides|pptx"; "i")) | .author.login] | unique | length),
+      cloud_app:  ([.[] | select((.title + "\n" + .body) | test("SpecDraw Cloud|GitHub App"; "i")) | .author.login] | unique | length),
+      custom_kit: ([.[] | select((.title + "\n" + .body) | test("Custom Brand|Private.*Icon"; "i")) | .author.login] | unique | length)
+    }
+  | . as $counts
+  | ($counts | debug)
+  | ($counts.confluence >= 10) or ($counts.slides >= 25) or ($counts.cloud_app >= 15)
+'
+```
+
+> 合并 `support@specdraw.dev` 私密邮件询盘时，按独立发件域名去重后与上表 `gh issue list` 计数相加；任何方向未达上述可执行门槛前，一律维持零新后端架构。

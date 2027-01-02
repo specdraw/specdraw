@@ -901,6 +901,63 @@ body {
   text-underline-offset: 3px;
 }
 
+/* Visually hidden utility (Modern Web Guidance `accessibility`) */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Zero-tracking Enterprise & Integrations grid (`subgrid` card alignment) */
+.enterprise-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.enterprise-card {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 22px 24px;
+  box-shadow: var(--shadow);
+}
+.enterprise-card header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.enterprise-card h3 {
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+.enterprise-card > p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.enterprise-card footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-block-start: 6px;
+}
+.enterprise-pledge {
+  margin-block-start: 20px;
+}
+
 /* Native <details> FAQ accordion */
 .faq-list {
   margin-block-start: 24px;
@@ -1441,6 +1498,7 @@ body {
   .compare-grid,
   .cards-3,
   .pricing-grid,
+  .enterprise-grid,
   .faq-list,
   .tpl-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1448,6 +1506,10 @@ body {
   .pricing-card {
     grid-row: auto;
     grid-template-rows: auto auto 1fr auto;
+  }
+  .enterprise-card {
+    grid-row: auto;
+    grid-template-rows: auto 1fr auto;
   }
   .site-nav { display: none; }
 }
