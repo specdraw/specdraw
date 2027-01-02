@@ -1382,9 +1382,13 @@ function importMermaidSource(
               ? 'statusCargoImported'
               : payload.source_format === 'openapi'
                 ? 'statusOpenApiImported'
-                : targetKind === 'arch'
-                  ? 'statusMermaidImportedArch'
-                  : 'statusMermaidImported';
+                : payload.source_format === 'terraform'
+                  ? 'statusTerraformImported'
+                  : payload.source_format === 'gha'
+                    ? 'statusGhaImported'
+                    : targetKind === 'arch'
+                      ? 'statusMermaidImportedArch'
+                      : 'statusMermaidImported';
     reportActionStatus(tr(statusKey), true);
     return true;
   }
@@ -1413,6 +1417,8 @@ async function loadLocalFile(file) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 8, closeDialog: false });
     } else if (lower.endsWith('.graphql') || lower.endsWith('.gql') || lower.endsWith('.graphqls')) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 9, closeDialog: false });
+    } else if (lower.endsWith('.tf') || lower.endsWith('.tofu') || lower.endsWith('.tf.json')) {
+      importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 10, closeDialog: false });
     } else if (lower === 'cargo.toml' || lower.endsWith('/cargo.toml')) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 3, closeDialog: false });
     } else if (
@@ -1425,8 +1431,8 @@ async function loadLocalFile(file) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 5, closeDialog: false });
     } else if (
       !lower.includes('.specdraw') &&
-      (/^\s*(?:openapi|services|apiVersion)\s*:/m.test(text) ||
-        /^\s*\{\s*"(?:openapi|packages|apiVersion)"\s*:/.test(text))
+      (/^\s*(?:openapi|services|apiVersion|jobs)\s*:/m.test(text) ||
+        /^\s*\{\s*"(?:openapi|packages|apiVersion|jobs)"\s*:/.test(text))
     ) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 0, closeDialog: false });
     } else {
@@ -1514,6 +1520,8 @@ const sampleBindings = [
   ['mmd-sample-k8s', 'k8s'],
   ['mmd-sample-proto', 'proto'],
   ['mmd-sample-graphql', 'graphql'],
+  ['mmd-sample-terraform', 'terraform'],
+  ['mmd-sample-gha', 'gha'],
   ['mmd-sample-cargo', 'cargo'],
   ['mmd-sample-openapi', 'openapi'],
 ];

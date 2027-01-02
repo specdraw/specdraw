@@ -19,10 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::diagnostics::ValidationReport;
-use specdraw_core::diff::{augment_source_diff, diff_documents, render_diff_svg};
-use specdraw_core::import::{
-  ImportFormat, ImportOptions, ImportSourceFormat, ImportTargetKind, import_source,
-};
+use specdraw_core::diff::{augment_any_source_diff, diff_documents, render_diff_svg};
+use specdraw_core::import::{ImportOptions, ImportTargetKind, SourceFormat, import_any_source};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema, fix_document,
   syntax_error_report as core_syntax_error_report, syntax_error_report_from_message,
@@ -293,23 +291,23 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, or GraphQL SDL from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v1.0 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
+      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, GraphQL SDL, Terraform/OpenTofu `.tf`/`.tf.json`, or GitHub Actions workflow YAML from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v1.0 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
-            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql"],
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql", "terraform", "gha"],
             "default": "auto",
-            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, OpenAPI, Docker Compose, Prisma Schema, Kubernetes manifests, Protobuf `.proto`, or GraphQL SDL from content & optional `path`)."
+            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, OpenAPI, Docker Compose, Prisma Schema, Kubernetes manifests, Protobuf `.proto`, GraphQL SDL, Terraform/OpenTofu `.tf`/`.tf.json`, or GitHub Actions workflows from content & optional `path`)."
           },
           "path": {
             "type": "string",
-            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, OpenAPI YAML/JSON, docker-compose.yml / compose.yaml, schema.prisma, Kubernetes manifest YAML/JSON, .proto, or .graphql/.gql; alternative to `source`)."
+            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, OpenAPI YAML/JSON, docker-compose.yml / compose.yaml, schema.prisma, Kubernetes manifest YAML/JSON, .proto, .graphql/.gql, .tf/.tofu/.tf.json, or .github/workflows/*.yml; alternative to `source`)."
           },
           "source": {
             "type": "string",
-            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, or GraphQL SDL)."
+            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, GraphQL SDL, Terraform/OpenTofu HCL2/JSON, or GitHub Actions workflow YAML)."
           },
           "format": {
             "type": "string",
@@ -333,7 +331,7 @@ fn tool_definitions() -> Value {
             "type": "string",
             "enum": ["auto", "arch", "c4", "sequence", "er", "class"],
             "default": "auto",
-            "description": "Optional target IR projection (e.g. `arch` for Mermaid flowchart/Cargo/OpenAPI/Compose/K8s, `c4` for Cargo/Compose/K8s, `class`/`er`/`sequence` for Protobuf/GraphQL, `sequence` for OpenAPI, `er` for SQL/Prisma)."
+            "description": "Optional target IR projection (e.g. `arch` for Mermaid flowchart/Cargo/OpenAPI/Compose/K8s/Terraform, `c4` for Cargo/Compose/K8s/Terraform, `class`/`er`/`sequence` for Protobuf/GraphQL, `sequence` for OpenAPI, `er` for SQL/Prisma)."
           }
         },
         "additionalProperties": false
@@ -441,7 +439,7 @@ fn tool_definitions() -> Value {
           },
           "from": {
             "type": "string",
-            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql"],
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql", "terraform", "gha"],
             "description": "Optional external source format; when omitted, inputs are parsed directly as SpecDraw IR."
           },
           "target_kind": {
@@ -573,15 +571,15 @@ fn handle_tool_call(engine: &mut Engine, id: Value, params: &Value) -> JsonRpcRe
 }
 
 fn handle_diff_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResponse {
-  let from_fmt = match args.get("from").and_then(Value::as_str) {
+  let from_fmt: Option<Option<SourceFormat>> = match args.get("from").and_then(Value::as_str) {
     None => None,
-    Some(raw) => match ImportFormat::parse(raw) {
+    Some(raw) => match SourceFormat::parse_selector(raw) {
       Some(fmt) => Some(fmt),
       None => {
         return tool_error(
           id,
           format!(
-            "Unsupported `from` format '{raw}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, or graphql"
+            "Unsupported `from` format '{raw}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, or gha"
           ),
         );
       }
@@ -616,31 +614,29 @@ fn handle_diff_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResp
     },
   };
 
-  let load_side = |path_key: &str,
-                   src_key: &str|
-   -> Result<(Document, Option<(ImportSourceFormat, String)>), String> {
-    let (raw, src_name) = if let Some(p) = args.get(path_key).and_then(Value::as_str) {
-      let text = fs::read_to_string(p).map_err(|e| format!("failed reading '{p}': {e}"))?;
-      (text, Some(p.to_owned()))
-    } else if let Some(s) = args.get(src_key).and_then(Value::as_str) {
-      (s.to_owned(), None)
-    } else {
-      return Err(format!("Provide `{path_key}` or `{src_key}`"));
-    };
-    if let Some(from) = from_fmt {
-      let opts = ImportOptions {
-        from,
-        source_name: src_name,
-        target_kind,
-        ..ImportOptions::default()
+  let load_side =
+    |path_key: &str, src_key: &str| -> Result<(Document, Option<(SourceFormat, String)>), String> {
+      let (raw, src_name) = if let Some(p) = args.get(path_key).and_then(Value::as_str) {
+        let text = fs::read_to_string(p).map_err(|e| format!("failed reading '{p}': {e}"))?;
+        (text, Some(p.to_owned()))
+      } else if let Some(s) = args.get(src_key).and_then(Value::as_str) {
+        (s.to_owned(), None)
+      } else {
+        return Err(format!("Provide `{path_key}` or `{src_key}`"));
       };
-      let imported = import_source(&raw, &opts).map_err(|e| e.to_string())?;
-      Ok((imported.document, Some((imported.source_format, raw))))
-    } else {
-      let doc = Document::parse(&raw).map_err(|e| e.to_string())?;
-      Ok((doc, None))
-    }
-  };
+      if let Some(from) = from_fmt {
+        let opts = ImportOptions {
+          source_name: src_name,
+          target_kind,
+          ..ImportOptions::default()
+        };
+        let imported = import_any_source(&raw, from, &opts).map_err(|e| e.to_string())?;
+        Ok((imported.document, Some((imported.source_format, raw))))
+      } else {
+        let doc = Document::parse(&raw).map_err(|e| e.to_string())?;
+        Ok((doc, None))
+      }
+    };
 
   let (old_doc, old_ext) = match load_side("old_path", "old_source") {
     Ok(d) => d,
@@ -655,7 +651,7 @@ fn handle_diff_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResp
   if let (Some((old_fmt, old_raw)), Some((new_fmt, new_raw))) = (old_ext, new_ext)
     && old_fmt == new_fmt
   {
-    augment_source_diff(new_fmt, &old_raw, &new_raw, &mut diff);
+    augment_any_source_diff(new_fmt, &old_raw, &new_raw, &mut diff);
   }
   let mut payload = match serde_json::to_value(&diff) {
     Ok(v) => v,
@@ -703,11 +699,11 @@ fn handle_diff_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResp
 
 fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResponse {
   let from_raw = args.get("from").and_then(Value::as_str).unwrap_or("auto");
-  let Some(from) = ImportFormat::parse(from_raw) else {
+  let Some(from) = SourceFormat::parse_selector(from_raw) else {
     return tool_error(
       id,
       format!(
-        "Unsupported import source '{from_raw}'; expected 'auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', 'k8s', 'proto', or 'graphql'."
+        "Unsupported import source '{from_raw}'; expected 'auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', 'k8s', 'proto', 'graphql', 'terraform', or 'gha'."
       ),
     );
   };
@@ -747,7 +743,6 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     );
   };
   let opts = ImportOptions {
-    from,
     source_name: args
       .get("path")
       .and_then(Value::as_str)
@@ -766,8 +761,9 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
       .and_then(Value::as_bool)
       .unwrap_or(false),
     target_kind,
+    ..ImportOptions::default()
   };
-  let imported = match import_source(&source, &opts) {
+  let imported = match import_any_source(&source, from, &opts) {
     Ok(r) => r,
     Err(err) => return tool_error(id, err.to_string()),
   };
@@ -2056,5 +2052,78 @@ overrides:
     assert!(svg.contains("Removed:"));
     assert!(!svg.contains("<foreignObject"));
     let _ = fs::remove_dir_all(&tmp);
+  }
+
+  #[test]
+  fn mcp_import_and_diff_support_terraform_hcl_with_breaking_detection() {
+    let base_tf = include_str!("../../../fixtures/terraform/aws-cloud-stack.tf");
+    let exposed_tf = base_tf.replace(
+      "    cidr_blocks = [\"0.0.0.0/0\"]\n  }",
+      "    cidr_blocks = [\"0.0.0.0/0\"]\n  }\n  ingress {\n    from_port   = 5432\n    to_port     = 5432\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n  }",
+    );
+
+    let import_req = json!({
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "specdraw_import",
+        "arguments": {
+          "source": base_tf,
+          "from": "auto",
+          "enhance": true
+        }
+      }
+    });
+    let diff_req = json!({
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/call",
+      "params": {
+        "name": "specdraw_diff",
+        "arguments": {
+          "old_source": base_tf,
+          "new_source": exposed_tf,
+          "from": "terraform"
+        }
+      }
+    });
+
+    let mut output = Vec::new();
+    serve_stdio(
+      Cursor::new(format!("{import_req}\n{diff_req}\n")),
+      &mut output,
+    )
+    .expect("serve stdio");
+    let text = String::from_utf8(output).expect("utf8");
+    let lines: Vec<Value> = text
+      .lines()
+      .map(|l| serde_json::from_str(l).expect("json line"))
+      .collect();
+    assert_eq!(lines.len(), 2);
+
+    let imp: Value = serde_json::from_str(
+      lines[0]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("import payload"),
+    )
+    .expect("parse import payload");
+    assert_eq!(imp["ok"], true);
+    assert_eq!(imp["source_format"], "terraform");
+    assert_eq!(imp["report"]["warning_count"], 0);
+
+    let diff_payload: Value = serde_json::from_str(
+      lines[1]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("diff payload"),
+    )
+    .expect("parse diff payload");
+    assert_eq!(diff_payload["has_changes"], true);
+    assert_eq!(diff_payload["has_breaking"], true);
+    assert!(
+      diff_payload["text"]
+        .as_str()
+        .is_some_and(|t| t.contains("terraform.security.public_ingress.tcp:5432"))
+    );
   }
 }

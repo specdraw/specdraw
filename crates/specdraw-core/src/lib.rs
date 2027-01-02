@@ -91,7 +91,10 @@ pub mod typst_wasm;
 pub mod wasm;
 
 pub use convert::convert_flowchart_to_arch;
-pub use diff::{DiagramDiff, DiffSvgOutput, augment_source_diff, diff_documents, render_diff_svg};
+pub use diff::{
+  DiagramDiff, DiffSvgOutput, augment_any_source_diff, augment_source_diff, diff_documents,
+  render_diff_svg,
+};
 pub use ir::{DiagramKind, Document, IrError, MigrateResult, migrate_document, migrate_source};
 pub use render::{Engine, RenderError, RenderTarget, RenderedDiagram};
 

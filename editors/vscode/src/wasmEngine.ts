@@ -74,7 +74,9 @@ export type WasmImportFormat =
   | 'prisma'
   | 'k8s'
   | 'proto'
-  | 'graphql';
+  | 'graphql'
+  | 'terraform'
+  | 'gha';
 
 export type WasmImportTargetKind = 'auto' | 'arch' | 'c4' | 'sequence' | 'class' | 'er';
 
@@ -214,6 +216,8 @@ const IMPORT_FORMAT_CODE: Record<WasmImportFormat, number> = {
   k8s: 7,
   proto: 8,
   graphql: 9,
+  terraform: 10,
+  gha: 11,
 };
 
 const WASM_IMPORT_FLAG_ENHANCE = 1 << 0;

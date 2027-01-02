@@ -307,6 +307,8 @@ class SpecDrawController implements vscode.Disposable {
           'gql',
           'mmd',
           'mermaid',
+          'tf',
+          'tofu',
           'toml',
         ],
         'All Files': ['*'],
@@ -409,7 +411,7 @@ class SpecDrawController implements vscode.Disposable {
     const elapsedMs = performance.now() - t0;
 
     const baseSlug =
-      path.basename(targetDoc.fileName).replace(/\.(specdraw(\.(ya?ml|json))?|sql|prisma|mmd|mermaid|ya?ml|json|toml)$/i, '') ||
+      path.basename(targetDoc.fileName).replace(/\.(specdraw(\.(ya?ml|json))?|sql|prisma|mmd|mermaid|tf|tofu|ya?ml|json|toml)$/i, '') ||
       'diagram';
     if (res.ok && res.svg) {
       this.lastSvg = res.svg;

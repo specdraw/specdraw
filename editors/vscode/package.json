@@ -142,7 +142,7 @@
         },
         {
           "command": "specdraw.diffWithGitHead",
-          "when": "resourceFilename =~ /\\.(specdraw(\\.(ya?ml|json))?|sql|prisma|mmd|mermaid)$/i",
+          "when": "resourceFilename =~ /\\.(specdraw(\\.(ya?ml|json))?|sql|prisma|mmd|mermaid|tf|tofu)$/i",
           "group": "navigation"
         }
       ]

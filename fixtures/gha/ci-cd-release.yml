@@ -1,0 +1,66 @@
+name: Production CI/CD & Release Pipeline
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  lint:
+    name: Format & Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo fmt --check && cargo clippy -- -D warnings
+
+  test-matrix:
+    name: Unit & Integration Tests
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+        rust: [stable, beta]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace
+
+  security-audit:
+    name: Security & SBOM Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: rustsec/audit-check@v2
+
+  build-artifacts:
+    name: Build Release Binaries & Docker
+    needs: [lint, test-matrix, security-audit]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/build-push-action@v6
+
+  deploy-staging:
+    name: Deploy Staging
+    needs: [build-artifacts]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: cloudflare/wrangler-action@v3
+
+  deploy-production:
+    name: Production Approval & Release
+    needs: [deploy-staging]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://specdraw.dev
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+      - run: ./scripts/publish-release.sh

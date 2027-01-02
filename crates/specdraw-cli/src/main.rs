@@ -31,8 +31,8 @@ use std::time::Instant;
 use serde_json::json;
 use specdraw_core::config::{LoadedProjectConfig, ProjectConfig};
 use specdraw_core::convert_flowchart_to_arch;
-use specdraw_core::diff::{diff_documents, render_diff_svg};
-use specdraw_core::import::{ImportFormat, ImportOptions, ImportTargetKind, import_source};
+use specdraw_core::diff::{augment_any_source_diff, diff_documents, render_diff_svg};
+use specdraw_core::import::{ImportOptions, ImportTargetKind, SourceFormat, import_any_source};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
   fix_document, migrate_source, syntax_error_report, syntax_error_report_from_message,
@@ -261,7 +261,7 @@ fn cmd_init(args: &[String]) -> Result<ExitCode, String> {
 
 fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
   let mut input: Option<String> = None;
-  let mut from_fmt = ImportFormat::Auto;
+  let mut from_fmt: Option<SourceFormat> = None;
   let mut target_kind: Option<ImportTargetKind> = None;
   let mut as_json = false;
   let mut out_path: Option<PathBuf> = None;
@@ -282,18 +282,18 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql] [--to auto|arch|c4|sequence|er|class] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
+          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha] [--to auto|arch|c4|sequence|er|class] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
-          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql)",
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, gha)",
         )?;
-        from_fmt = ImportFormat::parse(val).ok_or_else(|| {
+        from_fmt = SourceFormat::parse_selector(val).ok_or_else(|| {
           format!(
-            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, or graphql"
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, or gha"
           )
         })?;
       }
@@ -393,15 +393,15 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
 
   let raw = read_input(&input_arg)?;
   let opts = ImportOptions {
-    from: from_fmt,
     source_name: (input_arg != "-").then(|| input_arg.clone()),
     title,
     slug,
     theme: effective_theme,
     enhance,
     target_kind: resolved_target,
+    ..ImportOptions::default()
   };
-  let imported = import_source(&raw, &opts).map_err(|e| e.to_string())?;
+  let imported = import_any_source(&raw, from_fmt, &opts).map_err(|e| e.to_string())?;
 
   let mut engine = build_engine_with_config(
     font_dir.as_deref(),
@@ -1711,25 +1711,18 @@ fn cmd_mcp(args: &[String]) -> Result<ExitCode, String> {
 
 fn load_document_for_diff(
   path_arg: &str,
-  from_fmt: Option<ImportFormat>,
+  from_fmt: Option<Option<SourceFormat>>,
   target_kind: ImportTargetKind,
-) -> Result<
-  (
-    Document,
-    Option<(specdraw_core::import::ImportSourceFormat, String)>,
-  ),
-  String,
-> {
+) -> Result<(Document, Option<(SourceFormat, String)>), String> {
   let raw = read_input(path_arg)?;
   if let Some(from) = from_fmt {
     let opts = ImportOptions {
-      from,
       source_name: (path_arg != "-").then(|| path_arg.to_owned()),
       target_kind,
       ..ImportOptions::default()
     };
-    let imported =
-      import_source(&raw, &opts).map_err(|e| format!("import '{path_arg}' failed: {e}"))?;
+    let imported = import_any_source(&raw, from, &opts)
+      .map_err(|e| format!("import '{path_arg}' failed: {e}"))?;
     return Ok((imported.document, Some((imported.source_format, raw))));
   }
   let doc = Document::parse(&raw).map_err(|e| format!("failed parsing IR '{path_arg}': {e}"))?;
@@ -1740,7 +1733,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
   let mut positionals: Vec<String> = Vec::new();
   let mut git_range: Option<String> = None;
   let mut repo_dir: Option<PathBuf> = None;
-  let mut from_fmt: Option<ImportFormat> = None;
+  let mut from_fmt: Option<Option<SourceFormat>> = None;
   let mut target_kind = ImportTargetKind::Auto;
   let mut render_svg_path: Option<PathBuf> = None;
   let mut render_svg_dir: Option<PathBuf> = None;
@@ -1758,7 +1751,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql] [--to auto|arch|c4|sequence|er|class] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
+          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha] [--to auto|arch|c4|sequence|er|class] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1801,11 +1794,11 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
-          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql)",
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, gha)",
         )?;
-        let parsed = ImportFormat::parse(val).ok_or_else(|| {
+        let parsed = SourceFormat::parse_selector(val).ok_or_else(|| {
           format!(
-            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, or graphql"
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, or gha"
           )
         })?;
         from_fmt = Some(parsed);
@@ -1927,7 +1920,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
   if let (Some((old_fmt, old_raw)), Some((new_fmt, new_raw))) = (old_ext, new_ext)
     && old_fmt == new_fmt
   {
-    specdraw_core::diff::augment_source_diff(new_fmt, &old_raw, &new_raw, &mut diff);
+    augment_any_source_diff(new_fmt, &old_raw, &new_raw, &mut diff);
   }
 
   let project_cfg = load_project_config(

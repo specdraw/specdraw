@@ -28,7 +28,7 @@ use specdraw_core::config::{LoadedProjectConfig, ProjectConfig};
 use specdraw_core::diagnostics::{Diagnostic, DiagnosticCode, ValidationReport};
 use specdraw_core::geometry::{Point, Rect, snap_to_grid};
 use specdraw_core::import::{
-  ImportFormat, ImportOptions, ImportSourceFormat, ImportTargetKind, import_source,
+  ImportOptions, ImportTargetKind, SourceFormat as CoreSourceFormat, import_any_source,
 };
 use specdraw_core::ir::{
   ArchEdge, ArchLayer, ArchNode, ArchShape, C4Element, C4ElementKind, C4Level, C4Relation,
@@ -864,22 +864,22 @@ impl StudioWorkspace {
   }
 
   /// Imports an external diagram/schema file (Mermaid, SQL, Prisma, Compose,
-  /// Kubernetes, Cargo, OpenAPI, Protobuf, GraphQL) into a fresh workspace
+  /// Kubernetes, Cargo, OpenAPI, Protobuf, GraphQL, Terraform) into a fresh workspace
   /// without binding the external path as the writable IR destination.
   pub fn from_external_file(path: impl AsRef<Path>) -> Result<Self, String> {
     let path_ref = path.as_ref();
     let raw = fs::read_to_string(path_ref)
       .map_err(|e| format!("failed to read {}: {e}", path_ref.display()))?;
     let opts = ImportOptions {
-      from: ImportFormat::Auto,
       source_name: path_ref.to_str().map(ToOwned::to_owned),
       title: None,
       slug: None,
       theme: ThemePreset::EditorialLight,
       enhance: false,
       target_kind: ImportTargetKind::Auto,
+      ..ImportOptions::default()
     };
-    let imported = import_source(&raw, &opts).map_err(|e| e.to_string())?;
+    let imported = import_any_source(&raw, None, &opts).map_err(|e| e.to_string())?;
     let serialized = serialize_doc(&imported.document, SourceFormat::Yaml)?;
     Self::from_source_str(&serialized, None)
   }
@@ -1216,27 +1216,28 @@ impl StudioWorkspace {
     Ok(())
   }
 
-  /// Imports an external source (Mermaid, SQL DDL, Cargo, or OpenAPI) using the unified
-  /// `specdraw-core` importer with optional auto-detection, preserving Undo history.
+  /// Imports an external source (Mermaid, SQL DDL, Cargo, OpenAPI, Compose, Prisma,
+  /// Kubernetes, Protobuf, GraphQL, or Terraform) using the unified `specdraw-core`
+  /// importer with optional auto-detection (`from: None`), preserving Undo history.
   pub fn import_external_source(
     &mut self,
     src: &str,
-    from: ImportFormat,
+    from: Option<CoreSourceFormat>,
     source_name: Option<String>,
     enhance: bool,
     target_kind: ImportTargetKind,
-  ) -> Result<(ImportSourceFormat, usize), String> {
+  ) -> Result<(CoreSourceFormat, usize), String> {
     self.flush_pending_history();
     let opts = ImportOptions {
-      from,
       source_name,
       title: None,
       slug: None,
       theme: self.doc.theme.preset,
       enhance,
       target_kind,
+      ..ImportOptions::default()
     };
-    let imported = import_source(src, &opts).map_err(|e| e.to_string())?;
+    let imported = import_any_source(src, from, &opts).map_err(|e| e.to_string())?;
     let rendered = self
       .engine
       .render_with_target(&imported.document, RenderTarget::BrowserOnly)
@@ -1283,7 +1284,7 @@ impl StudioWorkspace {
   ) -> Result<usize, String> {
     let (_, warn_count) = self.import_external_source(
       mermaid_src,
-      ImportFormat::Mermaid,
+      Some(CoreSourceFormat::Mermaid),
       None,
       enhance,
       ImportTargetKind::Auto,

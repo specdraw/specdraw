@@ -14,12 +14,12 @@ use std::process::Command;
 
 use serde::Serialize;
 use specdraw_core::diff::{
-  DiagramDiff, augment_source_diff, diff_added_document, diff_documents, diff_removed_document,
+  DiagramDiff, augment_any_source_diff, diff_added_document, diff_documents, diff_removed_document,
   render_diff_svg,
 };
 use specdraw_core::import::{
-  ImportFormat, ImportOptions, ImportSourceFormat, ImportTargetKind, import_source,
-  looks_like_k8s_manifest,
+  ImportOptions, ImportTargetKind, SourceFormat, import_any_source, looks_like_gha_workflow,
+  looks_like_k8s_manifest, looks_like_terraform,
 };
 use specdraw_core::ir::{Document, ThemePreset};
 use specdraw_core::render::Engine;
@@ -47,7 +47,7 @@ pub(crate) struct GitDiffOptions {
   pub range: String,
   pub repo_dir: Option<PathBuf>,
   pub path_filters: Vec<String>,
-  pub from_fmt: Option<ImportFormat>,
+  pub from_fmt: Option<Option<SourceFormat>>,
   pub target_kind: ImportTargetKind,
   pub render_svg_file: Option<PathBuf>,
   pub render_svg_dir: Option<PathBuf>,
@@ -101,23 +101,15 @@ pub(crate) struct GitDiffReport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SourceKind {
   SpecDrawIr,
-  External(ImportFormat),
+  External(Option<SourceFormat>),
 }
 
 impl SourceKind {
   const fn label(self) -> &'static str {
     match self {
       Self::SpecDrawIr => "specdraw",
-      Self::External(ImportFormat::Sql) => "sql",
-      Self::External(ImportFormat::Prisma) => "prisma",
-      Self::External(ImportFormat::Compose) => "compose",
-      Self::External(ImportFormat::OpenApi) => "openapi",
-      Self::External(ImportFormat::Cargo) => "cargo",
-      Self::External(ImportFormat::Mermaid) => "mermaid",
-      Self::External(ImportFormat::Kubernetes) => "k8s",
-      Self::External(ImportFormat::Protobuf) => "proto",
-      Self::External(ImportFormat::GraphQl) => "graphql",
-      Self::External(ImportFormat::Auto) => "auto",
+      Self::External(Some(fmt)) => fmt.as_str(),
+      Self::External(None) => "auto",
     }
   }
 }
@@ -361,7 +353,7 @@ fn looks_like_prisma(sample: &str) -> bool {
 fn detect_source_kind(
   rel_path: &str,
   sample_content: &str,
-  explicit_from: Option<ImportFormat>,
+  explicit_from: Option<Option<SourceFormat>>,
 ) -> Option<SourceKind> {
   let lower = rel_path.to_ascii_lowercase();
   if is_specdraw_ir_path(&lower) {
@@ -369,6 +361,12 @@ fn detect_source_kind(
   }
   if let Some(fmt) = explicit_from {
     return Some(SourceKind::External(fmt));
+  }
+  if (lower.starts_with(".github/workflows/") || lower.contains("/.github/workflows/"))
+    && (lower.ends_with(".yml") || lower.ends_with(".yaml"))
+  {
+    return looks_like_gha_workflow(sample_content)
+      .then_some(SourceKind::External(Some(SourceFormat::GitHubActions)));
   }
   if is_ignored_external_dir(&lower) {
     return None;
@@ -380,33 +378,42 @@ fn detect_source_kind(
     .unwrap_or("");
 
   if lower.ends_with(".sql") || lower.ends_with(".ddl") {
-    return looks_like_sql_ddl(sample_content).then_some(SourceKind::External(ImportFormat::Sql));
+    return looks_like_sql_ddl(sample_content)
+      .then_some(SourceKind::External(Some(SourceFormat::Sql)));
   }
   if lower.ends_with(".prisma") {
-    return looks_like_prisma(sample_content).then_some(SourceKind::External(ImportFormat::Prisma));
+    return looks_like_prisma(sample_content)
+      .then_some(SourceKind::External(Some(SourceFormat::Prisma)));
   }
   if is_compose_filename(file_name) {
-    return Some(SourceKind::External(ImportFormat::Compose));
+    return Some(SourceKind::External(Some(SourceFormat::Compose)));
   }
   if file_name == "cargo.toml" {
-    return Some(SourceKind::External(ImportFormat::Cargo));
+    return Some(SourceKind::External(Some(SourceFormat::Cargo)));
   }
   if lower.ends_with(".mmd") || lower.ends_with(".mermaid") {
-    return Some(SourceKind::External(ImportFormat::Mermaid));
+    return Some(SourceKind::External(Some(SourceFormat::Mermaid)));
   }
   if lower.ends_with(".proto") {
-    return Some(SourceKind::External(ImportFormat::Protobuf));
+    return Some(SourceKind::External(Some(SourceFormat::Protobuf)));
   }
   if lower.ends_with(".graphql") || lower.ends_with(".gql") || lower.ends_with(".graphqls") {
-    return Some(SourceKind::External(ImportFormat::GraphQl));
+    return Some(SourceKind::External(Some(SourceFormat::GraphQl)));
+  }
+  if lower.ends_with(".tf") || lower.ends_with(".tofu") || lower.ends_with(".tf.json") {
+    return looks_like_terraform(sample_content)
+      .then_some(SourceKind::External(Some(SourceFormat::Terraform)));
   }
   if lower.ends_with(".yaml") || lower.ends_with(".yml") || lower.ends_with(".json") {
     if looks_like_k8s_manifest(sample_content) {
-      return Some(SourceKind::External(ImportFormat::Kubernetes));
+      return Some(SourceKind::External(Some(SourceFormat::Kubernetes)));
+    }
+    if looks_like_gha_workflow(sample_content) {
+      return Some(SourceKind::External(Some(SourceFormat::GitHubActions)));
     }
     let name_hint = file_name.contains("openapi") || file_name.contains("swagger");
     if (name_hint || looks_like_openapi(sample_content)) && looks_like_openapi(sample_content) {
-      return Some(SourceKind::External(ImportFormat::OpenApi));
+      return Some(SourceKind::External(Some(SourceFormat::OpenApi)));
     }
   }
   None
@@ -417,20 +424,19 @@ fn parse_snapshot_to_doc(
   raw: &str,
   rel_path: &str,
   target_kind: ImportTargetKind,
-) -> Result<(Document, Option<ImportSourceFormat>), String> {
+) -> Result<(Document, Option<SourceFormat>), String> {
   match kind {
     SourceKind::SpecDrawIr => Document::parse(raw)
       .map(|doc| (doc, None))
       .map_err(|e| format!("failed parsing IR '{rel_path}': {e}")),
     SourceKind::External(from) => {
       let opts = ImportOptions {
-        from,
         source_name: Some(rel_path.to_owned()),
         target_kind,
         ..ImportOptions::default()
       };
-      let imported =
-        import_source(raw, &opts).map_err(|e| format!("failed importing '{rel_path}': {e}"))?;
+      let imported = import_any_source(raw, from, &opts)
+        .map_err(|e| format!("failed importing '{rel_path}': {e}"))?;
       Ok((imported.document, Some(imported.source_format)))
     }
   }
@@ -511,7 +517,7 @@ pub(crate) fn run_git_diff(
           parse_snapshot_to_doc(source_kind, &new_text, &item.path, opts.target_kind)?;
         let mut diff = diff_documents(&old_doc, &new_doc);
         if let Some(src_fmt) = new_fmt.or(old_fmt) {
-          augment_source_diff(src_fmt, &old_text, &new_text, &mut diff);
+          augment_any_source_diff(src_fmt, &old_text, &new_text, &mut diff);
         }
         let summary_text = diff.format_text();
         let has_changes = diff.has_changes;
@@ -839,7 +845,7 @@ mod tests {
         "CREATE TABLE users (id INT PRIMARY KEY);",
         None
       ),
-      Some(SourceKind::External(ImportFormat::Sql))
+      Some(SourceKind::External(Some(SourceFormat::Sql)))
     );
     assert_eq!(
       detect_source_kind("db/seed.sql", "INSERT INTO users VALUES (1);", None),
@@ -851,7 +857,7 @@ mod tests {
         "model User {\n  id String @id\n}",
         None
       ),
-      Some(SourceKind::External(ImportFormat::Prisma))
+      Some(SourceKind::External(Some(SourceFormat::Prisma)))
     );
     assert_eq!(
       detect_source_kind(
@@ -859,11 +865,11 @@ mod tests {
         "services:\n  api:\n    image: nginx",
         None
       ),
-      Some(SourceKind::External(ImportFormat::Compose))
+      Some(SourceKind::External(Some(SourceFormat::Compose)))
     );
     assert_eq!(
       detect_source_kind("Cargo.toml", "[package]\nname = \"demo\"", None),
-      Some(SourceKind::External(ImportFormat::Cargo))
+      Some(SourceKind::External(Some(SourceFormat::Cargo)))
     );
     assert_eq!(
       detect_source_kind(
@@ -871,7 +877,7 @@ mod tests {
         "openapi: 3.1.0\ninfo:\n  title: API",
         None
       ),
-      Some(SourceKind::External(ImportFormat::OpenApi))
+      Some(SourceKind::External(Some(SourceFormat::OpenApi)))
     );
     assert_eq!(
       detect_source_kind(
@@ -879,18 +885,34 @@ mod tests {
         "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n",
         None
       ),
-      Some(SourceKind::External(ImportFormat::Kubernetes))
+      Some(SourceKind::External(Some(SourceFormat::Kubernetes)))
     );
     assert_eq!(
       detect_source_kind("proto/orders.proto", "syntax = \"proto3\";\n", None),
-      Some(SourceKind::External(ImportFormat::Protobuf))
+      Some(SourceKind::External(Some(SourceFormat::Protobuf)))
     );
     assert_eq!(
       detect_source_kind("api/schema.graphql", "type Query { ok: Boolean }\n", None),
-      Some(SourceKind::External(ImportFormat::GraphQl))
+      Some(SourceKind::External(Some(SourceFormat::GraphQl)))
     );
     assert_eq!(
-      detect_source_kind(".github/workflows/ci.yml", "name: CI\non: push", None),
+      detect_source_kind(
+        "infra/main.tf",
+        "resource \"aws_s3_bucket\" \"logs\" {\n  bucket = \"logs\"\n}\n",
+        None
+      ),
+      Some(SourceKind::External(Some(SourceFormat::Terraform)))
+    );
+    assert_eq!(
+      detect_source_kind(
+        ".github/workflows/ci.yml",
+        "name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n",
+        None
+      ),
+      Some(SourceKind::External(Some(SourceFormat::GitHubActions)))
+    );
+    assert_eq!(
+      detect_source_kind(".github/dependabot.yml", "version: 2\nupdates: []", None),
       None
     );
     assert_eq!(detect_source_kind("README.md", "# Hello", None), None);
@@ -1046,6 +1068,195 @@ mod tests {
           .summary_text
           .contains("openapi.endpoint.GET /v2/orders/{orderId}")
     }));
+
+    let _ = fs::remove_dir_all(&repo);
+  }
+
+  #[test]
+  fn git_diff_detects_terraform_stateful_deletion_and_sg_exposure_red_to_green() {
+    let unique = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_nanos())
+      .unwrap_or(0);
+    let repo = std::env::temp_dir().join(format!("specdraw-git-tf-test-{unique}"));
+    let _ = fs::remove_dir_all(&repo);
+    fs::create_dir_all(repo.join("infra")).expect("create infra dir");
+
+    let run_ok = |args: &[&str]| {
+      let out = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(args)
+        .output()
+        .expect("run git");
+      assert!(
+        out.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+      );
+    };
+    run_ok(&["init", "-b", "main"]);
+    run_ok(&["config", "user.email", "ci@specdraw.dev"]);
+    run_ok(&["config", "user.name", "SpecDraw CI"]);
+
+    let base_tf = include_str!("../../../fixtures/terraform/aws-cloud-stack.tf");
+    fs::write(repo.join("infra/main.tf"), base_tf).expect("write base tf");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "init terraform"]);
+
+    // Commit 2 (RED): Delete stateful S3 bucket + expose SSH 22 publicly on api_sg.
+    let breaking_tf = base_tf
+      .replace(
+        "resource \"aws_s3_bucket\" \"assets\" {\n  bucket = \"acme-prod-assets\"\n}\n",
+        "",
+      )
+      .replace(
+        "    cidr_blocks = [\"0.0.0.0/0\"]\n  }",
+        "    cidr_blocks = [\"0.0.0.0/0\"]\n  }\n  ingress {\n    from_port   = 22\n    to_port     = 22\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n  }",
+      );
+    fs::write(repo.join("infra/main.tf"), &breaking_tf).expect("write breaking tf");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "breaking infra change"]);
+
+    let svg_dir = repo.join("diff-svgs");
+    let report = run_git_diff(
+      &GitDiffOptions {
+        range: "HEAD~1..HEAD".to_owned(),
+        repo_dir: Some(repo.clone()),
+        path_filters: Vec::new(),
+        from_fmt: None,
+        target_kind: ImportTargetKind::Auto,
+        render_svg_file: None,
+        render_svg_dir: Some(svg_dir.clone()),
+        theme: Some(ThemePreset::EditorialLight),
+      },
+      || Ok(Engine::bundled()),
+    )
+    .expect("run terraform git diff");
+
+    assert!(report.has_changes);
+    assert!(report.has_breaking, "expected breaking tf diff: {report:?}");
+    assert_eq!(report.files.len(), 1);
+    let entry = &report.files[0];
+    assert_eq!(entry.source_kind, "terraform");
+    assert!(entry.summary_text.contains("stateful resource deleted"));
+    assert!(
+      entry
+        .summary_text
+        .contains("terraform.security.public_ingress.tcp:22")
+    );
+    let svg_meta = entry.rendered_svg.as_ref().expect("rendered diff svg");
+    let svg = fs::read_to_string(&svg_meta.path).expect("read diff svg");
+    assert!(svg.contains("<svg") && !svg.contains("<foreignObject"));
+
+    // Commit 3 (GREEN): Revert SSH exposure & harden 443 to internal CIDR -> non-breaking.
+    let hardened_tf = breaking_tf
+      .replace(
+        "  ingress {\n    from_port   = 22\n    to_port     = 22\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n  }",
+        "",
+      )
+      .replace("cidr_blocks = [\"0.0.0.0/0\"]", "cidr_blocks = [\"10.0.0.0/8\"]");
+    fs::write(repo.join("infra/main.tf"), &hardened_tf).expect("write hardened tf");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "harden sg rules"]);
+
+    let green_report = run_git_diff(
+      &GitDiffOptions {
+        range: "HEAD~1..HEAD".to_owned(),
+        repo_dir: Some(repo.clone()),
+        path_filters: Vec::new(),
+        from_fmt: None,
+        target_kind: ImportTargetKind::Auto,
+        render_svg_file: None,
+        render_svg_dir: None,
+        theme: None,
+      },
+      || Ok(Engine::bundled()),
+    )
+    .expect("run hardened tf git diff");
+    assert!(green_report.has_changes);
+    assert!(
+      !green_report.has_breaking,
+      "hardening SG must NOT be breaking: {green_report:?}"
+    );
+
+    let _ = fs::remove_dir_all(&repo);
+  }
+
+  #[test]
+  fn git_diff_detects_gha_dropped_needs_gate_and_environment_as_breaking() {
+    let unique = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_nanos())
+      .unwrap_or(0);
+    let repo = std::env::temp_dir().join(format!("specdraw-git-gha-test-{unique}"));
+    let _ = fs::remove_dir_all(&repo);
+    fs::create_dir_all(repo.join(".github/workflows")).expect("create workflows dir");
+
+    let run_ok = |args: &[&str]| {
+      let out = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(args)
+        .output()
+        .expect("run git");
+      assert!(
+        out.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+      );
+    };
+    run_ok(&["init", "-b", "main"]);
+    run_ok(&["config", "user.email", "ci@specdraw.dev"]);
+    run_ok(&["config", "user.name", "SpecDraw CI"]);
+
+    let base_yml = include_str!("../../../fixtures/gha/ci-cd-release.yml");
+    fs::write(repo.join(".github/workflows/release.yml"), base_yml).expect("write base gha");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "init workflow"]);
+
+    // Commit 2 (RED): Drop security-audit from build-artifacts `needs:` and remove staging environment.
+    let breaking_yml = base_yml
+      .replace(
+        "needs: [lint, test-matrix, security-audit]",
+        "needs: [lint, test-matrix]",
+      )
+      .replace("    environment: staging\n", "");
+    fs::write(repo.join(".github/workflows/release.yml"), &breaking_yml)
+      .expect("write breaking gha");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "relax ci gates"]);
+
+    let report = run_git_diff(
+      &GitDiffOptions {
+        range: "HEAD~1..HEAD".to_owned(),
+        repo_dir: Some(repo.clone()),
+        path_filters: Vec::new(),
+        from_fmt: None,
+        target_kind: ImportTargetKind::Auto,
+        render_svg_file: None,
+        render_svg_dir: None,
+        theme: None,
+      },
+      || Ok(Engine::bundled()),
+    )
+    .expect("run gha git diff");
+
+    assert!(report.has_changes);
+    assert!(
+      report.has_breaking,
+      "expected breaking gha diff: {report:?}"
+    );
+    assert_eq!(report.files.len(), 1);
+    assert_eq!(report.files[0].source_kind, "gha");
+    assert!(
+      report.files[0]
+        .summary_text
+        .contains("gha.job.needs.security-audit")
+    );
+    assert!(report.files[0].summary_text.contains("gha.job.environment"));
 
     let _ = fs::remove_dir_all(&repo);
   }

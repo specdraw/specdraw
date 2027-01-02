@@ -129,7 +129,7 @@
               <button id="fmt-json-btn" class="seg-btn" type="button" aria-pressed="false" data-i18n="formatJson">JSON</button>
             </div>
             <button id="open-file-btn" class="compact" type="button" data-i18n="openFile">Open</button>
-            <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.specdraw,.mmd,.mermaid,.sql,.ddl,.prisma,.toml,.txt" hidden />
+            <input id="open-file-input" type="file" accept=".yaml,.yml,.json,.specdraw,.mmd,.mermaid,.sql,.ddl,.prisma,.proto,.graphql,.gql,.tf,.tofu,.toml,.txt" hidden />
             <button id="copy-ir-btn" class="compact" type="button" data-i18n="copyIr">Copy IR</button>
             <button id="upgrade-arch-btn" class="compact upgrade-pill" type="button" hidden data-i18n="upgradeArch">Upgrade → Arch</button>
           </div>
@@ -248,7 +248,7 @@
 
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-card">
-      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .mmd, K8s, .proto, .graphql, .sql, .prisma, compose.yaml, Cargo.toml, or OpenAPI</h2>
+      <h2 data-i18n="dropHintTitle">Drop .specdraw.yaml, .mmd, .tf, K8s, .proto, .graphql, .sql, .prisma, compose.yaml, Cargo.toml, or OpenAPI</h2>
       <p data-i18n="dropHintDesc">Parsed locally in WebAssembly — zero files uploaded.</p>
     </div>
   </div>
@@ -274,6 +274,8 @@
         <button id="mmd-sample-k8s" class="compact" type="button">K8s</button>
         <button id="mmd-sample-proto" class="compact" type="button">Proto</button>
         <button id="mmd-sample-graphql" class="compact" type="button">GraphQL</button>
+        <button id="mmd-sample-terraform" class="compact" type="button">Terraform</button>
+        <button id="mmd-sample-gha" class="compact" type="button">GH Actions</button>
         <button id="mmd-sample-cargo" class="compact" type="button">Cargo.toml</button>
         <button id="mmd-sample-openapi" class="compact" type="button">OpenAPI</button>
       </div>

@@ -265,7 +265,7 @@ test('real WASM bridge supports YAML<->JSON conversion, 9-source import, and emb
   assert.equal(badFmt.ok, false);
   assert.ok(badFmt.error);
 
-  // 2. Auto-detect all 9 external source formats and verify rendered SVG.
+  // 2. Auto-detect all 11 external source formats and verify rendered SVG.
   const importCases = [
     ['mermaid', fs.readFileSync(path.join(repoRoot, 'fixtures', 'mermaid', 'order-flow.mmd'), 'utf-8')],
     ['sql', fs.readFileSync(path.join(repoRoot, 'fixtures', 'sql', 'postgres-saas.sql'), 'utf-8')],
@@ -284,6 +284,14 @@ test('real WASM bridge supports YAML<->JSON conversion, 9-source import, and emb
     [
       'graphql',
       fs.readFileSync(path.join(repoRoot, 'fixtures', 'graphql', 'commerce.graphql'), 'utf-8'),
+    ],
+    [
+      'terraform',
+      fs.readFileSync(path.join(repoRoot, 'fixtures', 'terraform', 'aws-cloud-stack.tf'), 'utf-8'),
+    ],
+    [
+      'gha',
+      fs.readFileSync(path.join(repoRoot, 'fixtures', 'gha', 'ci-cd-release.yml'), 'utf-8'),
     ],
   ];
   for (const [expectedFmt, src] of importCases) {
