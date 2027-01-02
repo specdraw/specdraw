@@ -21,6 +21,7 @@ function testShellSyntax() {
   run("bash", ["-n", "scripts/install-local.sh"]);
   run("bash", ["-n", "scripts/package-studio-macos.sh"]);
   run("bash", ["-n", "scripts/package-studio-linux.sh"]);
+  run("bash", ["-n", "scripts/publish-open-vsx.sh"]);
   run("sh", ["-n", "scripts/install.sh"]);
 }
 
@@ -391,6 +392,7 @@ testMcpRegistryAndDirectoryManifests();
 testInstallShDryRunMatrix();
 testInstallLocalMcpRegistration();
 testHomebrewTemplatesAndReleaseWorkflow();
+testPublishOpenVsxScript();
 testDesktopFileAssociationsAndMimePackaging();
 console.log(
   "PASS: GitHub Composite & Marketplace Actions, MCP Registry manifests, Homebrew templates, desktop file associations & install-local.sh tests",
@@ -541,7 +543,15 @@ function testHomebrewTemplatesAndReleaseWorkflow() {
     assert.match(releaseYml, /sync-r2-releases:/);
     assert.match(releaseYml, /AWS_REQUEST_CHECKSUM_CALCULATION:\s+when_required/);
     assert.match(releaseYml, /releases\/latest\/version\.txt/);
-    assert.match(releaseYml, /publish-vscode-extensions:/);
+    assert.doesNotMatch(
+      releaseYml,
+      /^\s+publish-vscode-extensions:/m,
+      "VS Marketplace and Open VSX must be separate jobs so single-side failures can be re-run safely",
+    );
+    assert.match(releaseYml, /^\s+publish-vs-marketplace:/m);
+    assert.match(releaseYml, /^\s+publish-open-vsx:/m);
+    assert.match(releaseYml, /OVSX_TRUSTED_PUBLISHING/);
+    assert.match(releaseYml, /bash scripts\/publish-open-vsx\.sh/);
     assert.match(releaseYml, /id-token:\s+write/);
     assert.match(releaseYml, /--oidc/);
     assert.match(releaseYml, /update-homebrew-tap:[\s\S]*?needs:\s*\[publish-release,\s*sync-r2-releases\]/);
@@ -549,6 +559,238 @@ function testHomebrewTemplatesAndReleaseWorkflow() {
     assert.ok(
       releaseYml.includes("MARKETPLACE_ACTIONS_TOKEN"),
       "release.yml missing secret reference MARKETPLACE_ACTIONS_TOKEN",
+    );
+    try {
+      run("ruby", [
+        "--disable-gems",
+        "-ryaml",
+        "-e",
+        "YAML.load_file(ARGV[0])",
+        path.join(ROOT, ".github", "workflows", "release.yml"),
+      ]);
+    } catch (err) {
+      if (err.code !== "ENOENT") {
+        throw new Error(`release.yml YAML parse failed: ${err.stderr || err.message}`);
+      }
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function testPublishOpenVsxScript() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specdraw-ovsx-test-"));
+  try {
+    const vsixPath = path.join(tmpDir, "specdraw-1.2.0.vsix");
+    fs.writeFileSync(vsixPath, "dummy-vsix-payload");
+
+    const fakeCurl = path.join(tmpDir, "fake-curl.sh");
+    fs.writeFileSync(
+      fakeCurl,
+      `#!/usr/bin/env bash
+set -euo pipefail
+URL="\${@: -1}"
+if [[ "\${URL}" == *"/details" ]]; then
+  printf '%s' "\${FAKE_NS_CODE:-200}"
+  exit 0
+fi
+COUNT_FILE="\${FAKE_CURL_COUNT_FILE:-}"
+IDX=1
+if [[ -n "\${COUNT_FILE}" ]]; then
+  if [[ -f "\${COUNT_FILE}" ]]; then
+    IDX=$(( $(cat "\${COUNT_FILE}") + 1 ))
+  fi
+  echo "\${IDX}" > "\${COUNT_FILE}"
+fi
+if [[ "\${IDX}" -ge 2 && -n "\${FAKE_VER_CODE_AFTER:-}" ]]; then
+  printf '%s' "\${FAKE_VER_CODE_AFTER}"
+else
+  printf '%s' "\${FAKE_VER_CODE:-404}"
+fi
+`,
+      { mode: 0o755 },
+    );
+
+    const fakeOvsx = path.join(tmpDir, "fake-ovsx.sh");
+    fs.writeFileSync(
+      fakeOvsx,
+      `#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> "\${FAKE_OVSX_LOG}"
+COUNT=1
+if [[ -f "\${FAKE_OVSX_COUNT}" ]]; then
+  COUNT=$(( $(cat "\${FAKE_OVSX_COUNT}") + 1 ))
+fi
+echo "\${COUNT}" > "\${FAKE_OVSX_COUNT}"
+
+case "\${FAKE_OVSX_MODE}" in
+  succeed)
+    echo "Published specdraw.specdraw v1.2.0"
+    exit 0
+    ;;
+  transient-then-ok)
+    if [[ "\${COUNT}" -lt 3 ]]; then
+      echo "Could not check the size limit for specdraw.specdraw at https://open-vsx.org (Invalid access token.). Publishing anyway..."
+      echo "The server responded with status 503: Service Unavailable" >&2
+      exit 1
+    fi
+    echo "Published specdraw.specdraw v1.2.0"
+    exit 0
+    ;;
+  always-503)
+    echo "The server responded with status 503: Service Unavailable" >&2
+    exit 1
+    ;;
+  permanent-auth)
+    echo "Invalid access token." >&2
+    exit 1
+    ;;
+  *)
+    echo "Unknown mode" >&2
+    exit 9
+    ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+
+    const runCase = (name, extraEnv, extraArgs = []) => {
+      const caseDir = path.join(tmpDir, name);
+      fs.mkdirSync(caseDir, { recursive: true });
+      const ovsxLog = path.join(caseDir, "ovsx.log");
+      const ovsxCount = path.join(caseDir, "ovsx.count");
+      const curlCount = path.join(caseDir, "curl.count");
+      const env = {
+        ...process.env,
+        OVSX_PAT: "",
+        OVSX_TRUSTED_PUBLISHING: "",
+        OVSX_RETRY_BASE_SECONDS: "0",
+        OVSX_MAX_ATTEMPTS: "3",
+        OVSX_BIN: fakeOvsx,
+        CURL_BIN: fakeCurl,
+        FAKE_OVSX_LOG: ovsxLog,
+        FAKE_OVSX_COUNT: ovsxCount,
+        FAKE_CURL_COUNT_FILE: curlCount,
+        FAKE_VER_CODE: "404",
+        FAKE_VER_CODE_AFTER: "",
+        FAKE_NS_CODE: "200",
+        FAKE_OVSX_MODE: "succeed",
+        ...extraEnv,
+      };
+      const output = run(
+        "bash",
+        ["scripts/publish-open-vsx.sh", "--vsix", vsixPath, ...extraArgs],
+        { env },
+      );
+      const attempts = fs.existsSync(ovsxCount)
+        ? Number(fs.readFileSync(ovsxCount, "utf8").trim())
+        : 0;
+      const calls = fs.existsSync(ovsxLog)
+        ? fs.readFileSync(ovsxLog, "utf8").trim().split("\n").filter(Boolean)
+        : [];
+      return { output, attempts, calls };
+    };
+
+    // 1. Missing credentials skips cleanly without invoking ovsx.
+    const skipped = runCase("no-creds", {});
+    assert.match(skipped.output, /skipping Open VSX publish/);
+    assert.equal(skipped.attempts, 0);
+
+    // 2. Idempotent skip when version is already live on Open VSX (HTTP 200).
+    const alreadyLive = runCase("already-live", {
+      OVSX_PAT: "pat-live",
+      FAKE_VER_CODE: "200",
+    });
+    assert.match(alreadyLive.output, /already published on Open VSX/);
+    assert.equal(alreadyLive.attempts, 0);
+
+    // 3. Transient 503 (+ preflight Invalid access token warning) retries and succeeds on attempt 3.
+    const recovered = runCase("transient-ok", {
+      OVSX_PAT: "pat-retry",
+      FAKE_OVSX_MODE: "transient-then-ok",
+    });
+    assert.equal(recovered.attempts, 3);
+    assert.match(recovered.output, /retrying in 0s/);
+    assert.match(recovered.calls[0], /^publish .*specdraw-1\.2\.0\.vsix --pat pat-retry$/);
+
+    // 4. Exhausted transient 503 fails after exactly 3 attempts (negative check).
+    const exhaustedDir = path.join(tmpDir, "exhausted-503");
+    fs.mkdirSync(exhaustedDir, { recursive: true });
+    const exhaustedCount = path.join(exhaustedDir, "ovsx.count");
+    assert.throws(
+      () =>
+        run("bash", ["scripts/publish-open-vsx.sh", "--vsix", vsixPath, "--version", "v1.2.0"], {
+          env: {
+            ...process.env,
+            OVSX_PAT: "pat-503",
+            OVSX_TRUSTED_PUBLISHING: "",
+            OVSX_RETRY_BASE_SECONDS: "0",
+            OVSX_MAX_ATTEMPTS: "3",
+            OVSX_BIN: fakeOvsx,
+            CURL_BIN: fakeCurl,
+            FAKE_OVSX_LOG: path.join(exhaustedDir, "ovsx.log"),
+            FAKE_OVSX_COUNT: exhaustedCount,
+            FAKE_VER_CODE: "404",
+            FAKE_NS_CODE: "200",
+            FAKE_OVSX_MODE: "always-503",
+          },
+        }),
+    );
+    assert.equal(Number(fs.readFileSync(exhaustedCount, "utf8").trim()), 3);
+
+    // 5. Permanent auth error (no 5xx/429/network error) fails fast on attempt 1 without retrying.
+    const permDir = path.join(tmpDir, "perm-auth");
+    fs.mkdirSync(permDir, { recursive: true });
+    const permCount = path.join(permDir, "ovsx.count");
+    assert.throws(
+      () =>
+        run("bash", ["scripts/publish-open-vsx.sh", "--vsix", vsixPath], {
+          env: {
+            ...process.env,
+            OVSX_PAT: "bad-pat",
+            OVSX_TRUSTED_PUBLISHING: "",
+            OVSX_RETRY_BASE_SECONDS: "0",
+            OVSX_MAX_ATTEMPTS: "3",
+            OVSX_BIN: fakeOvsx,
+            CURL_BIN: fakeCurl,
+            FAKE_OVSX_LOG: path.join(permDir, "ovsx.log"),
+            FAKE_OVSX_COUNT: permCount,
+            FAKE_VER_CODE: "404",
+            FAKE_NS_CODE: "200",
+            FAKE_OVSX_MODE: "permanent-auth",
+          },
+        }),
+    );
+    assert.equal(Number(fs.readFileSync(permCount, "utf8").trim()), 1);
+
+    // 6. Upload landed server-side despite non-zero exit (post-check returns 200) -> succeeds in 1 attempt.
+    const landed = runCase("post-check-200", {
+      OVSX_PAT: "pat-landed",
+      FAKE_OVSX_MODE: "always-503",
+      FAKE_VER_CODE: "404",
+      FAKE_VER_CODE_AFTER: "200",
+    });
+    assert.equal(landed.attempts, 1);
+    assert.match(landed.output, /now visible on Open VSX/);
+
+    // 7. OIDC Trusted Publishing mode passes --trusted-publishing and skips create-namespace.
+    const oidc = runCase("oidc-mode", {
+      OVSX_TRUSTED_PUBLISHING: "true",
+      FAKE_NS_CODE: "404",
+    });
+    assert.equal(oidc.attempts, 1);
+    assert.equal(oidc.calls.length, 1);
+    assert.match(oidc.calls[0], /^publish .*specdraw-1\.2\.0\.vsix --trusted-publishing$/);
+
+    // 8. Missing .vsix file fails fast (negative check).
+    assert.throws(
+      () =>
+        run("bash", [
+          "scripts/publish-open-vsx.sh",
+          "--vsix",
+          path.join(tmpDir, "missing.vsix"),
+        ]),
+      /existing \.vsix file/,
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
