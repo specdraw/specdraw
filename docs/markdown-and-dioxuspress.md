@@ -119,3 +119,9 @@ jobs:
 ```
 
 `--check` never modifies files on disk; on failure it exits non-zero and prints a structured JSON report showing exact Markdown line numbers (`line`), `slug`, `stale_files`, or full `ValidationReport` diagnostics.
+
+---
+
+## 6. Cross-Product Ecosystem Workflows
+
+For full end-to-end verified recipes combining **SpecDraw** with **CodeCard** (dual-engine `.pptx` injection & split-screen explainer videos), **DataOmni** (read-only database DDL → zero-crossing ER & PR diff), and **DioxusPress** volume publishing, see [docs/ecosystem-integrations.md](ecosystem-integrations.md).

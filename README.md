@@ -224,6 +224,7 @@ Large-graph stress check (reusable A\* scratch + AABB label pre-filter): a 200-n
 - Academic Publishing & PR Visual Diff Guide: [docs/academic-export-guide.md](docs/academic-export-guide.md)
 - Distribution & Launch Runbook: [docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
 - Markdown (`specdraw md`) & DioxusPress Integration: [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
+- Zero-Backend Ecosystem Integrations (`CodeCard` · `DataOmni` · `DioxusPress`): [docs/ecosystem-integrations.md](docs/ecosystem-integrations.md)
 - VS Code / Cursor Extension Guide: [editors/vscode/README.md](editors/vscode/README.md)
 - Mermaid vs SpecDraw Showcase: [docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
 - Open-Core & Optional DSL Assessment: [docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md)

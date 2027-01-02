@@ -224,6 +224,7 @@ python3 -m http.server 8080 --directory playground
 - 学术出版（Typst / LaTeX）与 PR 视觉 Diff 指南：[docs/academic-export-guide.md](docs/academic-export-guide.md)
 - 发布平台配置与开源首发指南：[docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
 - Markdown (`specdraw md`) 与 DioxusPress 集成指南：[docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
+- 零后端生态联动实战指南（`CodeCard` · `DataOmni` · `DioxusPress`）：[docs/ecosystem-integrations.md](docs/ecosystem-integrations.md)
 - VS Code / Cursor 扩展说明：[editors/vscode/README.md](editors/vscode/README.md)
 - Mermaid vs SpecDraw 对比与迁移实战：[docs/showcase/mermaid-vs-specdraw.md](docs/showcase/mermaid-vs-specdraw.md)
 - Open-Core 与可选 DSL 评估：[docs/open-core-and-dsl-assessment.md](docs/open-core-and-dsl-assessment.md)
