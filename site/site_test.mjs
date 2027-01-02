@@ -78,6 +78,47 @@ function assertHeaderXLink(html, label) {
   assert.match(linkMatch[1], /<svg\b[^>]*aria-hidden="true"/, `Decorative X <svg> in ${label} must set aria-hidden="true"`);
 }
 
+function assertNoThirdPartyTrackers(html, label) {
+  const forbiddenTrackers = [
+    /googletagmanager\.com/i,
+    /google-analytics\.com/i,
+    /plausible\.io/i,
+    /posthog\.com/i,
+    /cdn\.segment\.com/i,
+    /mixpanel\.com/i,
+    /clarity\.ms/i,
+    /hotjar\.com/i,
+    /umami\.is/i,
+  ];
+  for (const re of forbiddenTrackers) {
+    assert.doesNotMatch(html, re, `Third-party tracker forbidden in ${label}: ${re}`);
+  }
+}
+
+function assertUniqueSectionLinkNames(sectionHtml, label) {
+  const links = [...sectionHtml.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)];
+  assert.ok(links.length > 0, `Expected hyperlinks inside ${label}`);
+  const seenByName = new Map();
+  for (const [, attrs, inner] of links) {
+    const hrefMatch = attrs.match(/\bhref="([^"]+)"/);
+    assert.ok(hrefMatch, `Anchor missing href in ${label}`);
+    const href = hrefMatch[1];
+    const ariaLabel = attrs.match(/\baria-label="([^"]+)"/)?.[1];
+    const accName = (ariaLabel || inner.replace(/<[^>]+>/g, ' '))
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+    assert.ok(accName.length > 0, `Anchor has empty accessible name in ${label}: ${href}`);
+    const prevHref = seenByName.get(accName);
+    if (prevHref && prevHref !== href) {
+      assert.fail(
+        `Duplicate accessible link name "${accName}" points to different hrefs in ${label}: ${prevHref} vs ${href}`,
+      );
+    }
+    seenByName.set(accName, href);
+  }
+}
+
 // 0. Reverse verification (red-path): confirm CSP, link, and checkout validators reject violations.
 {
   assert.throws(
@@ -129,6 +170,20 @@ function assertHeaderXLink(html, label) {
     /must share accessible name/,
     'Header X validator must reject icon-only X link missing aria-label',
   );
+  assert.throws(
+    () => assertNoThirdPartyTrackers('<script src="https://plausible.io/js/script.js"></script>', 'tracker-fixture'),
+    /Third-party tracker forbidden/,
+    'Tracker validator must reject third-party analytics scripts',
+  );
+  assert.throws(
+    () =>
+      assertUniqueSectionLinkNames(
+        '<a href="mailto:a@b.dev?subject=One">Email Inquiry</a><a href="mailto:a@b.dev?subject=Two">Email Inquiry</a>',
+        'duplicate-link-name-fixture',
+      ),
+    /Duplicate accessible link name/,
+    'Accessible link validator must reject identical link text pointing to different hrefs',
+  );
 }
 
 // 1. Verify site HTML/CSS/JS invariants (zero inline JS, zero unsafe-eval, accessible tabs, dark-mode-toggle, legal pages).
@@ -140,13 +195,34 @@ function assertHeaderXLink(html, label) {
   const js = fs.readFileSync(path.join(ROOT, 'site', 'landing.mjs'), 'utf8');
   const redirectJs = fs.readFileSync(path.join(ROOT, 'site', 'hash-redirect.js'), 'utf8');
 
-  // Strict CSP: zero inline <script> blocks across landing & legal pages.
+  // Strict CSP & zero-tracking invariants across landing & legal pages.
   assertNoInlineScripts(html, 'site/index.html');
   assertNoInlineScripts(termsHtml, 'site/terms.html');
   assertNoInlineScripts(privacyHtml, 'site/privacy.html');
+  assertNoThirdPartyTrackers(html, 'site/index.html');
+  assertNoThirdPartyTrackers(termsHtml, 'site/terms.html');
+  assertNoThirdPartyTrackers(privacyHtml, 'site/privacy.html');
   assert.ok(!js.includes('eval(') && !js.includes('new Function('), 'zero unsafe-eval in landing.mjs');
   assert.match(redirectJs, /#v=1&/, 'hash-redirect.js must preserve legacy #v=1& share links');
   assert.match(redirectJs, /\.\/playground\//, 'hash-redirect.js must forward to ./playground/');
+
+  // Zero-tracking Enterprise & Integrations intake section invariants.
+  const entSectionMatch = html.match(/<section id="enterprise"[\s\S]*?<\/section>/);
+  assert.ok(entSectionMatch, 'index.html must expose zero-tracking #enterprise intake section');
+  const entSection = entSectionMatch[0];
+  assert.doesNotMatch(entSection, /<form\b[^>]*action="http/i, '#enterprise must not post to external tracking backends');
+  assert.match(entSection, /Confluence Cloud Forge Macro/);
+  assert.match(entSection, /SpecDraw Slides/);
+  assert.match(entSection, /SpecDraw Cloud/);
+  assert.match(entSection, /Custom Brand Themes &amp; Private Icon Kits/);
+  assert.match(entSection, /template=integration_request\.yml/);
+  assert.match(entSection, /mailto:support@specdraw\.dev\?subject=/);
+  assert.match(entSection, /docs\/open-core-and-dsl-assessment\.md/);
+  assert.match(entSection, /docs\/ecosystem-integrations\.md/);
+  assertUniqueSectionLinkNames(entSection, 'site/index.html#enterprise');
+  assert.match(html, /href="#enterprise"/, 'index.html footer must link to #enterprise');
+  assert.match(css, /\.enterprise-card\s*\{[\s\S]*?grid-template-rows:\s*subgrid/, 'landing.css must align enterprise cards via subgrid');
+  assert.match(css, /\.visually-hidden:where\(:not\(:focus-within, :active\)\)/, 'landing.css must provide accessible visually-hidden utility');
 
   // Compliance invariants: support email, terms + 14-day refund policy, privacy policy, public USD pricing, EN/ZH support.
   assert.match(html, /href="#pricing"/, 'index.html must link to #pricing');
@@ -410,6 +486,27 @@ function assertHeaderXLink(html, label) {
   } catch (err) {
     if (err.code !== 'ENOENT') {
       throw new Error(`YAML parse failed for FUNDING.yml: ${err.stderr || err.message}`);
+    }
+  }
+
+  // Validate .github/ISSUE_TEMPLATE/integration_request.yml and config.yml YAML & required tracks.
+  const intakeTplPath = path.join(ROOT, '.github', 'ISSUE_TEMPLATE', 'integration_request.yml');
+  const intakeTpl = fs.readFileSync(intakeTplPath, 'utf8');
+  assert.match(intakeTpl, /labels:\s*\["integration-request"\]/);
+  assert.match(intakeTpl, /Confluence Cloud Forge Macro/);
+  assert.match(intakeTpl, /SpecDraw Slides/);
+  assert.match(intakeTpl, /SpecDraw Cloud/);
+  assert.match(intakeTpl, /Custom Brand Themes & Private SVG Icon Kits/);
+  const issueConfigPath = path.join(ROOT, '.github', 'ISSUE_TEMPLATE', 'config.yml');
+  const issueConfig = fs.readFileSync(issueConfigPath, 'utf8');
+  assert.match(issueConfig, /https:\/\/specdraw\.dev\/#enterprise/);
+  for (const ymlPath of [intakeTplPath, issueConfigPath]) {
+    try {
+      run('ruby', ['--disable-gems', '-ryaml', '-e', 'YAML.load_file(ARGV[0])', ymlPath]);
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        throw new Error(`YAML parse failed for ${ymlPath}: ${err.stderr || err.message}`);
+      }
     }
   }
 }
