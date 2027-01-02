@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { decodeShareHash } from '../playground/share.mjs';
+import { DIAGRAM_KINDS, TEMPLATE_CATALOG } from './templates-catalog.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
@@ -28,12 +31,15 @@ function assertNoInlineScripts(html, label) {
 }
 
 function assertRelativeAssetsExist(html, baseDir, label) {
-  const relRefs = [...html.matchAll(/(?:src|href)="(\.\/[^"?#]*)"/g)].map((m) => m[1]);
+  const relRefs = [...html.matchAll(/(?:src|href)="((?:\.\.?\/)+[^"?#]*)"/g)].map((m) => m[1]);
   for (const ref of relRefs) {
-    const clean = ref.replace(/^\.\//, '');
+    const clean = ref.split('#')[0].split('?')[0];
     if (!clean) continue;
-    const target = path.join(baseDir, clean);
-    assert.ok(fs.existsSync(target), `Broken relative asset reference in ${label}: ${ref}`);
+    const resolved = path.resolve(baseDir, clean);
+    const exists =
+      fs.existsSync(resolved) ||
+      (clean.endsWith('/') && fs.existsSync(path.join(resolved, 'index.html')));
+    assert.ok(exists, `Broken relative asset reference in ${label}: ${ref}`);
   }
   return relRefs;
 }
@@ -189,18 +195,26 @@ function assertHeaderXLink(html, label) {
   const enBlock = messagesMatch[1].match(/\n  en:\s*\{([\s\S]*?)\n  \},\n  zh:\s*\{/);
   const zhBlock = messagesMatch[1].match(/\n  zh:\s*\{([\s\S]*?)\n  \},/);
   assert.ok(enBlock && zhBlock, 'Could not locate EN/ZH blocks inside MESSAGES');
-  for (const [name, doc] of [
-    ['site/index.html', html],
-    ['site/terms.html', termsHtml],
-    ['site/privacy.html', privacyHtml],
-  ]) {
-    const keys = [...new Set([...doc.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]))];
+  function assertI18nKeysPresent(doc, name) {
+    const keys = [
+      ...new Set([
+        ...[...doc.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]),
+        ...[...doc.matchAll(/data-i18n-placeholder="([^"]+)"/g)].map((m) => m[1]),
+      ]),
+    ];
     assert.ok(keys.length > 0, `Expected data-i18n keys in ${name}`);
     for (const key of keys) {
       const keyRe = new RegExp(`\\b${key}\\s*:`);
       assert.match(enBlock[1], keyRe, `Missing EN i18n key '${key}' referenced by ${name}`);
       assert.match(zhBlock[1], keyRe, `Missing ZH i18n key '${key}' referenced by ${name}`);
     }
+  }
+  for (const [name, doc] of [
+    ['site/index.html', html],
+    ['site/terms.html', termsHtml],
+    ['site/privacy.html', privacyHtml],
+  ]) {
+    assertI18nKeysPresent(doc, name);
   }
 
   // Verify digital pack builder script syntax & existence.
@@ -294,6 +308,75 @@ function assertHeaderXLink(html, label) {
     assert.match(pgHtml, /<meta name="twitter:site" content="@specdraw"/);
     assertHeaderXLink(pgHtml, 'playground/index.html');
     assert.match(pgHtml, /<meta property="og:image" content="https:\/\/specdraw\.dev\/specdraw-og\.png"/);
+
+    // Templates SEO gallery (`/templates/` + 24 detail pages + sitemap.xml + robots.txt).
+    assert.ok(TEMPLATE_CATALOG.length >= 20 && TEMPLATE_CATALOG.length <= 30, `Expected 20-30 templates, got ${TEMPLATE_CATALOG.length}`);
+    for (const kind of DIAGRAM_KINDS) {
+      assert.ok(
+        TEMPLATE_CATALOG.some((t) => t.kind === kind.id),
+        `Template catalog must cover diagram kind '${kind.id}'`,
+      );
+    }
+
+    const tplDir = path.join(tmpSite, 'templates');
+    const tplIndexHtml = fs.readFileSync(path.join(tplDir, 'index.html'), 'utf8');
+    assertNoInlineScripts(tplIndexHtml, 'templates/index.html');
+    assertHeaderXLink(tplIndexHtml, 'templates/index.html');
+    assertRelativeAssetsExist(tplIndexHtml, tplDir, 'templates/index.html');
+    assert.match(tplIndexHtml, /<link rel="canonical" href="https:\/\/specdraw\.dev\/templates\/"/);
+    assert.match(tplIndexHtml, /id="tpl-search"/);
+    assert.match(tplIndexHtml, /data-tpl-filter="all"/);
+
+    const jsSrc = fs.readFileSync(path.join(ROOT, 'site', 'landing.mjs'), 'utf8');
+    const msgMatch = jsSrc.match(/const MESSAGES = \{([\s\S]*?)\n\};/);
+    const enDict = msgMatch[1].match(/\n  en:\s*\{([\s\S]*?)\n  \},\n  zh:\s*\{/)[1];
+    const zhDict = msgMatch[1].match(/\n  zh:\s*\{([\s\S]*?)\n  \},/)[1];
+    const checkDocI18n = (doc, label) => {
+      const keys = [
+        ...new Set([
+          ...[...doc.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]),
+          ...[...doc.matchAll(/data-i18n-placeholder="([^"]+)"/g)].map((m) => m[1]),
+        ]),
+      ];
+      for (const k of keys) {
+        const re = new RegExp(`\\b${k}\\s*:`);
+        assert.match(enDict, re, `Missing EN i18n key '${k}' in ${label}`);
+        assert.match(zhDict, re, `Missing ZH i18n key '${k}' in ${label}`);
+      }
+    };
+    checkDocI18n(tplIndexHtml, 'templates/index.html');
+
+    const sitemapXml = fs.readFileSync(path.join(tmpSite, 'sitemap.xml'), 'utf8');
+    const robotsTxt = fs.readFileSync(path.join(tmpSite, 'robots.txt'), 'utf8');
+    assert.match(robotsTxt, /Sitemap: https:\/\/specdraw\.dev\/sitemap\.xml/);
+    assert.ok(sitemapXml.includes('<loc>https://specdraw.dev/templates/</loc>'));
+
+    for (const entry of TEMPLATE_CATALOG) {
+      const slugDir = path.join(tplDir, entry.slug);
+      const detailHtml = fs.readFileSync(path.join(slugDir, 'index.html'), 'utf8');
+      const lightSvg = fs.readFileSync(path.join(slugDir, 'preview-light.svg'), 'utf8');
+      const darkSvg = fs.readFileSync(path.join(slugDir, 'preview-dark.svg'), 'utf8');
+      const yamlOut = fs.readFileSync(path.join(slugDir, 'template.specdraw.yaml'), 'utf8');
+
+      assertNoInlineScripts(detailHtml, `templates/${entry.slug}/index.html`);
+      assertHeaderXLink(detailHtml, `templates/${entry.slug}/index.html`);
+      assertRelativeAssetsExist(detailHtml, slugDir, `templates/${entry.slug}/index.html`);
+      checkDocI18n(detailHtml, `templates/${entry.slug}/index.html`);
+      assert.ok(detailHtml.includes(`https://specdraw.dev/templates/${entry.slug}/`), `Missing canonical URL for ${entry.slug}`);
+      assert.ok(sitemapXml.includes(`<loc>https://specdraw.dev/templates/${entry.slug}/</loc>`), `Missing sitemap entry for ${entry.slug}`);
+
+      assert.ok(lightSvg.startsWith('<svg '), `Invalid light SVG for ${entry.slug}`);
+      assert.ok(darkSvg.startsWith('<svg '), `Invalid dark SVG for ${entry.slug}`);
+      assert.ok(!lightSvg.includes('<foreignObject'), `Light SVG contains <foreignObject> for ${entry.slug}`);
+      assert.ok(!darkSvg.includes('<foreignObject'), `Dark SVG contains <foreignObject> for ${entry.slug}`);
+
+      // Verify pre-encoded Playground share link decodes losslessly back to exact YAML.
+      const playMatch = detailHtml.match(/href="\.\.\/\.\.\/playground\/(#v=1&[^"]+)"/);
+      assert.ok(playMatch, `Missing Playground share hash link for ${entry.slug}`);
+      const decoded = await decodeShareHash(playMatch[1].replace(/&amp;/g, '&'));
+      assert.equal(decoded.ok, true, `Playground hash failed decoding for ${entry.slug}: ${decoded.error}`);
+      assert.equal(decoded.source, yamlOut, `Decoded Playground source mismatch for ${entry.slug}`);
+    }
   } finally {
     fs.rmSync(tmpSite, { recursive: true, force: true });
   }

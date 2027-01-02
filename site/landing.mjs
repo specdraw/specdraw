@@ -83,6 +83,7 @@ const PACK_DETAILS = {
 const MESSAGES = {
   en: {
     navGallery: 'Gallery',
+    navTemplates: 'Templates',
     navCompare: 'Why SpecDraw',
     navAi: 'AI & Git Diff',
     navInstall: 'Install',
@@ -215,10 +216,30 @@ const MESSAGES = {
     footerTerms: 'Terms & Refunds',
     footerPrivacy: 'Privacy',
     backHome: '← Back to SpecDraw Home',
+    tplEyebrow: 'Free MIT Engineering Diagram Templates',
+    tplHeroTitle: '24 Production Engineering Diagram Templates — Ready for WASM Playground & Git.',
+    tplHeroLead:
+      'Every template below is strict-validated with 0 errors and 0 <foreignObject>, pre-rendered in Light and Dark pure SVG, and opens directly inside the zero-backend WASM Playground with one click.',
+    tplFilterAll: 'All (24)',
+    tplSearchLabel: 'Search templates',
+    tplSearchPlaceholder: 'Search K8s, RAG, OAuth2, ER, Saga, Gantt...',
+    tplDetailsBtn: 'Inspect & Copy YAML',
+    tplOpenPlayground: 'Open in Playground →',
+    tplCopyYaml: 'Copy .specdraw.yaml',
+    tplDownloadYaml: 'Download .yaml',
+    tplDownloadSvg: 'Download SVG',
+    tplBackAll: '← All 24 Templates',
+    tplRelatedTitle: 'Related Engineering Templates',
+    tplProTitle: 'Need 38+ Production Blueprints, 8 Brand Theme Kits & Editable .pptx Decks?',
+    tplProDesc:
+      'All core SpecDraw tools and these 24 starter templates are MIT free forever. Upgrade optionally to the one-time $19 Pro Template & Theme Pack for instant ZIP delivery.',
+    tplProCta: 'View Pro Pack ($19) →',
+    tplSourceLabel: 'Canonical Declarative Source (.specdraw.yaml)',
     langBtn: '中文',
   },
   zh: {
     navGallery: '9 大图种',
+    navTemplates: '模板库',
     navCompare: '对比 Mermaid',
     navAi: 'AI 与 Git Diff',
     navInstall: '安装下载',
@@ -349,6 +370,25 @@ const MESSAGES = {
     footerTerms: '服务条款与退款',
     footerPrivacy: '隐私政策',
     backHome: '← 返回 SpecDraw 首页',
+    tplEyebrow: '免费 MIT 工程架构模板库',
+    tplHeroTitle: '24 份生产级工程图模板 — 一键直达 WASM 演练场与 Git 工作流。',
+    tplHeroLead:
+      '以下全部 24 份模板均通过严格 0 错几何校验（零 <foreignObject>），内置预渲染明暗双主题纯 SVG，支持一键复制 .specdraw.yaml 或直接打开零后端 WASM 演练场在线修改。',
+    tplFilterAll: '全部 (24)',
+    tplSearchLabel: '搜索模板',
+    tplSearchPlaceholder: '搜索 K8s、RAG、OAuth2、ER、Saga、甘特图...',
+    tplDetailsBtn: '查看源码与详情',
+    tplOpenPlayground: '在演练场打开 →',
+    tplCopyYaml: '复制 .specdraw.yaml',
+    tplDownloadYaml: '下载 .yaml',
+    tplDownloadSvg: '下载 SVG',
+    tplBackAll: '← 返回全部 24 份模板',
+    tplRelatedTitle: '相关工程图模板',
+    tplProTitle: '需要 38+ 份生产级架构蓝图、8 套品牌主题包与可编辑 .pptx 演示集？',
+    tplProDesc:
+      'SpecDraw 核心工具与这 24 份模板永久 MIT 免费。如需更多行业生产级模板、品牌色板与可编辑幻灯片，可选购一次性买断 $19 专业模板全集。',
+    tplProCta: '查看专业模板全集 ($19) →',
+    tplSourceLabel: '声明式源码（.specdraw.yaml）',
     langBtn: 'EN',
   },
 };
@@ -378,8 +418,14 @@ function applyLocale() {
   for (const el of document.querySelectorAll('[data-i18n]')) {
     el.textContent = tr(el.dataset.i18n);
   }
+  for (const el of document.querySelectorAll('[data-i18n-placeholder]')) {
+    el.setAttribute('placeholder', tr(el.dataset.i18nPlaceholder));
+  }
   for (const block of document.querySelectorAll('[data-lang]')) {
     block.hidden = block.dataset.lang !== locale;
+  }
+  if (typeof updateTemplateFilterStatus === 'function') {
+    updateTemplateFilterStatus();
   }
   if (langBtn) {
     langBtn.textContent = tr('langBtn');
@@ -514,6 +560,64 @@ for (const btn of document.querySelectorAll('[data-copy-text]')) {
       showToast(tr('copyFailedToast'));
     }
   });
+}
+
+for (const btn of document.querySelectorAll('[data-copy-target]')) {
+  btn.addEventListener('click', async () => {
+    const targetId = btn.getAttribute('data-copy-target') || '';
+    const targetEl = targetId ? document.getElementById(targetId) : null;
+    const text = targetEl ? targetEl.textContent || '' : '';
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(tr('copiedToast'));
+    } catch {
+      showToast(tr('copyFailedToast'));
+    }
+  });
+}
+
+// Templates gallery client-side filter + keyword search (`/templates/`)
+let activeTemplateKind = 'all';
+const tplCards = Array.from(document.querySelectorAll('[data-tpl-card]'));
+const tplFilterBtns = Array.from(document.querySelectorAll('[data-tpl-filter]'));
+const tplSearchInput = document.getElementById('tpl-search');
+const tplCountStatus = document.getElementById('tpl-count-status');
+
+function updateTemplateFilterStatus() {
+  if (!tplCountStatus || tplCards.length === 0) return;
+  const visible = tplCards.filter((card) => !card.hidden).length;
+  tplCountStatus.textContent =
+    locale === 'zh'
+      ? `正在显示 ${visible} / ${tplCards.length} 份免费 MIT 工程模板`
+      : `Showing ${visible} of ${tplCards.length} free MIT engineering templates`;
+}
+
+function applyTemplateFilters() {
+  if (tplCards.length === 0) return;
+  const query = (tplSearchInput ? tplSearchInput.value : '').trim().toLowerCase();
+  for (const card of tplCards) {
+    const kind = card.getAttribute('data-tpl-kind') || '';
+    const hay = card.getAttribute('data-tpl-search') || '';
+    const matchesKind = activeTemplateKind === 'all' || kind === activeTemplateKind;
+    const matchesQuery = !query || hay.includes(query);
+    card.hidden = !(matchesKind && matchesQuery);
+  }
+  updateTemplateFilterStatus();
+}
+
+for (const btn of tplFilterBtns) {
+  btn.addEventListener('click', () => {
+    activeTemplateKind = btn.getAttribute('data-tpl-filter') || 'all';
+    for (const other of tplFilterBtns) {
+      other.setAttribute('aria-pressed', String(other === btn));
+    }
+    applyTemplateFilters();
+  });
+}
+
+if (tplSearchInput) {
+  tplSearchInput.addEventListener('input', applyTemplateFilters);
 }
 
 // Digital pack CTA wiring (live Creem Checkout URL when configured; native <dialog> manifest inspector otherwise)
