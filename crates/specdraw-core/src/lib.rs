@@ -85,6 +85,8 @@ pub(crate) mod routing;
 pub mod templates;
 pub mod text;
 pub mod theme;
+#[cfg(feature = "typst-wasm")]
+pub mod typst_wasm;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 

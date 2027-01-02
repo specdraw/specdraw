@@ -32,6 +32,7 @@ export-pdf = ["dep:resvg", "dep:svg2pdf"]
 export-pptx = ["dep:crc32fast", "dep:flate2", "dep:roxmltree"]
 schema = ["dep:schemars"]
 wasm = []
+typst-wasm = []
 
 [dependencies]
 cosmic-text.workspace = true

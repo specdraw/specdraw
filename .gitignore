@@ -14,3 +14,5 @@
 /editors/vscode/media/fonts/
 /editors/vscode/media/icon.png
 /editors/vscode/*.vsix
+/packages/typst/specdraw_typst.wasm
+/packages/typst/dist/
