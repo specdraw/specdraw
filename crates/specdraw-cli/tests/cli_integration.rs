@@ -1975,3 +1975,145 @@ stages:
 
   let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cli_check_rules_and_git_diff_rules_gate_red_to_green() {
+  let tmp = temp_dir("check-rules");
+  let repo = tmp.join("repo");
+  fs::create_dir_all(repo.join("docs")).expect("mkdir docs");
+  fs::create_dir_all(repo.join("infra")).expect("mkdir infra");
+
+  let run_git_ok = |args: &[&str]| {
+    let out = Command::new("git")
+      .arg("-C")
+      .arg(&repo)
+      .args(args)
+      .output()
+      .expect("run git");
+    assert!(
+      out.status.success(),
+      "git {:?} failed: {}",
+      args,
+      String::from_utf8_lossy(&out.stderr)
+    );
+  };
+  run_git_ok(&["init", "-b", "main"]);
+  run_git_ok(&["config", "user.email", "ci@specdraw.dev"]);
+  run_git_ok(&["config", "user.name", "SpecDraw CI"]);
+
+  // Repository specdraw.toml combining theme defaults + declarative architecture rules.
+  fs::write(
+    repo.join("specdraw.toml"),
+    r#"
+theme = "editorial-light"
+
+[rules]
+forbid_cycles = true
+max_fan_out = 3
+
+[[rules.forbid_edge]]
+id = "no-clients-to-data"
+from = "group:clients"
+to = "group:data"
+reason = "Clients must never bypass API layer to call Data directly"
+"#,
+  )
+  .expect("write specdraw.toml");
+
+  let clean_doc = r#"
+version: "1.0"
+meta:
+  slug: "app"
+  title: "Clean Layered App"
+diagram:
+  kind: "arch"
+  layers:
+    - id: "clients"
+      name: "Clients"
+      tone: "blue"
+      nodes: [{ id: "web", title: "Web UI" }]
+    - id: "api"
+      name: "API"
+      tone: "teal"
+      nodes: [{ id: "svc", title: "API Gateway" }]
+    - id: "data"
+      name: "Data"
+      tone: "purple"
+      nodes: [{ id: "pg", title: "PostgreSQL" }]
+  edges:
+    - { from: "web", to: "svc", kind: "main" }
+    - { from: "svc", to: "pg", kind: "main" }
+"#;
+  let arch_path = repo.join("docs/app.specdraw.yaml");
+  fs::write(&arch_path, clean_doc).expect("write clean arch");
+  let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+  let aws_tf = fs::read_to_string(manifest_dir.join("../../fixtures/terraform/aws-cloud-stack.tf"))
+    .expect("read aws tf");
+  let tf_path = repo.join("infra/main.tf");
+  fs::write(&tf_path, &aws_tf).expect("write tf");
+  run_git_ok(&["add", "."]);
+  run_git_ok(&["commit", "-m", "initial clean stack"]);
+
+  // 1. GREEN: auto-discovered specdraw.toml passes across both native IR and Terraform .tf.
+  let green_check = Command::new(BIN)
+    .args([
+      "check-rules",
+      &arch_path.display().to_string(),
+      &tf_path.display().to_string(),
+      "--json",
+    ])
+    .output()
+    .expect("run green check-rules");
+  assert!(
+    green_check.status.success(),
+    "clean check-rules failed: stdout={} stderr={}",
+    String::from_utf8_lossy(&green_check.stdout),
+    String::from_utf8_lossy(&green_check.stderr)
+  );
+  let green_json: Value = serde_json::from_slice(&green_check.stdout).expect("parse green json");
+  assert_eq!(green_json["ok"], true);
+  assert_eq!(green_json["total_files"], 2);
+  assert_eq!(green_json["files"][0]["source"], "specdraw");
+  assert_eq!(green_json["files"][1]["source"], "terraform");
+
+  // 2. RED: Add forbidden `web -> pg` edge and verify both `check-rules` AND `diff --git --fail-on-rule-violations` fail!
+  let bad_doc = format!("{clean_doc}    - {{ from: \"web\", to: \"pg\", kind: \"dashed\" }}\n");
+  fs::write(&arch_path, &bad_doc).expect("write bad arch");
+  run_git_ok(&["add", "."]);
+  run_git_ok(&["commit", "-m", "add forbidden client->db call"]);
+
+  let red_check = Command::new(BIN)
+    .args(["check-rules", &arch_path.display().to_string(), "--json"])
+    .output()
+    .expect("run red check-rules");
+  assert!(
+    !red_check.status.success(),
+    "violated check-rules must exit non-zero"
+  );
+  let red_json: Value = serde_json::from_slice(&red_check.stdout).expect("parse red json");
+  assert_eq!(red_json["ok"], false);
+  assert_eq!(red_json["report"]["error_count"], 1);
+  assert_eq!(red_json["report"]["violations"][0]["code"], "FORBID_EDGE");
+
+  let red_git_diff = Command::new(BIN)
+    .args([
+      "diff",
+      "--git",
+      "HEAD~1..HEAD",
+      "--repo",
+      &repo.display().to_string(),
+      "--fail-on-rule-violations",
+      "--json",
+    ])
+    .output()
+    .expect("run diff --git --fail-on-rule-violations");
+  assert!(
+    !red_git_diff.status.success(),
+    "diff --git --fail-on-rule-violations must exit non-zero on rule violation"
+  );
+  let diff_json: Value = serde_json::from_slice(&red_git_diff.stdout).expect("parse diff json");
+  assert_eq!(diff_json["has_rule_violations"], true);
+  assert_eq!(diff_json["total_rule_violations"], 1);
+
+  let _ = fs::remove_dir_all(&tmp);
+}

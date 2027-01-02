@@ -1,14 +1,15 @@
 //! Minimal zero-dependency stdio JSON-RPC 2.0 MCP Server (`specdraw mcp`).
 //!
-//! Exposes 7 tools reusing a single long-lived [`Engine`]:
+//! Exposes 9 tools reusing a single long-lived [`Engine`]:
 //! - `specdraw_schema`: export IR v1.0 JSON Schema (full document or specific diagram kind)
 //! - `specdraw_init`: generate a valid 0-lint starter `.specdraw.yaml` / `.specdraw.json`
-//! - `specdraw_import`: convert external syntax (e.g., Mermaid) into canonical IR + auto-lint
+//! - `specdraw_import`: convert external syntax (e.g., Mermaid, Terraform, GHA) into canonical IR + auto-lint
 //! - `specdraw_convert`: upgrade canonical IR diagrams (e.g., `flowchart` -> `arch`) + auto-lint
 //! - `specdraw_format`: canonicalize YAML/JSON IR formatting and optionally prune orphan overrides
 //! - `specdraw_diff`: compute semantic topology diff and optional three-tone highlighted SVG
+//! - `specdraw_check_rules`: evaluate declarative `specdraw.toml` architecture topology rules
 //! - `specdraw_validate`: parse, layout, A* route, and run all 8 deterministic geometric lint gates
-//! - `specdraw_render`: render SVG / PNG / PDF (inline SVG, files, and optional Base64 PNG preview)
+//! - `specdraw_render`: render SVG / PNG / PDF / PPTX (including progressive multi-slide decks & Base64 PNG preview)
 
 use std::fs;
 use std::io::{BufRead, Write};
@@ -20,13 +21,16 @@ use serde_json::{Value, json};
 use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::diagnostics::ValidationReport;
 use specdraw_core::diff::{augment_any_source_diff, diff_documents, render_diff_svg};
-use specdraw_core::import::{ImportOptions, ImportTargetKind, SourceFormat, import_any_source};
+use specdraw_core::import::{
+  ImportOptions, ImportTargetKind, SourceFormat, detect_source_format, import_any_source,
+};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema, fix_document,
   syntax_error_report as core_syntax_error_report, syntax_error_report_from_message,
 };
 use specdraw_core::progressive::{ProgressiveMode, ProgressiveOptions, ProgressiveStageSpec};
 use specdraw_core::render::{Engine, RenderTarget};
+use specdraw_core::rules::{RulesConfig, check_rules};
 
 use crate::templates::starter_content;
 use crate::{detect_is_json, resolve_theme_variants, validate_export_scale};
@@ -494,6 +498,51 @@ fn tool_definitions() -> Value {
         },
         "additionalProperties": false
       }
+    },
+    {
+      "name": "specdraw_check_rules",
+      "description": "Evaluate declarative architecture topology rules (`forbid_edge`, `allow_only_edges`, `forbid_cycles`, `require_group`, `max_fan_out`, `max_fan_in`) from `specdraw.toml` or inline `rules_toml` against a `.specdraw` IR document or any of the 11 external code/schema/infra import sources.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Local path to a `.specdraw.yaml`/`.specdraw.json` file or external source (`.tf`, `.github/workflows/*.yml`, `Cargo.toml`, `.sql`, `schema.prisma`, K8s, Compose, OpenAPI, `.proto`, `.graphql`, `.mmd`)."
+          },
+          "source": {
+            "type": "string",
+            "description": "Raw IR or external source text (alternative to `path` / `document`)."
+          },
+          "document": {
+            "type": "object",
+            "description": "Structured IR v1.0 Document JSON object."
+          },
+          "from": {
+            "type": "string",
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql", "terraform", "gha"],
+            "description": "Optional external source syntax (omit to auto-detect IR vs external source)."
+          },
+          "target_kind": {
+            "type": "string",
+            "enum": ["auto", "arch", "c4", "sequence", "er", "class"],
+            "default": "auto"
+          },
+          "rules_path": {
+            "type": "string",
+            "description": "Optional path to `specdraw.toml` or a standalone TOML rules file (otherwise discovered upward from `path`)."
+          },
+          "rules_toml": {
+            "type": "string",
+            "description": "Optional inline TOML string defining `[rules]` / `[[rules.*]]` blocks."
+          },
+          "strict": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, treat warning-severity rule violations as failures."
+          }
+        },
+        "additionalProperties": false
+      }
     }
   ])
 }
@@ -600,7 +649,131 @@ fn handle_tool_call(engine: &mut Engine, id: Value, params: &Value) -> JsonRpcRe
     "specdraw_convert" => handle_convert_tool(engine, id, &args),
     "specdraw_format" => handle_format_tool(id, &args),
     "specdraw_diff" => handle_diff_tool(engine, id, &args),
+    "specdraw_check_rules" => handle_check_rules_tool(id, &args),
     _ => err_resp(id, -32602, format!("Unknown tool: {name}")),
+  }
+}
+
+fn handle_check_rules_tool(id: Value, args: &Value) -> JsonRpcResponse {
+  let strict = args.get("strict").and_then(Value::as_bool).unwrap_or(false);
+  let from_fmt: Option<Option<SourceFormat>> = match args.get("from").and_then(Value::as_str) {
+    None => None,
+    Some(raw) => match SourceFormat::parse_selector(raw) {
+      Some(fmt) => Some(fmt),
+      None => {
+        return tool_error(
+          id,
+          format!(
+            "Unsupported `from` format '{raw}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, or gha."
+          ),
+        );
+      }
+    },
+  };
+  let target_kind = match args.get("target_kind").and_then(Value::as_str) {
+    None => ImportTargetKind::Auto,
+    Some(raw) => match ImportTargetKind::parse(raw) {
+      Some(tk) => tk,
+      None => {
+        return tool_error(
+          id,
+          format!(
+            "Unsupported `target_kind` '{raw}'; expected auto, arch, c4, sequence, er, or class."
+          ),
+        );
+      }
+    },
+  };
+
+  let (rules_cfg, rules_source) =
+    if let Some(inline) = args.get("rules_toml").and_then(Value::as_str) {
+      match RulesConfig::parse_toml(inline, "<inline>") {
+        Ok(cfg) => (cfg, "<inline>".to_owned()),
+        Err(e) => return tool_error(id, format!("Invalid `rules_toml`: {e}")),
+      }
+    } else if let Some(rp) = args.get("rules_path").and_then(Value::as_str) {
+      match RulesConfig::from_file(std::path::Path::new(rp)) {
+        Ok(loaded) => (loaded.rules, loaded.path.display().to_string()),
+        Err(e) => return tool_error(id, format!("Failed loading `rules_path`: {e}")),
+      }
+    } else {
+      let start = args
+        .get("path")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+      match RulesConfig::discover(&start) {
+        Ok(Some(loaded)) => (loaded.rules, loaded.path.display().to_string()),
+        Ok(None) => {
+          return tool_error(
+            id,
+            "No `specdraw.toml` found; provide `rules_toml` or `rules_path`.".into(),
+          );
+        }
+        Err(e) => return tool_error(id, e.to_string()),
+      }
+    };
+
+  let (doc, source_label) = if let Some(doc_val) = args.get("document") {
+    match serde_json::from_value::<Document>(doc_val.clone()) {
+      Ok(d) => (d, "specdraw".to_owned()),
+      Err(e) => return tool_error(id, format!("Invalid `document`: {e}")),
+    }
+  } else {
+    let (raw, path_hint) = if let Some(p) = args.get("path").and_then(Value::as_str) {
+      match fs::read_to_string(p) {
+        Ok(s) => (s, Some(p.to_owned())),
+        Err(e) => return tool_error(id, format!("Failed reading '{p}': {e}")),
+      }
+    } else if let Some(s) = args.get("source").and_then(Value::as_str) {
+      (s.to_owned(), None)
+    } else {
+      return tool_error(id, "Provide one of `path`, `source`, or `document`.".into());
+    };
+
+    if let Some(from) = from_fmt {
+      let opts = ImportOptions {
+        source_name: path_hint,
+        target_kind,
+        ..ImportOptions::default()
+      };
+      match import_any_source(&raw, from, &opts) {
+        Ok(imp) => (imp.document, imp.source_format.as_str().to_owned()),
+        Err(e) => return tool_error(id, e.to_string()),
+      }
+    } else if let Ok(d) = Document::parse(&raw) {
+      (d, "specdraw".to_owned())
+    } else if detect_source_format(&raw, path_hint.as_deref()).is_ok() {
+      let opts = ImportOptions {
+        source_name: path_hint,
+        target_kind,
+        ..ImportOptions::default()
+      };
+      match import_any_source(&raw, None, &opts) {
+        Ok(imp) => (imp.document, imp.source_format.as_str().to_owned()),
+        Err(e) => return tool_error(id, e.to_string()),
+      }
+    } else {
+      return tool_error(
+        id,
+        "Failed parsing input as SpecDraw IR or external source.".into(),
+      );
+    }
+  };
+
+  let report = check_rules(&doc, &rules_cfg);
+  let passed = report.passed(strict);
+  let payload = json!({
+    "ok": passed,
+    "strict": strict,
+    "source": source_label,
+    "rules_source": rules_source,
+    "text": report.format_text(),
+    "report": report,
+  });
+  match serde_json::to_string_pretty(&payload) {
+    Ok(text) => tool_text(id, text, !passed),
+    Err(e) => tool_error(id, e.to_string()),
   }
 }
 
@@ -1600,7 +1773,7 @@ mod tests {
 
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "specdraw");
     let tools = lines[1]["result"]["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 9);
 
     // Schema response contains properties.
     let schema_text = lines[2]["result"]["content"][0]["text"]
@@ -2390,5 +2563,93 @@ overrides:
     assert!(tmp.join("ai-plat.step-03.svg").exists());
 
     let _ = fs::remove_dir_all(&tmp);
+  }
+
+  #[test]
+  fn mcp_check_rules_evaluates_ir_and_external_sources_red_to_green() {
+    let rules_toml = r#"
+[rules]
+forbid_cycles = true
+
+[[rules.forbid_edge]]
+id = "no-edge-to-db"
+from = "group:clients"
+to = "group:data"
+"#;
+    let bad_doc = r#"
+version: "1.0"
+meta: { title: "Bad Layered" }
+diagram:
+  kind: "arch"
+  layers:
+    - id: "clients"
+      name: "Clients"
+      tone: "blue"
+      nodes: [{ id: "web", title: "Web" }]
+    - id: "data"
+      name: "Data"
+      tone: "purple"
+      nodes: [{ id: "pg", title: "PG" }]
+  edges:
+    - { from: "web", to: "pg" }
+"#;
+    let red_req = json!({
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "specdraw_check_rules",
+        "arguments": {
+          "source": bad_doc,
+          "rules_toml": rules_toml
+        }
+      }
+    });
+    let green_req = json!({
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/call",
+      "params": {
+        "name": "specdraw_check_rules",
+        "arguments": {
+          "source": include_str!("../../../fixtures/terraform/aws-cloud-stack.tf"),
+          "from": "terraform",
+          "rules_toml": "[rules]\nforbid_cycles = true\n"
+        }
+      }
+    });
+
+    let mut output = Vec::new();
+    serve_stdio(
+      Cursor::new(format!("{red_req}\n{green_req}\n")),
+      &mut output,
+    )
+    .expect("serve stdio");
+    let lines: Vec<Value> = String::from_utf8(output)
+      .expect("utf8")
+      .lines()
+      .map(|l| serde_json::from_str(l).expect("jsonrpc"))
+      .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["result"]["isError"], true);
+    assert_eq!(lines[1]["result"]["isError"], false);
+
+    let red_payload: Value = serde_json::from_str(
+      lines[0]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("red text"),
+    )
+    .expect("red json");
+    assert_eq!(red_payload["ok"], false);
+    assert_eq!(red_payload["report"]["error_count"], 1);
+
+    let green_payload: Value = serde_json::from_str(
+      lines[1]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("green text"),
+    )
+    .expect("green json");
+    assert_eq!(green_payload["ok"], true);
+    assert_eq!(green_payload["source"], "terraform");
   }
 }

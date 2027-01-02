@@ -23,6 +23,7 @@ use specdraw_core::import::{
 };
 use specdraw_core::ir::{Document, ThemePreset};
 use specdraw_core::render::Engine;
+use specdraw_core::rules::{RulesConfig, RulesReport, check_rules};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DiffOutputFormat {
@@ -52,6 +53,8 @@ pub(crate) struct GitDiffOptions {
   pub render_svg_file: Option<PathBuf>,
   pub render_svg_dir: Option<PathBuf>,
   pub theme: Option<ThemePreset>,
+  pub rules_config: Option<RulesConfig>,
+  pub strict_rules: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -71,13 +74,27 @@ pub(crate) struct GitFileDiffEntry {
   pub status: String,
   pub has_changes: bool,
   pub has_breaking: bool,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub has_rule_violations: bool,
+  #[serde(default, skip_serializing_if = "is_zero")]
+  pub rule_violation_count: usize,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub diff: Option<DiagramDiff>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub rules_report: Option<RulesReport>,
   pub summary_text: String,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub rendered_svg: Option<RenderedSvgMeta>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub note: Option<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+  !*b
+}
+
+fn is_zero(n: &usize) -> bool {
+  *n == 0
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -88,13 +105,16 @@ pub(crate) struct GitDiffReport {
   pub head_ref: String,
   pub has_changes: bool,
   pub has_breaking: bool,
+  pub has_rule_violations: bool,
   pub scanned_files: usize,
   pub changed_files: usize,
   pub breaking_files: usize,
+  pub rule_violation_files: usize,
   pub total_added: usize,
   pub total_modified: usize,
   pub total_removed: usize,
   pub total_breaking: usize,
+  pub total_rule_violations: usize,
   pub files: Vec<GitFileDiffEntry>,
 }
 
@@ -522,6 +542,22 @@ pub(crate) fn run_git_diff(
         let summary_text = diff.format_text();
         let has_changes = diff.has_changes;
         let has_breaking = diff.has_breaking;
+        let rules_report = opts
+          .rules_config
+          .as_ref()
+          .filter(|r| !r.is_empty())
+          .map(|r| check_rules(&new_doc, r));
+        let (has_rule_violations, rule_violation_count) = match &rules_report {
+          Some(rr) => (
+            !rr.passed(opts.strict_rules),
+            if opts.strict_rules {
+              rr.error_count + rr.warning_count
+            } else {
+              rr.error_count
+            },
+          ),
+          None => (false, 0),
+        };
         let idx = entries.len();
         entries.push(GitFileDiffEntry {
           path: item.path.clone(),
@@ -535,7 +571,10 @@ pub(crate) fn run_git_diff(
           },
           has_changes,
           has_breaking,
+          has_rule_violations,
+          rule_violation_count,
           diff: Some(diff.clone()),
+          rules_report,
           summary_text,
           rendered_svg: None,
           note: (!has_changes).then(|| {
@@ -553,6 +592,22 @@ pub(crate) fn run_git_diff(
         let diff = diff_added_document(&new_doc);
         let summary_text = diff.format_text();
         let has_changes = diff.has_changes;
+        let rules_report = opts
+          .rules_config
+          .as_ref()
+          .filter(|r| !r.is_empty())
+          .map(|r| check_rules(&new_doc, r));
+        let (has_rule_violations, rule_violation_count) = match &rules_report {
+          Some(rr) => (
+            !rr.passed(opts.strict_rules),
+            if opts.strict_rules {
+              rr.error_count + rr.warning_count
+            } else {
+              rr.error_count
+            },
+          ),
+          None => (false, 0),
+        };
         let idx = entries.len();
         entries.push(GitFileDiffEntry {
           path: item.path.clone(),
@@ -562,7 +617,10 @@ pub(crate) fn run_git_diff(
           status: "added_file".to_owned(),
           has_changes,
           has_breaking: false,
+          has_rule_violations,
+          rule_violation_count,
           diff: Some(diff.clone()),
+          rules_report,
           summary_text,
           rendered_svg: None,
           note: Some("New architecture source added in range.".to_owned()),
@@ -584,7 +642,10 @@ pub(crate) fn run_git_diff(
           status: "removed_file".to_owned(),
           has_changes: true,
           has_breaking: true,
+          has_rule_violations: false,
+          rule_violation_count: 0,
           diff: Some(diff),
+          rules_report: None,
           summary_text,
           rendered_svg: None,
           note: Some("Architecture source deleted in range [BREAKING].".to_owned()),
@@ -647,10 +708,12 @@ pub(crate) fn run_git_diff(
   let scanned_files = entries.len();
   let mut changed_files = 0usize;
   let mut breaking_files = 0usize;
+  let mut rule_violation_files = 0usize;
   let mut total_added = 0usize;
   let mut total_modified = 0usize;
   let mut total_removed = 0usize;
   let mut total_breaking = 0usize;
+  let mut total_rule_violations = 0usize;
 
   for entry in &entries {
     if entry.has_changes {
@@ -658,6 +721,10 @@ pub(crate) fn run_git_diff(
     }
     if entry.has_breaking {
       breaking_files += 1;
+    }
+    if entry.has_rule_violations {
+      rule_violation_files += 1;
+      total_rule_violations += entry.rule_violation_count;
     }
     if let Some(d) = &entry.diff {
       total_added += d.counts.total_added();
@@ -668,19 +735,22 @@ pub(crate) fn run_git_diff(
   }
 
   Ok(GitDiffReport {
-    ok: true,
+    ok: rule_violation_files == 0,
     range: opts.range.clone(),
     base_ref: resolved.base_label,
     head_ref: resolved.head_label,
     has_changes: changed_files > 0,
     has_breaking: breaking_files > 0,
+    has_rule_violations: rule_violation_files > 0,
     scanned_files,
     changed_files,
     breaking_files,
+    rule_violation_files,
     total_added,
     total_modified,
     total_removed,
     total_breaking,
+    total_rule_violations,
     files: entries,
   })
 }
@@ -711,7 +781,7 @@ impl GitDiffReport {
     );
 
     for entry in &self.files {
-      if !entry.has_changes {
+      if !entry.has_changes && !entry.has_rule_violations {
         continue;
       }
       let _ = writeln!(
@@ -719,7 +789,14 @@ impl GitDiffReport {
         "\n=== {} [{} | {}] ===",
         entry.path, entry.source_kind, entry.status
       );
-      out.push_str(&entry.summary_text);
+      if entry.has_changes {
+        out.push_str(&entry.summary_text);
+      }
+      if let Some(rr) = &entry.rules_report
+        && !rr.violations.is_empty()
+      {
+        out.push_str(&rr.format_text());
+      }
       if let Some(svg) = &entry.rendered_svg {
         let _ = writeln!(
           out,
@@ -737,7 +814,7 @@ impl GitDiffReport {
     let mut out = String::new();
     let _ = writeln!(out, "## SpecDraw Architecture Diff (`{}`)\n", self.range);
 
-    if !self.has_changes {
+    if !self.has_changes && !self.has_rule_violations {
       let _ = writeln!(
         out,
         "No semantic architecture changes detected across {} scanned file(s).",
@@ -751,6 +828,14 @@ impl GitDiffReport {
         out,
         "> [!WARNING]\n> **{} breaking architecture change(s)** detected across **{}** file(s) (removed services, tables, columns, endpoints, or public members).\n",
         self.total_breaking, self.breaking_files
+      );
+    }
+
+    if self.has_rule_violations {
+      let _ = writeln!(
+        out,
+        "> [!CAUTION]\n> **{} architecture rule violation(s)** detected across **{}** file(s).\n",
+        self.total_rule_violations, self.rule_violation_files
       );
     }
 
@@ -815,6 +900,12 @@ impl GitDiffReport {
       }
       let safe_summary = entry.summary_text.replace("```", "` ` `");
       let _ = writeln!(out, "```text\n{}\n```", safe_summary.trim_end());
+      if let Some(rr) = &entry.rules_report
+        && !rr.violations.is_empty()
+      {
+        let _ = writeln!(out, "\n**Architecture Rule Violations:**\n");
+        out.push_str(&rr.format_markdown());
+      }
       if let Some(svg) = &entry.rendered_svg {
         let _ = writeln!(
           out,
@@ -976,6 +1067,8 @@ mod tests {
         render_svg_file: None,
         render_svg_dir: None,
         theme: None,
+        rules_config: None,
+        strict_rules: false,
       },
       || Ok(Engine::bundled()),
     )
@@ -1044,6 +1137,8 @@ mod tests {
         render_svg_file: None,
         render_svg_dir: None,
         theme: None,
+        rules_config: None,
+        strict_rules: false,
       },
       || Ok(Engine::bundled()),
     )
@@ -1130,6 +1225,8 @@ mod tests {
         render_svg_file: None,
         render_svg_dir: Some(svg_dir.clone()),
         theme: Some(ThemePreset::EditorialLight),
+        rules_config: None,
+        strict_rules: false,
       },
       || Ok(Engine::bundled()),
     )
@@ -1171,6 +1268,8 @@ mod tests {
         render_svg_file: None,
         render_svg_dir: None,
         theme: None,
+        rules_config: None,
+        strict_rules: false,
       },
       || Ok(Engine::bundled()),
     )
@@ -1239,6 +1338,8 @@ mod tests {
         render_svg_file: None,
         render_svg_dir: None,
         theme: None,
+        rules_config: None,
+        strict_rules: false,
       },
       || Ok(Engine::bundled()),
     )
@@ -1257,6 +1358,132 @@ mod tests {
         .contains("gha.job.needs.security-audit")
     );
     assert!(report.files[0].summary_text.contains("gha.job.environment"));
+
+    let _ = fs::remove_dir_all(&repo);
+  }
+
+  #[test]
+  fn git_diff_evaluates_specdraw_toml_rules_red_to_green() {
+    let unique = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_nanos())
+      .unwrap_or(0);
+    let repo = std::env::temp_dir().join(format!("specdraw-git-rules-test-{unique}"));
+    let _ = fs::remove_dir_all(&repo);
+    fs::create_dir_all(repo.join("docs")).expect("create docs dir");
+
+    let run_ok = |args: &[&str]| {
+      let out = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(args)
+        .output()
+        .expect("run git");
+      assert!(
+        out.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+      );
+    };
+    run_ok(&["init", "-b", "main"]);
+    run_ok(&["config", "user.email", "ci@specdraw.dev"]);
+    run_ok(&["config", "user.name", "SpecDraw CI"]);
+
+    let clean_arch = r#"
+version: "1.0"
+meta:
+  slug: "layered-app"
+  title: "Layered App"
+diagram:
+  kind: "arch"
+  layers:
+    - id: "clients"
+      name: "Clients"
+      tone: "blue"
+      nodes: [{ id: "web", title: "Web SPA" }]
+    - id: "api"
+      name: "API"
+      tone: "teal"
+      nodes: [{ id: "svc", title: "Order Service" }]
+    - id: "data"
+      name: "Data"
+      tone: "purple"
+      nodes: [{ id: "pg", title: "PostgreSQL" }]
+  edges:
+    - { from: "web", to: "svc", kind: "main" }
+    - { from: "svc", to: "pg", kind: "main" }
+"#;
+    fs::write(repo.join("docs/arch.specdraw.yaml"), clean_arch).expect("write clean");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "clean architecture"]);
+
+    // Commit 2 (RED): Introduce forbidden direct bypass `web -> pg`.
+    let violated_arch =
+      format!("{clean_arch}    - {{ from: \"web\", to: \"pg\", kind: \"dashed\" }}\n");
+    fs::write(repo.join("docs/arch.specdraw.yaml"), &violated_arch).expect("write violated");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "bypass api to db"]);
+
+    let rules = RulesConfig::parse_toml(
+      r#"
+[rules]
+forbid_cycles = true
+
+[[rules.forbid_edge]]
+id = "no-client-db"
+from = "group:clients"
+to = "group:data"
+reason = "Clients must go through API layer"
+"#,
+      "specdraw.toml",
+    )
+    .expect("parse rules");
+
+    let red = run_git_diff(
+      &GitDiffOptions {
+        range: "HEAD~1..HEAD".to_owned(),
+        repo_dir: Some(repo.clone()),
+        path_filters: Vec::new(),
+        from_fmt: None,
+        target_kind: ImportTargetKind::Auto,
+        render_svg_file: None,
+        render_svg_dir: None,
+        theme: None,
+        rules_config: Some(rules.clone()),
+        strict_rules: false,
+      },
+      || Ok(Engine::bundled()),
+    )
+    .expect("run red git diff");
+    assert!(red.has_rule_violations);
+    assert_eq!(red.total_rule_violations, 1);
+    assert!(red.format_markdown().contains("[!CAUTION]"));
+    assert!(red.format_markdown().contains("no-client-db"));
+
+    // Commit 3 (GREEN): Remove bypass -> zero rule violations.
+    fs::write(repo.join("docs/arch.specdraw.yaml"), clean_arch).expect("restore clean");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "remove direct db bypass"]);
+
+    let green = run_git_diff(
+      &GitDiffOptions {
+        range: "HEAD~1..HEAD".to_owned(),
+        repo_dir: Some(repo.clone()),
+        path_filters: Vec::new(),
+        from_fmt: None,
+        target_kind: ImportTargetKind::Auto,
+        render_svg_file: None,
+        render_svg_dir: None,
+        theme: None,
+        rules_config: Some(rules),
+        strict_rules: false,
+      },
+      || Ok(Engine::bundled()),
+    )
+    .expect("run green git diff");
+    assert!(!green.has_rule_violations);
+    assert_eq!(green.total_rule_violations, 0);
 
     let _ = fs::remove_dir_all(&repo);
   }

@@ -83,6 +83,7 @@ pub mod lint;
 pub mod progressive;
 pub mod render;
 pub(crate) mod routing;
+pub mod rules;
 pub mod templates;
 pub mod text;
 pub mod theme;
