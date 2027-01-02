@@ -861,7 +861,8 @@ impl StudioCtx {
       | DroppedFileKind::Kubernetes
       | DroppedFileKind::Protobuf
       | DroppedFileKind::GraphQl
-      | DroppedFileKind::Terraform => {
+      | DroppedFileKind::Terraform
+      | DroppedFileKind::GitHubActions => {
         ctx.request_replace_action(PendingReplaceAction::ImportExternalPath(path));
       }
       DroppedFileKind::Unsupported => {

@@ -1384,9 +1384,11 @@ function importMermaidSource(
                 ? 'statusOpenApiImported'
                 : payload.source_format === 'terraform'
                   ? 'statusTerraformImported'
-                  : targetKind === 'arch'
-                    ? 'statusMermaidImportedArch'
-                    : 'statusMermaidImported';
+                  : payload.source_format === 'gha'
+                    ? 'statusGhaImported'
+                    : targetKind === 'arch'
+                      ? 'statusMermaidImportedArch'
+                      : 'statusMermaidImported';
     reportActionStatus(tr(statusKey), true);
     return true;
   }
@@ -1429,8 +1431,8 @@ async function loadLocalFile(file) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 5, closeDialog: false });
     } else if (
       !lower.includes('.specdraw') &&
-      (/^\s*(?:openapi|services|apiVersion)\s*:/m.test(text) ||
-        /^\s*\{\s*"(?:openapi|packages|apiVersion)"\s*:/.test(text))
+      (/^\s*(?:openapi|services|apiVersion|jobs)\s*:/m.test(text) ||
+        /^\s*\{\s*"(?:openapi|packages|apiVersion|jobs)"\s*:/.test(text))
     ) {
       importMermaidSource(text, { enhance: true, targetKind: 'auto', formatCode: 0, closeDialog: false });
     } else {
@@ -1519,6 +1521,7 @@ const sampleBindings = [
   ['mmd-sample-proto', 'proto'],
   ['mmd-sample-graphql', 'graphql'],
   ['mmd-sample-terraform', 'terraform'],
+  ['mmd-sample-gha', 'gha'],
   ['mmd-sample-cargo', 'cargo'],
   ['mmd-sample-openapi', 'openapi'],
 ];

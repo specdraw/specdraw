@@ -291,23 +291,23 @@ fn tool_definitions() -> Value {
     },
     {
       "name": "specdraw_import",
-      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, GraphQL SDL, or Terraform/OpenTofu `.tf`/`.tf.json` from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v1.0 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
+      "description": "Convert Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, GraphQL SDL, Terraform/OpenTofu `.tf`/`.tf.json`, or GitHub Actions workflow YAML from `path` or `source` (`from: \"auto\"` auto-detects format) into canonical IR v1.0 YAML/JSON and immediately run all deterministic geometric & semantic lint gates.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
-            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql", "terraform"],
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql", "terraform", "gha"],
             "default": "auto",
-            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, OpenAPI, Docker Compose, Prisma Schema, Kubernetes manifests, Protobuf `.proto`, GraphQL SDL, or Terraform/OpenTofu `.tf`/`.tf.json` from content & optional `path`)."
+            "description": "Source syntax (`auto` detects Mermaid, SQL DDL, Cargo, OpenAPI, Docker Compose, Prisma Schema, Kubernetes manifests, Protobuf `.proto`, GraphQL SDL, Terraform/OpenTofu `.tf`/`.tf.json`, or GitHub Actions workflows from content & optional `path`)."
           },
           "path": {
             "type": "string",
-            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, OpenAPI YAML/JSON, docker-compose.yml / compose.yaml, schema.prisma, Kubernetes manifest YAML/JSON, .proto, .graphql/.gql, or .tf/.tofu/.tf.json; alternative to `source`)."
+            "description": "Local path to an importable file (.mmd, .sql, Cargo.toml, cargo metadata JSON, OpenAPI YAML/JSON, docker-compose.yml / compose.yaml, schema.prisma, Kubernetes manifest YAML/JSON, .proto, .graphql/.gql, .tf/.tofu/.tf.json, or .github/workflows/*.yml; alternative to `source`)."
           },
           "source": {
             "type": "string",
-            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, GraphQL SDL, or Terraform/OpenTofu HCL2/JSON)."
+            "description": "Raw source text (Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, GraphQL SDL, Terraform/OpenTofu HCL2/JSON, or GitHub Actions workflow YAML)."
           },
           "format": {
             "type": "string",
@@ -439,7 +439,7 @@ fn tool_definitions() -> Value {
           },
           "from": {
             "type": "string",
-            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql", "terraform"],
+            "enum": ["auto", "mermaid", "sql", "cargo", "openapi", "compose", "prisma", "k8s", "proto", "graphql", "terraform", "gha"],
             "description": "Optional external source format; when omitted, inputs are parsed directly as SpecDraw IR."
           },
           "target_kind": {
@@ -579,7 +579,7 @@ fn handle_diff_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcResp
         return tool_error(
           id,
           format!(
-            "Unsupported `from` format '{raw}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, or terraform"
+            "Unsupported `from` format '{raw}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, or gha"
           ),
         );
       }
@@ -703,7 +703,7 @@ fn handle_import_tool(engine: &mut Engine, id: Value, args: &Value) -> JsonRpcRe
     return tool_error(
       id,
       format!(
-        "Unsupported import source '{from_raw}'; expected 'auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', 'k8s', 'proto', 'graphql', or 'terraform'."
+        "Unsupported import source '{from_raw}'; expected 'auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', 'k8s', 'proto', 'graphql', 'terraform', or 'gha'."
       ),
     );
   };

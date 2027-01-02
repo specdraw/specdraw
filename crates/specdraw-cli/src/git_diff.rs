@@ -18,8 +18,8 @@ use specdraw_core::diff::{
   render_diff_svg,
 };
 use specdraw_core::import::{
-  ImportOptions, ImportTargetKind, SourceFormat, import_any_source, looks_like_k8s_manifest,
-  looks_like_terraform,
+  ImportOptions, ImportTargetKind, SourceFormat, import_any_source, looks_like_gha_workflow,
+  looks_like_k8s_manifest, looks_like_terraform,
 };
 use specdraw_core::ir::{Document, ThemePreset};
 use specdraw_core::render::Engine;
@@ -362,6 +362,12 @@ fn detect_source_kind(
   if let Some(fmt) = explicit_from {
     return Some(SourceKind::External(fmt));
   }
+  if (lower.starts_with(".github/workflows/") || lower.contains("/.github/workflows/"))
+    && (lower.ends_with(".yml") || lower.ends_with(".yaml"))
+  {
+    return looks_like_gha_workflow(sample_content)
+      .then_some(SourceKind::External(Some(SourceFormat::GitHubActions)));
+  }
   if is_ignored_external_dir(&lower) {
     return None;
   }
@@ -401,6 +407,9 @@ fn detect_source_kind(
   if lower.ends_with(".yaml") || lower.ends_with(".yml") || lower.ends_with(".json") {
     if looks_like_k8s_manifest(sample_content) {
       return Some(SourceKind::External(Some(SourceFormat::Kubernetes)));
+    }
+    if looks_like_gha_workflow(sample_content) {
+      return Some(SourceKind::External(Some(SourceFormat::GitHubActions)));
     }
     let name_hint = file_name.contains("openapi") || file_name.contains("swagger");
     if (name_hint || looks_like_openapi(sample_content)) && looks_like_openapi(sample_content) {
@@ -895,7 +904,15 @@ mod tests {
       Some(SourceKind::External(Some(SourceFormat::Terraform)))
     );
     assert_eq!(
-      detect_source_kind(".github/workflows/ci.yml", "name: CI\non: push", None),
+      detect_source_kind(
+        ".github/workflows/ci.yml",
+        "name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n",
+        None
+      ),
+      Some(SourceKind::External(Some(SourceFormat::GitHubActions)))
+    );
+    assert_eq!(
+      detect_source_kind(".github/dependabot.yml", "version: 2\nupdates: []", None),
       None
     );
     assert_eq!(detect_source_kind("README.md", "# Hello", None), None);
@@ -1163,6 +1180,83 @@ mod tests {
       !green_report.has_breaking,
       "hardening SG must NOT be breaking: {green_report:?}"
     );
+
+    let _ = fs::remove_dir_all(&repo);
+  }
+
+  #[test]
+  fn git_diff_detects_gha_dropped_needs_gate_and_environment_as_breaking() {
+    let unique = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|d| d.as_nanos())
+      .unwrap_or(0);
+    let repo = std::env::temp_dir().join(format!("specdraw-git-gha-test-{unique}"));
+    let _ = fs::remove_dir_all(&repo);
+    fs::create_dir_all(repo.join(".github/workflows")).expect("create workflows dir");
+
+    let run_ok = |args: &[&str]| {
+      let out = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(args)
+        .output()
+        .expect("run git");
+      assert!(
+        out.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+      );
+    };
+    run_ok(&["init", "-b", "main"]);
+    run_ok(&["config", "user.email", "ci@specdraw.dev"]);
+    run_ok(&["config", "user.name", "SpecDraw CI"]);
+
+    let base_yml = include_str!("../../../fixtures/gha/ci-cd-release.yml");
+    fs::write(repo.join(".github/workflows/release.yml"), base_yml).expect("write base gha");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "init workflow"]);
+
+    // Commit 2 (RED): Drop security-audit from build-artifacts `needs:` and remove staging environment.
+    let breaking_yml = base_yml
+      .replace(
+        "needs: [lint, test-matrix, security-audit]",
+        "needs: [lint, test-matrix]",
+      )
+      .replace("    environment: staging\n", "");
+    fs::write(repo.join(".github/workflows/release.yml"), &breaking_yml)
+      .expect("write breaking gha");
+    run_ok(&["add", "."]);
+    run_ok(&["commit", "-m", "relax ci gates"]);
+
+    let report = run_git_diff(
+      &GitDiffOptions {
+        range: "HEAD~1..HEAD".to_owned(),
+        repo_dir: Some(repo.clone()),
+        path_filters: Vec::new(),
+        from_fmt: None,
+        target_kind: ImportTargetKind::Auto,
+        render_svg_file: None,
+        render_svg_dir: None,
+        theme: None,
+      },
+      || Ok(Engine::bundled()),
+    )
+    .expect("run gha git diff");
+
+    assert!(report.has_changes);
+    assert!(
+      report.has_breaking,
+      "expected breaking gha diff: {report:?}"
+    );
+    assert_eq!(report.files.len(), 1);
+    assert_eq!(report.files[0].source_kind, "gha");
+    assert!(
+      report.files[0]
+        .summary_text
+        .contains("gha.job.needs.security-audit")
+    );
+    assert!(report.files[0].summary_text.contains("gha.job.environment"));
 
     let _ = fs::remove_dir_all(&repo);
   }

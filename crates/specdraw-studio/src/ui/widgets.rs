@@ -1129,7 +1129,8 @@ fn load_initial_file_workspace(path: &Path) -> Option<StudioWorkspace> {
     | DroppedFileKind::Kubernetes
     | DroppedFileKind::Protobuf
     | DroppedFileKind::GraphQl
-    | DroppedFileKind::Terraform => StudioWorkspace::from_external_file(path).ok(),
+    | DroppedFileKind::Terraform
+    | DroppedFileKind::GitHubActions => StudioWorkspace::from_external_file(path).ok(),
     DroppedFileKind::Unsupported => None,
   }
 }

@@ -942,6 +942,8 @@ pub fn augment_any_source_diff(
   }
   if source_format == SourceFormat::Terraform {
     augment_terraform_source_diff(old_raw, new_raw, diff);
+  } else if source_format == SourceFormat::GitHubActions {
+    augment_gha_source_diff(old_raw, new_raw, diff);
   }
 }
 
@@ -1115,6 +1117,73 @@ fn is_sensitive_public_port_rule(rule_key: &str) -> bool {
   port_part
     .parse::<u16>()
     .is_ok_and(|p| SENSITIVE.contains(&p))
+}
+
+fn augment_gha_source_diff(old_raw: &str, new_raw: &str, diff: &mut DiagramDiff) {
+  let Ok(old_wf) = crate::import::gha::extract_gha_contracts(old_raw) else {
+    return;
+  };
+  let Ok(new_wf) = crate::import::gha::extract_gha_contracts(new_raw) else {
+    return;
+  };
+
+  let mut any_changed = false;
+
+  // 1. Removed workflow triggers (`on:` events) are breaking.
+  let mut trigger_changes = Vec::new();
+  for ev in &old_wf.triggers {
+    if !new_wf.triggers.contains(ev) {
+      trigger_changes.push(FieldChange {
+        field: format!("gha.trigger.{ev}"),
+        before: Some(ev.clone()),
+        after: None,
+        breaking: true,
+      });
+    }
+  }
+  if !trigger_changes.is_empty() {
+    any_changed = true;
+    upsert_node_field_changes(diff, "trigger", "Workflow Triggers", trigger_changes);
+  }
+
+  // 2. Removed `needs:` safety gates or dropped `environment:` approval protection on existing jobs.
+  for (node_id, old_job) in &old_wf.jobs {
+    let Some(new_job) = new_wf.jobs.get(node_id) else {
+      continue;
+    };
+    let mut extra_changes = Vec::new();
+
+    for req_need in &old_job.needs {
+      if !new_job.needs.contains(req_need) {
+        extra_changes.push(FieldChange {
+          field: format!("gha.job.needs.{req_need}"),
+          before: Some(req_need.clone()),
+          after: None,
+          breaking: true,
+        });
+      }
+    }
+
+    if let Some(old_env) = &old_job.environment
+      && new_job.environment.as_deref() != Some(old_env.as_str())
+    {
+      extra_changes.push(FieldChange {
+        field: "gha.job.environment".to_owned(),
+        before: Some(old_env.clone()),
+        after: new_job.environment.clone(),
+        breaking: new_job.environment.is_none(),
+      });
+    }
+
+    if !extra_changes.is_empty() {
+      any_changed = true;
+      upsert_node_field_changes(diff, node_id, &new_job.label, extra_changes);
+    }
+  }
+
+  if any_changed {
+    recompute_diff_summary(diff);
+  }
 }
 
 fn augment_openapi_source_diff(old_raw: &str, new_raw: &str, diff: &mut DiagramDiff) {

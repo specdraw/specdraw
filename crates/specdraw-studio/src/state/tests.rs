@@ -2984,6 +2984,27 @@ fn s30_1_studio_imports_terraform_hcl_into_strict_arch_and_c4_with_undo() {
 }
 
 #[test]
+fn s30_2_studio_imports_gha_workflow_into_zero_crossing_flowchart_with_undo() {
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+  let gha = include_str!("../../../../fixtures/gha/ci-cd-release.yml");
+  let (fmt, warns) = ws
+    .import_external_source(
+      gha,
+      None,
+      Some(".github/workflows/release.yml".to_owned()),
+      true,
+      specdraw_core::import::ImportTargetKind::Auto,
+    )
+    .expect("import gha in studio");
+  assert_eq!(fmt, specdraw_core::import::SourceFormat::GitHubActions);
+  assert_eq!(warns, 0);
+  assert_eq!(ws.doc.kind(), DiagramKind::Flowchart);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
+  assert!(ws.undo().expect("undo gha").is_some());
+  assert_eq!(ws.doc.kind(), DiagramKind::Arch);
+}
+
+#[test]
 fn s18_1_studio_sets_and_undoes_tech_icons_across_arch_flow_c4() {
   // 1. Arch node icon + undo
   let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");

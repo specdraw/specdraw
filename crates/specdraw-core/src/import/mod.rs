@@ -18,6 +18,7 @@
 
 pub(crate) mod cargo;
 pub(crate) mod compose;
+pub(crate) mod gha;
 pub(crate) mod graphql;
 pub(crate) mod k8s;
 pub(crate) mod mermaid;
@@ -37,6 +38,7 @@ use crate::ir::{DiagramKind, Document, ThemePreset};
 
 pub use cargo::import_cargo;
 pub use compose::import_compose;
+pub use gha::{import_gha, looks_like_gha_workflow};
 pub use graphql::import_graphql;
 pub use k8s::{import_k8s, looks_like_k8s_manifest};
 pub use mermaid::{
@@ -87,9 +89,9 @@ pub enum ImportError {
 fn format_unrecognized_error(hint: Option<&str>) -> String {
   match hint {
     Some(detail) => format!(
-      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform` explicitly"
+      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha` explicitly"
     ),
-    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, GraphQL SDL, or Terraform/OpenTofu `.tf`/`.tf.json` (pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform` explicitly)".to_owned(),
+    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, GraphQL SDL, Terraform/OpenTofu `.tf`/`.tf.json`, or GitHub Actions workflow YAML (pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha` explicitly)".to_owned(),
   }
 }
 
@@ -333,6 +335,8 @@ pub enum SourceFormat {
   #[serde(rename = "graphql")]
   GraphQl,
   Terraform,
+  #[serde(rename = "gha")]
+  GitHubActions,
 }
 
 impl SourceFormat {
@@ -348,6 +352,7 @@ impl SourceFormat {
     Self::Protobuf,
     Self::GraphQl,
     Self::Terraform,
+    Self::GitHubActions,
   ];
 
   /// Canonical lowercase CLI/MCP identifier.
@@ -364,6 +369,7 @@ impl SourceFormat {
       Self::Protobuf => "proto",
       Self::GraphQl => "graphql",
       Self::Terraform => "terraform",
+      Self::GitHubActions => "gha",
     }
   }
 
@@ -381,6 +387,7 @@ impl SourceFormat {
       Self::Protobuf => "Protobuf",
       Self::GraphQl => "GraphQL SDL",
       Self::Terraform => "Terraform",
+      Self::GitHubActions => "GitHub Actions",
     }
   }
 
@@ -392,6 +399,7 @@ impl SourceFormat {
     }
     match raw.trim().to_ascii_lowercase().as_str() {
       "terraform" | "tf" | "hcl" | "opentofu" | "tofu" => Some(Self::Terraform),
+      "gha" | "github-actions" | "github_actions" | "workflow" => Some(Self::GitHubActions),
       _ => None,
     }
   }
@@ -486,12 +494,20 @@ pub fn detect_source_format(
     return Ok(SourceFormat::Terraform);
   }
 
+  // GitHub Actions workflow YAML/JSON signature.
+  if gha::looks_like_gha_workflow(trimmed) {
+    return Ok(SourceFormat::GitHubActions);
+  }
+
   // Unambiguous filename/extension fallback.
   if let Some(legacy) = detect_from_unambiguous_filename(source_name) {
     return Ok(SourceFormat::from(legacy));
   }
   if is_terraform_filename(source_name) {
     return Ok(SourceFormat::Terraform);
+  }
+  if is_gha_workflow_filename(source_name) {
+    return Ok(SourceFormat::GitHubActions);
   }
 
   Err(ImportError::UnrecognizedFormat { hint: None })
@@ -511,6 +527,7 @@ pub fn import_any_source(
 
   match resolved {
     SourceFormat::Terraform => terraform::import_terraform(input, options),
+    SourceFormat::GitHubActions => gha::import_gha(input, options),
     other => {
       let legacy = ImportSourceFormat::try_from(other).map_err(|f| {
         ImportError::UnsupportedDiagram(format!("unsupported source format '{}'", f.as_str()))
@@ -531,6 +548,17 @@ fn is_terraform_filename(source_name: Option<&str>) -> bool {
   };
   let lower = raw.to_ascii_lowercase();
   lower.ends_with(".tf") || lower.ends_with(".tofu") || lower.ends_with(".tf.json")
+}
+
+fn is_gha_workflow_filename(source_name: Option<&str>) -> bool {
+  let Some(raw) = source_name
+    .map(str::trim)
+    .filter(|s| !s.is_empty() && *s != "-")
+  else {
+    return false;
+  };
+  let norm = raw.replace('\\', "/").to_ascii_lowercase();
+  norm.contains(".github/workflows/") && (norm.ends_with(".yml") || norm.ends_with(".yaml"))
 }
 
 /// Deterministically detects the source format of `input` using strong content signatures

@@ -282,18 +282,18 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform] [--to auto|arch|c4|sequence|er|class] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
+          "Usage: specdraw import <INPUT|-> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha] [--to auto|arch|c4|sequence|er|class] [--format yaml|json] [--out PATH] [--title TITLE] [--slug SLUG] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--enhance] [--as-arch] [--json] [--strict|--no-strict]"
         );
         return Ok(ExitCode::SUCCESS);
       }
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
-          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform)",
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, gha)",
         )?;
         from_fmt = SourceFormat::parse_selector(val).ok_or_else(|| {
           format!(
-            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, or terraform"
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, or gha"
           )
         })?;
       }
@@ -1751,7 +1751,7 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform] [--to auto|arch|c4|sequence|er|class] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
+          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha] [--to auto|arch|c4|sequence|er|class] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1794,11 +1794,11 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
-          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform)",
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, gha)",
         )?;
         let parsed = SourceFormat::parse_selector(val).ok_or_else(|| {
           format!(
-            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, or terraform"
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, or gha"
           )
         })?;
         from_fmt = Some(parsed);

@@ -34,6 +34,8 @@ pub enum DroppedFileKind {
   GraphQl,
   /// Terraform / OpenTofu configuration (`.tf` / `.tofu` / `.tf.json`) routed through the Terraform importer.
   Terraform,
+  /// GitHub Actions workflow (`.github/workflows/*.yml`) routed through the GHA importer.
+  GitHubActions,
   /// Any other extension not directly supported for drop-open.
   Unsupported,
 }
@@ -53,6 +55,7 @@ impl DroppedFileKind {
       Self::Protobuf => Some(CoreSourceFormat::Protobuf),
       Self::GraphQl => Some(CoreSourceFormat::GraphQl),
       Self::Terraform => Some(CoreSourceFormat::Terraform),
+      Self::GitHubActions => Some(CoreSourceFormat::GitHubActions),
       Self::IrDocument | Self::Unsupported => None,
     }
   }
@@ -123,6 +126,7 @@ pub fn classify_dropped_file_with_content(path: &Path, content: &str) -> Dropped
     Ok(CoreSourceFormat::Protobuf) => DroppedFileKind::Protobuf,
     Ok(CoreSourceFormat::GraphQl) => DroppedFileKind::GraphQl,
     Ok(CoreSourceFormat::Terraform) => DroppedFileKind::Terraform,
+    Ok(CoreSourceFormat::GitHubActions) => DroppedFileKind::GitHubActions,
     Ok(CoreSourceFormat::Cargo) => DroppedFileKind::Cargo,
     Ok(CoreSourceFormat::Sql) => DroppedFileKind::Sql,
     Ok(CoreSourceFormat::Mermaid) => DroppedFileKind::Mermaid,
@@ -395,6 +399,13 @@ mod tests {
     assert_eq!(
       classify_dropped_file(Path::new("/tmp/infra.tf.json")),
       DroppedFileKind::Terraform
+    );
+    assert_eq!(
+      classify_dropped_file_with_content(
+        Path::new("/tmp/.github/workflows/ci.yml"),
+        "name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n"
+      ),
+      DroppedFileKind::GitHubActions
     );
     assert_eq!(
       classify_dropped_file_with_content(
