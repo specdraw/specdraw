@@ -16,3 +16,8 @@
 /editors/vscode/*.vsix
 /packages/typst/specdraw_typst.wasm
 /packages/typst/dist/
+/editors/obsidian/main.js
+/editors/obsidian/specdraw_core.wasm
+/editors/obsidian/fonts/
+/editors/obsidian/dist/
+/editors/obsidian/node_modules/

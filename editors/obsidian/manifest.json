@@ -1,0 +1,11 @@
+{
+  "id": "specdraw",
+  "name": "SpecDraw",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "Render declarative SpecDraw architecture, UML, ER, C4, Gantt, and flowchart diagrams offline with Pure-Rust WebAssembly, auto light/dark theming, and editable PPTX export.",
+  "author": "SpecDraw Contributors",
+  "authorUrl": "https://specdraw.dev",
+  "fundingUrl": "https://specdraw.dev/#pricing",
+  "isDesktopOnly": false
+}
