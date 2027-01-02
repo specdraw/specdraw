@@ -1,5 +1,5 @@
 name: Setup SpecDraw CLI
-description: Install prebuilt single-binary SpecDraw CLI from GitHub Releases with SHA-256 verification and add it to PATH.
+description: Install prebuilt single-binary SpecDraw CLI (R2 mirror + GitHub fallback) with SHA-256 verification.
 
 branding:
   icon: layers
@@ -7,7 +7,7 @@ branding:
 
 inputs:
   version:
-    description: Release tag to install (e.g. v0.11.2, 0.11.2, or latest).
+    description: Release tag to install (e.g. v1.2.0, 1.2.0, or latest).
     required: false
     default: latest
   install-dir:

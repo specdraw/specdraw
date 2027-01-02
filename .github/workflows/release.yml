@@ -644,8 +644,8 @@ jobs:
 
           echo "Synced ${TAG_NAME} release mirror to ${R2_PUBLIC_BASE_URL}/releases/${TAG_NAME}/"
 
-  publish-vscode-extensions:
-    name: Publish VS Code Extension (Marketplace & Open VSX)
+  publish-vs-marketplace:
+    name: Publish VS Code Extension (Visual Studio Marketplace)
     needs: [publish-release, build-vscode-vsix]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -682,22 +682,39 @@ jobs:
             echo "::notice::Neither VSCE_PAT nor Trusted Publishing is configured — skipping Visual Studio Marketplace publish."
           fi
 
-      - name: Publish to Open VSX Registry (secret-gated)
+  publish-open-vsx:
+    name: Publish VS Code Extension (Open VSX Registry)
+    needs: [publish-release, build-vscode-vsix]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Download packaged .vsix
+        uses: actions/download-artifact@v8
+        with:
+          name: vscode-extension
+          path: dist
+
+      - name: Publish to Open VSX Registry (PAT or OIDC, idempotent + 5xx retry)
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          OVSX_TRUSTED_PUBLISHING: ${{ vars.OVSX_TRUSTED_PUBLISHING || '' }}
+          TAG_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ -z "${OVSX_PAT}" ]]; then
-            echo "::notice::OVSX_PAT secret is not configured — skipping Open VSX publish."
-            exit 0
-          fi
           VSIX="$(ls dist/specdraw-*.vsix | head -n 1)"
           test -f "${VSIX}"
-          NS_STATUS="$(curl -s -o /dev/null -w "%{http_code}" https://open-vsx.org/api/specdraw/details || echo "000")"
-          if [[ "${NS_STATUS}" == "404" ]]; then
-            npx --yes ovsx create-namespace specdraw --pat "${OVSX_PAT}" || true
-          fi
-          npx --yes ovsx publish "${VSIX}" --pat "${OVSX_PAT}"
+          bash scripts/publish-open-vsx.sh --vsix "${VSIX}" --version "${TAG_NAME#v}"
 
   update-homebrew-tap:
     name: Render & Sync Homebrew Tap (Formula + Cask)
@@ -766,3 +783,66 @@ jobs:
           git add Formula/specdraw.rb Casks/specdraw.rb
           git commit -m "chore: update specdraw formula and cask for ${TAG_NAME}"
           git push origin HEAD
+
+  sync-marketplace-actions:
+    name: Render & Sync Standalone GitHub Marketplace Actions
+    needs: [publish-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Render and verify standalone Marketplace Action bundles
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG_NAME#v}"
+          node scripts/render-marketplace-actions.mjs --version "${VERSION}" --out-dir dist/marketplace-actions
+          node scripts/test_actions_and_install.mjs
+
+      - name: Upload standalone Marketplace Action bundles
+        uses: actions/upload-artifact@v7
+        with:
+          name: marketplace-actions
+          path: dist/marketplace-actions
+
+      - name: Push standalone Action repositories & major tag (secret-gated)
+        env:
+          MARKETPLACE_ACTIONS_TOKEN: ${{ secrets.MARKETPLACE_ACTIONS_TOKEN }}
+          ACTION_ORG: ${{ vars.MARKETPLACE_ACTIONS_ORG || 'specdraw' }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MARKETPLACE_ACTIONS_TOKEN}" ]]; then
+            echo "::notice::MARKETPLACE_ACTIONS_TOKEN secret is not configured — skipping sync to standalone Marketplace Action repos."
+            exit 0
+          fi
+          MAJOR_TAG="${TAG_NAME%%.*}"
+          for REPO in pr-diff-action md-check-action setup-specdraw; do
+            WORKDIR="sync-${REPO}"
+            rm -rf "${WORKDIR}"
+            git clone "https://x-access-token:${MARKETPLACE_ACTIONS_TOKEN}@github.com/${ACTION_ORG}/${REPO}.git" "${WORKDIR}"
+            find "${WORKDIR}" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+            cp -R "dist/marketplace-actions/${REPO}/." "${WORKDIR}/"
+            (
+              cd "${WORKDIR}"
+              git config user.name "specdraw-release-bot"
+              git config user.email "release-bot@specdraw.dev"
+              git add -A
+              if ! git diff --cached --quiet; then
+                git commit -m "chore: sync ${REPO} for ${TAG_NAME}"
+                git push origin HEAD
+              fi
+              git tag -f "${TAG_NAME}" -m "Release ${TAG_NAME}"
+              git tag -f "${MAJOR_TAG}" -m "Update ${MAJOR_TAG} to ${TAG_NAME}"
+              git push origin "refs/tags/${TAG_NAME}" --force
+              git push origin "refs/tags/${MAJOR_TAG}" --force
+            )
+          done

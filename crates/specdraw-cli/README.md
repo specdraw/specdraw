@@ -114,6 +114,9 @@ Exposed MCP tools (9 tools, supporting token-saving local `path` inputs in addit
 
 Pair with the open-source Agent Skill at [github.com/specdraw/specdraw/tree/main/skills/specdraw](https://github.com/specdraw/specdraw/tree/main/skills/specdraw).
 
+- Official MCP Registry: `mcp-name: io.github.specdraw/specdraw`
+- Homepage & WASM Playground: [specdraw.dev](https://specdraw.dev)
+
 ## License
 
 Released under the [MIT License](LICENSE). Bundled fonts (`Inter`, `JetBrains Mono`, `Noto Sans SC` subset) are distributed under SIL OFL 1.1 (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

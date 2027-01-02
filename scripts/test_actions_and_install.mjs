@@ -21,6 +21,7 @@ function testShellSyntax() {
   run("bash", ["-n", "scripts/install-local.sh"]);
   run("bash", ["-n", "scripts/package-studio-macos.sh"]);
   run("bash", ["-n", "scripts/package-studio-linux.sh"]);
+  run("bash", ["-n", "scripts/publish-open-vsx.sh"]);
   run("sh", ["-n", "scripts/install.sh"]);
 }
 
@@ -75,7 +76,31 @@ function testActionManifests() {
     const content = fs.readFileSync(abs, "utf8");
 
     assert.match(content, /^name:\s+\S+/m, `${action.rel} missing name`);
-    assert.match(content, /^description:\s+\S+/m, `${action.rel} missing description`);
+    const descMatch = content.match(/^description:\s+(.+)$/m);
+    assert.ok(descMatch, `${action.rel} missing description`);
+    const descText = descMatch[1].trim().replace(/^['"]|['"]$/g, "");
+    assert.ok(
+      descText.length > 0 && descText.length < 125,
+      `${action.rel} description must be < 125 chars for GitHub Marketplace (got ${descText.length})`,
+    );
+    const brandIcon = content.match(/^  icon:\s+(\S+)\s*$/m);
+    const brandColor = content.match(/^  color:\s+(\S+)\s*$/m);
+    assert.ok(brandIcon, `${action.rel} missing branding.icon`);
+    assert.ok(
+      brandColor &&
+        [
+          "white",
+          "black",
+          "yellow",
+          "blue",
+          "green",
+          "orange",
+          "red",
+          "purple",
+          "gray-dark",
+        ].includes(brandColor[1]),
+      `${action.rel} branding.color must be a valid GitHub Marketplace color`,
+    );
     assert.match(content, /^\s+using:\s+composite\s*$/m, `${action.rel} must use composite`);
 
     for (const input of action.requiredInputs) {
@@ -362,11 +387,16 @@ function testInstallLocalMcpRegistration() {
 
 testShellSyntax();
 testActionManifests();
+testStandaloneMarketplaceActions();
+testMcpRegistryAndDirectoryManifests();
 testInstallShDryRunMatrix();
 testInstallLocalMcpRegistration();
 testHomebrewTemplatesAndReleaseWorkflow();
+testPublishOpenVsxScript();
 testDesktopFileAssociationsAndMimePackaging();
-console.log("PASS: GitHub Composite Actions, Homebrew templates, desktop file associations & install-local.sh tests");
+console.log(
+  "PASS: GitHub Composite & Marketplace Actions, MCP Registry manifests, Homebrew templates, desktop file associations & install-local.sh tests",
+);
 
 function testHomebrewTemplatesAndReleaseWorkflow() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specdraw-homebrew-test-"));
@@ -513,10 +543,255 @@ function testHomebrewTemplatesAndReleaseWorkflow() {
     assert.match(releaseYml, /sync-r2-releases:/);
     assert.match(releaseYml, /AWS_REQUEST_CHECKSUM_CALCULATION:\s+when_required/);
     assert.match(releaseYml, /releases\/latest\/version\.txt/);
-    assert.match(releaseYml, /publish-vscode-extensions:/);
+    assert.doesNotMatch(
+      releaseYml,
+      /^\s+publish-vscode-extensions:/m,
+      "VS Marketplace and Open VSX must be separate jobs so single-side failures can be re-run safely",
+    );
+    assert.match(releaseYml, /^\s+publish-vs-marketplace:/m);
+    assert.match(releaseYml, /^\s+publish-open-vsx:/m);
+    assert.match(releaseYml, /OVSX_TRUSTED_PUBLISHING/);
+    assert.match(releaseYml, /bash scripts\/publish-open-vsx\.sh/);
     assert.match(releaseYml, /id-token:\s+write/);
     assert.match(releaseYml, /--oidc/);
     assert.match(releaseYml, /update-homebrew-tap:[\s\S]*?needs:\s*\[publish-release,\s*sync-r2-releases\]/);
+    assert.match(releaseYml, /sync-marketplace-actions:/);
+    assert.ok(
+      releaseYml.includes("MARKETPLACE_ACTIONS_TOKEN"),
+      "release.yml missing secret reference MARKETPLACE_ACTIONS_TOKEN",
+    );
+    try {
+      run("ruby", [
+        "--disable-gems",
+        "-ryaml",
+        "-e",
+        "YAML.load_file(ARGV[0])",
+        path.join(ROOT, ".github", "workflows", "release.yml"),
+      ]);
+    } catch (err) {
+      if (err.code !== "ENOENT") {
+        throw new Error(`release.yml YAML parse failed: ${err.stderr || err.message}`);
+      }
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function testPublishOpenVsxScript() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specdraw-ovsx-test-"));
+  try {
+    const vsixPath = path.join(tmpDir, "specdraw-1.2.0.vsix");
+    fs.writeFileSync(vsixPath, "dummy-vsix-payload");
+
+    const fakeCurl = path.join(tmpDir, "fake-curl.sh");
+    fs.writeFileSync(
+      fakeCurl,
+      `#!/usr/bin/env bash
+set -euo pipefail
+URL="\${@: -1}"
+if [[ "\${URL}" == *"/details" ]]; then
+  printf '%s' "\${FAKE_NS_CODE:-200}"
+  exit 0
+fi
+COUNT_FILE="\${FAKE_CURL_COUNT_FILE:-}"
+IDX=1
+if [[ -n "\${COUNT_FILE}" ]]; then
+  if [[ -f "\${COUNT_FILE}" ]]; then
+    IDX=$(( $(cat "\${COUNT_FILE}") + 1 ))
+  fi
+  echo "\${IDX}" > "\${COUNT_FILE}"
+fi
+if [[ "\${IDX}" -ge 2 && -n "\${FAKE_VER_CODE_AFTER:-}" ]]; then
+  printf '%s' "\${FAKE_VER_CODE_AFTER}"
+else
+  printf '%s' "\${FAKE_VER_CODE:-404}"
+fi
+`,
+      { mode: 0o755 },
+    );
+
+    const fakeOvsx = path.join(tmpDir, "fake-ovsx.sh");
+    fs.writeFileSync(
+      fakeOvsx,
+      `#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> "\${FAKE_OVSX_LOG}"
+COUNT=1
+if [[ -f "\${FAKE_OVSX_COUNT}" ]]; then
+  COUNT=$(( $(cat "\${FAKE_OVSX_COUNT}") + 1 ))
+fi
+echo "\${COUNT}" > "\${FAKE_OVSX_COUNT}"
+
+case "\${FAKE_OVSX_MODE}" in
+  succeed)
+    echo "Published specdraw.specdraw v1.2.0"
+    exit 0
+    ;;
+  transient-then-ok)
+    if [[ "\${COUNT}" -lt 3 ]]; then
+      echo "Could not check the size limit for specdraw.specdraw at https://open-vsx.org (Invalid access token.). Publishing anyway..."
+      echo "The server responded with status 503: Service Unavailable" >&2
+      exit 1
+    fi
+    echo "Published specdraw.specdraw v1.2.0"
+    exit 0
+    ;;
+  always-503)
+    echo "The server responded with status 503: Service Unavailable" >&2
+    exit 1
+    ;;
+  permanent-auth)
+    echo "Invalid access token." >&2
+    exit 1
+    ;;
+  *)
+    echo "Unknown mode" >&2
+    exit 9
+    ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+
+    const runCase = (name, extraEnv, extraArgs = []) => {
+      const caseDir = path.join(tmpDir, name);
+      fs.mkdirSync(caseDir, { recursive: true });
+      const ovsxLog = path.join(caseDir, "ovsx.log");
+      const ovsxCount = path.join(caseDir, "ovsx.count");
+      const curlCount = path.join(caseDir, "curl.count");
+      const env = {
+        ...process.env,
+        OVSX_PAT: "",
+        OVSX_TRUSTED_PUBLISHING: "",
+        OVSX_RETRY_BASE_SECONDS: "0",
+        OVSX_MAX_ATTEMPTS: "3",
+        OVSX_BIN: fakeOvsx,
+        CURL_BIN: fakeCurl,
+        FAKE_OVSX_LOG: ovsxLog,
+        FAKE_OVSX_COUNT: ovsxCount,
+        FAKE_CURL_COUNT_FILE: curlCount,
+        FAKE_VER_CODE: "404",
+        FAKE_VER_CODE_AFTER: "",
+        FAKE_NS_CODE: "200",
+        FAKE_OVSX_MODE: "succeed",
+        ...extraEnv,
+      };
+      const output = run(
+        "bash",
+        ["scripts/publish-open-vsx.sh", "--vsix", vsixPath, ...extraArgs],
+        { env },
+      );
+      const attempts = fs.existsSync(ovsxCount)
+        ? Number(fs.readFileSync(ovsxCount, "utf8").trim())
+        : 0;
+      const calls = fs.existsSync(ovsxLog)
+        ? fs.readFileSync(ovsxLog, "utf8").trim().split("\n").filter(Boolean)
+        : [];
+      return { output, attempts, calls };
+    };
+
+    // 1. Missing credentials skips cleanly without invoking ovsx.
+    const skipped = runCase("no-creds", {});
+    assert.match(skipped.output, /skipping Open VSX publish/);
+    assert.equal(skipped.attempts, 0);
+
+    // 2. Idempotent skip when version is already live on Open VSX (HTTP 200).
+    const alreadyLive = runCase("already-live", {
+      OVSX_PAT: "pat-live",
+      FAKE_VER_CODE: "200",
+    });
+    assert.match(alreadyLive.output, /already published on Open VSX/);
+    assert.equal(alreadyLive.attempts, 0);
+
+    // 3. Transient 503 (+ preflight Invalid access token warning) retries and succeeds on attempt 3.
+    const recovered = runCase("transient-ok", {
+      OVSX_PAT: "pat-retry",
+      FAKE_OVSX_MODE: "transient-then-ok",
+    });
+    assert.equal(recovered.attempts, 3);
+    assert.match(recovered.output, /retrying in 0s/);
+    assert.match(recovered.calls[0], /^publish .*specdraw-1\.2\.0\.vsix --pat pat-retry$/);
+
+    // 4. Exhausted transient 503 fails after exactly 3 attempts (negative check).
+    const exhaustedDir = path.join(tmpDir, "exhausted-503");
+    fs.mkdirSync(exhaustedDir, { recursive: true });
+    const exhaustedCount = path.join(exhaustedDir, "ovsx.count");
+    assert.throws(
+      () =>
+        run("bash", ["scripts/publish-open-vsx.sh", "--vsix", vsixPath, "--version", "v1.2.0"], {
+          env: {
+            ...process.env,
+            OVSX_PAT: "pat-503",
+            OVSX_TRUSTED_PUBLISHING: "",
+            OVSX_RETRY_BASE_SECONDS: "0",
+            OVSX_MAX_ATTEMPTS: "3",
+            OVSX_BIN: fakeOvsx,
+            CURL_BIN: fakeCurl,
+            FAKE_OVSX_LOG: path.join(exhaustedDir, "ovsx.log"),
+            FAKE_OVSX_COUNT: exhaustedCount,
+            FAKE_VER_CODE: "404",
+            FAKE_NS_CODE: "200",
+            FAKE_OVSX_MODE: "always-503",
+          },
+        }),
+    );
+    assert.equal(Number(fs.readFileSync(exhaustedCount, "utf8").trim()), 3);
+
+    // 5. Permanent auth error (no 5xx/429/network error) fails fast on attempt 1 without retrying.
+    const permDir = path.join(tmpDir, "perm-auth");
+    fs.mkdirSync(permDir, { recursive: true });
+    const permCount = path.join(permDir, "ovsx.count");
+    assert.throws(
+      () =>
+        run("bash", ["scripts/publish-open-vsx.sh", "--vsix", vsixPath], {
+          env: {
+            ...process.env,
+            OVSX_PAT: "bad-pat",
+            OVSX_TRUSTED_PUBLISHING: "",
+            OVSX_RETRY_BASE_SECONDS: "0",
+            OVSX_MAX_ATTEMPTS: "3",
+            OVSX_BIN: fakeOvsx,
+            CURL_BIN: fakeCurl,
+            FAKE_OVSX_LOG: path.join(permDir, "ovsx.log"),
+            FAKE_OVSX_COUNT: permCount,
+            FAKE_VER_CODE: "404",
+            FAKE_NS_CODE: "200",
+            FAKE_OVSX_MODE: "permanent-auth",
+          },
+        }),
+    );
+    assert.equal(Number(fs.readFileSync(permCount, "utf8").trim()), 1);
+
+    // 6. Upload landed server-side despite non-zero exit (post-check returns 200) -> succeeds in 1 attempt.
+    const landed = runCase("post-check-200", {
+      OVSX_PAT: "pat-landed",
+      FAKE_OVSX_MODE: "always-503",
+      FAKE_VER_CODE: "404",
+      FAKE_VER_CODE_AFTER: "200",
+    });
+    assert.equal(landed.attempts, 1);
+    assert.match(landed.output, /now visible on Open VSX/);
+
+    // 7. OIDC Trusted Publishing mode passes --trusted-publishing and skips create-namespace.
+    const oidc = runCase("oidc-mode", {
+      OVSX_TRUSTED_PUBLISHING: "true",
+      FAKE_NS_CODE: "404",
+    });
+    assert.equal(oidc.attempts, 1);
+    assert.equal(oidc.calls.length, 1);
+    assert.match(oidc.calls[0], /^publish .*specdraw-1\.2\.0\.vsix --trusted-publishing$/);
+
+    // 8. Missing .vsix file fails fast (negative check).
+    assert.throws(
+      () =>
+        run("bash", [
+          "scripts/publish-open-vsx.sh",
+          "--vsix",
+          path.join(tmpDir, "missing.vsix"),
+        ]),
+      /existing \.vsix file/,
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -648,5 +923,199 @@ function testDesktopFileAssociationsAndMimePackaging() {
     assert.match(installLocal, /application\/x-specdraw/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function testStandaloneMarketplaceActions() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specdraw-marketplace-test-"));
+  try {
+    const outDir = path.join(tmpDir, "actions");
+    run("node", [
+      "scripts/render-marketplace-actions.mjs",
+      "--version",
+      "1.2.0",
+      "--out-dir",
+      outDir,
+    ]);
+
+    for (const repoDir of ["pr-diff-action", "md-check-action", "setup-specdraw"]) {
+      const rootDir = path.join(outDir, repoDir);
+      const manifestPath = path.join(rootDir, "action.yml");
+      const shPath = path.join(rootDir, "scripts", "install.sh");
+      const ps1Path = path.join(rootDir, "scripts", "install.ps1");
+      const readmePath = path.join(rootDir, "README.md");
+
+      for (const reqFile of [
+        manifestPath,
+        shPath,
+        ps1Path,
+        readmePath,
+        path.join(rootDir, "LICENSE"),
+        path.join(rootDir, "THIRD_PARTY_NOTICES.md"),
+      ]) {
+        assert.ok(fs.existsSync(reqFile), `missing required standalone file ${reqFile}`);
+      }
+      assert.equal(
+        fs.existsSync(path.join(rootDir, ".github")),
+        false,
+        `${repoDir} must not ship .github/workflows in standalone Marketplace repo`,
+      );
+
+      const manifest = fs.readFileSync(manifestPath, "utf8");
+      assert.doesNotMatch(
+        manifest,
+        /\.\.\/\.\.\/\.\.\/scripts/,
+        `${repoDir}/action.yml leaked monorepo-relative Unix script path`,
+      );
+      assert.doesNotMatch(
+        manifest,
+        /\.\.\\\.\.\\\.\.\\scripts/,
+        `${repoDir}/action.yml leaked monorepo-relative Windows script path`,
+      );
+      assert.match(manifest, /"\$\{ACTION_PATH\}\/scripts\/install\.sh"/);
+      assert.match(manifest, /Join-Path \$env:ACTION_PATH 'scripts\\install\.ps1'/);
+
+      // Security invariant preserved after path rewrite.
+      for (const match of manifest.matchAll(/run:\s*\|\n((?: {8,}.*\n|\n)*)/g)) {
+        assert.doesNotMatch(match[1], /\$\{\{\s*inputs\./);
+      }
+
+      // Bundled install.sh runs cleanly right out of the standalone action root.
+      const dryRun = run("sh", [shPath, "--version", "v1.2.0", "--dry-run"], {
+        cwd: rootDir,
+        env: {
+          ...process.env,
+          SPECDRAW_TEST_OS: "Linux",
+          SPECDRAW_TEST_ARCH: "x86_64",
+          SPECDRAW_MIRROR: "",
+          SPECDRAW_REPO: "",
+        },
+      });
+      assert.match(
+        dryRun,
+        /^archive_url=https:\/\/dl\.specdraw\.dev\/releases\/v1\.2\.0\/specdraw-cli-x86_64-unknown-linux-gnu\.tar\.gz$/m,
+      );
+
+      const readme = fs.readFileSync(readmePath, "utf8");
+      assert.match(readme, new RegExp(`uses: specdraw/${repoDir}@v1`));
+
+      try {
+        run("ruby", ["--disable-gems", "-ryaml", "-e", "YAML.load_file(ARGV[0])", manifestPath]);
+      } catch (err) {
+        if (err.code !== "ENOENT") {
+          throw new Error(`Standalone YAML parse failed for ${repoDir}: ${err.stderr || err.message}`);
+        }
+      }
+    }
+
+    // Reverse check: invalid semver must fail fast.
+    assert.throws(
+      () =>
+        run("node", [
+          "scripts/render-marketplace-actions.mjs",
+          "--version",
+          "latest",
+          "--out-dir",
+          path.join(tmpDir, "bad"),
+        ]),
+      /Invalid --version/,
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function testMcpRegistryAndDirectoryManifests() {
+  const cargoToml = fs.readFileSync(path.join(ROOT, "Cargo.toml"), "utf8");
+  const verMatch = cargoToml.match(/^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m);
+  assert.ok(verMatch, "could not extract workspace version from Cargo.toml");
+  const workspaceVersion = verMatch[1];
+
+  // 1. Official MCP Registry `server.json` (schema 2025-12-11 invariants).
+  const serverJson = JSON.parse(fs.readFileSync(path.join(ROOT, "server.json"), "utf8"));
+  assert.equal(
+    serverJson.$schema,
+    "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  );
+  assert.match(serverJson.name, /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
+  assert.equal(serverJson.name, "io.github.specdraw/specdraw");
+  assert.equal(serverJson.version, workspaceVersion);
+  assert.ok(
+    typeof serverJson.description === "string" &&
+      serverJson.description.length >= 1 &&
+      serverJson.description.length <= 100,
+    `server.json description must be 1..=100 chars (got ${serverJson.description?.length})`,
+  );
+  assert.equal(serverJson.websiteUrl, "https://specdraw.dev");
+  assert.equal(serverJson.repository?.url, "https://github.com/specdraw/specdraw");
+  assert.equal(serverJson.repository?.source, "github");
+  assert.ok(
+    Array.isArray(serverJson.icons) &&
+      serverJson.icons.some((i) => i.mimeType === "image/png" && /^https:\/\//.test(i.src)),
+    "server.json should include an HTTPS image/png icon for universal MCP client support",
+  );
+
+  assert.ok(Array.isArray(serverJson.packages) && serverJson.packages.length >= 1);
+  const cargoPkg = serverJson.packages[0];
+  assert.equal(cargoPkg.registryType, "cargo");
+  assert.equal(cargoPkg.registryBaseUrl, "https://crates.io");
+  assert.equal(cargoPkg.identifier, "specdraw-cli");
+  assert.equal(cargoPkg.version, workspaceVersion);
+  assert.equal(cargoPkg.transport?.type, "stdio");
+  assert.equal(cargoPkg.packageArguments?.[0]?.type, "positional");
+  assert.equal(cargoPkg.packageArguments?.[0]?.value, "mcp");
+  const namedFlags = cargoPkg.packageArguments
+    .filter((a) => a.type === "named")
+    .map((a) => a.name);
+  assert.deepEqual(namedFlags, ["--font-dir", "--icon-dir", "--config"]);
+
+  // Crates.io strips HTML comments; verify visible `mcp-name:` token in crates/specdraw-cli/README.md.
+  const cliReadme = fs.readFileSync(path.join(ROOT, "crates", "specdraw-cli", "README.md"), "utf8");
+  const cliReadmeWithoutComments = cliReadme.replace(/<!--[\s\S]*?-->/g, "");
+  assert.ok(
+    cliReadmeWithoutComments.includes(`mcp-name: ${serverJson.name}`),
+    `crates/specdraw-cli/README.md must visibly contain 'mcp-name: ${serverJson.name}' outside HTML comments`,
+  );
+
+  // 2. Glama ownership manifest `glama.json`.
+  const glamaJson = JSON.parse(fs.readFileSync(path.join(ROOT, "glama.json"), "utf8"));
+  assert.equal(glamaJson.$schema, "https://glama.ai/mcp/schemas/server.json");
+  assert.ok(Array.isArray(glamaJson.maintainers) && glamaJson.maintainers.length >= 1);
+  assert.equal(
+    new Set(glamaJson.maintainers).size,
+    glamaJson.maintainers.length,
+    "glama.json maintainers must be unique",
+  );
+
+  // 3. Smithery `smithery.yaml` parse & live JS commandFunction evaluation.
+  const smitheryPath = path.join(ROOT, "smithery.yaml");
+  const smitheryText = fs.readFileSync(smitheryPath, "utf8");
+  assert.match(smitheryText, /type:\s+stdio/);
+  const fnMatch = smitheryText.match(/commandFunction:\s*\|-\n([\s\S]+?)\n  exampleConfig:/);
+  assert.ok(fnMatch, "smithery.yaml missing commandFunction block");
+  const fnSrc = fnMatch[1].replace(/^    /gm, "");
+  const commandFn = new Function(`return (${fnSrc});`)();
+  assert.deepEqual(commandFn({}), { command: "specdraw", args: ["mcp"] });
+  assert.deepEqual(
+    commandFn({ fontDir: "/fonts", iconDir: "/icons", configPath: "/repo/specdraw.toml" }),
+    {
+      command: "specdraw",
+      args: [
+        "mcp",
+        "--font-dir",
+        "/fonts",
+        "--icon-dir",
+        "/icons",
+        "--config",
+        "/repo/specdraw.toml",
+      ],
+    },
+  );
+  try {
+    run("ruby", ["--disable-gems", "-ryaml", "-e", "YAML.load_file(ARGV[0])", smitheryPath]);
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      throw new Error(`smithery.yaml YAML parse failed: ${err.stderr || err.message}`);
+    }
   }
 }

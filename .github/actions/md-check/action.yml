@@ -1,5 +1,5 @@
 name: SpecDraw Markdown Check
-description: Validate ```specdraw fenced blocks in Markdown and verify dual-theme SVG outputs and managed embeds are up-to-date.
+description: Validate Markdown specdraw diagram blocks and verify dual-theme SVGs and managed embeds stay fresh.
 
 branding:
   icon: check-circle

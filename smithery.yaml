@@ -1,0 +1,37 @@
+# Smithery configuration for SpecDraw's zero-dependency stdio MCP server (`specdraw mcp`)
+# https://smithery.ai/docs/config#smitheryyaml
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      fontDir:
+        type: string
+        title: Custom Font Directory
+        description: Optional directory of extra .ttf/.otf/.ttc fonts passed via --font-dir
+      iconDir:
+        type: string
+        title: Custom SVG Icon Directory
+        description: Optional directory of sanitized team .svg icons passed via --icon-dir
+      configPath:
+        type: string
+        title: SpecDraw Config Path
+        description: Optional path to a specdraw.toml file passed via --config
+  commandFunction: |-
+    (config = {}) => {
+      const args = ["mcp"];
+      if (config.fontDir) {
+        args.push("--font-dir", String(config.fontDir));
+      }
+      if (config.iconDir) {
+        args.push("--icon-dir", String(config.iconDir));
+      }
+      if (config.configPath) {
+        args.push("--config", String(config.configPath));
+      }
+      return {
+        command: "specdraw",
+        args,
+      };
+    }
+  exampleConfig: {}

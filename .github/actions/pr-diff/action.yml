@@ -1,5 +1,5 @@
 name: SpecDraw PR Architecture Diff
-description: Run `specdraw diff --git` on a Pull Request, detect semantic and breaking architecture changes across IR and external sources, and idempotently update a sticky PR comment.
+description: Visual PR architecture diff (K8s, Terraform, Prisma, OpenAPI, SQL, IR) with sticky comments & rule gates.
 
 branding:
   icon: git-pull-request
