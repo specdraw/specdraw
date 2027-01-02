@@ -6,14 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [1.0.1] - 2026-12-29
+## [1.2.0] - 2027-01-02
 
 ### Added
-- **Desktop OS File-Open Event Loop (`specdraw-studio`)**:
+- **Terraform / OpenTofu Deterministic Importer (`import --from terraform` → `arch` / `c4`)**:
+  - Added a zero-dependency HCL2 + `.tf.json` parser (`specdraw_core::import::terraform`) extracting `resource`, `module`, `data`, `locals`, `variable`, `output`, `provider`, implicit attribute/`${...}` interpolation references, and explicit `depends_on` edges with VPC/module grouping, Sugiyama barycenter ordering, and automatic built-in cloud-native SVG icons.
+  - Added additive `#[non_exhaustive]` `SourceFormat`, `import_any_source`, and `augment_any_source_diff` APIs preserving 100% `v1.0.0` `cargo-semver-checks` compatibility.
+  - Wired infrastructure breaking-change alerts into `specdraw diff` / `specdraw diff --git` / MCP `specdraw_diff` (deleted stateful resources, newly exposed `0.0.0.0/0` or `::/0` security group/firewall ports, force-replace / removed `prevent_destroy` guards), plus CLI, 4-shell completions, WASM (`format_code: 10`), Desktop Studio, Playground, and VS Code.
+- **GitHub Actions Workflow Deterministic Importer (`import --from gha` → `flowchart`)**:
+  - Added a zero-dependency workflow importer (`specdraw_core::import::gha`) parsing `on` triggers, `jobs`, `needs` DAGs with transitive reduction, `strategy.matrix`, `if` conditions, `environment` deployment approvals, reusable workflow `uses`, and step tech-stack icons with adaptive `TB`/`LR` direction selection.
+  - Added CI/CD breaking-change alerts for removed triggers, removed `needs:` check dependencies, and removed `environment:` approval gates; wired across CLI, 4-shell completions, MCP, WASM (`format_code: 11`), Studio, Playground, and VS Code.
+- **Progressive Presentation Mode (`specdraw render --progressive` & `specdraw_core::progressive`)**:
+  - Added multi-slide editable DrawingML `.pptx` (`svgs_to_pptx`) and stepped pure-SVG frame export keeping locked static coordinates with pure-SVG opacity dimming and `cosmic-text` multi-script progress banners (zero `<foreignObject>`).
+  - Supports automatic stage derivation (`step` indices, `main` hot-path, architecture layers/groups, sequence phases, mindmap branches, Gantt critical path, topological waves) and explicit `--stages` YAML/JSON definitions across CLI, 4-shell completions, and MCP `specdraw_render`.
+- **Declarative Architecture Compliance Rules (`specdraw check-rules` & 9th MCP Tool `specdraw_check_rules`)**:
+  - Added a zero-dependency topology assertion engine (`specdraw_core::rules`) supporting `forbid_edge` (direct & transitive paths), `allow_only_edges`, `forbid_cycles` (Tarjan SCC with minimal cycle witnesses), `require_group` (with `require_group_ignore` & `allowed_groups`), `max_fan_out`, and `max_fan_in`.
+  - Configured via `specdraw.toml` `[rules]` / `[[rules.*]]` or standalone `--rules` files and uniformly evaluated across `.specdraw` IR and all 11 external code/schema/IaC/CI importers (`specdraw check-rules`, `specdraw diff --git --check-rules --fail-on-rule-violations`, MCP `specdraw_check_rules`, and `.github/actions/pr-diff`).
+- **Native Typst WASM Plugin (`--features typst-wasm` & `packages/typst/` `@preview/specdraw`)**:
+  - Added a zero-host-dependency `typst-wasm` protocol bridge and compact no-outline MIT font metrics synthesizer (`~3.29 MiB` raw / `~1.15 MiB` gzip, well below Typst Universe's `15 MiB` cap) so `#specdraw.render(...)` renders pure vector SVG directly into Typst PDFs without CLI or Chromium.
+- **Zero-Backend Obsidian Community Plugin MVP (`editors/obsidian/` & `wasm_export_pptx`)**:
+  - Exposed `wasm_export_pptx` / `export_pptx_bytes` in `specdraw-core::wasm` and added the zero-npm-dependency `editors/obsidian/` plugin (`isDesktopOnly: false`) supporting offline `specdraw` fence rendering, auto light/dark sync, DOMParser SVG sanitization, accessible toolbar/context menu, SVG/2× PNG copy, editable `.pptx` Vault export, and Playground deep-linking.
+- **Static 24-Template SEO Gallery, Compliance Pages, Digital Packs & Zero-Tracking Enterprise Intake (`specdraw.dev`)**:
+  - Extended `site/build-site.mjs` to pre-render 24 strict-validated MIT templates across all 9 diagram kinds into `/templates/`, 24 standalone detail pages (`48` pure light/dark SVGs + pre-encoded `#v=1` Playground links), `sitemap.xml`, and `robots.txt`.
+  - Added bilingual legal compliance pages (`site/terms.html`, `site/privacy.html`), public dual-tier digital pack pricing (`#pricing`) + deterministic `scripts/package-digital-packs.mjs`, zero-tracking `#enterprise` integration intake + `.github/ISSUE_TEMPLATE/integration_request.yml`, and the executable signal-threshold ledger in `docs/open-core-and-dsl-assessment.md`.
+  - Added verified zero-backend cross-tool ecosystem workflows in `docs/ecosystem-integrations.md` (`SpecDraw × CodeCard` dual-engine PPTX injection & split-screen video compositing, `DataOmni` / SQL DDL → ER, and `DioxusPress` `specdraw md --embed dioxuspress`).
+- **Desktop OS File-Open Event Loop (`specdraw-studio`) & Linux `shared-mime-info` Packaging**:
   - Added a zero-dependency, zero-polling `OpenFileQueue` (`Mutex + Waker`) and RFC 8089 `file://` URI decoder wired via `Config::with_custom_event_handler` for `tao::event::Event::Opened`, supporting macOS Finder double-click and Dock icon drops across both cold launch (first-frame open) and warm runtime (guarded by the unsaved-changes confirmation dialog) while maintaining `0.0%` idle CPU.
-  - Unified cold-launch, drag-and-drop, and OS open-file routing so `.specdraw` / `.specdraw.{yaml,json}` files open with live hot-reload while external sources (`.mmd`, `.sql`, `.prisma`, `.proto`, `.graphql`, Docker Compose, Kubernetes, OpenAPI, `Cargo.toml`) auto-import into canonical IR without overwriting source files.
-  - Added `.specdraw` filters to `Save As` and `Open` dialogs.
-- **Linux `shared-mime-info` Packaging**:
+  - Unified cold-launch, drag-and-drop, and OS open-file routing so `.specdraw` / `.specdraw.{yaml,json}` files open with live hot-reload while external sources auto-import into canonical IR without overwriting source files; added `.specdraw` filters to `Save As` and `Open` dialogs.
   - Bundled `specdraw-mime.xml` (`application/x-specdraw`, `weight="60"` matching `*.specdraw` and `*.specdraw.{yaml,yml,json}` without hijacking generic `.yaml`/`.json`) in `scripts/package-studio-linux.sh` and `scripts/install-local.sh`.
 
 ### Changed

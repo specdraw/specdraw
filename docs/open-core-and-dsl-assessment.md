@@ -41,8 +41,8 @@
 > **协议更新（2026-12-28，Stage 21）**：早期 `v0.3` 曾评估将可编辑 PPTX 导出、语义架构 Diff 与桌面批量对齐分布留作未来商业 Pro 候选；在 `v0.5`–`v0.11.1` 迭代中，上述能力已全部直接落地在 MIT 开源主干内。经明确确认，**SpecDraw 全仓所有自研产出统一采用 [MIT License](../LICENSE)**（不设闭源商业版/付费墙）：
 
 - **全部 MIT 覆盖范围**：
-  - **`specdraw-core`**：统一声明式 IR v0.1 规范、JSON Schema、9 类核心工程图布局器、33 枚纯 SVG 技术栈矢量图标、8px A* 正交避障路由器、21 项语义与几何质检门禁、5 套主题、6 类确定性导入器（Mermaid / SQL / Prisma / Docker Compose / Cargo / OpenAPI）、语义架构 Diff、SVG / PNG / PDF / 原生可编辑 PPTX 导出与 WASM 编译目标。
-  - **`specdraw-cli` & `skills/specdraw`**：单二进制 CLI、8 工具 stdio MCP Server 与开源 AI Agent Skill。
+  - **`specdraw-core`**：统一声明式 IR v1.0 规范（全周期兼容 v0.1）、JSON Schema、9 类核心工程图布局器、33 枚纯 SVG 技术栈矢量图标、8px A* 正交避障路由器、21 项语义与几何质检门禁、5 套主题、11 类确定性导入器（Mermaid / Terraform / GitHub Actions / K8s / Protobuf / GraphQL / Docker Compose / Prisma / SQL / Cargo / OpenAPI）、语义与契约级 Diff、渐进演示导出、架构规则门禁、SVG / PNG / PDF / 原生可编辑 PPTX 导出与 WASM / Typst WASM 编译目标。
+  - **`specdraw-cli` & `skills/specdraw`**：单二进制 CLI、9 工具 stdio MCP Server 与开源 AI Agent Skill。
   - **`specdraw-studio`**：原生中英双语 Dioxus 0.7 桌面工作台（含多选批量对齐分布、交互拐点、设置中心与全量导出）。
   - **`playground/` & `editors/vscode/`**：零后端 WASM 在线体验站与 VS Code / Cursor 扩展。
 - **第三方内置字体**：4 套开源内置字体（`Inter`、`JetBrains Mono`、`Noto Sans SC`、`Maple Mono CN`）保持上游 **SIL Open Font License 1.1**，完整声明随所有分发包附带于 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。

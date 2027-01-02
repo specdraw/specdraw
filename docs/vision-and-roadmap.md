@@ -47,7 +47,7 @@
 | **核心自研（开源资产）** | 8px 网格 A* 正交避障路由 / 跨线桥 / 胶囊标签放置 | 自研（从 Python 工程化迁移至 Rust） | 填补现有 Rust layout crate 缺乏工程级正交路由的空白 |
 | **核心自研（开源资产）** | 思维导图双向 Tidy Tree + UML 时序图 + 架构泳道布局 | 自研 | Rust 生态高质量专用布局稀缺，且视觉反差最大 |
 
-### 当前版本（v1.0.x）明确不做与可执行重估条件
+### 当前版本（v1.2.x）明确不做与可执行重估条件
 
 > 注：原列为延期项的 **Studio 界面中英文双语切换（`en` / `zh-CN`）与独立设置中心** 已在 Stage 11 (`v0.6.0`) 完整落地；**Mermaid 单向导入** 已覆盖 8 类主流语法并落地 `--enhance` 与 `--as-arch` 升格。当前仍坚持以下克制边界：
 
@@ -82,16 +82,20 @@
 | **Stage 24** | `v0.13.1` 全球/中国区高速分发、Apple 公证与 `specdraw.dev` 官网首发 | 打通 Apple Developer ID 签名公证、Cloudflare R2 高速镜像、Cloudflare Pages 官网落地页、Homebrew Tap 与双插件市场全自动上架，并沉淀可复现 AI Benchmark 与真实仓 Dogfooding 实测 | macOS `.dmg`/CLI 公证流水线、R2 `dl.specdraw.dev` 同步与自动回退安装器、Modular Playground + `https://specdraw.dev` 双语官网、VS Marketplace OIDC & Open VSX、15 题 AI Benchmark（`benchmarks/ai-diagram-eval/`）与端到端 Dogfooding 套件（`benchmarks/dogfooding-s24-5/`） | 已交付（`v0.13.1`） |
 | **Stage 25** | `v0.14.0` Git-Native 架构图谱纵深与自定义扩展护城河 | 拓展 K8s / Protobuf / GraphQL 确定性导入与契约级破坏性 Diff、落地安全受限的团队自定义 SVG 图标目录，并定向清零 S24.5 Dogfooding 路由与学术发布待办 | `import --from k8s|proto|graphql` 与全契约破坏性 Diff（含 OpenAPI `DF-01` 闭环）、`CustomIconRegistry`（`--icon-dir` / `specdraw.toml` `icon_dir` / Studio 图标选择器，零 WASM 膨胀）、跨层跳边自动外走廊 + 轴向选择性走廊路由（`DF-02`/`DF-03` 交叉归零并锁入 29 份高压基线）与学术 Typst/LaTeX 指南 `docs/academic-export-guide.md` | 已交付（`v0.14.0`） |
 | **Stage 26** | `v1.0.0` 稳定契约冻结与热点模块增量瘦身 | 冻结 `IR v1.0` 正式规范与 `0.1` 零警告兼容承诺、收敛 `specdraw-core` `1.x` Public Rust API 与 SemVer 门禁、沿真实职责边界拆解三大热点单文件并完成 `1.0.0` 全仓稳定版验收 | `docs/ir-spec-v1.0.md` + 幂等 `specdraw migrate` + `fixtures/compat/` 回归锁、`specdraw-core` 零 `usvg` 泄漏公共 API + Rustdoc 示例 + `scripts/check-semver.sh`、`routing`/`ir/validate`/`ui/actions` 模块化拆解与 `v1.0.0` 正式里程碑 | 已交付（`v1.0.0`） |
-| **Stage 27** | `v1.0.1` 桌面扩展名默认打开闭环与全端图标同步 | 打通 macOS Finder 双击 / Dock 拖放冷热启动接管、明确 `.specdraw` 专属 UTI 主权并同步全端统一品牌新图标 | 零轮询 `OpenFileQueue` + `Event::Opened` 接管与外部源码自动导入、macOS `UTExportedTypeDeclarations`（`.specdraw` `Owner` + Quick Look / 通用后缀 `Alternate`）、Linux `specdraw-mime.xml` 与 `v1.0.1` 品牌图标同步 | 已就绪（待发布 `v1.0.1`） |
+| **Stage 27** | `v1.2.0` 桌面扩展名默认打开闭环、CJK Diff 测宽与全端图标同步 | 打通 macOS Finder 双击 / Dock 拖放冷热启动接管、明确 `.specdraw` 专属 UTI 主权、修复 Diff CJK 胶囊测宽并同步全端统一品牌新图标 | 零轮询 `OpenFileQueue` + `Event::Opened` 接管与外部源码自动导入、macOS `UTExportedTypeDeclarations`（`.specdraw` `Owner` + Quick Look / 通用后缀 `Alternate`）、Linux `specdraw-mime.xml`、`TextEngine` CJK Diff 胶囊测宽与统一品牌图标 | 已交付（随 `v1.2.0` 发布） |
+| **Stage 28** | `v1.2.0` 官网合规法务页、双档数字增强包与 Creem 上线 | 在保持全仓核心永久 MIT 开源的前提下，补齐 `specdraw.dev` 法务/退款页、免登录双档数字包与 Creem Merchant of Record 结账闭环 | `site/{terms,privacy}.html`、`#pricing` 双档数字增强包与 `scripts/package-digital-packs.mjs`、`.github/FUNDING.yml` 与公网 `specdraw.dev` Live Checkout 验收 | 已交付（随 `v1.2.0` 发布） |
+| **Stage 29** | `v1.2.0` 零摩擦 WASM 宿主嵌入与静态 SEO 模板库 | 将零后端 `specdraw-core` WASM 引擎扩展至 Typst 与 Obsidian 宿主生态，并上线 24 份静态预渲染 SEO 模板库 | `typst-wasm` + `packages/typst/`（`@preview/specdraw`）、`wasm_export_pptx` + `editors/obsidian/` 插件 MVP、`specdraw.dev/templates/` 24 份双主题预渲染模板库与 `sitemap.xml`（Marketplace/MCP 目录提交见 `S29.4`） | 已交付主体（随 `v1.2.0` 发布） |
+| **Stage 30** | `v1.2.0` 云原生/CI 逆向导入、渐进演示导出与轻架构合规门禁 | 拓展 Terraform/OpenTofu 与 GitHub Actions 确定性导入及破坏性 Diff，落地多页渐进高亮 `.pptx` 与声明式架构拓扑规则引擎 | `import --from terraform|gha` 与 IaC/CI 破坏性 Diff、`specdraw render --progressive` 多页渐进 `.pptx`/步进 SVG、`specdraw check-rules` + 9 工具 MCP `specdraw_check_rules` + `pr-diff` 合规门禁 | 已交付（随 `v1.2.0` 发布） |
+| **Stage 31** | `v1.2.0` 零后端生态联动与信号驱动企业需求入口 | 沉淀跨自有工具矩阵零后端实战链路并在 `specdraw.dev` 上线零追踪企业/集成需求入口与可执行周度信号门槛台账 | `docs/ecosystem-integrations.md`（`CodeCard` / `DataOmni` / `DioxusPress` 端到端实测）、`specdraw.dev/#enterprise`、`.github/ISSUE_TEMPLATE/integration_request.yml` 与 `gh` + `jq` 可执行门槛台账（后端/Confluence 方向达标再触发） | 零后端阶段已交付（随 `v1.2.0` 发布） |
 
 ---
 
 ## 4. 全仓 MIT 开源协议边界与第三方字体声明
 
 - **全部自研产出统一采用 [MIT License](../LICENSE)**：
-  - `specdraw-core` 引擎 crate、统一声明式 IR v1.0 规范（`1.x` 全周期兼容 v0.1）、多源确定性导入器、语义 Diff 与可编辑 PPTX 导出
-  - `specdraw-cli` 单文件 CLI 与 8 工具 stdio MCP Server
+  - `specdraw-core` 引擎 crate、统一声明式 IR v1.0 规范（`1.x` 全周期兼容 v0.1）、11 类多源确定性导入器、语义与契约级 Diff、渐进演示导出、架构规则门禁与可编辑 PPTX 导出
+  - `specdraw-cli` 单文件 CLI 与 9 工具 stdio MCP Server
   - `specdraw-studio` 原生双语桌面工作台（含多选批量对齐分布与全量导出）
-  - 零后端 WASM 在线 Playground、VS Code / Cursor 扩展（`.vsix`）与开源 AI Agent Skill（`skills/specdraw/`）
+  - 零后端 WASM 在线 Playground、VS Code / Cursor 扩展（`.vsix`）、Typst WASM 插件（`packages/typst/`）、Obsidian 插件（`editors/obsidian/`）与开源 AI Agent Skill（`skills/specdraw/`）
 - **第三方内置字体声明（[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）**：
   - 内置的 4 套开源字体（`Inter`、`JetBrains Mono`、`Noto Sans SC` GB2312 子集、`Maple Mono CN`）保持上游 **SIL Open Font License 1.1 (OFL-1.1)** 分发，并随源码 crate、桌面安装包、Playground 与 VS Code 扩展一并附带完整 OFL 声明。
