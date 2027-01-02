@@ -142,14 +142,14 @@ const MESSAGES = {
     aiTitle: 'Closed-Loop Architecture Diagrams Inside Your Agent & Pull Requests.',
     aiSub:
       'SpecDraw runs natively as a stdio MCP server, Git diff analyzer, VS Code / Cursor extension, and Markdown CI guard.',
-    cardMcpTag: '8-Tool Stdio MCP + Skill',
+    cardMcpTag: '9-Tool Stdio MCP + Skill',
     cardMcpTitle: 'Self-Healing AI Agent Loop',
     cardMcpDesc:
       'Register `specdraw mcp` in Claude Code, Cursor, Antigravity, or Codex. Agents generate IR, run 8-gate lint + optional Base64 PNG visual self-check, and converge to 0 overlaps.',
     cardDiffTag: 'Git-Native Architecture Diff',
     cardDiffTitle: 'Visual PR Reviews & Breaking Alerts',
     cardDiffDesc:
-      'Run `specdraw diff --git main...HEAD` or `.github/actions/pr-diff` across .specdraw.yaml, K8s, Protobuf, GraphQL, SQL, Prisma, Compose, Cargo & OpenAPI to render 3-tone diff SVGs and catch breaking deletions.',
+      'Run `specdraw diff --git main...HEAD` or `.github/actions/pr-diff` across .specdraw.yaml, Terraform, GitHub Actions, K8s, Protobuf, GraphQL, SQL, Prisma, Compose, Cargo & OpenAPI to render 3-tone diff SVGs, enforce `check-rules`, and catch breaking changes.',
     cardMdTag: 'Markdown & Docs CI',
     cardMdTitle: 'Zero-Drift Fenced Diagrams',
     cardMdDesc:
@@ -172,7 +172,7 @@ const MESSAGES = {
     priceFreeDesc: 'Complete Pure-Rust diagram engine, CLI, MCP server, Desktop Studio, and browser Playground.',
     priceFreeTerm: 'USD · Forever free',
     priceFreeF1: 'All 9 diagram kinds, 33 built-in SVG icons & 5 WCAG-AA themes',
-    priceFreeF2: 'Single-binary CLI, 8-tool stdio MCP server & AI Agent Skill',
+    priceFreeF2: 'Single-binary CLI, 9-tool stdio MCP server & AI Agent Skill',
     priceFreeF3: 'Native Desktop Studio (macOS / Linux / Windows) & VS Code extension',
     priceFreeF4: 'SVG, 2× PNG, vector PDF, editable DrawingML PPTX & Git PR diff',
     priceFreeCta: 'Install Free Core',
@@ -329,14 +329,14 @@ const MESSAGES = {
     aiTitle: '把可信架构图直接接入你的 AI Agent 与 Pull Request 评审流。',
     aiSub:
       '内置零依赖 stdio MCP Server、Git 区间视觉架构 Diff、VS Code / Cursor 零后端扩展与 Markdown CI 守护。',
-    cardMcpTag: '8 工具 Stdio MCP + Skill',
+    cardMcpTag: '9 工具 Stdio MCP + Skill',
     cardMcpTitle: 'AI Agent 闭环自愈出图',
     cardMcpDesc:
       '在 Claude Code、Cursor、Antigravity 或 Codex 中注册 `specdraw mcp`，Agent 编写 IR 后经 8 项几何质检与可选 Base64 PNG 多模态自检，稳定收敛至零重叠。',
     cardDiffTag: 'Git 原生架构变更 Diff',
     cardDiffTitle: 'PR 视觉对比与破坏性告警',
     cardDiffDesc:
-      '执行 `specdraw diff --git main...HEAD` 或接入 `.github/actions/pr-diff`，自动读取 IR / K8s / Protobuf / GraphQL / SQL / Prisma / Compose / Cargo / OpenAPI 渲染三色变更图并拦截破坏性变更。',
+      '执行 `specdraw diff --git main...HEAD` 或接入 `.github/actions/pr-diff`，自动读取 IR / Terraform / GitHub Actions / K8s / Protobuf / GraphQL / SQL / Prisma / Compose / Cargo / OpenAPI 渲染三色变更图、校验 `check-rules` 合规并拦截破坏性变更。',
     cardMdTag: 'Markdown 文档零漂移',
     cardMdTitle: '文档内联围栏增量渲染',
     cardMdDesc:
@@ -359,7 +359,7 @@ const MESSAGES = {
     priceFreeDesc: '完整纯 Rust 制图引擎、单文件 CLI、stdio MCP 服务、桌面 Studio 与浏览器演练场。',
     priceFreeTerm: '美元 · 永久免费',
     priceFreeF1: '全部 9 大工程图种、33 枚内置矢量图标与 5 套 WCAG-AA 主题',
-    priceFreeF2: '单文件 CLI、8 工具 stdio MCP 服务与 AI Agent Skill',
+    priceFreeF2: '单文件 CLI、9 工具 stdio MCP 服务与 AI Agent Skill',
     priceFreeF3: '原生桌面端 Studio（macOS / Linux / Windows）与 VS Code 扩展',
     priceFreeF4: '支持导出 SVG、2× PNG、矢量 PDF、原生可编辑 PPTX 与 Git PR 视觉 Diff',
     priceFreeCta: '免费安装核心版',

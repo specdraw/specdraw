@@ -4,6 +4,17 @@ All notable changes to the `specdraw` VS Code / Cursor extension are documented 
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-02
+
+### Added
+- Upgraded bundled `specdraw_core.wasm` and `specdraw.schema.json` to `1.2.0` (built on the frozen `IR v1.0` contract with 100% backward compatibility for `0.1` documents):
+  - **11-Source Zero-Backend Importer (`specdraw.importSource`)**: Added deterministic **Terraform / OpenTofu** (`.tf` / `.tf.json` → `arch` / `c4`) and **GitHub Actions Workflows** (`.github/workflows/*.yml` → `flowchart`) importers alongside Mermaid, Kubernetes, Protobuf, GraphQL, Docker Compose, Prisma, SQL DDL, Cargo, and OpenAPI.
+  - **Infrastructure & CI/CD Breaking Diffs (`specdraw.diffWithGitHead` / `specdraw.diffWithFile`)**: Added `.tf` / `.tofu` editor title diff button and contract-level breaking-change detection for deleted stateful cloud resources, newly exposed `0.0.0.0/0` / `::/0` firewall ports, removed `prevent_destroy` guards, and removed GitHub Actions triggers, `needs:` checks, or `environment:` approvals.
+  - **Visual Diff CJK Pill Parity**: Exact `cosmic-text` glyph shaping and multi-script `<tspan>` truncation for CJK/wide-glyph removed labels in rendered diff SVGs.
+
+### Changed
+- Updated extension icon to the unified `Midnight Blueprint S` brand mark.
+
 ## [0.14.0] - 2026-12-29
 
 ### Added
