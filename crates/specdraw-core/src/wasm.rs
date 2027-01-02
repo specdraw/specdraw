@@ -213,6 +213,51 @@ pub unsafe extern "C" fn wasm_render(ptr: *const u8, len: usize, theme_mode: u32
   u32::from(ok)
 }
 
+/// Renders a UTF-8 `.specdraw.yaml` / `.specdraw.json` input into a native editable
+/// DrawingML `.pptx` byte buffer (ECMA-376 PresentationML, 16:9 widescreen slide).
+///
+/// `theme_mode`: `0` = keep document preset, `1` = `editorial-light`,
+/// `2` = `editorial-dark`, `3` = `blueprint`, `4` = `academic`, `5` = `sketch`.
+/// Returns `1` on success (`wasm_result_ptr` / `wasm_result_len` hold the raw `.pptx`
+/// PKZIP bytes) or `0` on failure (result buffer holds a UTF-8 error message).
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in linear memory.
+#[cfg(feature = "export-pptx")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasm_export_pptx(ptr: *const u8, len: usize, theme_mode: u32) -> u32 {
+  let input = if ptr.is_null() || len == 0 {
+    ""
+  } else {
+    // SAFETY: Caller guarantees `ptr..ptr+len` is valid readable memory.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).unwrap_or("")
+  };
+
+  let Ok(mut guard) = state().lock() else {
+    return 0;
+  };
+  if guard.engine.is_none() {
+    let bundle = guard.bundle.clone();
+    guard.engine = Some(Engine::from_bundle(bundle));
+  }
+
+  let result = match guard.engine.as_mut() {
+    Some(engine) => export_pptx_bytes(engine, input, theme_mode),
+    None => Err("WASM engine failed to initialize".to_owned()),
+  };
+  match result {
+    Ok(pptx_bytes) => {
+      guard.last_output = pptx_bytes;
+      1
+    }
+    Err(err_msg) => {
+      guard.last_output = err_msg.into_bytes();
+      0
+    }
+  }
+}
+
 /// Validates a UTF-8 `.specdraw.yaml` / `.specdraw.json` / `.specdraw` input with zero
 /// SVG serialization overhead (`RenderTarget::LintOnly`), writing the full [`ValidationReport`]
 /// JSON (including `line`, `column`, `field_path`, semantic warnings, and `summary`) to the
@@ -693,6 +738,47 @@ pub fn validate_json_payload(engine: &mut Engine, input: &str) -> (bool, String)
   };
   let ok = report.ok;
   (ok, serde_json::to_string(&report).unwrap_or_default())
+}
+
+/// Pure-Rust core behind [`wasm_export_pptx`] (also unit-testable on native targets).
+///
+/// Parses and validates `input`, applies optional `theme_mode` (`0..=5`), renders
+/// `RenderTarget::BrowserOnly`, and converts the pure SVG into a spec-compliant editable
+/// DrawingML `.pptx` archive (`PK\x03\x04`).
+#[cfg(feature = "export-pptx")]
+pub fn export_pptx_bytes(
+  engine: &mut Engine,
+  input: &str,
+  theme_mode: u32,
+) -> Result<Vec<u8>, String> {
+  let mut doc = Document::parse(input).map_err(|err| format!("IR parse error: {err}"))?;
+  if let Some(preset) = theme_preset_from_mode(theme_mode) {
+    doc.theme.preset = preset;
+  }
+  let ir_report = doc.validate();
+  if !ir_report.ok {
+    let first_msg = ir_report
+      .diagnostics
+      .first()
+      .map(|d| format!("[{:?}] {}", d.code, d.message))
+      .unwrap_or_else(|| "diagram failed structural validation".to_owned());
+    return Err(format!("IR validation error: {first_msg}"));
+  }
+  let rendered = engine
+    .render_with_target(&doc, RenderTarget::BrowserOnly)
+    .map_err(|err| format!("render error: {err}"))?;
+  if !rendered.report.ok {
+    let first_msg = rendered
+      .report
+      .diagnostics
+      .first()
+      .map(|d| format!("[{:?}] {}", d.code, d.message))
+      .unwrap_or_else(|| "diagram failed geometric lint".to_owned());
+    return Err(format!("geometric validation error: {first_msg}"));
+  }
+  engine
+    .export_pptx(&rendered)
+    .map_err(|err| format!("PPTX export error: {err}"))
 }
 
 /// Pure-Rust core behind [`wasm_render`] (also unit-testable on native targets).
@@ -1307,5 +1393,27 @@ mod tests {
         .as_str()
         .is_some_and(|y| y.contains("kind: er"))
     );
+  }
+
+  #[cfg(feature = "export-pptx")]
+  #[test]
+  fn wasm_export_pptx_produces_valid_ooxml_archive_and_rejects_invalid_ir() {
+    let mut engine = Engine::bundled();
+    let yaml = include_str!("../../../fixtures/arch-engine.specdraw.yaml");
+    let pptx = export_pptx_bytes(&mut engine, yaml, 2).expect("export dark pptx");
+    assert!(
+      pptx.starts_with(&[0x50, 0x4B, 0x03, 0x04]),
+      "PPTX must start with PKZIP signature"
+    );
+    assert!(pptx.len() > 2048, "PPTX archive unexpectedly small");
+    let raw_str = String::from_utf8_lossy(&pptx);
+    assert!(
+      raw_str.contains("ppt/slides/slide1.xml"),
+      "PPTX archive must contain slide1.xml entry"
+    );
+
+    let err = export_pptx_bytes(&mut engine, "not: valid: [", 1)
+      .expect_err("invalid IR must fail PPTX export");
+    assert!(err.contains("IR parse error"));
   }
 }

@@ -1,0 +1,31 @@
+[package]
+name = "specdraw"
+version = "0.1.0"
+entrypoint = "lib.typ"
+authors = ["SpecDraw Contributors <support@specdraw.dev>"]
+license = "MIT"
+description = "Pure-Rust deterministic engineering diagram engine (9 diagram kinds, zero foreignObject, inline sup/sub & CJK) compiled to native Typst WASM."
+homepage = "https://specdraw.dev"
+repository = "https://github.com/specdraw/specdraw"
+keywords = [
+  "diagram",
+  "architecture",
+  "flowchart",
+  "sequence",
+  "uml",
+  "mermaid",
+  "c4",
+  "gantt",
+  "erd",
+  "svg",
+]
+categories = ["visualization", "integration"]
+disciplines = ["computer-science", "engineering"]
+compiler = "0.13.0"
+exclude = [
+  "/build-wasm.sh",
+  "/test.mjs",
+  "/RELEASE_CHECKLIST.md",
+  "/dist/**",
+  "/examples/**",
+]

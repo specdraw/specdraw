@@ -1,0 +1,166 @@
+/* SpecDraw Obsidian Plugin Styles — adapts natively to Obsidian light/dark themes */
+
+.specdraw-block {
+  position: relative;
+  margin-block: 0.75rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m, 8px);
+  background-color: var(--background-secondary);
+  overflow: hidden;
+  color-scheme: inherit;
+}
+
+.specdraw-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--background-modifier-border);
+  background-color: var(--background-secondary-alt, var(--background-secondary));
+}
+
+.specdraw-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.specdraw-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.specdraw-toolbar-sep {
+  display: inline-block;
+  inline-size: 0;
+  block-size: 1rem;
+  margin-inline: 0.25rem;
+  border-inline-start: 1px solid var(--background-modifier-border);
+}
+
+.specdraw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s, 5px);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller, 12px);
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.specdraw-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.specdraw-btn[data-copied] {
+  border-color: var(--color-green, #16a34a);
+  color: var(--color-green, #16a34a);
+}
+
+.specdraw-btn[data-failed] {
+  border-color: var(--color-red, #dc2626);
+  color: var(--color-red, #dc2626);
+}
+
+.specdraw-status {
+  margin: 0;
+  font-size: var(--font-ui-smaller, 11.5px);
+  color: var(--text-muted);
+  min-block-size: 1em;
+}
+
+@media (hover: hover) {
+  .specdraw-btn {
+    opacity: 0.88;
+  }
+
+  .specdraw-block:hover .specdraw-btn,
+  .specdraw-block:focus-within .specdraw-btn,
+  .specdraw-btn:focus-visible,
+  .specdraw-btn[data-copied],
+  .specdraw-btn[data-failed] {
+    opacity: 1;
+  }
+
+  .specdraw-btn:hover {
+    background-color: var(--background-modifier-hover);
+    border-color: var(--interactive-accent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .specdraw-btn {
+    transition: opacity 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+  }
+}
+
+@media (pointer: coarse) {
+  .specdraw-btn {
+    min-inline-size: 36px;
+    min-block-size: 36px;
+    padding: 0.35rem 0.7rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .specdraw-btn {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+
+  .specdraw-btn:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+.specdraw-canvas {
+  padding: 0.75rem;
+  overflow-x: auto;
+  text-align: center;
+  background-color: var(--background-primary);
+}
+
+.specdraw-canvas > svg {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  margin-inline: auto;
+}
+
+.specdraw-diagnostics {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border-top: 1px solid var(--background-modifier-border);
+  background-color: var(--background-primary-alt, var(--background-secondary));
+  color: var(--text-normal);
+  font-size: var(--font-ui-small, 12.5px);
+}
+
+.specdraw-diagnostics-title {
+  margin: 0 0 0.35rem;
+  font-weight: 600;
+  color: var(--text-error, #dc2626);
+}
+
+.specdraw-diagnostics-list {
+  margin: 0;
+  padding-inline-start: 1.15rem;
+}
+
+.specdraw-diagnostics-list li {
+  margin-block: 0.2rem;
+  line-height: 1.45;
+}

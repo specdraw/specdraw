@@ -82,6 +82,18 @@ Embed in your `.typ` manuscript:
 
 > **Tip**: If your venue requires identical font metrics independent of Typst's local system font discovery (e.g. mixed CJK + Latin labels), embed the sibling `.academic.pdf` (or compile Typst with `--font-path` pointing at your `font_dir`).
 
+### 2.1 Zero-CLI Native Typst WASM Plugin (`@preview/specdraw`)
+
+For **Typst 0.13+** workflows where you want to author `.specdraw.yaml` inline inside `.typ` files without running the `specdraw` CLI at all, use the pure-Rust Typst WASM plugin in [packages/typst/](../packages/typst/README.md):
+
+```typst
+#import "@preview/specdraw:0.1.0"
+#show: specdraw.init.with(theme: "academic", strict: true, width: 100%)
+```
+
+- Renders all 9 diagram kinds, Mermaid/SQL/K8s/OpenAPI/Prisma/Protobuf/GraphQL imports (`specdraw.import-diagram`), three-tone visual diffs (`specdraw.diff`), and structured validation (`specdraw.validate`) completely offline inside Typst's WASM sandbox.
+- Build and verify locally with `./packages/typst/build-wasm.sh` and `node packages/typst/test.mjs`; see [packages/typst/RELEASE_CHECKLIST.md](../packages/typst/RELEASE_CHECKLIST.md) for Typst Universe packaging.
+
 ---
 
 ## 3. LaTeX / Overleaf / arXiv Embedding (Vector PDF + Font Audit)
