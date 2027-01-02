@@ -1,0 +1,62 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.specdraw/specdraw",
+  "title": "SpecDraw",
+  "description": "Pure-Rust diagram engine: 9 kinds, 11 importers, 8 lint gates, visual Git diff & PPTX/PDF/PNG/SVG.",
+  "version": "1.2.0",
+  "websiteUrl": "https://specdraw.dev",
+  "repository": {
+    "url": "https://github.com/specdraw/specdraw",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/specdraw/specdraw/main/assets/brand/specdraw-avatar.png",
+      "mimeType": "image/png",
+      "sizes": ["1024x1024"]
+    },
+    {
+      "src": "https://specdraw.dev/specdraw-icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "cargo",
+      "registryBaseUrl": "https://crates.io",
+      "identifier": "specdraw-cli",
+      "version": "1.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "named",
+          "name": "--font-dir",
+          "description": "Optional directory of extra .ttf/.otf/.ttc fonts to load alongside bundled fonts",
+          "format": "filepath",
+          "isRequired": false
+        },
+        {
+          "type": "named",
+          "name": "--icon-dir",
+          "description": "Optional directory of custom team .svg icons (sanitized & normalized to 24x24)",
+          "format": "filepath",
+          "isRequired": false
+        },
+        {
+          "type": "named",
+          "name": "--config",
+          "description": "Optional path to a repository specdraw.toml configuration file",
+          "format": "filepath",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

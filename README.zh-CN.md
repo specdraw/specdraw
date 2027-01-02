@@ -70,7 +70,7 @@
   - 增删连线与节点前自动以向后兼容的 `overrides.nodes.<id>.{x, y}` 冻结节点坐标实现 `0px` 零漂移，搭配一键 `Auto-Layout` 与 60fps 交互连线拐点拖拽（`overrides.edges[*].waypoints`）。
 - **原生 Dioxus 0.7 桌面端与零后端 WASM Playground**：
   - **SpecDraw 桌面端**（`crates/specdraw-studio`，基于 Dioxus 0.7 与 [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)）提供原生**中英双语（简体中文 / English）**三栏工作台：独立设置中心（`设置 ⌘,`：语言切换、窗口明暗外观与文档主题解耦、内置 `Maple Mono CN` / 自定义代码字体与字号、本地图表字体目录）、非破坏性 `specdraw.toml` 项目配置预览、Lint 面板单步可撤销一键 **Auto-Fix**、双侧栏折叠与 Zen 专注模式（`⌘[` / `⌘]` / `⌘\`）、拖拽打开与持久化 Recent Files、文件热重载、IR 与 Mermaid 语法高亮编辑器（含画布 ↔ 源码行定位与防抖 Auto-Apply）、节点 4 向端口直连与边端点拖拽改连/断线、真实 SVG 图形化连线构建器与技术栈图标选择器、5 类紧凑右键菜单、`Shift+Click`/`Shift+Drag` 多选批量拖拽与 6 向对齐/等距分布、macOS 触控板双指平移与捏合/`⌘+滚轮` 缩放、纯 SVG 缩略导览图（`M`）、后台非阻塞 **拷贝 2× PNG**（`⇧⌘C`）与批量多主题导出、系统剪贴板复制 SVG/IR、单文件另存为（SVG / PNG / PDF / 可编辑 PPTX）及 macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` 安装包。
-  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `3.34 MiB` / gzip `1.19 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.dev/playground/)**（官网 **[specdraw.dev](https://specdraw.dev)**，源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、零后端双栏 **架构 Diff 对比模式**（`wasm_diff` 三色高亮与破坏性告警）、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
+  - `specdraw-core` 无痛编译至 `wasm32-unknown-unknown`（优化后 `3.44 MiB` / gzip `1.23 MiB`、严守 `< 4 MiB` 预算，零 host import、零 `'unsafe-eval'`），直接体验 **[在线 WASM Playground](https://specdraw.dev/playground/)**（官网 **[specdraw.dev](https://specdraw.dev)**，源码见 [playground/](playground/)）：内置 YAML/JSON/Mermaid 语法高亮、行号槽与错误行标红、明暗双态界面与中英双语切换、YAML ↔ JSON 无损互转、零后端双栏 **架构 Diff 对比模式**（`wasm_diff` 三色高亮与破坏性告警）、全 9 类图种、平移/缩放/自适应预览、点击节点定位源码、本地文件拖入、流向模式切换、悬停依赖聚焦、Mermaid 导入（含 Auto-Enhance 与 Flowchart → Arch 升格）、零后端 **Share Link** URL Hash 压缩分享、复制 IR/SVG 与字体一致的 2× PNG/SVG 下载。
 
 ---
 
@@ -119,8 +119,10 @@ specdraw completions zsh > ~/.zsh/completions/_specdraw
 ### 2. 确定性多源导入与语义架构 Diff（`--from auto` & `specdraw diff`）
 
 ```bash
-# 按内容签名与后缀自动探测格式（mermaid | sql | prisma | compose | cargo | openapi | k8s | proto | graphql）
+# 按内容签名与后缀自动探测格式（mermaid | terraform | gha | k8s | proto | graphql | sql | prisma | compose | cargo | openapi）
 specdraw import fixtures/mermaid/order-flow.mmd --enhance --out order-flow.specdraw.yaml --strict
+specdraw import fixtures/terraform/aws-vpc-stack.tf --out tf-arch.specdraw.yaml --strict
+specdraw import fixtures/gha/ci-cd-release.yml --out gha-flow.specdraw.yaml --strict
 specdraw import fixtures/k8s/cloud-ai-platform.k8s.yaml --out k8s-arch.specdraw.yaml --strict
 specdraw import fixtures/proto/orders.proto --to class --out orders-class.specdraw.yaml --strict
 specdraw import fixtures/graphql/commerce.graphql --to er --out gql-er.specdraw.yaml --strict
@@ -172,7 +174,7 @@ cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 ./scripts/install-local.sh --register-mcp
 ```
 
-在 GitHub Actions 中可直接复用仓库内置的复合 Action：`specdraw/specdraw/.github/actions/setup-specdraw@main`（SHA-256 校验安装 CLI）、`specdraw/specdraw/.github/actions/md-check@main`（一键校验 Markdown ```` ```specdraw ```` 图表块零漂移）与 `specdraw/specdraw/.github/actions/pr-diff@main`（在 PR 中自动执行 `specdraw diff --git` 并以幂等评论汇报架构变更与破坏性告警）。
+在 GitHub Actions 中可使用独立上架的 Marketplace Action（`specdraw/pr-diff-action@v1`、`specdraw/md-check-action@v1`、`specdraw/setup-specdraw@v1`）或主仓复合 Action（`specdraw/specdraw/.github/actions/{pr-diff,md-check,setup-specdraw}@main`），一键集成 SHA-256 校验安装 CLI、Markdown ```` ```specdraw ```` 图表块零漂移校验以及 PR 视觉架构 Diff 评论、破坏性变更拦截与 `specdraw.toml` 合规规则门禁；完整发布与目录接入清单见 [docs/marketplace-and-directories.md](docs/marketplace-and-directories.md)。
 
 ### 5. 在线体验或本地构建零后端浏览器 WASM Playground
 
@@ -238,6 +240,7 @@ SpecDraw 核心引擎、CLI、MCP 服务、桌面 Studio、VS Code 扩展、Typs
 - 统一声明式 IR v1.0 正式冻结规范：[docs/ir-spec-v1.0.md](docs/ir-spec-v1.0.md)（替代归档的 [docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md)）
 - 学术出版（Typst / LaTeX）与 PR 视觉 Diff 指南：[docs/academic-export-guide.md](docs/academic-export-guide.md)
 - 发布平台配置与开源首发指南：[docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
+- GitHub Marketplace Action 与 MCP / 开源目录接入清单：[docs/marketplace-and-directories.md](docs/marketplace-and-directories.md)
 - Markdown (`specdraw md`) 与 DioxusPress 集成指南：[docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
 - 零后端生态联动实战指南（`CodeCard` · `DataOmni` · `DioxusPress`）：[docs/ecosystem-integrations.md](docs/ecosystem-integrations.md)
 - VS Code / Cursor 扩展说明：[editors/vscode/README.md](editors/vscode/README.md)

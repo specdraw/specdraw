@@ -162,7 +162,7 @@ Exposed MCP tools (9 tools; all document-consuming tools accept `path` in additi
 ### Automatic Post-Write Enforcement Hooks & CI
 To prevent any AI agent or contributor from skipping validation, install the ready-to-use templates in [hooks/](hooks/):
 - **Agent `PostToolUse` Hook** (Claude Code / Antigravity / Cursor): copy [hooks/claude-code-settings.json](hooks/claude-code-settings.json) and [hooks/post-write-validate.sh](hooks/post-write-validate.sh) — automatically runs `specdraw validate --strict` on every written `.specdraw.yaml`/`.specdraw.json`/`.specdraw` file and feeds structured JSON diagnostics back to the agent on failure.
-- **GitHub Actions CI Gate**: reuse the built-in composite actions `specdraw/specdraw/.github/actions/setup-specdraw@main`, `specdraw/specdraw/.github/actions/md-check@main`, and `specdraw/specdraw/.github/actions/pr-diff@main`, or copy [hooks/github-actions-validate.yml](hooks/github-actions-validate.yml) into `.github/workflows/`.
+- **GitHub Actions CI Gate**: reuse the standalone Marketplace actions (`specdraw/setup-specdraw@v1`, `specdraw/md-check-action@v1`, `specdraw/pr-diff-action@v1`) or the built-in composite actions (`specdraw/specdraw/.github/actions/{setup-specdraw,md-check,pr-diff}@main`), or copy [hooks/github-actions-validate.yml](hooks/github-actions-validate.yml) into `.github/workflows/`.
 
 ## 4. Common Anti-Patterns to Avoid
 

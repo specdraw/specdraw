@@ -70,7 +70,7 @@ Write **pure semantic topology** once in `.specdraw.yaml` or `.specdraw.json` (o
   - Topology edits (adding/deleting edges or nodes) automatically freeze existing node coordinates via backward-compatible `overrides.nodes.<id>.{x, y}` for `0px` jump stability, paired with one-click `Auto-Layout` and 60fps interactive edge waypoints (`overrides.edges[*].waypoints`).
 - **Native Dioxus 0.7 Desktop App & Zero-Backend WASM Playground**:
   - **SpecDraw Desktop** (`crates/specdraw-studio`, built with Dioxus 0.7 & [`dioxus-shadcn`](https://github.com/dioxuspress/dioxus-ui)) delivers a native bilingual (**English / 简体中文**) 3-pane workbench with `Settings (⌘,)` (locale, chrome appearance decoupling, bundled `Maple Mono CN` / custom code font & size, custom diagram font directory, defaults), non-destructive `specdraw.toml` discovery, one-click Lint panel **Auto-Fix** with single-step Undo, collapsible sidebars & Zen mode (`⌘[` / `⌘]` / `⌘\`), drag-and-drop file opening & persistent Recent Files, live file watching, syntax-highlighted IR & Mermaid editors with Canvas ↔ IR line sync & debounced Auto-Apply, 4-way node port drag-to-connect & edge endpoint reconnect/disconnect, SVG visual connector builder & live tech-stack icon picker, 5 compact context menus, `Shift+Click` / `Shift+Drag` multi-select + 60fps batch drag + 6-way align/distribute, macOS trackpad 2-finger pan & pinch/`⌘+wheel` zoom, toggleable pure-SVG Minimap (`M`), non-blocking background **Copy 2× PNG** (`⇧⌘C`) & multi-theme **Export Bundle**, OS **Copy SVG** (`⌥⌘C`) / **Copy IR**, native Save As (SVG / PNG / PDF / editable PPTX), and installable macOS `.dmg` / Linux `.tar.gz` / Windows `.zip` bundles.
-  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`3.34 MiB` raw / `1.19 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.dev/playground/)** (or visit **[specdraw.dev](https://specdraw.dev)**, source in [playground/](playground/)) with YAML/JSON/Mermaid syntax highlighting, line numbers & error highlights, light/dark UI & EN/中文 bilingual switch, YAML ↔ JSON lossless conversion, live dual-pane **Architecture Diff Mode** (`wasm_diff`), all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, click-node-to-source, drag-drop file open, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
+  - `specdraw-core` compiles cleanly to `wasm32-unknown-unknown` (`3.44 MiB` raw / `1.23 MiB` gzip, `< 4 MiB` budget, zero host imports, zero `'unsafe-eval'`) — try the **[Live WASM Playground](https://specdraw.dev/playground/)** (or visit **[specdraw.dev](https://specdraw.dev)**, source in [playground/](playground/)) with YAML/JSON/Mermaid syntax highlighting, line numbers & error highlights, light/dark UI & EN/中文 bilingual switch, YAML ↔ JSON lossless conversion, live dual-pane **Architecture Diff Mode** (`wasm_diff`), all 9 diagram kinds, pan/zoom/fit preview, Flow mode switcher, hover dependency focus, click-node-to-source, drag-drop file open, live Mermaid import (`Auto-Enhance` & `Flowchart → Arch` upgrade), zero-backend **Share Link** URL hash compression, Copy IR / Copy SVG, and font-consistent 2× PNG & SVG downloads.
 
 ---
 
@@ -119,8 +119,10 @@ specdraw completions zsh > ~/.zsh/completions/_specdraw
 ### 2. Deterministic Import & Semantic Architecture Diff (`--from auto` & `specdraw diff`)
 
 ```bash
-# Auto-detect format by content & extension (mermaid | sql | prisma | compose | cargo | openapi | k8s | proto | graphql)
+# Auto-detect format by content & extension (mermaid | terraform | gha | k8s | proto | graphql | sql | prisma | compose | cargo | openapi)
 specdraw import fixtures/mermaid/order-flow.mmd --enhance --out order-flow.specdraw.yaml --strict
+specdraw import fixtures/terraform/aws-vpc-stack.tf --out tf-arch.specdraw.yaml --strict
+specdraw import fixtures/gha/ci-cd-release.yml --out gha-flow.specdraw.yaml --strict
 specdraw import fixtures/k8s/cloud-ai-platform.k8s.yaml --out k8s-arch.specdraw.yaml --strict
 specdraw import fixtures/proto/orders.proto --to class --out orders-class.specdraw.yaml --strict
 specdraw import fixtures/graphql/commerce.graphql --to er --out gql-er.specdraw.yaml --strict
@@ -172,7 +174,7 @@ cargo run -p specdraw-studio -- fixtures/arch-engine.specdraw.yaml
 ./scripts/install-local.sh --register-mcp
 ```
 
-In GitHub Actions, reuse the built-in composite actions: `specdraw/specdraw/.github/actions/setup-specdraw@main` (SHA-256 verified CLI setup), `specdraw/specdraw/.github/actions/md-check@main` (Markdown ```` ```specdraw ```` freshness guard), and `specdraw/specdraw/.github/actions/pr-diff@main` (automatic Git-range architecture diff with idempotent sticky PR comments & breaking-change alerts).
+In GitHub Actions, use either the standalone Marketplace actions (`specdraw/pr-diff-action@v1`, `specdraw/md-check-action@v1`, `specdraw/setup-specdraw@v1`) or the monorepo composite actions (`specdraw/specdraw/.github/actions/{pr-diff,md-check,setup-specdraw}@main`) for SHA-256 verified CLI setup, Markdown ```` ```specdraw ```` freshness checks, and automatic Git-range architecture diffs with sticky PR comments, breaking-change alerts & `specdraw.toml` compliance rule gates. See [docs/marketplace-and-directories.md](docs/marketplace-and-directories.md).
 
 ### 5. Try or Build the Zero-Backend Browser WASM Playground
 
@@ -238,6 +240,7 @@ Browse details at **[specdraw.dev/#enterprise](https://specdraw.dev/#enterprise)
 - Frozen IR v1.0 Specification: [docs/ir-spec-v1.0.md](docs/ir-spec-v1.0.md) (supersedes archived [docs/ir-spec-v0.1.md](docs/ir-spec-v0.1.md))
 - Academic Publishing & PR Visual Diff Guide: [docs/academic-export-guide.md](docs/academic-export-guide.md)
 - Distribution & Launch Runbook: [docs/distribution-and-launch-guide.md](docs/distribution-and-launch-guide.md)
+- GitHub Marketplace Actions & MCP/OSS Directory Playbook: [docs/marketplace-and-directories.md](docs/marketplace-and-directories.md)
 - Markdown (`specdraw md`) & DioxusPress Integration: [docs/markdown-and-dioxuspress.md](docs/markdown-and-dioxuspress.md)
 - Zero-Backend Ecosystem Integrations (`CodeCard` · `DataOmni` · `DioxusPress`): [docs/ecosystem-integrations.md](docs/ecosystem-integrations.md)
 - VS Code / Cursor Extension Guide: [editors/vscode/README.md](editors/vscode/README.md)
