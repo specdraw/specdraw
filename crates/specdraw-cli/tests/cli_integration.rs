@@ -1854,3 +1854,266 @@ fn cli_migrate_is_idempotent_checks_ci_and_validates_frozen_v0_1_compat_fixtures
 
   let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn cli_render_progressive_exports_multi_slide_pptx_stepped_svgs_pngs_and_custom_stages() {
+  let tmp = temp_dir("progressive");
+  let out_auto = tmp.join("auto");
+  let out_custom = tmp.join("custom");
+  let stages_file = tmp.join("stages.yaml");
+
+  let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+  let arch_fixture = manifest_dir.join("../../fixtures/arch-engine.specdraw.yaml");
+  let icons_fixture = manifest_dir.join("../../fixtures/arch-cloud-ai-icons.specdraw.yaml");
+
+  // 1. Auto progressive mode (step-numbered arch) emits stepped SVGs, PNGs, and multi-slide PPTX.
+  let auto_out = Command::new(BIN)
+    .args([
+      "render",
+      &arch_fixture.display().to_string(),
+      "--out-dir",
+      &out_auto.display().to_string(),
+      "--stem",
+      "engine",
+      "--formats",
+      "svg,png,pptx",
+      "--themes",
+      "light",
+      "--progressive",
+      "--scale",
+      "1.0",
+    ])
+    .output()
+    .expect("run progressive render");
+  assert!(
+    auto_out.status.success(),
+    "progressive render failed: stdout={} stderr={}",
+    String::from_utf8_lossy(&auto_out.stdout),
+    String::from_utf8_lossy(&auto_out.stderr)
+  );
+  let manifest: Value = serde_json::from_slice(&auto_out.stdout).expect("parse manifest");
+  assert_eq!(manifest["ok"], true);
+  assert_eq!(manifest["outputs"][0]["progressive"], true);
+  let slide_count = manifest["outputs"][0]["slide_count"]
+    .as_u64()
+    .expect("slide_count") as usize;
+  assert!(
+    slide_count >= 4,
+    "expected >= 4 progressive slides, got {slide_count}"
+  );
+  assert!(out_auto.join("engine.light.pptx").exists());
+  let pptx_bytes = fs::read(out_auto.join("engine.light.pptx")).expect("read pptx");
+  assert!(pptx_bytes.starts_with(b"PK\x03\x04"));
+  for idx in 1..=slide_count {
+    let svg_path = out_auto.join(format!("engine.light.step-{idx:02}.svg"));
+    let png_path = out_auto.join(format!("engine.light.step-{idx:02}.png"));
+    assert!(svg_path.exists(), "missing {}", svg_path.display());
+    assert!(png_path.exists(), "missing {}", png_path.display());
+    let svg_text = fs::read_to_string(&svg_path).expect("read step svg");
+    assert!(!svg_text.contains("<foreignObject"));
+    assert!(svg_text.contains("specdraw-progressive-overlay"));
+    let png_bytes = fs::read(&png_path).expect("read step png");
+    assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+  }
+
+  // 2. Explicit --stages + --no-overview renders exact custom CJK stage deck.
+  fs::write(
+    &stages_file,
+    r#"
+stages:
+  - title: "客户端接入"
+    nodes: ["web_ui", "cli_app", "cf_edge"]
+  - title: "推理编排与数据面"
+    groups: ["compute", "data"]
+"#,
+  )
+  .expect("write stages file");
+
+  let custom_out = Command::new(BIN)
+    .args([
+      "render",
+      &icons_fixture.display().to_string(),
+      "--out-dir",
+      &out_custom.display().to_string(),
+      "--stem",
+      "cloud",
+      "--formats",
+      "svg,pptx",
+      "--stages",
+      &stages_file.display().to_string(),
+      "--no-overview",
+    ])
+    .output()
+    .expect("run custom progressive render");
+  assert!(
+    custom_out.status.success(),
+    "custom stages render failed: {}",
+    String::from_utf8_lossy(&custom_out.stderr)
+  );
+  let custom_manifest: Value = serde_json::from_slice(&custom_out.stdout).expect("custom json");
+  assert_eq!(custom_manifest["outputs"][0]["slide_count"], 2);
+  let step1_svg = fs::read_to_string(out_custom.join("cloud.step-01.svg")).expect("read step1");
+  assert!(step1_svg.contains("客户端接入"));
+  assert!(out_custom.join("cloud.pptx").exists());
+
+  // 3. Reverse check: --progressive + --stdout must fail cleanly.
+  let bad_stdout = Command::new(BIN)
+    .args([
+      "render",
+      &arch_fixture.display().to_string(),
+      "--progressive",
+      "--stdout",
+    ])
+    .output()
+    .expect("run progressive stdout");
+  assert!(!bad_stdout.status.success());
+  assert!(
+    String::from_utf8_lossy(&bad_stdout.stderr).contains("--stdout cannot be combined"),
+    "unexpected stderr: {}",
+    String::from_utf8_lossy(&bad_stdout.stderr)
+  );
+
+  let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn cli_check_rules_and_git_diff_rules_gate_red_to_green() {
+  let tmp = temp_dir("check-rules");
+  let repo = tmp.join("repo");
+  fs::create_dir_all(repo.join("docs")).expect("mkdir docs");
+  fs::create_dir_all(repo.join("infra")).expect("mkdir infra");
+
+  let run_git_ok = |args: &[&str]| {
+    let out = Command::new("git")
+      .arg("-C")
+      .arg(&repo)
+      .args(args)
+      .output()
+      .expect("run git");
+    assert!(
+      out.status.success(),
+      "git {:?} failed: {}",
+      args,
+      String::from_utf8_lossy(&out.stderr)
+    );
+  };
+  run_git_ok(&["init", "-b", "main"]);
+  run_git_ok(&["config", "user.email", "ci@specdraw.dev"]);
+  run_git_ok(&["config", "user.name", "SpecDraw CI"]);
+
+  // Repository specdraw.toml combining theme defaults + declarative architecture rules.
+  fs::write(
+    repo.join("specdraw.toml"),
+    r#"
+theme = "editorial-light"
+
+[rules]
+forbid_cycles = true
+max_fan_out = 3
+
+[[rules.forbid_edge]]
+id = "no-clients-to-data"
+from = "group:clients"
+to = "group:data"
+reason = "Clients must never bypass API layer to call Data directly"
+"#,
+  )
+  .expect("write specdraw.toml");
+
+  let clean_doc = r#"
+version: "1.0"
+meta:
+  slug: "app"
+  title: "Clean Layered App"
+diagram:
+  kind: "arch"
+  layers:
+    - id: "clients"
+      name: "Clients"
+      tone: "blue"
+      nodes: [{ id: "web", title: "Web UI" }]
+    - id: "api"
+      name: "API"
+      tone: "teal"
+      nodes: [{ id: "svc", title: "API Gateway" }]
+    - id: "data"
+      name: "Data"
+      tone: "purple"
+      nodes: [{ id: "pg", title: "PostgreSQL" }]
+  edges:
+    - { from: "web", to: "svc", kind: "main" }
+    - { from: "svc", to: "pg", kind: "main" }
+"#;
+  let arch_path = repo.join("docs/app.specdraw.yaml");
+  fs::write(&arch_path, clean_doc).expect("write clean arch");
+  let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+  let aws_tf = fs::read_to_string(manifest_dir.join("../../fixtures/terraform/aws-cloud-stack.tf"))
+    .expect("read aws tf");
+  let tf_path = repo.join("infra/main.tf");
+  fs::write(&tf_path, &aws_tf).expect("write tf");
+  run_git_ok(&["add", "."]);
+  run_git_ok(&["commit", "-m", "initial clean stack"]);
+
+  // 1. GREEN: auto-discovered specdraw.toml passes across both native IR and Terraform .tf.
+  let green_check = Command::new(BIN)
+    .args([
+      "check-rules",
+      &arch_path.display().to_string(),
+      &tf_path.display().to_string(),
+      "--json",
+    ])
+    .output()
+    .expect("run green check-rules");
+  assert!(
+    green_check.status.success(),
+    "clean check-rules failed: stdout={} stderr={}",
+    String::from_utf8_lossy(&green_check.stdout),
+    String::from_utf8_lossy(&green_check.stderr)
+  );
+  let green_json: Value = serde_json::from_slice(&green_check.stdout).expect("parse green json");
+  assert_eq!(green_json["ok"], true);
+  assert_eq!(green_json["total_files"], 2);
+  assert_eq!(green_json["files"][0]["source"], "specdraw");
+  assert_eq!(green_json["files"][1]["source"], "terraform");
+
+  // 2. RED: Add forbidden `web -> pg` edge and verify both `check-rules` AND `diff --git --fail-on-rule-violations` fail!
+  let bad_doc = format!("{clean_doc}    - {{ from: \"web\", to: \"pg\", kind: \"dashed\" }}\n");
+  fs::write(&arch_path, &bad_doc).expect("write bad arch");
+  run_git_ok(&["add", "."]);
+  run_git_ok(&["commit", "-m", "add forbidden client->db call"]);
+
+  let red_check = Command::new(BIN)
+    .args(["check-rules", &arch_path.display().to_string(), "--json"])
+    .output()
+    .expect("run red check-rules");
+  assert!(
+    !red_check.status.success(),
+    "violated check-rules must exit non-zero"
+  );
+  let red_json: Value = serde_json::from_slice(&red_check.stdout).expect("parse red json");
+  assert_eq!(red_json["ok"], false);
+  assert_eq!(red_json["report"]["error_count"], 1);
+  assert_eq!(red_json["report"]["violations"][0]["code"], "FORBID_EDGE");
+
+  let red_git_diff = Command::new(BIN)
+    .args([
+      "diff",
+      "--git",
+      "HEAD~1..HEAD",
+      "--repo",
+      &repo.display().to_string(),
+      "--fail-on-rule-violations",
+      "--json",
+    ])
+    .output()
+    .expect("run diff --git --fail-on-rule-violations");
+  assert!(
+    !red_git_diff.status.success(),
+    "diff --git --fail-on-rule-violations must exit non-zero on rule violation"
+  );
+  let diff_json: Value = serde_json::from_slice(&red_git_diff.stdout).expect("parse diff json");
+  assert_eq!(diff_json["has_rule_violations"], true);
+  assert_eq!(diff_json["total_rule_violations"], 1);
+
+  let _ = fs::remove_dir_all(&tmp);
+}

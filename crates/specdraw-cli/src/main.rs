@@ -32,12 +32,16 @@ use serde_json::json;
 use specdraw_core::config::{LoadedProjectConfig, ProjectConfig};
 use specdraw_core::convert_flowchart_to_arch;
 use specdraw_core::diff::{augment_any_source_diff, diff_documents, render_diff_svg};
-use specdraw_core::import::{ImportOptions, ImportTargetKind, SourceFormat, import_any_source};
+use specdraw_core::import::{
+  ImportOptions, ImportTargetKind, SourceFormat, detect_source_format, import_any_source,
+};
 use specdraw_core::ir::{
   DiagramKind, Document, ThemePreset, diagram_kind_schema, document_json_schema_pretty,
   fix_document, migrate_source, syntax_error_report, syntax_error_report_from_message,
 };
+use specdraw_core::progressive::{ProgressiveMode, ProgressiveOptions, parse_stages_spec};
 use specdraw_core::render::{Engine, RenderTarget};
+use specdraw_core::rules::{RulesConfig, check_rules};
 use specdraw_core::text::FontBundle;
 
 use crate::git_diff::{DiffOutputFormat, GitDiffOptions, run_git_diff};
@@ -150,6 +154,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     "fmt" => cmd_fmt(&args[1..]),
     "migrate" => cmd_migrate(&args[1..]),
     "validate" => cmd_validate(&args[1..]),
+    "check-rules" => cmd_check_rules(&args[1..]),
     "diff" => cmd_diff(&args[1..]),
     "render" => cmd_render(&args[1..]),
     "md" => md::cmd_md(&args[1..]),
@@ -177,6 +182,7 @@ SUBCOMMANDS:
   fmt          Canonicalize YAML/JSON formatting and optionally --prune-overrides
   migrate      Idempotently upgrade legacy IR v0.1 documents to canonical IR v1.0 (--in-place, --check)
   validate     Run IR + layout + A* routing + 8-gate geometric lint (supports multiple files)
+  check-rules  Evaluate declarative specdraw.toml topology rules against IR or 11 code/infra sources
   diff         Compute semantic architecture diff and optional highlighted SVG (--render-svg, --fail-on-breaking)
   render       Render SVG / PNG / PDF / PPTX artifacts (--formats, --themes, --scale, --stdout, batch files)
   md           Render & CI-check ```specdraw fenced blocks in Markdown (--write, --check, --embed)
@@ -1088,6 +1094,10 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   let mut themes_arg: Option<String> = None;
   let mut scale: Option<f32> = None;
   let mut to_stdout = false;
+  let mut progressive = false;
+  let mut progressive_mode: Option<ProgressiveMode> = None;
+  let mut stages_path: Option<PathBuf> = None;
+  let mut include_overview = true;
   let mut font_dir: Option<PathBuf> = None;
   let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
@@ -1098,7 +1108,7 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--stdout]"
+          "Usage: specdraw render <INPUT|->... [--out-dir DIR] [--stem NAME] [--formats svg,png,pdf,pptx] [--themes doc|light|dark|both|blueprint|academic|sketch|all] [--scale 0.25..=8.0] [--progressive] [--progressive-mode auto|spotlight|cumulative] [--stages PATH] [--no-overview] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--stdout]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1152,6 +1162,33 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
           .map_err(|_| format!("invalid --scale '{raw_s}'"))?;
         scale = Some(validate_export_scale(parsed)?);
       }
+      "--progressive" => progressive = true,
+      "--progressive-mode" => {
+        i += 1;
+        let raw_mode = args
+          .get(i)
+          .ok_or("--progressive-mode requires auto, spotlight, or cumulative")?;
+        let parsed = ProgressiveMode::parse(raw_mode).ok_or_else(|| {
+          format!(
+            "invalid --progressive-mode '{raw_mode}'; expected auto, spotlight, or cumulative"
+          )
+        })?;
+        progressive = true;
+        progressive_mode = Some(parsed);
+      }
+      "--stages" => {
+        i += 1;
+        stages_path = Some(PathBuf::from(
+          args
+            .get(i)
+            .ok_or("--stages requires a YAML or JSON file path")?,
+        ));
+        progressive = true;
+      }
+      "--no-overview" => {
+        include_overview = false;
+        progressive = true;
+      }
       "--stdout" => to_stdout = true,
       "--json" => {}
       val if val.starts_with('-') && val != "-" => {
@@ -1171,9 +1208,34 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
   if inputs.len() > 1 && to_stdout {
     return Err("--stdout only supports a single input document".into());
   }
+  if to_stdout && progressive {
+    return Err(
+      "--stdout cannot be combined with --progressive (use --out-dir to write stepped artifacts)"
+        .into(),
+    );
+  }
   if inputs.len() > 1 && stem_override.is_some() {
     return Err("--stem cannot be used with multiple inputs in `render`".into());
   }
+  if inputs.len() > 1 && stages_path.is_some() {
+    return Err("--stages can only be used with a single input document".into());
+  }
+
+  let progressive_opts = if progressive {
+    let mut opts = ProgressiveOptions::new()
+      .with_mode(progressive_mode.unwrap_or(ProgressiveMode::Auto))
+      .with_include_overview(include_overview);
+    if let Some(ref sp) = stages_path {
+      let raw_stages = fs::read_to_string(sp)
+        .map_err(|e| format!("failed reading --stages '{}': {e}", sp.display()))?;
+      let parsed = parse_stages_spec(&raw_stages)
+        .map_err(|e| format!("invalid --stages '{}': {e}", sp.display()))?;
+      opts = opts.with_stages(parsed);
+    }
+    Some(opts)
+  } else {
+    None
+  };
 
   let project_cfg = load_project_config(
     config_path.as_deref(),
@@ -1279,19 +1341,36 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
     }
 
     let stem = stem_override.as_deref().unwrap_or(doc.meta.slug.as_str());
-    let (all_ok, outputs) = render_document_variants(
-      &mut engine,
-      &doc,
-      &variants,
-      &out_dir,
-      stem,
-      want_svg,
-      want_png,
-      want_pdf,
-      want_pptx,
-      scale,
-      target,
-    )?;
+    let (all_ok, outputs) = if let Some(ref prog_opts) = progressive_opts {
+      render_document_progressive_variants(
+        &mut engine,
+        &doc,
+        prog_opts,
+        &variants,
+        &out_dir,
+        stem,
+        want_svg,
+        want_png,
+        want_pdf,
+        want_pptx,
+        scale,
+        target,
+      )?
+    } else {
+      render_document_variants(
+        &mut engine,
+        &doc,
+        &variants,
+        &out_dir,
+        stem,
+        want_svg,
+        want_png,
+        want_pdf,
+        want_pptx,
+        scale,
+        target,
+      )?
+    };
 
     let manifest = json!({
       "ok": all_ok,
@@ -1357,19 +1436,36 @@ fn cmd_render(args: &[String]) -> Result<ExitCode, String> {
 
     let variants = resolve_theme_variants(&themes_arg, doc.theme.preset)?;
     let stem = batch_output_stem(&doc, input_arg);
-    let (doc_ok, outputs) = render_document_variants(
-      &mut engine,
-      &doc,
-      &variants,
-      &out_dir,
-      &stem,
-      want_svg,
-      want_png,
-      want_pdf,
-      want_pptx,
-      scale,
-      target,
-    )?;
+    let (doc_ok, outputs) = if let Some(ref prog_opts) = progressive_opts {
+      render_document_progressive_variants(
+        &mut engine,
+        &doc,
+        prog_opts,
+        &variants,
+        &out_dir,
+        &stem,
+        want_svg,
+        want_png,
+        want_pdf,
+        want_pptx,
+        scale,
+        target,
+      )?
+    } else {
+      render_document_variants(
+        &mut engine,
+        &doc,
+        &variants,
+        &out_dir,
+        &stem,
+        want_svg,
+        want_png,
+        want_pdf,
+        want_pptx,
+        scale,
+        target,
+      )?
+    };
     all_ok &= doc_ok;
     file_entries.push(json!({
       "input": input_arg,
@@ -1601,6 +1697,112 @@ pub(crate) fn render_document_variants(
   Ok((all_ok, outputs))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn render_document_progressive_variants(
+  engine: &mut Engine,
+  doc: &Document,
+  opts: &ProgressiveOptions,
+  variants: &[(Option<&'static str>, ThemePreset)],
+  out_dir: &Path,
+  stem: &str,
+  want_svg: bool,
+  want_png: bool,
+  want_pdf: bool,
+  want_pptx: bool,
+  scale: f32,
+  target: RenderTarget,
+) -> Result<(bool, Vec<serde_json::Value>), String> {
+  let mut outputs = Vec::with_capacity(variants.len());
+  let mut all_ok = true;
+
+  for &(suffix, preset) in variants {
+    let mut themed = doc.clone();
+    themed.theme.preset = preset;
+
+    let t0 = Instant::now();
+    let progressive = engine
+      .render_progressive_with_target(&themed, opts, target)
+      .map_err(|e| e.to_string())?;
+    let svg_ms = (t0.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
+    all_ok &= progressive.report.ok;
+
+    let base_name = match suffix {
+      Some(s) => format!("{stem}.{s}"),
+      None => stem.to_owned(),
+    };
+    let mut files = Vec::new();
+    let mut stage_entries = Vec::with_capacity(progressive.frames.len());
+
+    let t_exp = Instant::now();
+    for frame in &progressive.frames {
+      let step_prefix = format!("{base_name}.step-{:02}", frame.stage.index);
+      let mut frame_files = Vec::new();
+      if want_svg {
+        let p = out_dir.join(format!("{step_prefix}.svg"));
+        fs::write(&p, &frame.svg).map_err(|e| e.to_string())?;
+        let s = p.display().to_string();
+        frame_files.push(s.clone());
+        files.push(s);
+      }
+      if want_png {
+        let png = engine
+          .export_progressive_frame_png(frame, scale)
+          .map_err(|e| e.to_string())?;
+        let p = out_dir.join(format!("{step_prefix}.png"));
+        fs::write(&p, png).map_err(|e| e.to_string())?;
+        let s = p.display().to_string();
+        frame_files.push(s.clone());
+        files.push(s);
+      }
+      if want_pdf {
+        let pdf = engine
+          .export_progressive_frame_pdf(frame)
+          .map_err(|e| e.to_string())?;
+        let p = out_dir.join(format!("{step_prefix}.pdf"));
+        fs::write(&p, pdf).map_err(|e| e.to_string())?;
+        let s = p.display().to_string();
+        frame_files.push(s.clone());
+        files.push(s);
+      }
+      stage_entries.push(json!({
+        "index": frame.stage.index,
+        "slug": frame.stage.slug,
+        "title": frame.stage.title,
+        "subtitle": frame.stage.subtitle,
+        "is_overview": frame.stage.is_overview,
+        "active_nodes": frame.stage.active_nodes,
+        "active_edges": frame.stage.active_edges,
+        "files": frame_files,
+      }));
+    }
+
+    if want_pptx {
+      let pptx = engine
+        .export_progressive_pptx(&progressive)
+        .map_err(|e| e.to_string())?;
+      let px = out_dir.join(format!("{base_name}.pptx"));
+      fs::write(&px, pptx).map_err(|e| e.to_string())?;
+      files.push(px.display().to_string());
+    }
+    let export_ms = (t_exp.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
+
+    outputs.push(json!({
+      "theme": preset.as_str(),
+      "progressive": true,
+      "slide_count": progressive.frames.len(),
+      "width": progressive.width,
+      "height": progressive.height,
+      "svg_ms": svg_ms,
+      "export_ms": export_ms,
+      "files": files,
+      "stages": stage_entries,
+      "report": progressive.report,
+    }));
+  }
+
+  Ok((all_ok, outputs))
+}
+
 fn cmd_schema(args: &[String]) -> Result<ExitCode, String> {
   let mut kind: Option<DiagramKind> = None;
   let mut out_path: Option<PathBuf> = None;
@@ -1729,6 +1931,227 @@ fn load_document_for_diff(
   Ok((doc, None))
 }
 
+fn cmd_check_rules(args: &[String]) -> Result<ExitCode, String> {
+  let mut inputs: Vec<String> = Vec::new();
+  let mut rules_path: Option<PathBuf> = None;
+  let mut config_path: Option<PathBuf> = None;
+  let mut from_fmt: Option<Option<SourceFormat>> = None;
+  let mut target_kind = ImportTargetKind::Auto;
+  let mut out_format = DiffOutputFormat::Text;
+  let mut strict = false;
+
+  let mut i = 0;
+  while i < args.len() {
+    match args[i].as_str() {
+      "-h" | "--help" => {
+        println!(
+          "Usage: specdraw check-rules <INPUT|->... [--rules PATH | --config PATH] [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha] [--to auto|arch|c4|sequence|er|class] [--format text|markdown|json|--json|--markdown] [--strict]"
+        );
+        return Ok(ExitCode::SUCCESS);
+      }
+      "--rules" => {
+        i += 1;
+        rules_path = Some(PathBuf::from(
+          args.get(i).ok_or("--rules requires a TOML file path")?,
+        ));
+      }
+      "--config" => {
+        i += 1;
+        config_path = Some(PathBuf::from(
+          args.get(i).ok_or("--config requires a file path")?,
+        ));
+      }
+      "--from" => {
+        i += 1;
+        let val = args.get(i).ok_or(
+          "--from requires a source format (auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, gha)",
+        )?;
+        let parsed = SourceFormat::parse_selector(val).ok_or_else(|| {
+          format!(
+            "unsupported --from format '{val}'; expected auto, mermaid, sql, cargo, openapi, compose, prisma, k8s, proto, graphql, terraform, or gha"
+          )
+        })?;
+        from_fmt = Some(parsed);
+      }
+      "--to" => {
+        i += 1;
+        let val = args
+          .get(i)
+          .ok_or("--to requires a target kind (auto, arch, c4, sequence, er, class)")?;
+        target_kind = ImportTargetKind::parse(val).ok_or_else(|| {
+          format!(
+            "unsupported --to target '{val}'; expected auto, arch, c4, sequence, er, or class"
+          )
+        })?;
+      }
+      "--format" | "-f" => {
+        i += 1;
+        let val = args
+          .get(i)
+          .ok_or("--format requires one of text, markdown, or json")?;
+        out_format = DiffOutputFormat::parse(val).ok_or_else(|| {
+          format!("unsupported --format '{val}'; expected text, markdown, or json")
+        })?;
+      }
+      "--json" => out_format = DiffOutputFormat::Json,
+      "--markdown" => out_format = DiffOutputFormat::Markdown,
+      "--strict" => strict = true,
+      val if val.starts_with('-') && val != "-" => {
+        return Err(format!("unknown option '{val}' in `check-rules`"));
+      }
+      val => inputs.push(val.to_owned()),
+    }
+    i += 1;
+  }
+
+  if inputs.is_empty() {
+    return Err("missing input path (use `-` to read from stdin)".into());
+  }
+  if inputs.iter().filter(|p| p.as_str() == "-").count() > 1 {
+    return Err("stdin (`-`) can only be specified once in `check-rules`".into());
+  }
+
+  let loaded_rules = if let Some(rp) = rules_path.as_deref().or(config_path.as_deref()) {
+    RulesConfig::from_file(rp).map_err(|e| e.to_string())?
+  } else {
+    let start = match inputs.first().map(String::as_str) {
+      Some(p) if p != "-" => PathBuf::from(p),
+      _ => env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
+    RulesConfig::discover(&start)
+      .map_err(|e| e.to_string())?
+      .ok_or_else(|| {
+        "no `specdraw.toml` found (pass `--rules <PATH>` or create `specdraw.toml` with a `[rules]` section)".to_owned()
+      })?
+  };
+
+  let mut all_ok = true;
+  let mut total_errors = 0usize;
+  let mut total_warnings = 0usize;
+  let mut file_results = Vec::with_capacity(inputs.len());
+  let mut text_buf = String::new();
+  let mut md_buf = String::new();
+
+  for input_arg in &inputs {
+    let (doc, source_label) = load_document_for_rules(input_arg, from_fmt, target_kind)?;
+    let report = check_rules(&doc, &loaded_rules.rules);
+    let passed = report.passed(strict);
+    all_ok &= passed;
+    total_errors += report.error_count;
+    total_warnings += report.warning_count;
+
+    if inputs.len() > 1 {
+      text_buf.push_str(&format!("=== {input_arg} [{source_label}] ===\n"));
+      md_buf.push_str(&format!("### `{input_arg}` (`{source_label}`)\n\n"));
+    }
+    text_buf.push_str(&report.format_text());
+    md_buf.push_str(&report.format_markdown());
+    if inputs.len() > 1 {
+      md_buf.push('\n');
+    }
+
+    file_results.push(json!({
+      "input": input_arg,
+      "source": source_label,
+      "ok": passed,
+      "report": report,
+    }));
+  }
+
+  match out_format {
+    DiffOutputFormat::Json => {
+      let payload = if file_results.len() == 1 {
+        let mut single = file_results[0].clone();
+        if let Some(obj) = single.as_object_mut() {
+          obj.insert(
+            "rules_path".to_owned(),
+            json!(loaded_rules.path.display().to_string()),
+          );
+          obj.insert("strict".to_owned(), json!(strict));
+        }
+        single
+      } else {
+        json!({
+          "ok": all_ok,
+          "strict": strict,
+          "rules_path": loaded_rules.path.display().to_string(),
+          "rules_evaluated": loaded_rules.rules.rule_count(),
+          "total_files": file_results.len(),
+          "error_count": total_errors,
+          "warning_count": total_warnings,
+          "files": file_results,
+        })
+      };
+      println!(
+        "{}",
+        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+      );
+    }
+    DiffOutputFormat::Markdown => print!("{md_buf}"),
+    DiffOutputFormat::Text => print!("{text_buf}"),
+  }
+
+  Ok(if all_ok {
+    ExitCode::SUCCESS
+  } else {
+    ExitCode::FAILURE
+  })
+}
+
+fn load_document_for_rules(
+  path_arg: &str,
+  from_fmt: Option<Option<SourceFormat>>,
+  target_kind: ImportTargetKind,
+) -> Result<(Document, String), String> {
+  let raw = read_input(path_arg)?;
+  if let Some(from) = from_fmt {
+    let opts = ImportOptions {
+      source_name: (path_arg != "-").then(|| path_arg.to_owned()),
+      target_kind,
+      ..ImportOptions::default()
+    };
+    let imported = import_any_source(&raw, from, &opts)
+      .map_err(|e| format!("import '{path_arg}' failed: {e}"))?;
+    return Ok((
+      imported.document,
+      imported.source_format.as_str().to_owned(),
+    ));
+  }
+
+  let lower = path_arg.to_ascii_lowercase();
+  let looks_like_ir_ext = lower.ends_with(".specdraw.yaml")
+    || lower.ends_with(".specdraw.yml")
+    || lower.ends_with(".specdraw.json")
+    || lower.ends_with(".specdraw");
+
+  if looks_like_ir_ext {
+    let doc = Document::parse(&raw).map_err(|e| format!("failed parsing IR '{path_arg}': {e}"))?;
+    return Ok((doc, "specdraw".to_owned()));
+  }
+
+  if let Ok(doc) = Document::parse(&raw) {
+    return Ok((doc, "specdraw".to_owned()));
+  }
+
+  let src_name = (path_arg != "-").then_some(path_arg);
+  if detect_source_format(&raw, src_name).is_ok() {
+    let opts = ImportOptions {
+      source_name: src_name.map(ToOwned::to_owned),
+      target_kind,
+      ..ImportOptions::default()
+    };
+    let imported = import_any_source(&raw, None, &opts)
+      .map_err(|e| format!("import '{path_arg}' failed: {e}"))?;
+    return Ok((
+      imported.document,
+      imported.source_format.as_str().to_owned(),
+    ));
+  }
+
+  let doc = Document::parse(&raw).map_err(|e| format!("failed parsing '{path_arg}': {e}"))?;
+  Ok((doc, "specdraw".to_owned()))
+}
+
 fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
   let mut positionals: Vec<String> = Vec::new();
   let mut git_range: Option<String> = None;
@@ -1741,17 +2164,21 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
   let mut font_dir: Option<PathBuf> = None;
   let mut icon_dir: Option<PathBuf> = None;
   let mut config_path: Option<PathBuf> = None;
+  let mut rules_path: Option<PathBuf> = None;
   let mut no_config = false;
   let mut out_format = DiffOutputFormat::Text;
   let mut fail_on_breaking = false;
   let mut fail_on_changes = false;
+  let mut check_rules_flag = false;
+  let mut fail_on_rule_violations = false;
+  let mut strict_rules = false;
 
   let mut i = 0;
   while i < args.len() {
     match args[i].as_str() {
       "-h" | "--help" => {
         println!(
-          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha] [--to auto|arch|c4|sequence|er|class] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
+          "Usage:\n  specdraw diff <OLD> <NEW> [--from auto|mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform|gha] [--to auto|arch|c4|sequence|er|class] [--render-svg PATH] [--theme light|dark|blueprint|academic|sketch] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]\n  specdraw diff --git <RANGE> [--repo DIR] [PATH...] [--from ...] [--to ...] [--render-svg PATH | --render-svg-dir DIR] [--theme ...] [--font-dir DIR] [--icon-dir DIR] [--config PATH|--no-config] [--rules PATH] [--check-rules] [--fail-on-rule-violations] [--strict-rules] [--format text|markdown|json|--json|--markdown] [--fail-on-breaking] [--fail-on-changes]"
         );
         return Ok(ExitCode::SUCCESS);
       }
@@ -1790,7 +2217,23 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
           args.get(i).ok_or("--config requires a file path")?,
         ));
       }
+      "--rules" => {
+        i += 1;
+        rules_path = Some(PathBuf::from(
+          args.get(i).ok_or("--rules requires a TOML file path")?,
+        ));
+        check_rules_flag = true;
+      }
       "--no-config" => no_config = true,
+      "--check-rules" => check_rules_flag = true,
+      "--fail-on-rule-violations" => {
+        check_rules_flag = true;
+        fail_on_rule_violations = true;
+      }
+      "--strict-rules" => {
+        check_rules_flag = true;
+        strict_rules = true;
+      }
       "--from" => {
         i += 1;
         let val = args.get(i).ok_or(
@@ -1863,6 +2306,23 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
       load_project_config(config_path.as_deref(), no_config, cfg_anchor.as_deref())?;
     let effective_theme =
       theme_override.or_else(|| project_cfg.as_ref().and_then(|c| c.config.theme));
+    let rules_config = if check_rules_flag {
+      let loaded_rules = if let Some(rp) = rules_path.as_deref() {
+        Some(RulesConfig::from_file(rp).map_err(|e| e.to_string())?)
+      } else if let Some(cp) = config_path.as_deref() {
+        Some(RulesConfig::from_file(cp).map_err(|e| e.to_string())?)
+      } else if !no_config {
+        let start = repo_dir
+          .clone()
+          .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        RulesConfig::discover(&start).map_err(|e| e.to_string())?
+      } else {
+        None
+      };
+      loaded_rules.map(|l| l.rules)
+    } else {
+      None
+    };
     let git_opts = GitDiffOptions {
       range,
       repo_dir,
@@ -1872,6 +2332,8 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
       render_svg_file: render_svg_path,
       render_svg_dir,
       theme: effective_theme,
+      rules_config,
+      strict_rules,
     };
     let report = run_git_diff(&git_opts, || {
       build_engine_with_config(
@@ -1894,7 +2356,10 @@ fn cmd_diff(args: &[String]) -> Result<ExitCode, String> {
       }
     }
 
-    if (fail_on_breaking && report.has_breaking) || (fail_on_changes && report.has_changes) {
+    if (fail_on_breaking && report.has_breaking)
+      || (fail_on_changes && report.has_changes)
+      || (fail_on_rule_violations && report.has_rule_violations)
+    {
       return Ok(ExitCode::FAILURE);
     }
     return Ok(ExitCode::SUCCESS);

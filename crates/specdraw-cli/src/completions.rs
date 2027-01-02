@@ -57,7 +57,7 @@ _specdraw_completions() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-  local subcommands="init import convert fmt migrate validate diff render md watch schema completions mcp help"
+  local subcommands="init import convert fmt migrate validate check-rules diff render md watch schema completions mcp help"
   local kinds="arch c4 gantt mindmap sequence flowchart class er state"
   local formats="yaml json"
   local render_formats="svg png pdf pptx svg,png svg,png,pdf svg,png,pdf,pptx"
@@ -108,7 +108,11 @@ _specdraw_completions() {
       COMPREPLY=( $(compgen -W "picture dioxuspress markdown" -- "${cur}") )
       return 0
       ;;
-    --out|-o|--out-dir|--render-svg|--render-svg-dir|--repo|--font-dir|--icon-dir|--config)
+    --progressive-mode)
+      COMPREPLY=( $(compgen -W "auto spotlight cumulative" -- "${cur}") )
+      return 0
+      ;;
+    --out|-o|--out-dir|--render-svg|--render-svg-dir|--repo|--font-dir|--icon-dir|--config|--stages|--rules)
       COMPREPLY=( $(compgen -f -- "${cur}") )
       return 0
       ;;
@@ -153,9 +157,16 @@ _specdraw_completions() {
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
       ;;
+    check-rules)
+      if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "--rules --config --from --to --format --json --markdown --strict --help" -- "${cur}") )
+      else
+        COMPREPLY=( $(compgen -f -- "${cur}") )
+      fi
+      ;;
     render)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --font-dir --icon-dir --stdout --json --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--out-dir --stem --formats --themes --scale --progressive --progressive-mode --stages --no-overview --font-dir --icon-dir --config --no-config --stdout --json --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -179,7 +190,7 @@ _specdraw_completions() {
       ;;
     diff)
       if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "--git --repo --from --to --render-svg --render-svg-dir --theme --font-dir --icon-dir --config --no-config --format --markdown --json --fail-on-breaking --fail-on-changes --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "--git --repo --from --to --render-svg --render-svg-dir --theme --font-dir --icon-dir --config --no-config --rules --check-rules --fail-on-rule-violations --strict-rules --format --markdown --json --fail-on-breaking --fail-on-changes --help" -- "${cur}") )
       else
         COMPREPLY=( $(compgen -f -- "${cur}") )
       fi
@@ -206,6 +217,7 @@ _specdraw() {
     'fmt:Canonicalize YAML/JSON formatting and prune orphan overrides'
     'migrate:Idempotently upgrade legacy IR v0.1 documents to IR v1.0'
     'validate:Run IR + layout + A* routing + 8-gate geometric lint'
+    'check-rules:Evaluate declarative specdraw.toml architecture topology rules'
     'diff:Compute semantic architecture diff and highlighted SVG'
     'render:Render SVG / PNG / PDF / PPTX artifacts'
     'md:Render and CI-check specdraw fenced blocks in Markdown'
@@ -293,6 +305,19 @@ _specdraw() {
         '(-h --help)'{-h,--help}'[Print help]' \
         '*:input file:_files'
       ;;
+    check-rules)
+      _arguments \
+        '--rules[Explicit rules TOML / specdraw.toml file]:file:_files' \
+        '--config[Explicit specdraw.toml config file]:file:_files' \
+        '--from[External source syntax]:format:(auto mermaid sql cargo openapi compose prisma k8s proto graphql terraform gha)' \
+        '--to[Target diagram kind]:target:(auto arch c4 sequence er class)' \
+        '(-f --format)'{-f,--format}'[Output format]:format:(text markdown json)' \
+        '--markdown[Emit GitHub-flavored Markdown report]' \
+        '--json[Emit JSON report]' \
+        '--strict[Fail on warning-severity rule violations]' \
+        '(-h --help)'{-h,--help}'[Print help]' \
+        '*:input file:_files'
+      ;;
     diff)
       _arguments \
         '--git[Compare Git revision range (e.g. main..HEAD)]:range:' \
@@ -306,6 +331,10 @@ _specdraw() {
         '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
         '--config[Explicit specdraw.toml config file]:file:_files' \
         '--no-config[Disable automatic specdraw.toml discovery]' \
+        '--rules[Explicit rules TOML file for --check-rules]:file:_files' \
+        '--check-rules[Evaluate specdraw.toml architecture rules on changed files]' \
+        '--fail-on-rule-violations[Exit non-zero on architecture rule violations]' \
+        '--strict-rules[Treat warning-severity rule violations as failures]' \
         '(-f --format)'{-f,--format}'[Output format]:format:(text markdown json)' \
         '--markdown[Emit GitHub-flavored Markdown report]' \
         '--json[Emit JSON diff report]' \
@@ -321,8 +350,14 @@ _specdraw() {
         '(-f --formats)'{-f,--formats}'[Output formats]:formats:('${(j: :)render_formats}')' \
         '(-t --themes)'{-t,--themes}'[Theme variants]:themes:('${(j: :)themes}')' \
         '--scale[PNG raster scale 0.25..=8.0]:scale:(1 1.5 2 3)' \
+        '--progressive[Emit multi-slide progressive PPTX and stepped pure SVGs]' \
+        '--progressive-mode[Progressive highlight strategy]:mode:(auto spotlight cumulative)' \
+        '--stages[Explicit progressive stages YAML/JSON file]:file:_files' \
+        '--no-overview[Omit Slide 1 full overview in progressive mode]' \
         '--font-dir[Custom .ttf/.otf/.ttc font directory]:dir:_directories' \
         '--icon-dir[Custom local .svg icon directory]:dir:_directories' \
+        '--config[Explicit specdraw.toml config file]:file:_files' \
+        '--no-config[Disable automatic specdraw.toml discovery]' \
         '--stdout[Write single SVG to stdout]' \
         '--json[Emit JSON manifest]' \
         '(-h --help)'{-h,--help}'[Print help]' \
@@ -380,7 +415,7 @@ _specdraw "$@"
 "#;
 
 const FISH_COMPLETION: &str = r#"# fish completion for specdraw
-set -l specdraw_cmds init import convert fmt migrate validate diff render md watch schema completions mcp
+set -l specdraw_cmds init import convert fmt migrate validate check-rules diff render md watch schema completions mcp
 set -l specdraw_kinds arch c4 gantt mindmap sequence flowchart class er state
 set -l specdraw_themes doc light dark both blueprint academic sketch all
 set -l specdraw_theme_presets editorial-light editorial-dark light dark blueprint academic sketch
@@ -391,6 +426,7 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a conv
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a fmt -d "Canonicalize YAML/JSON formatting"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a migrate -d "Upgrade legacy IR v0.1 documents to IR v1.0"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a validate -d "Run IR + layout + 8-gate geometric lint"
+complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a check-rules -d "Evaluate declarative specdraw.toml topology rules"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a diff -d "Compute semantic architecture diff and highlighted SVG"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a render -d "Render SVG / PNG / PDF / PPTX artifacts"
 complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a md -d "Render and CI-check specdraw fenced blocks in Markdown"
@@ -402,8 +438,15 @@ complete -c specdraw -n "not __fish_seen_subcommand_from $specdraw_cmds" -a mcp 
 complete -c specdraw -n "__fish_seen_subcommand_from init schema" -s k -l kind -x -a "$specdraw_kinds"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt" -s f -l format -x -a "yaml json"
 complete -c specdraw -n "__fish_seen_subcommand_from init import convert fmt migrate schema" -s o -l out -r
-complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l from -x -a "auto mermaid sql cargo openapi compose prisma k8s proto graphql terraform gha"
-complete -c specdraw -n "__fish_seen_subcommand_from import diff" -l to -x -a "auto arch c4 sequence er class"
+complete -c specdraw -n "__fish_seen_subcommand_from import diff check-rules" -l from -x -a "auto mermaid sql cargo openapi compose prisma k8s proto graphql terraform gha"
+complete -c specdraw -n "__fish_seen_subcommand_from import diff check-rules" -l to -x -a "auto arch c4 sequence er class"
+complete -c specdraw -n "__fish_seen_subcommand_from check-rules diff" -l rules -r -d "Explicit rules TOML / specdraw.toml file"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l check-rules -d "Evaluate specdraw.toml architecture rules on changed files"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l fail-on-rule-violations -d "Exit non-zero on architecture rule violations"
+complete -c specdraw -n "__fish_seen_subcommand_from diff" -l strict-rules -d "Treat warning-severity rule violations as failures"
+complete -c specdraw -n "__fish_seen_subcommand_from check-rules" -l strict -d "Fail on warning-severity rule violations"
+complete -c specdraw -n "__fish_seen_subcommand_from check-rules" -l markdown -d "Emit GitHub-flavored Markdown report"
+complete -c specdraw -n "__fish_seen_subcommand_from check-rules" -l json -d "Emit JSON report"
 complete -c specdraw -n "__fish_seen_subcommand_from import diff" -s t -l theme -x -a "$specdraw_theme_presets"
 complete -c specdraw -n "__fish_seen_subcommand_from diff" -l git -x -d "Compare Git revision range (e.g. main..HEAD)"
 complete -c specdraw -n "__fish_seen_subcommand_from diff" -l repo -r -d "Git repository directory"
@@ -433,6 +476,10 @@ complete -c specdraw -n "__fish_seen_subcommand_from md" -s w -l write -d "Write
 complete -c specdraw -n "__fish_seen_subcommand_from md" -l check -d "Fail on lint errors or stale SVGs"
 complete -c specdraw -n "__fish_seen_subcommand_from render watch" -l scale -x -a "1 1.5 2 3"
 complete -c specdraw -n "__fish_seen_subcommand_from render" -l stdout -d "Write SVG to stdout"
+complete -c specdraw -n "__fish_seen_subcommand_from render" -l progressive -d "Emit multi-slide progressive PPTX and stepped pure SVGs"
+complete -c specdraw -n "__fish_seen_subcommand_from render" -l progressive-mode -x -a "auto spotlight cumulative" -d "Progressive highlight strategy"
+complete -c specdraw -n "__fish_seen_subcommand_from render" -l stages -r -d "Explicit progressive stages YAML/JSON file"
+complete -c specdraw -n "__fish_seen_subcommand_from render" -l no-overview -d "Omit Slide 1 full overview in progressive mode"
 complete -c specdraw -n "__fish_seen_subcommand_from watch" -l debounce-ms -x -a "60 120 250 500"
 complete -c specdraw -n "__fish_seen_subcommand_from completions" -x -a "bash zsh fish powershell"
 "#;
@@ -442,7 +489,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
   param($wordToComplete, $commandAst, $cursorPosition)
 
   $tokens = $commandAst.CommandElements | ForEach-Object { $_.ToString() }
-  $subcommands = @('init', 'import', 'convert', 'fmt', 'migrate', 'validate', 'diff', 'render', 'md', 'watch', 'schema', 'completions', 'mcp')
+  $subcommands = @('init', 'import', 'convert', 'fmt', 'migrate', 'validate', 'check-rules', 'diff', 'render', 'md', 'watch', 'schema', 'completions', 'mcp')
   $kinds = @('arch', 'c4', 'gantt', 'mindmap', 'sequence', 'flowchart', 'class', 'er', 'state')
   $themes = @('doc', 'light', 'dark', 'both', 'blueprint', 'academic', 'sketch', 'all')
   $shells = @('bash', 'zsh', 'fish', 'powershell')
@@ -462,6 +509,7 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
     '--from' { @('auto', 'mermaid', 'sql', 'cargo', 'openapi', 'compose', 'prisma', 'k8s', 'proto', 'graphql', 'terraform', 'gha'); break }
     '--to' { if ($tokens[1] -eq 'import') { @('auto', 'arch', 'c4', 'sequence', 'er', 'class') } else { @('arch') }; break }
     '--embed' { @('picture', 'dioxuspress', 'markdown'); break }
+    '--progressive-mode' { @('auto', 'spotlight', 'cumulative'); break }
     default {
       switch ($tokens[1]) {
         'init' { @('--kind', '--format', '--slug', '--out', '--help') }
@@ -470,8 +518,9 @@ Register-ArgumentCompleter -Native -CommandName specdraw -ScriptBlock {
         'fmt' { @('--format', '--prune-overrides', '--in-place', '--out', '--json', '--help') }
         'migrate' { @('--in-place', '--check', '--out', '--json', '--help') }
         'validate' { @('--font-dir', '--icon-dir', '--json', '--strict', '--fix', '--in-place', '--dry-run', '--help') }
-        'diff' { @('--git', '--repo', '--from', '--to', '--render-svg', '--render-svg-dir', '--theme', '--font-dir', '--icon-dir', '--config', '--no-config', '--format', '--markdown', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
-        'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--font-dir', '--icon-dir', '--stdout', '--json', '--help') }
+        'check-rules' { @('--rules', '--config', '--from', '--to', '--format', '--json', '--markdown', '--strict', '--help') }
+        'diff' { @('--git', '--repo', '--from', '--to', '--render-svg', '--render-svg-dir', '--theme', '--font-dir', '--icon-dir', '--config', '--no-config', '--rules', '--check-rules', '--fail-on-rule-violations', '--strict-rules', '--format', '--markdown', '--json', '--fail-on-breaking', '--fail-on-changes', '--help') }
+        'render' { @('--out-dir', '--stem', '--formats', '--themes', '--scale', '--progressive', '--progressive-mode', '--stages', '--no-overview', '--font-dir', '--icon-dir', '--config', '--no-config', '--stdout', '--json', '--help') }
         'md' { @('--out-dir', '--font-dir', '--icon-dir', '--themes', '--embed', '--write', '--check', '--strict', '--no-strict', '--json', '--help') }
         'watch' { @('--out-dir', '--font-dir', '--icon-dir', '--stem', '--formats', '--themes', '--scale', '--debounce-ms', '--strict', '--json', '--help') }
         'schema' { @('--kind', '--out', '--help') }
@@ -508,6 +557,7 @@ mod tests {
         "fmt",
         "migrate",
         "validate",
+        "check-rules",
         "diff",
         "render",
         "md",
@@ -535,6 +585,12 @@ mod tests {
         assert!(
           script.contains(kind),
           "{shell:?} completion missing diagram kind '{kind}'"
+        );
+      }
+      for flag in ["progressive", "progressive-mode", "stages", "no-overview"] {
+        assert!(
+          script.contains(flag),
+          "{shell:?} completion missing progressive flag '{flag}'"
         );
       }
     }

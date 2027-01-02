@@ -34,6 +34,14 @@ inputs:
     description: Fail the step if breaking architecture changes are detected (true or false).
     required: false
     default: "false"
+  check-rules:
+    description: Evaluate declarative specdraw.toml architecture compliance rules on changed files (true or false).
+    required: false
+    default: "false"
+  fail-on-rule-violations:
+    description: Fail the step if specdraw.toml architecture compliance rules report violations (true or false).
+    required: false
+    default: "false"
   version:
     description: SpecDraw CLI release tag to install when setup is enabled (default latest).
     required: false
@@ -62,6 +70,9 @@ outputs:
   has-breaking:
     description: Whether any breaking architecture changes were detected (true or false).
     value: ${{ steps.pr-diff-unix.outputs.has-breaking || steps.pr-diff-windows.outputs.has-breaking }}
+  has-rule-violations:
+    description: Whether any specdraw.toml architecture compliance rule violations were detected (true or false).
+    value: ${{ steps.pr-diff-unix.outputs.has-rule-violations || steps.pr-diff-windows.outputs.has-rule-violations }}
   report-json-path:
     description: Path to the structured JSON diff report.
     value: ${{ steps.pr-diff-unix.outputs.report-json-path || steps.pr-diff-windows.outputs.report-json-path }}
@@ -128,6 +139,8 @@ runs:
         INPUT_COMMENT_PR: ${{ inputs.comment-pr }}
         INPUT_COMMENT_MARKER: ${{ inputs.comment-marker }}
         INPUT_FAIL_ON_BREAKING: ${{ inputs.fail-on-breaking }}
+        INPUT_CHECK_RULES: ${{ inputs.check-rules }}
+        INPUT_FAIL_ON_RULE_VIOLATIONS: ${{ inputs.fail-on-rule-violations }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -157,16 +170,21 @@ runs:
         if [[ -n "${SVG_DIR}" ]]; then
           COMMON_ARGS+=(--render-svg-dir "${SVG_DIR}")
         fi
+        if [[ "${INPUT_CHECK_RULES}" == "true" || "${INPUT_FAIL_ON_RULE_VIOLATIONS}" == "true" ]]; then
+          COMMON_ARGS+=(--check-rules)
+        fi
 
         specdraw "${COMMON_ARGS[@]}" --json "${FILTERS[@]}" > "${REPORT_JSON}"
         specdraw "${COMMON_ARGS[@]}" --markdown "${FILTERS[@]}" > "${REPORT_MD}"
 
         HAS_CHANGES="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("true" if d.get("has_changes") else "false")' "${REPORT_JSON}")"
         HAS_BREAKING="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("true" if d.get("has_breaking") else "false")' "${REPORT_JSON}")"
+        HAS_RULE_VIOLATIONS="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("true" if d.get("has_rule_violations") else "false")' "${REPORT_JSON}")"
 
         {
           echo "has-changes=${HAS_CHANGES}"
           echo "has-breaking=${HAS_BREAKING}"
+          echo "has-rule-violations=${HAS_RULE_VIOLATIONS}"
           echo "report-json-path=${REPORT_JSON}"
           echo "report-md-path=${REPORT_MD}"
           echo "svg-dir=${SVG_DIR}"
@@ -214,6 +232,10 @@ runs:
           echo "::error::SpecDraw detected breaking architecture changes in ${RANGE}."
           exit 1
         fi
+        if [[ "${INPUT_FAIL_ON_RULE_VIOLATIONS}" == "true" && "${HAS_RULE_VIOLATIONS}" == "true" ]]; then
+          echo "::error::SpecDraw detected architecture compliance rule violations in ${RANGE}."
+          exit 1
+        fi
 
     - name: Run SpecDraw Git Architecture Diff (Windows)
       id: pr-diff-windows
@@ -227,6 +249,8 @@ runs:
         INPUT_COMMENT_PR: ${{ inputs.comment-pr }}
         INPUT_COMMENT_MARKER: ${{ inputs.comment-marker }}
         INPUT_FAIL_ON_BREAKING: ${{ inputs.fail-on-breaking }}
+        INPUT_CHECK_RULES: ${{ inputs.check-rules }}
+        INPUT_FAIL_ON_RULE_VIOLATIONS: ${{ inputs.fail-on-rule-violations }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -252,6 +276,9 @@ runs:
         if (-not [string]::IsNullOrWhiteSpace($svgDir)) {
           $commonArgs += @('--render-svg-dir', $svgDir)
         }
+        if ($env:INPUT_CHECK_RULES -eq 'true' -or $env:INPUT_FAIL_ON_RULE_VIOLATIONS -eq 'true') {
+          $commonArgs += '--check-rules'
+        }
 
         & specdraw @commonArgs --json @filters | Set-Content -Path $reportJson -Encoding UTF8
         & specdraw @commonArgs --markdown @filters | Set-Content -Path $reportMd -Encoding UTF8
@@ -259,9 +286,11 @@ runs:
         $parsed = Get-Content -Path $reportJson -Raw | ConvertFrom-Json
         $hasChanges = if ($parsed.has_changes) { 'true' } else { 'false' }
         $hasBreaking = if ($parsed.has_breaking) { 'true' } else { 'false' }
+        $hasRuleViolations = if ($parsed.has_rule_violations) { 'true' } else { 'false' }
 
         Add-Content -Path $env:GITHUB_OUTPUT -Value "has-changes=$hasChanges"
         Add-Content -Path $env:GITHUB_OUTPUT -Value "has-breaking=$hasBreaking"
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "has-rule-violations=$hasRuleViolations"
         Add-Content -Path $env:GITHUB_OUTPUT -Value "report-json-path=$reportJson"
         Add-Content -Path $env:GITHUB_OUTPUT -Value "report-md-path=$reportMd"
         Add-Content -Path $env:GITHUB_OUTPUT -Value "svg-dir=$svgDir"
@@ -296,5 +325,9 @@ runs:
 
         if ($env:INPUT_FAIL_ON_BREAKING -eq 'true' -and $hasBreaking -eq 'true') {
           Write-Error "SpecDraw detected breaking architecture changes in $range."
+          exit 1
+        }
+        if ($env:INPUT_FAIL_ON_RULE_VIOLATIONS -eq 'true' -and $hasRuleViolations -eq 'true') {
+          Write-Error "SpecDraw detected architecture compliance rule violations in $range."
           exit 1
         }

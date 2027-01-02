@@ -31,6 +31,40 @@ const EMU_PER_PT: f64 = 12_700.0;
 /// Converts a pure-SVG document emitted by SpecDraw into a spec-compliant,
 /// editable DrawingML `.pptx` byte buffer.
 pub fn svg_to_pptx(svg: &str) -> Result<Vec<u8>, RenderError> {
+  svgs_to_pptx(None, &[svg])
+}
+
+/// Converts one or more pure-SVG slides emitted by SpecDraw into a spec-compliant,
+/// multi-slide editable DrawingML `.pptx` byte buffer (ECMA-376 PresentationML).
+///
+/// Each SVG becomes an independent 16:9 widescreen slide (`slide1.xml` .. `slideN.xml`)
+/// with native editable shapes, connectors, arrowheads, and text boxes.
+pub fn svgs_to_pptx(title_override: Option<&str>, svgs: &[&str]) -> Result<Vec<u8>, RenderError> {
+  if svgs.is_empty() {
+    return Err(RenderError::Pptx(
+      "cannot export empty slide list to PPTX".into(),
+    ));
+  }
+
+  let mut deck_title = title_override
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .map(ToOwned::to_owned);
+  let mut slides_xml = Vec::with_capacity(svgs.len());
+
+  for svg in svgs {
+    let (slide_title, slide_xml) = render_svg_to_slide_xml(svg)?;
+    if deck_title.is_none() {
+      deck_title = slide_title;
+    }
+    slides_xml.push(slide_xml);
+  }
+
+  let title = deck_title.unwrap_or_else(|| "SpecDraw Diagram".to_owned());
+  build_pptx_package_multi(&title, &slides_xml)
+}
+
+fn render_svg_to_slide_xml(svg: &str) -> Result<(Option<String>, String), RenderError> {
   let doc = XmlDocument::parse(svg)
     .map_err(|e| RenderError::Pptx(format!("failed to parse SVG for PPTX export: {e}")))?;
   let root = doc.root_element();
@@ -42,7 +76,7 @@ pub fn svg_to_pptx(svg: &str) -> Result<Vec<u8>, RenderError> {
   }
 
   let (svg_w, svg_h) = extract_svg_dimensions(&root)?;
-  let deck_title = extract_svg_title(&root).unwrap_or_else(|| "SpecDraw Diagram".to_owned());
+  let slide_title = extract_svg_title(&root);
   let marker_defs = collect_marker_defs(&root);
 
   let usable_w = (SLIDE_WIDTH_EMU - SLIDE_MARGIN_EMU * 2) as f64;
@@ -68,8 +102,7 @@ pub fn svg_to_pptx(svg: &str) -> Result<Vec<u8>, RenderError> {
 
   ctx.walk_children(root, Transform2D::identity(), 1.0, "diagram");
 
-  let slide_xml = build_slide_xml(&ctx.bg_hex, &ctx.shapes_xml);
-  build_pptx_package(&deck_title, &slide_xml)
+  Ok((slide_title, build_slide_xml(&ctx.bg_hex, &ctx.shapes_xml)))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -507,12 +540,12 @@ impl SlideBuilder {
     if let Some(m) = start_marker.as_ref()
       && native_head.is_none()
     {
-      self.emit_custom_marker(m, ax, ay, -ux, -uy, stroke.width, name);
+      self.emit_custom_marker(m, ax, ay, -ux, -uy, stroke.width, stroke.color.alpha, name);
     }
     if let Some(m) = end_marker.as_ref()
       && native_tail.is_none()
     {
-      self.emit_custom_marker(m, bx, by, ux, uy, stroke.width, name);
+      self.emit_custom_marker(m, bx, by, ux, uy, stroke.width, stroke.color.alpha, name);
     }
   }
 
@@ -618,13 +651,31 @@ impl SlideBuilder {
         && native_head.is_none()
         && let Some((sx, sy, ux, uy)) = start_tan
       {
-        self.emit_custom_marker(m, sx, sy, -ux, -uy, stroke_style.width, name);
+        self.emit_custom_marker(
+          m,
+          sx,
+          sy,
+          -ux,
+          -uy,
+          stroke_style.width,
+          stroke_style.color.alpha,
+          name,
+        );
       }
       if let Some(m) = end_marker.as_ref()
         && native_tail.is_none()
         && let Some((ex, ey, ux, uy)) = end_tan
       {
-        self.emit_custom_marker(m, ex, ey, ux, uy, stroke_style.width, name);
+        self.emit_custom_marker(
+          m,
+          ex,
+          ey,
+          ux,
+          uy,
+          stroke_style.width,
+          stroke_style.color.alpha,
+          name,
+        );
       }
     }
   }
@@ -766,6 +817,7 @@ impl SlideBuilder {
     dir_x: f64,
     dir_y: f64,
     edge_sw: f64,
+    alpha: f64,
     edge_name: &str,
   ) {
     // Perpendicular unit vector (-dir_y, dir_x).
@@ -779,17 +831,18 @@ impl SlideBuilder {
         tip_y - dir_y * along_back + py * perp,
       )
     };
+    let eff_alpha = alpha.clamp(0.0, 1.0);
     let stroke = StrokeStyle {
       color: RgbColor {
         hex: marker.stroke_hex.clone(),
-        alpha: 1.0,
+        alpha: eff_alpha,
       },
       width: edge_sw.clamp(1.3, 2.0),
       dash: None,
     };
     let bg_fill = RgbColor {
       hex: marker.bg_hex.clone(),
-      alpha: 1.0,
+      alpha: eff_alpha,
     };
     let mname = format!("{edge_name}:marker");
 
@@ -2196,7 +2249,8 @@ fn build_slide_xml(bg_hex: &str, shapes_xml: &str) -> String {
   )
 }
 
-fn build_pptx_package(title: &str, slide_xml: &str) -> Result<Vec<u8>, RenderError> {
+fn build_pptx_package_multi(title: &str, slides_xml: &[String]) -> Result<Vec<u8>, RenderError> {
+  let slide_count = slides_xml.len();
   let core_xml = format!(
     r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -2207,15 +2261,79 @@ fn build_pptx_package(title: &str, slide_xml: &str) -> Result<Vec<u8>, RenderErr
     xml_escape(title)
   );
 
+  let mut slide_content_types = String::with_capacity(slide_count * 128);
+  let mut slide_id_lst = String::with_capacity(slide_count * 64);
+  let mut slide_rels_lst = String::with_capacity(slide_count * 140);
+  for idx in 1..=slide_count {
+    slide_content_types.push_str(&format!(
+      "  <Override PartName=\"/ppt/slides/slide{idx}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>\n"
+    ));
+    let sld_id = 255usize.saturating_add(idx);
+    let rel_id = idx.saturating_add(1);
+    slide_id_lst.push_str(&format!(
+      "    <p:sldId id=\"{sld_id}\" r:id=\"rId{rel_id}\"/>\n"
+    ));
+    slide_rels_lst.push_str(&format!(
+      "  <Relationship Id=\"rId{rel_id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide\" Target=\"slides/slide{idx}.xml\"/>\n"
+    ));
+  }
+
+  let content_types_xml = format!(
+    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+  <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
+  <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
+{slide_content_types}  <Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>
+  <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
+  <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
+</Types>
+"#
+  );
+
+  let app_props_xml = format!(
+    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
+  <Application>SpecDraw</Application>
+  <PresentationFormat>Widescreen</PresentationFormat>
+  <Slides>{slide_count}</Slides>
+</Properties>
+"#
+  );
+
+  let presentation_xml = format!(
+    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:sldMasterIdLst>
+    <p:sldMasterId id="2147483648" r:id="rId1"/>
+  </p:sldMasterIdLst>
+  <p:sldIdLst>
+{slide_id_lst}  </p:sldIdLst>
+  <p:sldSz cx="{SLIDE_WIDTH_EMU}" cy="{SLIDE_HEIGHT_EMU}"/>
+  <p:notesSz cx="{SLIDE_HEIGHT_EMU}" cy="9144000"/>
+</p:presentation>
+"#
+  );
+
+  let presentation_rels_xml = format!(
+    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>
+{slide_rels_lst}</Relationships>
+"#
+  );
+
   let mut zip = ZipWriter::new();
-  zip.add_entry("[Content_Types].xml", CONTENT_TYPES_XML.as_bytes())?;
+  zip.add_entry("[Content_Types].xml", content_types_xml.as_bytes())?;
   zip.add_entry("_rels/.rels", ROOT_RELS_XML.as_bytes())?;
   zip.add_entry("docProps/core.xml", core_xml.as_bytes())?;
-  zip.add_entry("docProps/app.xml", APP_PROPS_XML.as_bytes())?;
-  zip.add_entry("ppt/presentation.xml", PRESENTATION_XML.as_bytes())?;
+  zip.add_entry("docProps/app.xml", app_props_xml.as_bytes())?;
+  zip.add_entry("ppt/presentation.xml", presentation_xml.as_bytes())?;
   zip.add_entry(
     "ppt/_rels/presentation.xml.rels",
-    PRESENTATION_RELS_XML.as_bytes(),
+    presentation_rels_xml.as_bytes(),
   )?;
   zip.add_entry(
     "ppt/slideMasters/slideMaster1.xml",
@@ -2234,11 +2352,17 @@ fn build_pptx_package(title: &str, slide_xml: &str) -> Result<Vec<u8>, RenderErr
     SLIDE_LAYOUT_RELS_XML.as_bytes(),
   )?;
   zip.add_entry("ppt/theme/theme1.xml", THEME_XML.as_bytes())?;
-  zip.add_entry("ppt/slides/slide1.xml", slide_xml.as_bytes())?;
-  zip.add_entry(
-    "ppt/slides/_rels/slide1.xml.rels",
-    SLIDE_RELS_XML.as_bytes(),
-  )?;
+  for (idx, slide_xml) in slides_xml.iter().enumerate() {
+    let slide_num = idx + 1;
+    zip.add_entry(
+      &format!("ppt/slides/slide{slide_num}.xml"),
+      slide_xml.as_bytes(),
+    )?;
+    zip.add_entry(
+      &format!("ppt/slides/_rels/slide{slide_num}.xml.rels"),
+      SLIDE_RELS_XML.as_bytes(),
+    )?;
+  }
   zip.finish()
 }
 
@@ -2369,53 +2493,11 @@ impl ZipWriter {
 // Minimal ECMA-376 PresentationML Static Boilerplate Parts
 // ============================================================================
 
-const CONTENT_TYPES_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
-  <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
-  <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
-  <Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>
-  <Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>
-  <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
-  <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
-</Types>
-"#;
-
 const ROOT_RELS_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
   <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>
-</Relationships>
-"#;
-
-const APP_PROPS_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
-  <Application>SpecDraw</Application>
-  <PresentationFormat>Widescreen</PresentationFormat>
-  <Slides>1</Slides>
-</Properties>
-"#;
-
-const PRESENTATION_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
-  <p:sldMasterIdLst>
-    <p:sldMasterId id="2147483648" r:id="rId1"/>
-  </p:sldMasterIdLst>
-  <p:sldIdLst>
-    <p:sldId id="256" r:id="rId2"/>
-  </p:sldIdLst>
-  <p:sldSz cx="12192000" cy="6858000"/>
-  <p:notesSz cx="6858000" cy="9144000"/>
-</p:presentation>
-"#;
-
-const PRESENTATION_RELS_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
 </Relationships>
 "#;
 

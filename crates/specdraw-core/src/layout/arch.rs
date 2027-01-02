@@ -809,13 +809,15 @@ fn emit_arch_svg(
     let palette = theme.tone(pl.layer.tone);
     let r = pl.rect;
     let sb = pl.sidebar_rect;
+    let layer_id_esc = xml_escape(&pl.layer.id);
     canvas.push_raw(&format!(
-      r#"    <rect data-layer="{id}" x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" rx="12" fill="{lane_bg}" stroke="{border}" stroke-width="1"/>
-    <path d="M {sx:.1} {sy:.1} h {sb_w:.1} v {sh:.1} h -{sb_w:.1} a 12 12 0 0 1 -12 -12 v -{inner_h:.1} a 12 12 0 0 1 12 -12 z" fill="{hdr_bg}"/>
-    <rect x="{bar_x:.1}" y="{bar_y:.1}" width="4" height="{bar_h:.1}" rx="2" fill="{accent}"/>
-    <line x1="{div_x:.1}" y1="{y:.1}" x2="{div_x:.1}" y2="{bot:.1}" stroke="{border}" stroke-width="1" opacity="0.65"/>
+      r#"    <g data-group="{id}">
+      <rect data-layer="{id}" x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" rx="12" fill="{lane_bg}" stroke="{border}" stroke-width="1"/>
+      <path d="M {sx:.1} {sy:.1} h {sb_w:.1} v {sh:.1} h -{sb_w:.1} a 12 12 0 0 1 -12 -12 v -{inner_h:.1} a 12 12 0 0 1 12 -12 z" fill="{hdr_bg}"/>
+      <rect x="{bar_x:.1}" y="{bar_y:.1}" width="4" height="{bar_h:.1}" rx="2" fill="{accent}"/>
+      <line x1="{div_x:.1}" y1="{y:.1}" x2="{div_x:.1}" y2="{bot:.1}" stroke="{border}" stroke-width="1" opacity="0.65"/>
 "#,
-      id = xml_escape(&pl.layer.id),
+      id = layer_id_esc,
       x = r.x,
       y = r.y,
       w = r.w,
@@ -845,6 +847,7 @@ fn emit_arch_svg(
       &palette.ink,
       mode,
     ));
+    canvas.push_raw("    </g>\n");
   }
   canvas.push_raw("  </g>\n");
 

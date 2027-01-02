@@ -220,6 +220,36 @@ impl ProjectConfig {
         continue;
       }
 
+      if line.starts_with("[[") {
+        if !line.ends_with("]]") {
+          return Err(ConfigError::Parse {
+            path: source_label.to_owned(),
+            line: line_no,
+            message: "unclosed TOML array-of-tables header (expected `]]`)".to_owned(),
+          });
+        }
+        let header = line[2..line.len() - 2].trim();
+        if !matches!(
+          header,
+          "rules.forbid_edge"
+            | "rules.allow_only_edges"
+            | "rules.max_fan_out_rule"
+            | "rules.max_fan_out"
+            | "rules.require_group_rule"
+            | "rules.require_group"
+        ) {
+          return Err(ConfigError::Parse {
+            path: source_label.to_owned(),
+            line: line_no,
+            message: format!(
+              "unknown array table `[[{header}]]`; expected `[[rules.forbid_edge]]`, `[[rules.allow_only_edges]]`, `[[rules.max_fan_out_rule]]`, or `[[rules.require_group_rule]]`"
+            ),
+          });
+        }
+        section = "rules".to_owned();
+        continue;
+      }
+
       if line.starts_with('[') {
         if !line.ends_with(']') {
           return Err(ConfigError::Parse {
@@ -231,17 +261,22 @@ impl ProjectConfig {
         let header = line[1..line.len() - 1].trim();
         if !matches!(
           header,
-          "theme" | "theme.tokens" | "fonts" | "icons" | "render" | "md" | "lint"
+          "theme" | "theme.tokens" | "fonts" | "icons" | "render" | "md" | "lint" | "rules"
         ) {
           return Err(ConfigError::Parse {
             path: source_label.to_owned(),
             line: line_no,
             message: format!(
-              "unknown section `[{header}]`; expected one of `[theme]`, `[theme.tokens]`, `[fonts]`, `[icons]`, `[render]`, `[md]`, `[lint]`"
+              "unknown section `[{header}]`; expected one of `[theme]`, `[theme.tokens]`, `[fonts]`, `[icons]`, `[render]`, `[md]`, `[lint]`, `[rules]`"
             ),
           });
         }
         section = header.to_owned();
+        continue;
+      }
+
+      if section == "rules" {
+        // Validated strictly by `RulesConfig::parse_toml` right after the loop.
         continue;
       }
 
@@ -264,6 +299,9 @@ impl ProjectConfig {
 
       apply_kv(&mut cfg, &section, key, val, source_label, line_no)?;
     }
+
+    // Also validate any `[rules]` / `[[rules.*]]` blocks in `specdraw.toml` strictly.
+    let _ = crate::rules::parse_rules_toml(input, source_label)?;
 
     Ok(cfg)
   }
@@ -730,6 +768,15 @@ scale = 3.0
 embed = "dioxuspress"
 themes = "both"
 out_dir = "./diagrams"
+
+[rules]
+forbid_cycles = true
+max_fan_out = 6
+
+[[rules.forbid_edge]]
+id = "no-frontend-to-db"
+from = "group:clients"
+to = "group:data"
 "##;
     let cfg = ProjectConfig::parse_toml(raw, "specdraw.toml").expect("parse valid toml");
     assert_eq!(cfg.theme, Some(ThemePreset::Academic));
