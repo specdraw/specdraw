@@ -25,6 +25,7 @@ pub(crate) mod openapi;
 pub(crate) mod prisma;
 pub(crate) mod proto;
 pub(crate) mod sql;
+pub(crate) mod terraform;
 
 use std::path::Path;
 
@@ -45,6 +46,7 @@ pub use openapi::import_openapi;
 pub use prisma::import_prisma;
 pub use proto::import_proto;
 pub use sql::import_sql;
+pub use terraform::{import_terraform, looks_like_terraform};
 
 /// Non-fatal import diagnostic for skipped directives or degraded constructs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,9 +87,9 @@ pub enum ImportError {
 fn format_unrecognized_error(hint: Option<&str>) -> String {
   match hint {
     Some(detail) => format!(
-      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql` explicitly"
+      "could not auto-detect input format ({detail}); pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform` explicitly"
     ),
-    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, or GraphQL SDL (pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql` explicitly)".to_owned(),
+    None => "could not auto-detect input format; expected Mermaid, SQL DDL, Cargo.toml / `cargo metadata` JSON, OpenAPI 3.x YAML/JSON, Docker Compose YAML, Prisma Schema, Kubernetes YAML/JSON, Protobuf `.proto`, GraphQL SDL, or Terraform/OpenTofu `.tf`/`.tf.json` (pass `--from mermaid|sql|cargo|openapi|compose|prisma|k8s|proto|graphql|terraform` explicitly)".to_owned(),
   }
 }
 
@@ -309,6 +311,226 @@ pub struct ImportResult {
   pub source_format: ImportSourceFormat,
   pub source_kind: String,
   pub warnings: Vec<ImportWarning>,
+}
+
+/// Extensible source syntax identifier covering all `v1.0` and `v1.x` importers
+/// (including Terraform / OpenTofu and future additions without breaking `1.x` SemVer).
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceFormat {
+  Mermaid,
+  Sql,
+  Cargo,
+  #[serde(rename = "openapi")]
+  OpenApi,
+  Compose,
+  Prisma,
+  #[serde(rename = "k8s")]
+  Kubernetes,
+  #[serde(rename = "proto")]
+  Protobuf,
+  #[serde(rename = "graphql")]
+  GraphQl,
+  Terraform,
+}
+
+impl SourceFormat {
+  /// All concrete external import formats supported by this version of SpecDraw.
+  pub const ALL: &'static [Self] = &[
+    Self::Mermaid,
+    Self::Sql,
+    Self::Cargo,
+    Self::OpenApi,
+    Self::Compose,
+    Self::Prisma,
+    Self::Kubernetes,
+    Self::Protobuf,
+    Self::GraphQl,
+    Self::Terraform,
+  ];
+
+  /// Canonical lowercase CLI/MCP identifier.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Mermaid => "mermaid",
+      Self::Sql => "sql",
+      Self::Cargo => "cargo",
+      Self::OpenApi => "openapi",
+      Self::Compose => "compose",
+      Self::Prisma => "prisma",
+      Self::Kubernetes => "k8s",
+      Self::Protobuf => "proto",
+      Self::GraphQl => "graphql",
+      Self::Terraform => "terraform",
+    }
+  }
+
+  /// Human-readable format label for UI notifications.
+  #[must_use]
+  pub const fn label(self) -> &'static str {
+    match self {
+      Self::Mermaid => "Mermaid",
+      Self::Sql => "SQL DDL",
+      Self::Cargo => "Cargo",
+      Self::OpenApi => "OpenAPI 3.x",
+      Self::Compose => "Docker Compose",
+      Self::Prisma => "Prisma Schema",
+      Self::Kubernetes => "Kubernetes",
+      Self::Protobuf => "Protobuf",
+      Self::GraphQl => "GraphQL SDL",
+      Self::Terraform => "Terraform",
+    }
+  }
+
+  /// Parses an explicit source format identifier or common alias.
+  #[must_use]
+  pub fn parse(raw: &str) -> Option<Self> {
+    if let Some(legacy) = ImportSourceFormat::parse(raw) {
+      return Some(Self::from(legacy));
+    }
+    match raw.trim().to_ascii_lowercase().as_str() {
+      "terraform" | "tf" | "hcl" | "opentofu" | "tofu" => Some(Self::Terraform),
+      _ => None,
+    }
+  }
+
+  /// Parses `--from` selector strings (`"auto"` -> `Some(None)`, concrete format -> `Some(Some(fmt))`).
+  #[must_use]
+  pub fn parse_selector(raw: &str) -> Option<Option<Self>> {
+    if raw.trim().eq_ignore_ascii_case("auto") {
+      return Some(None);
+    }
+    Self::parse(raw).map(Some)
+  }
+}
+
+impl From<ImportSourceFormat> for SourceFormat {
+  fn from(value: ImportSourceFormat) -> Self {
+    match value {
+      ImportSourceFormat::Mermaid => Self::Mermaid,
+      ImportSourceFormat::Sql => Self::Sql,
+      ImportSourceFormat::Cargo => Self::Cargo,
+      ImportSourceFormat::OpenApi => Self::OpenApi,
+      ImportSourceFormat::Compose => Self::Compose,
+      ImportSourceFormat::Prisma => Self::Prisma,
+      ImportSourceFormat::Kubernetes => Self::Kubernetes,
+      ImportSourceFormat::Protobuf => Self::Protobuf,
+      ImportSourceFormat::GraphQl => Self::GraphQl,
+    }
+  }
+}
+
+impl TryFrom<SourceFormat> for ImportSourceFormat {
+  type Error = SourceFormat;
+
+  fn try_from(value: SourceFormat) -> Result<Self, Self::Error> {
+    match value {
+      SourceFormat::Mermaid => Ok(Self::Mermaid),
+      SourceFormat::Sql => Ok(Self::Sql),
+      SourceFormat::Cargo => Ok(Self::Cargo),
+      SourceFormat::OpenApi => Ok(Self::OpenApi),
+      SourceFormat::Compose => Ok(Self::Compose),
+      SourceFormat::Prisma => Ok(Self::Prisma),
+      SourceFormat::Kubernetes => Ok(Self::Kubernetes),
+      SourceFormat::Protobuf => Ok(Self::Protobuf),
+      SourceFormat::GraphQl => Ok(Self::GraphQl),
+      other => Err(other),
+    }
+  }
+}
+
+/// Unified output of [`import_any_source`] supporting all `v1.0` and `v1.x` formats.
+#[derive(Debug, Clone)]
+pub struct AnyImportResult {
+  pub document: Document,
+  pub source_format: SourceFormat,
+  pub source_kind: String,
+  pub warnings: Vec<ImportWarning>,
+}
+
+impl From<ImportResult> for AnyImportResult {
+  fn from(res: ImportResult) -> Self {
+    Self {
+      document: res.document,
+      source_format: SourceFormat::from(res.source_format),
+      source_kind: res.source_kind,
+      warnings: res.warnings,
+    }
+  }
+}
+
+/// Deterministically detects the source format of `input` across all `v1.0` and
+/// `v1.x` importers (including Terraform / OpenTofu `.tf`, `.tofu`, `.tf.json`).
+pub fn detect_source_format(
+  input: &str,
+  source_name: Option<&str>,
+) -> Result<SourceFormat, ImportError> {
+  let trimmed = input.trim();
+  if trimmed.is_empty() {
+    return Err(ImportError::EmptyInput);
+  }
+
+  // Try all v1.0 formats first (note: JSON error for IR documents must propagate).
+  match detect_import_format(trimmed, None) {
+    Ok(legacy) => return Ok(SourceFormat::from(legacy)),
+    Err(ImportError::UnrecognizedFormat { hint: Some(h) }) if h.contains("SpecDraw IR") => {
+      return Err(ImportError::UnrecognizedFormat { hint: Some(h) });
+    }
+    Err(_) => {}
+  }
+
+  // Terraform / OpenTofu HCL2 or `.tf.json` signature.
+  if terraform::looks_like_terraform(trimmed) {
+    return Ok(SourceFormat::Terraform);
+  }
+
+  // Unambiguous filename/extension fallback.
+  if let Some(legacy) = detect_from_unambiguous_filename(source_name) {
+    return Ok(SourceFormat::from(legacy));
+  }
+  if is_terraform_filename(source_name) {
+    return Ok(SourceFormat::Terraform);
+  }
+
+  Err(ImportError::UnrecognizedFormat { hint: None })
+}
+
+/// Imports external diagram, schema, or infrastructure source into canonical IR v1.0
+/// across all `v1.0` and `v1.x` importers. Pass `from: None` to auto-detect.
+pub fn import_any_source(
+  input: &str,
+  from: Option<SourceFormat>,
+  options: &ImportOptions,
+) -> Result<AnyImportResult, ImportError> {
+  let resolved = match from {
+    Some(fmt) => fmt,
+    None => detect_source_format(input, options.source_name.as_deref())?,
+  };
+
+  match resolved {
+    SourceFormat::Terraform => terraform::import_terraform(input, options),
+    other => {
+      let legacy = ImportSourceFormat::try_from(other).map_err(|f| {
+        ImportError::UnsupportedDiagram(format!("unsupported source format '{}'", f.as_str()))
+      })?;
+      let mut legacy_opts = options.clone();
+      legacy_opts.from = ImportFormat::from(legacy);
+      import_source(input, &legacy_opts).map(AnyImportResult::from)
+    }
+  }
+}
+
+fn is_terraform_filename(source_name: Option<&str>) -> bool {
+  let Some(raw) = source_name
+    .map(str::trim)
+    .filter(|s| !s.is_empty() && *s != "-")
+  else {
+    return false;
+  };
+  let lower = raw.to_ascii_lowercase();
+  lower.ends_with(".tf") || lower.ends_with(".tofu") || lower.ends_with(".tf.json")
 }
 
 /// Deterministically detects the source format of `input` using strong content signatures

@@ -270,6 +270,7 @@ function stripHtmlTags(html) {
   assert.ok(html.includes('id="mmd-sample-prisma"'), 'Import dialog must include Prisma preset');
   assert.ok(html.includes('id="mmd-sample-compose"'), 'Import dialog must include Compose preset');
   assert.ok(html.includes('id="mmd-sample-cargo"'), 'Import dialog must include Cargo.toml preset');
+  assert.ok(html.includes('id="mmd-sample-terraform"'), 'Import dialog must include Terraform preset');
   assert.ok(html.includes('id="mmd-sample-openapi"'), 'Import dialog must include OpenAPI preset');
   assert.ok(html.includes('id="import-target-c4"'), 'Import dialog must expose C4 target radio');
   assert.ok(

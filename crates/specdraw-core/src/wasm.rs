@@ -19,8 +19,8 @@ use crate::convert::convert_flowchart_to_arch;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, ValidationMetrics, ValidationReport};
 use crate::diff::{DiagramDiff, diff_documents, render_diff_svg};
 use crate::import::{
-  ImportFormat, ImportOptions, ImportSourceFormat, ImportTargetKind, ImportWarning,
-  MermaidImportOptions, MermaidKind, import_mermaid, import_source,
+  ImportOptions, ImportTargetKind, ImportWarning, MermaidImportOptions, MermaidKind, SourceFormat,
+  import_any_source, import_mermaid,
 };
 use crate::ir::{DiagramKind, Document, ThemePreset, ThemeTokens, syntax_error_report};
 use crate::render::{Engine, RenderTarget};
@@ -60,7 +60,7 @@ struct WasmImportResult {
 #[derive(Serialize)]
 struct WasmUnifiedImportResult {
   ok: bool,
-  source_format: Option<ImportSourceFormat>,
+  source_format: Option<SourceFormat>,
   source_kind: Option<String>,
   yaml: String,
   warnings: Vec<ImportWarning>,
@@ -378,7 +378,7 @@ pub unsafe extern "C" fn wasm_convert_format(ptr: *const u8, len: usize, to_json
 
 /// Converts an external diagram/schema/code source into canonical `.specdraw.yaml` JSON.
 ///
-/// - `format_code`: `0` = `auto`, `1` = `mermaid`, `2` = `sql`, `3` = `cargo`, `4` = `openapi`, `5` = `compose`, `6` = `prisma`, `7` = `k8s`, `8` = `proto`, `9` = `graphql`.
+/// - `format_code`: `0` = `auto`, `1` = `mermaid`, `2` = `sql`, `3` = `cargo`, `4` = `openapi`, `5` = `compose`, `6` = `prisma`, `7` = `k8s`, `8` = `proto`, `9` = `graphql`, `10` = `terraform`.
 /// - `flags`: bit 0 = `enhance`, bit 1 = `arch`, bit 2 = `c4`, bit 3 = `sequence`, bit 4 = `class`, bit 5 = `er`.
 ///
 /// # Safety
@@ -471,17 +471,18 @@ pub unsafe extern "C" fn wasm_diff(
 /// Pure-Rust core behind [`wasm_import_source`].
 #[must_use]
 pub fn import_source_json_payload(input: &str, format_code: u32, flags: u32) -> (bool, String) {
-  let from = match format_code {
-    0 => ImportFormat::Auto,
-    1 => ImportFormat::Mermaid,
-    2 => ImportFormat::Sql,
-    3 => ImportFormat::Cargo,
-    4 => ImportFormat::OpenApi,
-    5 => ImportFormat::Compose,
-    6 => ImportFormat::Prisma,
-    7 => ImportFormat::Kubernetes,
-    8 => ImportFormat::Protobuf,
-    9 => ImportFormat::GraphQl,
+  let from: Option<SourceFormat> = match format_code {
+    0 => None,
+    1 => Some(SourceFormat::Mermaid),
+    2 => Some(SourceFormat::Sql),
+    3 => Some(SourceFormat::Cargo),
+    4 => Some(SourceFormat::OpenApi),
+    5 => Some(SourceFormat::Compose),
+    6 => Some(SourceFormat::Prisma),
+    7 => Some(SourceFormat::Kubernetes),
+    8 => Some(SourceFormat::Protobuf),
+    9 => Some(SourceFormat::GraphQl),
+    10 => Some(SourceFormat::Terraform),
     other => {
       let payload = WasmUnifiedImportResult {
         ok: false,
@@ -508,13 +509,12 @@ pub fn import_source_json_payload(input: &str, format_code: u32, flags: u32) -> 
     ImportTargetKind::Auto
   };
   let opts = ImportOptions {
-    from,
     enhance: (flags & WASM_IMPORT_FLAG_ENHANCE) != 0,
     target_kind,
     ..ImportOptions::default()
   };
 
-  match import_source(input, &opts) {
+  match import_any_source(input, from, &opts) {
     Ok(res) => match res.document.to_yaml() {
       Ok(yaml) => {
         let payload = WasmUnifiedImportResult {
@@ -1392,6 +1392,32 @@ mod tests {
       val_g["yaml"]
         .as_str()
         .is_some_and(|y| y.contains("kind: er"))
+    );
+
+    let tf_src = include_str!("../../../fixtures/terraform/aws-cloud-stack.tf");
+    for fmt_code in [0u32, 10u32] {
+      let (ok_tf, payload_tf) =
+        import_source_json_payload(tf_src, fmt_code, WASM_IMPORT_FLAG_ENHANCE);
+      assert!(
+        ok_tf,
+        "terraform wasm import failed (code {fmt_code}): {payload_tf}"
+      );
+      let val_tf: serde_json::Value = serde_json::from_str(&payload_tf).expect("valid tf json");
+      assert_eq!(val_tf["source_format"], "terraform");
+      assert!(
+        val_tf["yaml"]
+          .as_str()
+          .is_some_and(|y| y.contains("aws_db_instance_primary"))
+      );
+    }
+    let (ok_tf_c4, payload_tf_c4) = import_source_json_payload(tf_src, 10, WASM_IMPORT_FLAG_AS_C4);
+    assert!(ok_tf_c4, "terraform c4 wasm import failed: {payload_tf_c4}");
+    let val_tf_c4: serde_json::Value =
+      serde_json::from_str(&payload_tf_c4).expect("valid tf c4 json");
+    assert!(
+      val_tf_c4["yaml"]
+        .as_str()
+        .is_some_and(|y| y.contains("kind: c4"))
     );
   }
 

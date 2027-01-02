@@ -48,9 +48,9 @@ use crate::ui::widgets::*;
 use crate::ui::{
   CanvasContextMenuState, IMPORT_SAMPLE_CARGO, IMPORT_SAMPLE_COMPOSE, IMPORT_SAMPLE_GRAPHQL,
   IMPORT_SAMPLE_K8S, IMPORT_SAMPLE_OPENAPI, IMPORT_SAMPLE_PRISMA, IMPORT_SAMPLE_PROTO,
-  IMPORT_SAMPLE_SQL, MERMAID_SAMPLE_C4, MERMAID_SAMPLE_CLASS, MERMAID_SAMPLE_ER,
-  MERMAID_SAMPLE_FLOW, MERMAID_SAMPLE_GANTT, MERMAID_SAMPLE_MINDMAP, MERMAID_SAMPLE_SEQ,
-  MERMAID_SAMPLE_STATE, PendingReplaceAction, STAGE_ID, StudioCtx,
+  IMPORT_SAMPLE_SQL, IMPORT_SAMPLE_TERRAFORM, MERMAID_SAMPLE_C4, MERMAID_SAMPLE_CLASS,
+  MERMAID_SAMPLE_ER, MERMAID_SAMPLE_FLOW, MERMAID_SAMPLE_GANTT, MERMAID_SAMPLE_MINDMAP,
+  MERMAID_SAMPLE_SEQ, MERMAID_SAMPLE_STATE, PendingReplaceAction, STAGE_ID, StudioCtx,
 };
 use crate::viewport::ViewportCommand;
 
@@ -267,6 +267,7 @@ pub(crate) fn MermaidImportDialog() -> Element {
                 ("k8s", "K8s", IMPORT_SAMPLE_K8S),
                 ("proto", "Proto", IMPORT_SAMPLE_PROTO),
                 ("graphql", "GraphQL", IMPORT_SAMPLE_GRAPHQL),
+                ("terraform", "Terraform", IMPORT_SAMPLE_TERRAFORM),
                 ("cargo", "Cargo", IMPORT_SAMPLE_CARGO),
                 ("openapi", "OpenAPI", IMPORT_SAMPLE_OPENAPI),
               ];

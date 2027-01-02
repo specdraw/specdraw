@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
-use specdraw_core::import::{ImportFormat, ImportTargetKind};
+use specdraw_core::import::ImportTargetKind;
 use specdraw_core::ir::DiagramKind;
 
 use crate::i18n;
@@ -169,7 +169,7 @@ impl StudioCtx {
         let source_name = path.to_str().map(ToOwned::to_owned);
         let res = workspace.write().import_external_source(
           &src,
-          ImportFormat::Auto,
+          None,
           source_name,
           false,
           ImportTargetKind::Auto,
@@ -494,10 +494,9 @@ impl StudioCtx {
     let src = mermaid_draft();
     let enhance = mermaid_enhance();
     let target = import_target();
-    let res =
-      workspace
-        .write()
-        .import_external_source(&src, ImportFormat::Auto, None, enhance, target);
+    let res = workspace
+      .write()
+      .import_external_source(&src, None, None, enhance, target);
     match res {
       Ok((source_format, warn_count)) => {
         mermaid_error.set(None);
@@ -861,7 +860,8 @@ impl StudioCtx {
       | DroppedFileKind::Prisma
       | DroppedFileKind::Kubernetes
       | DroppedFileKind::Protobuf
-      | DroppedFileKind::GraphQl => {
+      | DroppedFileKind::GraphQl
+      | DroppedFileKind::Terraform => {
         ctx.request_replace_action(PendingReplaceAction::ImportExternalPath(path));
       }
       DroppedFileKind::Unsupported => {
@@ -870,12 +870,12 @@ impl StudioCtx {
           loc.t("Unsupported File", "不支持的文件类型"),
           if loc.is_zh() {
             format!(
-              "请打开 .specdraw / .specdraw.yaml / .json，或 .mmd、.sql、.prisma、.proto、.graphql、compose.yaml、Kubernetes 清单、Cargo.toml 与 OpenAPI 文件（当前为 {}）。",
+              "请打开 .specdraw / .specdraw.yaml / .json，或 .mmd、.tf、.sql、.prisma、.proto、.graphql、compose.yaml、Kubernetes 清单、Cargo.toml 与 OpenAPI 文件（当前为 {}）。",
               format_recent_label(&path)
             )
           } else {
             format!(
-              "Open a .specdraw / .specdraw.yaml / .json diagram or a .mmd, .sql, .prisma, .proto, .graphql, compose.yaml, Kubernetes YAML/JSON, Cargo.toml, or OpenAPI file (got {}).",
+              "Open a .specdraw / .specdraw.yaml / .json diagram or a .mmd, .tf, .sql, .prisma, .proto, .graphql, compose.yaml, Kubernetes YAML/JSON, Cargo.toml, or OpenAPI file (got {}).",
               format_recent_label(&path)
             )
           },

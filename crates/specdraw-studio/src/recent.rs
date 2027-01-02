@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use specdraw_core::import::{ImportSourceFormat, detect_import_format};
+use specdraw_core::import::{SourceFormat as CoreSourceFormat, detect_source_format};
 
 /// Maximum number of recent files persisted and surfaced in `File -> Open Recent` & `⌘K`.
 pub const MAX_RECENT_FILES: usize = 8;
@@ -32,6 +32,8 @@ pub enum DroppedFileKind {
   Protobuf,
   /// GraphQL SDL schema (`.graphql` / `.gql`) routed through the GraphQL importer.
   GraphQl,
+  /// Terraform / OpenTofu configuration (`.tf` / `.tofu` / `.tf.json`) routed through the Terraform importer.
+  Terraform,
   /// Any other extension not directly supported for drop-open.
   Unsupported,
 }
@@ -39,17 +41,18 @@ pub enum DroppedFileKind {
 impl DroppedFileKind {
   /// Returns the concrete external import format if this dropped file should be imported.
   #[must_use]
-  pub const fn import_source_format(self) -> Option<ImportSourceFormat> {
+  pub const fn import_source_format(self) -> Option<CoreSourceFormat> {
     match self {
-      Self::Mermaid => Some(ImportSourceFormat::Mermaid),
-      Self::Sql => Some(ImportSourceFormat::Sql),
-      Self::Cargo => Some(ImportSourceFormat::Cargo),
-      Self::OpenApi => Some(ImportSourceFormat::OpenApi),
-      Self::Compose => Some(ImportSourceFormat::Compose),
-      Self::Prisma => Some(ImportSourceFormat::Prisma),
-      Self::Kubernetes => Some(ImportSourceFormat::Kubernetes),
-      Self::Protobuf => Some(ImportSourceFormat::Protobuf),
-      Self::GraphQl => Some(ImportSourceFormat::GraphQl),
+      Self::Mermaid => Some(CoreSourceFormat::Mermaid),
+      Self::Sql => Some(CoreSourceFormat::Sql),
+      Self::Cargo => Some(CoreSourceFormat::Cargo),
+      Self::OpenApi => Some(CoreSourceFormat::OpenApi),
+      Self::Compose => Some(CoreSourceFormat::Compose),
+      Self::Prisma => Some(CoreSourceFormat::Prisma),
+      Self::Kubernetes => Some(CoreSourceFormat::Kubernetes),
+      Self::Protobuf => Some(CoreSourceFormat::Protobuf),
+      Self::GraphQl => Some(CoreSourceFormat::GraphQl),
+      Self::Terraform => Some(CoreSourceFormat::Terraform),
       Self::IrDocument | Self::Unsupported => None,
     }
   }
@@ -72,6 +75,9 @@ pub fn classify_dropped_file(path: &Path) -> DroppedFileKind {
     {
       return DroppedFileKind::Compose;
     }
+    if lower.ends_with(".tf.json") {
+      return DroppedFileKind::Terraform;
+    }
   }
   let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
     return DroppedFileKind::Unsupported;
@@ -83,6 +89,7 @@ pub fn classify_dropped_file(path: &Path) -> DroppedFileKind {
     "prisma" => DroppedFileKind::Prisma,
     "proto" => DroppedFileKind::Protobuf,
     "graphql" | "gql" | "graphqls" => DroppedFileKind::GraphQl,
+    "tf" | "tofu" => DroppedFileKind::Terraform,
     _ => DroppedFileKind::Unsupported,
   }
 }
@@ -108,17 +115,18 @@ pub fn classify_dropped_file_with_content(path: &Path, content: &str) -> Dropped
   {
     return DroppedFileKind::IrDocument;
   }
-  match detect_import_format(content, path.to_str()) {
-    Ok(ImportSourceFormat::OpenApi) => DroppedFileKind::OpenApi,
-    Ok(ImportSourceFormat::Compose) => DroppedFileKind::Compose,
-    Ok(ImportSourceFormat::Prisma) => DroppedFileKind::Prisma,
-    Ok(ImportSourceFormat::Kubernetes) => DroppedFileKind::Kubernetes,
-    Ok(ImportSourceFormat::Protobuf) => DroppedFileKind::Protobuf,
-    Ok(ImportSourceFormat::GraphQl) => DroppedFileKind::GraphQl,
-    Ok(ImportSourceFormat::Cargo) => DroppedFileKind::Cargo,
-    Ok(ImportSourceFormat::Sql) => DroppedFileKind::Sql,
-    Ok(ImportSourceFormat::Mermaid) => DroppedFileKind::Mermaid,
-    Err(_) => DroppedFileKind::IrDocument,
+  match detect_source_format(content, path.to_str()) {
+    Ok(CoreSourceFormat::OpenApi) => DroppedFileKind::OpenApi,
+    Ok(CoreSourceFormat::Compose) => DroppedFileKind::Compose,
+    Ok(CoreSourceFormat::Prisma) => DroppedFileKind::Prisma,
+    Ok(CoreSourceFormat::Kubernetes) => DroppedFileKind::Kubernetes,
+    Ok(CoreSourceFormat::Protobuf) => DroppedFileKind::Protobuf,
+    Ok(CoreSourceFormat::GraphQl) => DroppedFileKind::GraphQl,
+    Ok(CoreSourceFormat::Terraform) => DroppedFileKind::Terraform,
+    Ok(CoreSourceFormat::Cargo) => DroppedFileKind::Cargo,
+    Ok(CoreSourceFormat::Sql) => DroppedFileKind::Sql,
+    Ok(CoreSourceFormat::Mermaid) => DroppedFileKind::Mermaid,
+    _ => DroppedFileKind::IrDocument,
   }
 }
 
@@ -375,6 +383,18 @@ mod tests {
         "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n"
       ),
       DroppedFileKind::Kubernetes
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/tmp/main.tf")),
+      DroppedFileKind::Terraform
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/tmp/stack.tofu")),
+      DroppedFileKind::Terraform
+    );
+    assert_eq!(
+      classify_dropped_file(Path::new("/tmp/infra.tf.json")),
+      DroppedFileKind::Terraform
     );
     assert_eq!(
       classify_dropped_file_with_content(

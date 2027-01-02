@@ -62,6 +62,8 @@ pub(crate) const IMPORT_SAMPLE_PROTO: &str =
   include_str!("../../../../fixtures/proto/orders.proto");
 pub(crate) const IMPORT_SAMPLE_GRAPHQL: &str =
   include_str!("../../../../fixtures/graphql/commerce.graphql");
+pub(crate) const IMPORT_SAMPLE_TERRAFORM: &str =
+  include_str!("../../../../fixtures/terraform/aws-cloud-stack.tf");
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasContextMenuState {

@@ -1128,7 +1128,8 @@ fn load_initial_file_workspace(path: &Path) -> Option<StudioWorkspace> {
     | DroppedFileKind::Prisma
     | DroppedFileKind::Kubernetes
     | DroppedFileKind::Protobuf
-    | DroppedFileKind::GraphQl => StudioWorkspace::from_external_file(path).ok(),
+    | DroppedFileKind::GraphQl
+    | DroppedFileKind::Terraform => StudioWorkspace::from_external_file(path).ok(),
     DroppedFileKind::Unsupported => None,
   }
 }

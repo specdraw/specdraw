@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-use crate::import::ImportSourceFormat;
+use crate::import::{ImportSourceFormat, SourceFormat};
 use crate::ir::{
   Diagram, DiagramKind, Document, MindmapNode, SeqEvent, ThemePreset, deterministic_edge_key,
 };
@@ -927,6 +927,25 @@ pub fn diff_removed_document(old_doc: &Document) -> DiagramDiff {
 }
 
 /// Augments a topology [`DiagramDiff`] with source-level breaking-contract deltas
+/// across all `v1.0` and `v1.x` external source formats (including Terraform /
+/// OpenTofu deleted stateful resources, exposed public security-group / firewall
+/// ports, and destructive stateful attribute replacements).
+pub fn augment_any_source_diff(
+  source_format: SourceFormat,
+  old_raw: &str,
+  new_raw: &str,
+  diff: &mut DiagramDiff,
+) {
+  if let Ok(legacy) = ImportSourceFormat::try_from(source_format) {
+    augment_source_diff(legacy, old_raw, new_raw, diff);
+    return;
+  }
+  if source_format == SourceFormat::Terraform {
+    augment_terraform_source_diff(old_raw, new_raw, diff);
+  }
+}
+
+/// Augments a topology [`DiagramDiff`] with source-level breaking-contract deltas
 /// that may be folded inside compact visual summaries (Kubernetes `Service` port
 /// changes, OpenAPI endpoint removals, Protobuf RPC/field/tag mutations, and
 /// GraphQL field/type/input-contract mutations).
@@ -943,6 +962,159 @@ pub fn augment_source_diff(
     ImportSourceFormat::GraphQl => augment_graphql_source_diff(old_raw, new_raw, diff),
     _ => {}
   }
+}
+
+fn augment_terraform_source_diff(old_raw: &str, new_raw: &str, diff: &mut DiagramDiff) {
+  let Ok(old_map) = crate::import::terraform::extract_terraform_contracts(old_raw) else {
+    return;
+  };
+  let Ok(new_map) = crate::import::terraform::extract_terraform_contracts(new_raw) else {
+    return;
+  };
+
+  let mut any_changed = false;
+
+  // 1. Deleted stateful resources: attach explicit data-loss warning detail on `nodes.removed`
+  //    (and ensure breaking status even if removed node was folded).
+  for (node_id, old_res) in &old_map {
+    if !new_map.contains_key(node_id) && old_res.stateful {
+      let warning_detail = format!(
+        "stateful resource deleted ({}) — potential data loss",
+        old_res.resource_type
+      );
+      if let Some(entry) = diff.nodes.removed.iter_mut().find(|n| n.id == *node_id) {
+        entry.detail = Some(warning_detail);
+        any_changed = true;
+      } else {
+        upsert_node_field_changes(
+          diff,
+          node_id,
+          &old_res.label,
+          vec![FieldChange {
+            field: "terraform.stateful.removed".to_owned(),
+            before: Some(old_res.resource_type.clone()),
+            after: None,
+            breaking: true,
+          }],
+        );
+        any_changed = true;
+      }
+    }
+  }
+
+  // 2. Modified existing resources:
+  //    (a) newly added or widened public security-group / firewall ingress rules (`0.0.0.0/0`, `::/0`, `*`),
+  //    (b) destructive force-replacement attributes or dropped `lifecycle.prevent_destroy` on stateful resources.
+  for (node_id, old_res) in &old_map {
+    let Some(new_res) = new_map.get(node_id) else {
+      continue;
+    };
+    let mut extra_changes: Vec<FieldChange> = Vec::new();
+
+    let mut rule_keys: BTreeSet<&str> = BTreeSet::new();
+    for k in old_res.public_ingress_rules.keys() {
+      rule_keys.insert(k.as_str());
+    }
+    for k in new_res.public_ingress_rules.keys() {
+      rule_keys.insert(k.as_str());
+    }
+    for key in rule_keys {
+      let before = old_res.public_ingress_rules.get(key).map(String::as_str);
+      let after = new_res.public_ingress_rules.get(key).map(String::as_str);
+      if before != after {
+        // Exposing a new public ingress rule (or changing an existing public exposure) is breaking;
+        // removing/restricting a previously public CIDR is a safe security hardening change.
+        let breaking = after.is_some();
+        extra_changes.push(FieldChange {
+          field: format!("terraform.security.public_ingress.{key}"),
+          before: before.map(ToOwned::to_owned),
+          after: after.map(ToOwned::to_owned),
+          breaking,
+        });
+      }
+    }
+
+    if old_res.stateful {
+      if old_res.prevent_destroy && !new_res.prevent_destroy {
+        extra_changes.push(FieldChange {
+          field: "terraform.lifecycle.prevent_destroy".to_owned(),
+          before: Some("true".to_owned()),
+          after: Some("false".to_owned()),
+          breaking: true,
+        });
+      }
+      let mut attr_keys: BTreeSet<&str> = BTreeSet::new();
+      for k in old_res.force_new_attrs.keys() {
+        attr_keys.insert(k.as_str());
+      }
+      for k in new_res.force_new_attrs.keys() {
+        attr_keys.insert(k.as_str());
+      }
+      for attr in attr_keys {
+        let before = old_res.force_new_attrs.get(attr).map(String::as_str);
+        let after = new_res.force_new_attrs.get(attr).map(String::as_str);
+        if before.is_some() && before != after {
+          extra_changes.push(FieldChange {
+            field: format!("terraform.stateful.force_replace.{attr}"),
+            before: before.map(ToOwned::to_owned),
+            after: after.map(ToOwned::to_owned),
+            breaking: true,
+          });
+        }
+      }
+    }
+
+    if !extra_changes.is_empty() {
+      any_changed = true;
+      upsert_node_field_changes(diff, node_id, &new_res.label, extra_changes);
+    }
+  }
+
+  // 3. Newly added standalone security-group / firewall rule exposing sensitive ports publicly
+  //    (SSH 22, RDP 3389, DB 5432/3306/6379/27017/1433/9200, or wildcard `all`).
+  for (node_id, new_res) in &new_map {
+    if old_map.contains_key(node_id) || new_res.public_ingress_rules.is_empty() {
+      continue;
+    }
+    let mut extra_changes = Vec::new();
+    for (rule_key, cidr) in &new_res.public_ingress_rules {
+      if is_sensitive_public_port_rule(rule_key) {
+        extra_changes.push(FieldChange {
+          field: format!("terraform.security.public_ingress.{rule_key}"),
+          before: None,
+          after: Some(cidr.clone()),
+          breaking: true,
+        });
+      }
+    }
+    if !extra_changes.is_empty() {
+      any_changed = true;
+      upsert_node_field_changes(diff, node_id, &new_res.label, extra_changes);
+    }
+  }
+
+  if any_changed {
+    recompute_diff_summary(diff);
+  }
+}
+
+fn is_sensitive_public_port_rule(rule_key: &str) -> bool {
+  let port_part = rule_key.split(':').nth(1).unwrap_or(rule_key);
+  if port_part == "all" || port_part == "0-65535" {
+    return true;
+  }
+  const SENSITIVE: &[u16] = &[
+    22, 23, 3389, 5432, 3306, 6379, 27017, 1433, 9200, 9300, 2379,
+  ];
+  if let Some((start_s, end_s)) = port_part.split_once('-') {
+    if let (Ok(s), Ok(e)) = (start_s.parse::<u16>(), end_s.parse::<u16>()) {
+      return SENSITIVE.iter().any(|&p| p >= s && p <= e);
+    }
+    return false;
+  }
+  port_part
+    .parse::<u16>()
+    .is_ok_and(|p| SENSITIVE.contains(&p))
 }
 
 fn augment_openapi_source_diff(old_raw: &str, new_raw: &str, diff: &mut DiagramDiff) {

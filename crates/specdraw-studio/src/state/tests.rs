@@ -2898,13 +2898,13 @@ fn s17_2_studio_imports_sql_ddl_into_zero_lint_er_with_undo() {
   let (fmt, warns) = ws
     .import_external_source(
       sql,
-      specdraw_core::import::ImportFormat::Auto,
+      None,
       Some("sqlite-blog.sql".to_owned()),
       false,
       specdraw_core::import::ImportTargetKind::Auto,
     )
     .expect("import sql in studio");
-  assert_eq!(fmt, specdraw_core::import::ImportSourceFormat::Sql);
+  assert_eq!(fmt, specdraw_core::import::SourceFormat::Sql);
   assert_eq!(warns, 0);
   assert_eq!(ws.doc.kind(), DiagramKind::Er);
   assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
@@ -2919,13 +2919,13 @@ fn s17_4_studio_imports_openapi_spec_into_zero_lint_arch_and_sequence_with_undo(
   let (fmt, warns) = ws
     .import_external_source(
       oas,
-      specdraw_core::import::ImportFormat::Auto,
+      None,
       Some("commerce-api.yaml".to_owned()),
       false,
       specdraw_core::import::ImportTargetKind::Auto,
     )
     .expect("import openapi arch in studio");
-  assert_eq!(fmt, specdraw_core::import::ImportSourceFormat::OpenApi);
+  assert_eq!(fmt, specdraw_core::import::SourceFormat::OpenApi);
   assert_eq!(warns, 0);
   assert_eq!(ws.doc.kind(), DiagramKind::Arch);
   assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
@@ -2933,7 +2933,7 @@ fn s17_4_studio_imports_openapi_spec_into_zero_lint_arch_and_sequence_with_undo(
   let (_, seq_warns) = ws
     .import_external_source(
       oas,
-      specdraw_core::import::ImportFormat::OpenApi,
+      Some(specdraw_core::import::SourceFormat::OpenApi),
       Some("commerce-api.yaml".to_owned()),
       false,
       specdraw_core::import::ImportTargetKind::Sequence,
@@ -2947,6 +2947,40 @@ fn s17_4_studio_imports_openapi_spec_into_zero_lint_arch_and_sequence_with_undo(
   assert_eq!(ws.doc.kind(), DiagramKind::Arch);
   assert!(ws.undo().expect("undo openapi arch").is_some());
   assert_eq!(ws.doc.kind(), DiagramKind::Flowchart);
+}
+
+#[test]
+fn s30_1_studio_imports_terraform_hcl_into_strict_arch_and_c4_with_undo() {
+  let mut ws = StudioWorkspace::from_sample(BuiltInSample::Arch).expect("load arch");
+  let tf = include_str!("../../../../fixtures/terraform/aws-cloud-stack.tf");
+  let (fmt, warns) = ws
+    .import_external_source(
+      tf,
+      None,
+      Some("aws-cloud-stack.tf".to_owned()),
+      true,
+      specdraw_core::import::ImportTargetKind::Auto,
+    )
+    .expect("import terraform arch in studio");
+  assert_eq!(fmt, specdraw_core::import::SourceFormat::Terraform);
+  assert_eq!(warns, 0);
+  assert_eq!(ws.doc.kind(), DiagramKind::Arch);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
+
+  let (fmt_c4, _) = ws
+    .import_external_source(
+      tf,
+      Some(specdraw_core::import::SourceFormat::Terraform),
+      Some("aws-cloud-stack.tf".to_owned()),
+      false,
+      specdraw_core::import::ImportTargetKind::C4,
+    )
+    .expect("import terraform c4 in studio");
+  assert_eq!(fmt_c4, specdraw_core::import::SourceFormat::Terraform);
+  assert_eq!(ws.doc.kind(), DiagramKind::C4);
+  assert!(ws.rendered.report.ok && ws.rendered.report.warning_count == 0);
+  assert!(ws.undo().expect("undo c4").is_some());
+  assert_eq!(ws.doc.kind(), DiagramKind::Arch);
 }
 
 #[test]
